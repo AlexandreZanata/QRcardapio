@@ -1,3 +1,5 @@
+#[path = "live/browser.rs"]
+mod browser;
 #[path = "live/http.rs"]
 mod http;
 #[path = "live/process.rs"]

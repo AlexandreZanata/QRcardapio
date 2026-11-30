@@ -122,9 +122,9 @@
         <p id="sf-no-results" class="empty-state" role="status" hidden data-i18n="public_menu.no_results">{{ no_results_text }}</p>
       </section>
 
-      <section id="sf-checkout-section" class="sf-panel" tabindex="-1" hidden>
+      <section id="sf-checkout-section" class="sf-panel" aria-labelledby="sf-checkout-heading" tabindex="-1" hidden>
         <div class="sf-panel-head">
-          <h2 data-i18n="storefront.checkout_heading">{{ self.t("storefront.checkout_heading") }}</h2>
+          <h2 id="sf-checkout-heading" data-i18n="storefront.checkout_heading">{{ self.t("storefront.checkout_heading") }}</h2>
           <button type="button" class="sf-close-btn" id="sf-back-to-menu" data-i18n="storefront.back_to_menu">{{ self.t("storefront.back_to_menu") }}</button>
         </div>
         <div id="sf-cart-items" class="sf-cart-items"></div>
@@ -218,7 +218,7 @@
           </label>
 
           <div id="sf-quote-box" class="sf-quote-box" role="status" hidden></div>
-          <p id="sf-checkout-error" class="sf-error" role="alert" hidden></p>
+          <p id="sf-checkout-error" class="sf-error" role="alert" tabindex="-1" hidden></p>
           <div id="sf-idempotency-warning" class="sf-error sf-stack" hidden>
             <p data-i18n="storefront.retry_mismatch" role="alert">{{ self.t("storefront.retry_mismatch") }}</p>
             <button type="button" id="sf-prepare-new-attempt" class="sf-btn-secondary" data-i18n="storefront.prepare_new_attempt">{{ self.t("storefront.prepare_new_attempt") }}</button>
@@ -228,12 +228,13 @@
         </form>
       </section>
 
-      <section id="sf-tracking-section" class="sf-panel" tabindex="-1" hidden>
+      <section id="sf-tracking-section" class="sf-panel" aria-labelledby="sf-track-title" tabindex="-1" hidden>
         <div class="sf-panel-head">
-          <h2 id="sf-track-title"></h2>
+          <h2 id="sf-track-title" aria-live="polite" aria-atomic="true">{{ self.t("storefront.tracking_heading") }}</h2>
           <button type="button" class="sf-close-btn" id="sf-track-back" data-i18n="storefront.back_to_menu">{{ self.t("storefront.back_to_menu") }}</button>
         </div>
         <div id="sf-track-body" class="sf-stack"></div>
+        <button id="sf-track-cancel" type="button" class="sf-btn-secondary" data-i18n="delivery.orders.cancel" hidden>{{ self.t("delivery.orders.cancel") }}</button>
         <section id="sf-track-pix" class="sf-quote-box" aria-labelledby="sf-track-pix-heading" hidden>
           <h3 id="sf-track-pix-heading" data-i18n="storefront.merchant_pix_key">{{ self.t("storefront.merchant_pix_key") }}</h3>
           <p class="sf-payment-hint" data-i18n="storefront.pix_at_handoff">{{ self.t("storefront.pix_at_handoff") }}</p>

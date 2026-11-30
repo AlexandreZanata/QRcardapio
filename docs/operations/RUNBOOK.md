@@ -289,6 +289,21 @@ The Compose runtime initializes the storefront volume with the app user's owners
 
 Record the candidate commit, selected topology and result. Target-environment qualification still includes its TLS and CDN path, the sustained capacity run and a rollback drill with the preceding release binary.
 
+### QR Delivery browser qualification
+
+Use Python 3 with Playwright and a local Chromium executable, or install Chromium with `python3 -m playwright install chromium`. The smoke test starts the application on loopback with two synthetic establishments and runs headless Chromium in a 390 × 844 touch viewport with keyboard interaction. It verifies storefront-scoped workers and carts after reopening both storefronts offline. It republishes one storefront and checks that only its offline cache is replaced. The checkout requires a connection, retries an interrupted submission with the same idempotency key and displays staff acceptance on the customer tracking screen. The test also checks that the browser cache excludes API requests.
+
+```bash
+QR_DELIVERY_SMOKE_CHROMIUM=/usr/bin/chromium \
+  cargo test --locked --test delivery live::browser::qualifies_delivery_in_chromium -- --ignored --nocapture
+
+QR_DELIVERY_SMOKE_CHROMIUM=/usr/bin/chromium \
+  QR_DELIVERY_SMOKE_CADDY=/usr/bin/caddy QR_DELIVERY_SMOKE_PROXY_MODE=compose \
+  cargo test --locked --test delivery live::browser::qualifies_delivery_in_chromium -- --ignored --nocapture
+```
+
+Set `QR_DELIVERY_SMOKE_CHROMIUM` to the absolute path of a local Chromium-based browser. Omit it to use the Playwright-installed Chromium. Set the proxy mode to `native` to include the native Caddy configuration. Record the candidate commit, browser version and proxy mode. Physical installation and staff Web Push use the device procedure below.
+
 ### QR Delivery physical-device qualification
 
 Use a staging HTTPS deployment with Web Push configured, two granted test establishments and synthetic orders. Record the release commit, device, OS and browser versions, test time, outcome and any notification delivery delay. Keep customer and subscription data out of the record.
