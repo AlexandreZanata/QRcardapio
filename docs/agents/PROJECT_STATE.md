@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-11-28
+Last updated: 2026-11-30
 
 ## Current Status — MVP Complete
 
@@ -96,6 +96,8 @@ The capacity follow-up reuses the authorized order version during staff transiti
 The follow-up local benchmark reconciled 7,972 orders and all 31,888 order events. Quote and checkout latency passed, and throughput and both static p95 ratios remained outside their budgets. [Sustained local follow-up](../performance/PERFORMANCE.md#sustained-local-follow-up-on-2026-11-28)
 
 The isolated local retest passed all six capacity checks in 600 seconds after reducing checkout and staff database round trips and caching the public HTML indexes with a file identity check on each hit. It completed 45.24 orders/s with static p95 ratios of 0.991× for the menu and 1.006× for the storefront. All 27,229 orders and 108,916 events reconciled. The module remains in internal preview and target VPS qualification is pending. [Isolated local capacity retest](../performance/PERFORMANCE.md#isolated-local-capacity-retest-on-2026-11-28)
+
+The next qualification increment passed over direct HTTP and Caddy 2.10.2 in native and Compose modes on loopback. With two synthetic establishments, the test published a storefront, checked its PWA resources, placed and accepted an order, verified tenant isolation and restored the accepted order and catalog from an online backup into a fresh volume. The restored checkout returned the original receipt for its idempotency key and excluded the order placed after backup. Compose now redirects bare storefront links into the PWA scope and sets the manifest type and catalog and icon cache policies. The rebuilt Docker image reported ready on SQLite 3.54.1 and its app user `10001:10001` wrote to a fresh storefront volume. [HTTP and restore qualification](../operations/RUNBOOK.md#qr-delivery-http-and-restore-qualification)
 
 ## Landing and Panel Refresh
 

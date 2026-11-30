@@ -265,7 +265,7 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let commerce = tokio::spawn(async move {
         qrcardapio::application::commerce::worker::run(&commerce_pool, push_sender).await;
     });
-    tracing::info!(addr = %bind_addr, "QR Cardapio server listening");
+    tracing::info!(addr = %listener.local_addr()?, "QR Cardapio server listening");
 
     axum::serve(
         listener,

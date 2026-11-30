@@ -2,6 +2,8 @@
 
 #[path = "delivery/fixture.rs"]
 mod fixture;
+#[path = "delivery/live.rs"]
+mod live;
 #[path = "commerce/order_fixtures.rs"]
 mod order_fixtures;
 #[path = "delivery/order_lifecycle.rs"]

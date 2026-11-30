@@ -267,6 +267,28 @@ Verify `EntitlementGranted` in the transactional outbox and confirm that Deliver
 - Staff sound works with the foreground order center. Owners and managers with current Delivery order progression access can register for browser push. Push uses the existing `COMMERCE_VAPID_PRIVATE_KEY_FILE` and `COMMERCE_VAPID_CONTACT` settings and requires permission on each device. Keep the private key available only to the app.
 - During an order-center network outage, keep the last list visible and verify the current order state after reconnecting before taking action. Use the Commerce Core operator commands for expired orders and the outbox dead-letter queue.
 
+### QR Delivery HTTP and restore qualification
+
+Run the functional smoke test on Linux with Bash, `tar` and `sha256sum` available. It starts the candidate binary on loopback and uses two synthetic establishments, temporary data directories and an isolated child environment. It exercises storefront publication and the order API over HTTP, creates an online backup with `scripts/backup.sh` and starts the app with a fresh volume restored by `scripts/restore.sh`.
+
+```bash
+cargo test --locked --test delivery live::serves_and_recovers_delivery_preview_over_http -- --ignored --nocapture
+```
+
+To include Caddy, set an absolute path to its executable and choose the native example or Compose topology. The smoke binds both listeners to loopback over HTTP. Use both modes when qualifying both deployments.
+
+```bash
+QR_DELIVERY_SMOKE_CADDY=/usr/bin/caddy QR_DELIVERY_SMOKE_PROXY_MODE=native \
+  cargo test --locked --test delivery live::serves_and_recovers_delivery_preview_over_http -- --ignored --nocapture
+
+QR_DELIVERY_SMOKE_CADDY=/usr/bin/caddy QR_DELIVERY_SMOKE_PROXY_MODE=compose \
+  cargo test --locked --test delivery live::serves_and_recovers_delivery_preview_over_http -- --ignored --nocapture
+```
+
+The Compose runtime initializes the storefront volume with the app user's ownership on a fresh install. For a pre-existing volume, verify that the app user's UID and GID `10001` can create entries in `/data/storefronts` before publishing a pilot storefront. Preserve existing snapshots during any ownership repair.
+
+Record the candidate commit, selected topology and result. Target-environment qualification still includes its TLS and CDN path, the sustained capacity run and a rollback drill with the preceding release binary.
+
 ### QR Delivery physical-device qualification
 
 Use a staging HTTPS deployment with Web Push configured, two granted test establishments and synthetic orders. Record the release commit, device, OS and browser versions, test time, outcome and any notification delivery delay. Keep customer and subscription data out of the record.

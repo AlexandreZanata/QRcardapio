@@ -26,17 +26,23 @@
 			respond 404
 		}
 
-		@storefront_file file {
-			try_files {path} {path}/index.html
+		@storefront_file {
+			# Bare slugs use the app's redirect into the storefront worker scope.
+			not path_regexp ^/[^/]+$
+			file {
+				try_files {path} {path}/index.html
+			}
 		}
 		handle @storefront_file {
 			@storefront_worker path */sw.js
 			header @storefront_worker Cache-Control "no-cache"
 
-			@storefront_resources path */manifest.webmanifest */icon-*.png
+			@storefront_resources path_regexp ^/[^/]+/(manifest[.]webmanifest|icon-(192|512)[.]png)$
 			header @storefront_resources Cache-Control "public, max-age=300"
+			@storefront_manifest path */manifest.webmanifest
+			header @storefront_manifest Content-Type "application/manifest+json; charset=utf-8"
 
-			@storefront_immutable path */catalog.v*.json */media/* */theme-*.css
+			@storefront_immutable path_regexp ^/[^/]+/(catalog[.]v[1-9][0-9]*[.]json|media/[^/]+|theme-[^/]+[.]css)$
 			header @storefront_immutable Cache-Control "public, max-age=31536000, immutable"
 
 			@storefront_html path */ */index.html
