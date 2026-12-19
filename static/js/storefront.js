@@ -86,7 +86,7 @@ if (dataEl && i18nEl) {
     const quantity = cart.lines.reduce((total, line) => total + line.quantity, 0);
     $id("sf-cart-bar").hidden = quantity < 1 || screen !== "catalog";
     $id("sf-cart-summary").textContent = String(quantity);
-    $id("sf-order-history").hidden = !orders().length;
+    $id("sf-order-history").hidden = screen !== "catalog" || !orders().length;
   }
 
   function updateConnectivity() {

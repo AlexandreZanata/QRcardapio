@@ -6,6 +6,8 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
   const title = $id("sf-track-title");
   const content = $id("sf-track-body");
   const error = $id("sf-track-error");
+  const cancel = $id("sf-track-cancel");
+  const cancelDialog = $id("sf-cancel-order-dialog");
   const pix = $id("sf-track-pix");
   const pixKey = $id("sf-track-pix-key");
   const copy = $id("sf-copy-pix");
@@ -24,9 +26,14 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
     error.textContent = key ? t(key) : "";
   }
 
-  function close() {
+  function stopPolling() {
     window.clearTimeout(timer);
     controller?.abort();
+  }
+
+  function close() {
+    stopPolling();
+    if (cancelDialog.open) cancelDialog.close();
     current = undefined;
     view = undefined;
     etag = undefined;
@@ -42,11 +49,17 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
     pix.hidden = typeof key !== "string" || !key || view?.state === "cancelled" || view?.state === "rejected";
     pixKey.textContent = pix.hidden ? "" : key;
     copy.hidden = !navigator.clipboard?.writeText;
-    if (!view) {
-      title.textContent = t("storefront.tracking_heading");
-      return;
+    const heading = view ? "#" + view.order_number + " · " + t("storefront.state_" + view.state)
+      : t("storefront.tracking_heading");
+    if (title.textContent !== heading) title.textContent = heading;
+    const canCancel = Boolean(view?.can_cancel && current?.cancel_token);
+    if (!canCancel && (cancelDialog.open || document.activeElement === cancel)) {
+      if (cancelDialog.open) cancelDialog.close();
+      section.focus({ preventScroll: true });
     }
-    title.textContent = "#" + view.order_number + " · " + t("storefront.state_" + view.state);
+    cancel.hidden = !canCancel;
+    cancel.setAttribute("aria-disabled", String(cancelling));
+    if (!view) return;
     content.replaceChildren();
     const details = document.createElement("p");
     details.textContent = t("commerce.hours." + view.fulfillment) + " · " + money(view.totals.total_centavos);
@@ -59,31 +72,17 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
       items.append(line);
     }
     content.append(items);
-    const cancelToken = current?.cancel_token;
-    if (view.can_cancel && cancelToken) {
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "sf-btn-secondary";
-      cancel.textContent = t("delivery.orders.cancel");
-      cancel.disabled = cancelling;
-      cancel.addEventListener("click", () => cancelOrder(cancelToken));
-      content.append(cancel);
-    }
   }
 
-  async function cancelOrder(cancelToken) {
-    if (cancelling || !current) return;
-    if (!$id("sf-cancel-order-dialog").open) {
-      $id("sf-cancel-order-dialog").showModal();
-      return;
-    }
-    $id("sf-cancel-order-dialog").close();
+  async function cancelOrder() {
+    if (cancelling || !current?.cancel_token || !cancelDialog.open) return;
+    cancelDialog.close();
     const order = current;
     cancelling = true;
     render();
     try {
       const { response, body } = await request("/orders/" + encodeURIComponent(order.order_id) + "/cancel",
-        { cancel_token: cancelToken });
+        { cancel_token: order.cancel_token });
       if (current !== order) return;
       if (!response.ok) {
         displayError(body.code || "error.internal");
@@ -102,10 +101,9 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
   }
 
   async function poll() {
-    window.clearTimeout(timer);
-    controller?.abort();
+    stopPolling();
     const order = current;
-    if (!order) return;
+    if (!order || document.hidden) return;
     const next = new AbortController();
     controller = next;
     try {
@@ -124,7 +122,9 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
     } catch {
       if (!next.signal.aborted) displayError(navigator.onLine ? "error.internal" : "storefront.offline");
     } finally {
-      if (!next.signal.aborted && !TERMINAL.has(view?.state)) timer = window.setTimeout(poll, 15000);
+      if (!next.signal.aborted && !document.hidden && !TERMINAL.has(view?.state)) {
+        timer = window.setTimeout(poll, 15000);
+      }
     }
   }
 
@@ -148,12 +148,15 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
     }
     copyStatus.hidden = false;
   });
-  $id("sf-cancel-confirm").addEventListener("click", () => {
-    if (current?.cancel_token) cancelOrder(current.cancel_token);
-  });
-  $id("sf-cancel-dismiss").addEventListener("click", () => $id("sf-cancel-order-dialog").close());
+  cancel.addEventListener("click", () => { if (!cancelling) cancelDialog.showModal(); });
+  $id("sf-cancel-confirm").addEventListener("click", cancelOrder);
+  $id("sf-cancel-dismiss").addEventListener("click", () => cancelDialog.close());
   $id("sf-order-history").addEventListener("click", () => {
     if (orders()[0]) open(orders()[0]);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopPolling();
+    else if (current && !TERMINAL.has(view?.state)) poll();
   });
 
   return { open, close, localize() { render(); displayError(errorKey); } };

@@ -57,9 +57,9 @@ Not targeted in the MVP: multi-store chains, marketplaces, establishments needin
 | Service modes | Delivery and/or pickup |
 | Fees by neighborhood | Fee, ETA range and optional free-delivery threshold per zone |
 | Pay on delivery | Cash (with change), card machine, Pix to the establishment's own key; confirmed by staff |
-| Order center | Live list by state, sound alert, accept/reject, preparing, ready, complete, cancel, printable ticket |
+| Order center | Installable app for owners and managers when Web Push is configured, live list by state, sound alert, accept/reject, preparing, ready, complete, cancel, printable ticket |
 | Tracking and history | Consumer tracking view and device-local order history; staff history with filters and CSV export |
-| Notifications | Order-center sound and web push for staff; optional web push on the tracking view; WhatsApp click-to-chat link (no API) |
+| Notifications | Order-center sound for staff, Web Push for owners and managers with current Delivery access, optional Web Push on the tracking view, WhatsApp click-to-chat link (no API) |
 
 ## 5. Future scope
 
@@ -311,11 +311,14 @@ The registry defines dedupe keys only for implemented events; the "Design" keys 
 | `POST` | `/dashboard/delivery/customers/block` | member | `delivery.settings.update` | Block or unblock a phone number for this establishment |
 | `POST` | `/dashboard/delivery/publish` | member | `delivery.storefront.publish` | Publishes or republishes the storefront snapshot; emits `CatalogPublished` (`channel: "storefront"`) |
 | `POST` | `/dashboard/delivery/unpublish` | member | `delivery.storefront.unpublish` | Unpublishes the static storefront snapshot without touching `/c/{slug}` |
+| `GET` | `/dashboard/delivery/manifest.webmanifest` | owner or manager | `delivery.order.progress` | Authenticated, localized manifest when VAPID is configured. Launches the order center in standalone mode with scope `/dashboard/delivery/`. |
 | `GET` | `/dashboard/delivery/sw.js` | member | membership | Staff worker scoped to `/dashboard/delivery/` when VAPID is configured |
-| `POST` | `/dashboard/delivery/push-subscriptions` | member | `delivery.order.progress` | Register a validated Web Push subscription for the current member |
+| `POST` | `/dashboard/delivery/push-subscriptions` | owner or manager | `delivery.order.progress` | Register a validated Web Push subscription for the current member |
 | `POST` | `/dashboard/delivery/push-subscriptions/{id}/revoke` | member | membership | Revoke the current member’s subscription |
 
 Static files published next to `index.html` under `/s/{slug}/`: `manifest.webmanifest` (`max-age=300`), `sw.js` (`no-cache`), `theme-{hash8}.css` and `media/*` (immutable), `icon-192.png`, `icon-512.png`.
+
+The staff app has its own manifest and notification worker. Device subscriptions use the same establishment membership records as owners and managers. Cashiers and waiters can work in the browser order center and enable its sound alert. The worker handles Web Push and opens the order center from a notification. Dashboard requests require a connection and use `Cache-Control: no-store`. [Physical-device qualification](../operations/RUNBOOK.md#qr-delivery-physical-device-qualification)
 
 ### 16.2 Quote and order bodies
 
@@ -344,7 +347,7 @@ Decide before `beta` whether to add: `POST /dashboard/delivery/availability` (so
 - **Commerce Core (in-process)**: Delivery handlers call `application::commerce::checkout::{quote, place_order}`, `order_transitions::transition(order, to, actor, expected_version)`, `payments::{confirm, refund}` and `catalog_publication::publish(channel = storefront)`. Delivery never writes order tables directly.
 - **Storefront client**: snapshot JSON embedded as inert `<script type="application/json" id="qr-storefront-data">` (establishment id, catalog version, slug, hours, zones); shared JS from `/static/js/` with compile-time asset versioning.
 - **Cart storage**: `localStorage` key `qrc:cart:{establishment_id}:v{catalog_version}` holding lines, idempotency key and `updated_at` (expires after 24 h). On a newer version the client re-quotes the lines, moves them to the new key and deletes older keys of the **same** establishment only. Device-local history: `qrc:orders:{establishment_id}` (last 20 public ids and cancel tokens). Remembered customer data: `qrc:customer:{establishment_id}`, only after explicit opt-in, with a "forget" button. All storefronts share one origin, so these prefixes are the isolation boundary.
-- **Service worker**: caches named `qrc-s-{establishment_id}-v{n}`; deletes only caches with its own prefix; network-first for `index.html`; cache-first for versioned immutable files; never caches `/api/` responses; offline shows the cached catalog with ordering disabled.
+- **Service worker**: caches named `qrc-s-{establishment_id}-v{n}-{asset_version}-{index_checksum_prefix}`. Each installation verifies the HTML checksum and caches that index with its shell assets. Connected visits load the current storefront from the network. Offline visits use the installed shell with ordering disabled. Each worker deletes stale caches only for its own storefront, and `/api/` responses stay outside Cache Storage.
 - **Events**: section 14 and 15; all cross-module effects go through the outbox.
 
 ## 18. Conceptual persistence model

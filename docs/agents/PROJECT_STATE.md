@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-11-25
+Last updated: 2026-12-18
 
 ## Current Status — MVP Complete
 
@@ -91,6 +91,18 @@ The HTTP suite exercises the compiled preview lifecycle and the operator grant. 
 
 The [sustained local capacity run](../performance/PERFORMANCE.md#sustained-local-run-on-2026-11-27) reconciled 9,795 orders and met the quote and checkout latency budgets. It fell short of the completed orders/s and mixed static read targets. Capacity qualification on the VPS, real-device PWA installation and staff Web Push, and the broader pilot remain release gates.
 
+The capacity follow-up reuses the authorized order version during staff transitions, checks membership and order version in the same write transaction, and reads preparation and delivery estimates together. The static Axum paths group disk operations in a single blocking task. With Web Push configured, owners and managers can install the staff order center from its authenticated manifest. [Physical-device qualification procedure](../operations/RUNBOOK.md#qr-delivery-physical-device-qualification)
+
+The follow-up local benchmark reconciled 7,972 orders and all 31,888 order events. Quote and checkout latency passed, and throughput and both static p95 ratios remained outside their budgets. [Sustained local follow-up](../performance/PERFORMANCE.md#sustained-local-follow-up-on-2026-11-28)
+
+The isolated local retest passed all six capacity checks in 600 seconds after reducing checkout and staff database round trips and caching the public HTML indexes with a file identity check on each hit. It completed 45.24 orders/s with static p95 ratios of 0.991× for the menu and 1.006× for the storefront. All 27,229 orders and 108,916 events reconciled. The module remains in internal preview and target VPS qualification is pending. [Isolated local capacity retest](../performance/PERFORMANCE.md#isolated-local-capacity-retest-on-2026-11-28)
+
+The next qualification increment passed over direct HTTP and Caddy 2.10.2 in native and Compose modes on loopback. With two synthetic establishments, the test published a storefront, checked its PWA resources, placed and accepted an order, verified tenant isolation and restored the accepted order and catalog from an online backup into a fresh volume. The restored checkout returned the original receipt for its idempotency key and excluded the order placed after backup. Compose now redirects bare storefront links into the PWA scope and sets the manifest type and catalog and icon cache policies. The rebuilt Docker image reported ready on SQLite 3.54.1 and its app user `10001:10001` wrote to a fresh storefront volume. [HTTP and restore qualification](../operations/RUNBOOK.md#qr-delivery-http-and-restore-qualification)
+
+The browser qualification passed in Chrome 158.0.8127.36 on loopback, with direct HTTP and with Caddy 2.10.2 in native and Compose modes. With a mobile touch viewport and keyboard navigation, it verifies that republishing replaces only the selected storefront’s offline cache, retains both carts, and allows checkout retry with the same idempotency key. The customer can see staff acceptance on the private tracking screen. The storefront now installs an offline shell whose HTML matches its service worker, restores checkout focus after failed submissions and pauses tracking requests in background tabs. [Browser qualification](../operations/RUNBOOK.md#qr-delivery-browser-qualification)
+
+The target VPS qualified candidate `16184d1` on 2026-12-14 in an isolated checkout, with CPU 3 pinned, a 1 GiB cap without swap and SQLite WAL/FULL on ext4. Formatting, strict Clippy, 212 tests, the release build and the HTTP smoke passed. The smoke ran with direct HTTP and with the host Caddy 2.11.2. The deployed release `0739217` and the candidate both started on the same database in the rollback drill. The 600-second run completed 51.90 orders/s with checkout p95 and p99 of 20.258 ms and 36.780 ms. Static p95 ratios were 0.810× for the menu and 0.760× for the storefront. All 31,230 orders and 124,920 events reconciled. Latency through TLS and the CDN, physical-device checks and the pilot remain open. [Target VPS qualification](../performance/PERFORMANCE.md#target-vps-qualification-on-2026-12-14)
+
 ## Landing and Panel Refresh
 
 The homepage includes native 4K browser captures of the owner dashboard and public mobile menu, with responsive WebP variants on the landing. The owner dashboard and operational administration share responsive side navigation. Operational tables include translated statuses and empty states.
@@ -154,6 +166,8 @@ Os selos semestral e anual reservam espaço no canto dos cartões e exibem os pe
 O seletor de planos pode ser fechado pelo fundo da página, pelo botão de fechar ou por Escape.
 
 A cobrança pode ser habilitada por ambiente. O modal compara os ciclos mensal, semestral com 5% e anual com 10%. O checkout e a cobertura usam o ciclo e o preço contratados. O proprietário contrata pelo checkout hospedado do Asaas, acompanha a cobrança no painel e pode cancelar a renovação. Webhooks autenticados e idempotentes sincronizam o acesso à publicação. Cardápios já publicados mantêm a entrega estática. A configuração e a homologação estão no [runbook](../operations/RUNBOOK.md#habilitação-do-asaas). A suíte local validou o ciclo financeiro com webhooks simulados. A validação na conta Sandbox do Asaas está pendente. Os [resultados de carga](../performance/PERFORMANCE.md#verificação-local-após-a-integração-asaas--23112026) incluem o proxy Caddy e a reentrega de webhooks a 1 vCPU.
+
+Em 18/12/2026, a produção não tinha nenhum provedor de cobrança configurado. As variáveis do Asaas estavam vazias e não havia Stripe nem Inter. Por isso, a cobrança estava desativada: a landing ocultava os planos, `/dashboard/billing` e os webhooks respondiam 404 e a publicação não exigia assinatura. O banco tinha zero checkouts, pagamentos e contratos. Para vender, configure um provedor seguindo o [runbook](../operations/RUNBOOK.md#habilitação-do-asaas) e conclua a homologação no Sandbox.
 
 ## Integrações de IA
 

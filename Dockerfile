@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml build.rs ./
 COPY src ./src
 COPY templates ./templates
 COPY static ./static
@@ -31,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 qrcardapio \
     && useradd --system --uid 10001 --gid qrcardapio --home-dir /app --shell /usr/sbin/nologin qrcardapio \
-    && mkdir -p /data/db /data/media /data/published/.tmp \
+    && mkdir -p /data/db /data/media /data/published/.tmp /data/storefronts/.tmp \
     && chown -R qrcardapio:qrcardapio /data
 
 WORKDIR /app

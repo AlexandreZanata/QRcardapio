@@ -6,6 +6,7 @@ use std::time::SystemTime;
 
 use image::imageops::{FilterType, overlay};
 use image::{ImageEncoder, Rgba, RgbaImage, codecs::png::PngEncoder};
+use sha2::{Digest, Sha256};
 use tempfile::{TempDir, tempdir_in};
 
 use crate::application::publishing::retired_assets::RetiredAssets;
@@ -110,7 +111,6 @@ impl PreparedFiles {
             .map(|url| format!("{url}?v={ASSET_VERSION}"))
             .collect();
         shell.extend([
-            scope.clone(),
             theme_href,
             format!("{scope}manifest.webmanifest"),
             format!("{scope}icon-192.png?v={version}"),
@@ -126,12 +126,17 @@ impl PreparedFiles {
         shell.sort_unstable();
         shell.dedup();
         let cache_prefix = format!("qrc-s-{}-", payload.establishment_id);
-        let cache_name = format!("{cache_prefix}v{version}-{ASSET_VERSION}");
+        let index_hash = hex::encode(Sha256::digest(html.as_bytes()));
+        let cache_name = format!(
+            "{cache_prefix}v{version}-{ASSET_VERSION}-{}",
+            &index_hash[..12]
+        );
         let worker = format!(
-            "const CACHE_PREFIX = {};\nconst CACHE_NAME = {};\nconst SCOPE = {};\nconst SHELL = {};\n{}",
+            "const CACHE_PREFIX = {};\nconst CACHE_NAME = {};\nconst SCOPE = {};\nconst INDEX_SHA256 = {};\nconst SHELL = {};\n{}",
             serde_json::to_string(&cache_prefix).map_err(json_error)?,
             serde_json::to_string(&cache_name).map_err(json_error)?,
             serde_json::to_string(&scope).map_err(json_error)?,
+            serde_json::to_string(&index_hash).map_err(json_error)?,
             serde_json::to_string(&shell).map_err(json_error)?,
             include_str!("worker.js")
         );

@@ -264,5 +264,51 @@ Verify `EntitlementGranted` in the transactional outbox and confirm that Deliver
 
 - Keep `DATA_DIR/storefronts` on a persistent filesystem together with SQLite and original media. Compose mounts the storefront volume read-only in Caddy and blocks the `.tmp` directory. The native service serves the same files on the Axum fallback without SQLite.
 - If the storefront files are lost after a restore, run `qrcardapio republish-all`. It can reconstruct eligible published storefronts from the committed presentation and media. Preserve the publication lock directory while commands are running.
-- Staff sound works with the foreground order center. Browser push uses the existing `COMMERCE_VAPID_PRIVATE_KEY_FILE` and `COMMERCE_VAPID_CONTACT` settings and requires permission on each device. Keep the private key available only to the app.
+- Staff sound works with the foreground order center. Owners and managers with current Delivery order progression access can register for browser push. Push uses the existing `COMMERCE_VAPID_PRIVATE_KEY_FILE` and `COMMERCE_VAPID_CONTACT` settings and requires permission on each device. Keep the private key available only to the app.
 - During an order-center network outage, keep the last list visible and verify the current order state after reconnecting before taking action. Use the Commerce Core operator commands for expired orders and the outbox dead-letter queue.
+
+### QR Delivery HTTP and restore qualification
+
+Run the functional smoke test on Linux with Bash, `tar` and `sha256sum` available. It starts the candidate binary on loopback and uses two synthetic establishments, temporary data directories and an isolated child environment. It exercises storefront publication and the order API over HTTP, creates an online backup with `scripts/backup.sh` and starts the app with a fresh volume restored by `scripts/restore.sh`.
+
+```bash
+cargo test --locked --test delivery live::serves_and_recovers_delivery_preview_over_http -- --ignored --nocapture
+```
+
+To include Caddy, set an absolute path to its executable and choose the native example or Compose topology. The smoke binds both listeners to loopback over HTTP. Use both modes when qualifying both deployments.
+
+```bash
+QR_DELIVERY_SMOKE_CADDY=/usr/bin/caddy QR_DELIVERY_SMOKE_PROXY_MODE=native \
+  cargo test --locked --test delivery live::serves_and_recovers_delivery_preview_over_http -- --ignored --nocapture
+
+QR_DELIVERY_SMOKE_CADDY=/usr/bin/caddy QR_DELIVERY_SMOKE_PROXY_MODE=compose \
+  cargo test --locked --test delivery live::serves_and_recovers_delivery_preview_over_http -- --ignored --nocapture
+```
+
+The Compose runtime initializes the storefront volume with the app user's ownership on a fresh install. For a pre-existing volume, verify that the app user's UID and GID `10001` can create entries in `/data/storefronts` before publishing a pilot storefront. Preserve existing snapshots during any ownership repair.
+
+Record the candidate commit, selected topology and result. Target-environment qualification still includes its TLS and CDN path, the sustained capacity run and a rollback drill with the preceding release binary.
+
+### QR Delivery browser qualification
+
+Use Python 3 with Playwright and a local Chromium executable, or install Chromium with `python3 -m playwright install chromium`. The smoke test starts the application on loopback with two synthetic establishments and runs headless Chromium in a 390 × 844 touch viewport with keyboard interaction. It verifies storefront-scoped workers and carts after reopening both storefronts offline. It republishes one storefront and checks that only its offline cache is replaced. The checkout requires a connection, retries an interrupted submission with the same idempotency key and displays staff acceptance on the customer tracking screen. The test also checks that the browser cache excludes API requests.
+
+```bash
+QR_DELIVERY_SMOKE_CHROMIUM=/usr/bin/chromium \
+  cargo test --locked --test delivery live::browser::qualifies_delivery_in_chromium -- --ignored --nocapture
+
+QR_DELIVERY_SMOKE_CHROMIUM=/usr/bin/chromium \
+  QR_DELIVERY_SMOKE_CADDY=/usr/bin/caddy QR_DELIVERY_SMOKE_PROXY_MODE=compose \
+  cargo test --locked --test delivery live::browser::qualifies_delivery_in_chromium -- --ignored --nocapture
+```
+
+Set `QR_DELIVERY_SMOKE_CHROMIUM` to the absolute path of a local Chromium-based browser. Omit it to use the Playwright-installed Chromium. Set the proxy mode to `native` to include the native Caddy configuration. Record the candidate commit, browser version and proxy mode. Physical installation and staff Web Push use the device procedure below.
+
+### QR Delivery physical-device qualification
+
+Use a staging HTTPS deployment with Web Push configured, two granted test establishments and synthetic orders. Record the release commit, device, OS and browser versions, test time, outcome and any notification delivery delay. Keep customer and subscription data out of the record.
+
+1. Install a test storefront from Chrome on Android and from Safari on iOS. Open each from its home screen icon and verify that it launches at the assigned `/s/{slug}/`. Add items to each of the two test storefronts and confirm that reopening either storefront restores only its own cart. Test offline browsing after a connected visit and verify that order submission requires a connection.
+2. Sign in as an owner or manager with current Delivery order progression access and open `/dashboard/delivery/orders`. Install the order center from the browser menu. In Safari, use **Add to Home Screen** and enable **Open as Web App** if offered. Open the installed order center and check that it can reach the staff page with the current session. iOS 17.2 and iPadOS 17.2 introduced copying the browser login cookies during installation. [WebKit login cookie behavior](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/#web-apps)
+3. Inside the installed order center, select **Notifications on this device** and grant permission. Put the order center in the background, place a test pickup order from a separate browser and wait for its alert before the acceptance deadline. Check the alert displays the order number and omits the customer’s details. Tap it and verify that it opens the authenticated order center. WebKit supports this push flow from a Home Screen web app and requires a direct user action to request permission. [WebKit Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+4. Disable the device’s notifications from the installed order center and submit another test order. Verify that the alert stops, reconnect a fresh order-center page after a network interruption, and confirm that it loads the current authenticated orders. On a shared device, disable the subscription before handing it to another member.

@@ -32,6 +32,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   function setError(key) {
     errorKey = key;
     error.hidden = !key;
+    error.dataset.i18n = key;
     error.textContent = key ? t(key) : "";
   }
 
@@ -222,13 +223,20 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     payload.note = value("note") || null;
     payload.website = value("website");
 
+    const triggeredFrom = document.activeElement;
     busy = true;
     cart.persist();
     setError("");
     updateButton();
-    try {
-      const headers = { "Idempotency-Key": cart.idempotencyKey };
-      const { response, body } = await request("/orders", payload, { headers });
+    const headers = { "Idempotency-Key": cart.idempotencyKey };
+    const result = await request("/orders", payload, { headers }).catch(() => null);
+    busy = false;
+    updateButton();
+
+    if (!result) {
+      setError("storefront.unconfirmed_send");
+    } else {
+      const { response, body } = result;
       if (response.status === 201) {
         if (remember.checked && payload.address) {
           writeLocal(addressKey, {
@@ -243,7 +251,9 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
         cart.update([]);
         cartChanged();
         complete(body);
-      } else if (response.status === 409 && body.quote) {
+        return;
+      }
+      if (response.status === 409 && body.quote) {
         cart.renewKey();
         const invalidCoupon = body.quote.coupon?.status === "invalid";
         if (invalidCoupon) coupon.value = "";
@@ -251,15 +261,16 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       } else if (body.code === "commerce.idempotency_mismatch") {
         mismatchedAttempt = true;
         mismatchNotice.hidden = false;
-        requestAnimationFrame(() => $id("sf-prepare-new-attempt").focus());
+        updateButton();
+        $id("sf-prepare-new-attempt").focus();
+        return;
       } else {
         setError(body.code || "storefront.unconfirmed_send");
       }
-    } catch {
-      setError("storefront.unconfirmed_send");
-    } finally {
-      busy = false;
-      updateButton();
+    }
+    if (form.contains(triggeredFrom) && document.activeElement === document.body) {
+      const target = triggeredFrom.matches(":disabled") ? error : triggeredFrom;
+      target.focus({ preventScroll: true });
     }
   }
 
