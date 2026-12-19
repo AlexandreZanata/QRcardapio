@@ -23,7 +23,9 @@ SECRET_DIR=${QRC_SECRET_DIR:-$HOME/.config/qrcardapio}
 LIVE=()
 [ "$MODE" = live ] && LIVE=(--live)
 API_VERSION=2026-11-18.endive
-# Prices from contracts/commercial (QR Menu v1: 2990/month; 5% and 10% off for 6 and 12 months).
+# Copy of the catalog quote (contracts/commercial, QR Menu v1: 2990/month; 5% and 10% off for 6
+# and 12 months). The server refuses to start in Payment Links mode when an amount in the
+# generated stripe.<mode>.json differs from domain::commercial::catalog().entry_quote(cycle).
 CYCLES=(monthly:1:2990 semiannual:6:17043 annual:12:32292)
 LEGAL=https://qrcardapio.com.br
 
