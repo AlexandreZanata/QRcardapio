@@ -6,6 +6,7 @@ use crate::i18n::{Catalog, Locale};
 
 use super::faq::LANDING_FAQS;
 use super::guides::GuideContent;
+use super::legal::LegalContent;
 use super::segments::SegmentContent;
 use super::tools::ToolContent;
 use super::{absolute_url, format_decimal_price, normalized_base_url, og_image_url, safe_json_ld};
@@ -367,6 +368,37 @@ pub fn guide_json_ld(
                 vec![(home_label, home_url), (hub_label, hub_url), (guide.title, canonical)],
             ),
             faq_node(canonical, locale, &faq_pairs)
+        ]
+    }))
+}
+
+pub fn legal_json_ld(
+    base_url: &str,
+    locale: Locale,
+    canonical: &str,
+    doc: &LegalContent,
+    home_label: &str,
+    home_url: &str,
+) -> String {
+    let base = normalized_base_url(base_url);
+    safe_json_ld(&json!({
+        "@context": "https://schema.org",
+        "@graph": [
+            organization_node(base),
+            website_node(base),
+            {
+                "@type": "WebPage",
+                "@id": format!("{canonical}#webpage"),
+                "url": canonical,
+                "name": doc.meta_title,
+                "description": doc.meta_description,
+                "inLanguage": locale.code(),
+                "isPartOf": { "@id": format!("{base}/#website") }
+            },
+            breadcrumb_node(
+                canonical,
+                vec![(home_label, home_url), (doc.title, canonical)]
+            )
         ]
     }))
 }

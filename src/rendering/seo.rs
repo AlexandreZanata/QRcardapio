@@ -3,6 +3,7 @@ use askama::Template;
 use super::PageMeta;
 use crate::i18n::{Catalog, Locale};
 use crate::seo::guides::{GuideContent, GuideId, all_guides};
+use crate::seo::legal::LegalContent;
 use crate::seo::routes::RouteCluster;
 use crate::seo::segments::{SegmentContent, SegmentId, all_segments};
 use crate::seo::tools::{ToolContent, ToolId, all_tools};
@@ -80,6 +81,8 @@ pub struct SeoNavContext {
     pub solutions_url: &'static str,
     pub tools_url: &'static str,
     pub guides_url: &'static str,
+    pub terms_url: &'static str,
+    pub privacy_url: &'static str,
     pub alt_pt_url: &'static str,
     pub alt_en_url: &'static str,
     pub alt_es_url: &'static str,
@@ -100,6 +103,9 @@ impl SeoNavContext {
             solutions_url: RouteCluster::SolutionsHub.path_for(locale),
             tools_url: RouteCluster::ToolsHub.path_for(locale),
             guides_url: RouteCluster::GuidesHub.path_for(locale),
+            terms_url: RouteCluster::Legal(crate::seo::legal::LegalPageId::Terms).path_for(locale),
+            privacy_url: RouteCluster::Legal(crate::seo::legal::LegalPageId::Privacy)
+                .path_for(locale),
             alt_pt_url,
             alt_en_url,
             alt_es_url,
@@ -180,6 +186,14 @@ pub struct GuidePageTemplate {
     pub related_segment: SegmentCardView,
     pub related_tool: ToolCardView,
     pub other_guides: Vec<GuideCardView>,
+}
+
+#[derive(Template)]
+#[template(path = "seo/legal.html")]
+pub struct LegalPageTemplate {
+    pub page: PageMeta,
+    pub nav: SeoNavContext,
+    pub doc: &'static LegalContent,
 }
 
 pub fn related_segment_cards(locale: Locale, ids: &[SegmentId]) -> Vec<SegmentCardView> {

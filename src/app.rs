@@ -197,6 +197,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/guias/{slug}", get(seo::guide_page_pt))
         .route("/en/guides/{slug}", get(seo::guide_page_en))
         .route("/es/guias/{slug}", get(seo::guide_page_es))
+        .route("/termos", get(seo::terms_page_pt))
+        .route("/en/terms", get(seo::terms_page_en))
+        .route("/es/terminos", get(seo::terms_page_es))
+        .route("/privacidade", get(seo::privacy_page_pt))
+        .route("/en/privacy", get(seo::privacy_page_en))
+        .route("/es/privacidad", get(seo::privacy_page_es))
         .route("/login", get(auth::login_page).post(auth::login_submit))
         .route(
             "/register",

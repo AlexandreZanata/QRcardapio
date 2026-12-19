@@ -1,6 +1,7 @@
 use crate::i18n::Locale;
 
 use super::guides::GuideId;
+use super::legal::LegalPageId;
 use super::segments::SegmentId;
 use super::tools::ToolId;
 use super::{HreflangLink, absolute_url};
@@ -14,6 +15,7 @@ pub enum RouteCluster {
     Tool(ToolId),
     GuidesHub,
     Guide(GuideId),
+    Legal(LegalPageId),
 }
 
 impl RouteCluster {
@@ -34,6 +36,11 @@ impl RouteCluster {
             ),
             Self::GuidesHub => ("/guias", "/en/guides", "/es/guias"),
             Self::Guide(id) => (
+                id.full_path(Locale::PtBr),
+                id.full_path(Locale::En),
+                id.full_path(Locale::Es),
+            ),
+            Self::Legal(id) => (
                 id.full_path(Locale::PtBr),
                 id.full_path(Locale::En),
                 id.full_path(Locale::Es),
@@ -88,6 +95,9 @@ impl RouteCluster {
         }
         for id in GuideId::ALL {
             out.push((Self::Guide(id), "monthly", "0.8"));
+        }
+        for id in LegalPageId::ALL {
+            out.push((Self::Legal(id), "yearly", "0.5"));
         }
         out
     }
