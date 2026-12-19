@@ -11,6 +11,8 @@ pub enum GatewayError {
     Transport,
     #[error("payment provider returned an invalid response")]
     Response,
+    #[error("payment provider is not configured")]
+    NotConfigured,
 }
 
 impl GatewayError {

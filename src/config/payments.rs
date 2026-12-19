@@ -8,41 +8,89 @@ use reqwest::header::HeaderValue;
 
 use super::AsaasEnvironment;
 use crate::domain::payments::PaymentProvider;
+use crate::infrastructure::stripe::links::PaymentLinks;
 
 #[derive(Debug, Clone)]
 pub struct StripeConfig {
     pub environment: AsaasEnvironment,
-    secret_key: HeaderValue,
+    secret_key: Option<HeaderValue>,
     webhook_secret: Vec<u8>,
+    pub links: Option<PaymentLinks>,
+}
+
+fn stripe_environment(secret_key: &str) -> Result<AsaasEnvironment, String> {
+    if secret_key.starts_with("sk_test_") || secret_key.starts_with("rk_test_") {
+        Ok(AsaasEnvironment::Sandbox)
+    } else if secret_key.starts_with("sk_live_") || secret_key.starts_with("rk_live_") {
+        Ok(AsaasEnvironment::Production)
+    } else {
+        Err("STRIPE_SECRET_KEY must be a secret or restricted Stripe key".into())
+    }
+}
+
+fn validate_webhook_secret(webhook_secret: &str) -> Result<(), String> {
+    if !webhook_secret.starts_with("whsec_") || webhook_secret.len() < 20 {
+        return Err("STRIPE_WEBHOOK_SECRET must be the endpoint signing secret (whsec_...)".into());
+    }
+    Ok(())
+}
+
+fn bearer_header(secret_key: &str) -> Result<HeaderValue, String> {
+    let mut key = HeaderValue::from_str(&format!("Bearer {secret_key}"))
+        .map_err(|_| "invalid STRIPE_SECRET_KEY".to_owned())?;
+    key.set_sensitive(true);
+    Ok(key)
 }
 
 impl StripeConfig {
     /// `sk_test_`/`rk_test_` keys map to sandbox and `sk_live_`/`rk_live_` to production.
     pub fn new(secret_key: &str, webhook_secret: &str) -> Result<Self, String> {
-        let environment =
-            if secret_key.starts_with("sk_test_") || secret_key.starts_with("rk_test_") {
-                AsaasEnvironment::Sandbox
-            } else if secret_key.starts_with("sk_live_") || secret_key.starts_with("rk_live_") {
-                AsaasEnvironment::Production
-            } else {
-                return Err("STRIPE_SECRET_KEY must be a secret or restricted Stripe key".into());
-            };
-        if !webhook_secret.starts_with("whsec_") || webhook_secret.len() < 20 {
-            return Err(
-                "STRIPE_WEBHOOK_SECRET must be the endpoint signing secret (whsec_...)".into(),
-            );
-        }
-        let mut key = HeaderValue::from_str(&format!("Bearer {secret_key}"))
-            .map_err(|_| "invalid STRIPE_SECRET_KEY")?;
-        key.set_sensitive(true);
+        let environment = stripe_environment(secret_key)?;
+        validate_webhook_secret(webhook_secret)?;
         Ok(Self {
             environment,
-            secret_key: key,
+            secret_key: Some(bearer_header(secret_key)?),
             webhook_secret: webhook_secret.as_bytes().to_vec(),
+            links: None,
         })
     }
 
-    pub fn authorization(&self) -> HeaderValue {
+    /// Payment Links mode: no API key is required; when one is given its
+    /// environment must match the links catalog mode.
+    pub fn with_links(
+        environment: AsaasEnvironment,
+        webhook_secret: &str,
+        links: PaymentLinks,
+        optional_key: Option<&str>,
+    ) -> Result<Self, String> {
+        validate_webhook_secret(webhook_secret)?;
+        links.validate()?;
+        let links_environment = if links.mode() == "sandbox" {
+            AsaasEnvironment::Sandbox
+        } else {
+            AsaasEnvironment::Production
+        };
+        if links_environment != environment {
+            return Err("STRIPE_LINKS mode must match the Stripe environment".into());
+        }
+        let secret_key = match optional_key.filter(|key| !key.is_empty()) {
+            Some(key) => {
+                if stripe_environment(key)? != environment {
+                    return Err("STRIPE_SECRET_KEY environment must match STRIPE_LINKS".into());
+                }
+                Some(bearer_header(key)?)
+            }
+            None => None,
+        };
+        Ok(Self {
+            environment,
+            secret_key,
+            webhook_secret: webhook_secret.as_bytes().to_vec(),
+            links: Some(links),
+        })
+    }
+
+    pub fn authorization(&self) -> Option<HeaderValue> {
         self.secret_key.clone()
     }
 
@@ -51,12 +99,51 @@ impl StripeConfig {
     }
 
     fn from_env() -> Result<Option<Self>, String> {
-        let key = std::env::var("STRIPE_SECRET_KEY").unwrap_or_default();
-        let secret = std::env::var("STRIPE_WEBHOOK_SECRET").unwrap_or_default();
-        if key.is_empty() && secret.is_empty() {
-            return Ok(None);
+        let links_mode = std::env::var("STRIPE_LINKS").unwrap_or_default();
+        let links_mode = links_mode.trim();
+        if links_mode.is_empty() {
+            let key = std::env::var("STRIPE_SECRET_KEY").unwrap_or_default();
+            let secret = std::env::var("STRIPE_WEBHOOK_SECRET").unwrap_or_default();
+            if key.is_empty() && secret.is_empty() {
+                return Ok(None);
+            }
+            return Self::new(&key, &secret).map(Some);
         }
-        Self::new(&key, &secret).map(Some)
+        let environment = match links_mode {
+            "live" => AsaasEnvironment::Production,
+            "sandbox" => AsaasEnvironment::Sandbox,
+            _ => return Err("STRIPE_LINKS must be live or sandbox".into()),
+        };
+        let secret = std::env::var("STRIPE_WEBHOOK_SECRET")
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        let secret_file = std::env::var("STRIPE_WEBHOOK_SECRET_FILE")
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        let webhook_secret = match (secret, secret_file) {
+            (Some(secret), None) => secret,
+            (None, Some(path)) => std::fs::read_to_string(&path)
+                .map_err(|_| "STRIPE_WEBHOOK_SECRET_FILE must point to a readable file".to_owned())?
+                .trim()
+                .to_owned(),
+            (Some(_), Some(_)) => {
+                return Err(
+                    "set only one of STRIPE_WEBHOOK_SECRET and STRIPE_WEBHOOK_SECRET_FILE".into(),
+                );
+            }
+            (None, None) => {
+                return Err("STRIPE_WEBHOOK_SECRET is required in Payment Links mode".into());
+            }
+        };
+        let links = PaymentLinks::embedded(links_mode)?;
+        let key = std::env::var("STRIPE_SECRET_KEY").unwrap_or_default();
+        Self::with_links(
+            environment,
+            &webhook_secret,
+            links,
+            (!key.is_empty()).then_some(key.as_str()),
+        )
+        .map(Some)
     }
 }
 

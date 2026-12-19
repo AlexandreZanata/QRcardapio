@@ -6,10 +6,11 @@ use uuid::Uuid;
 use crate::application::billing_inter;
 use crate::application::payments::BillingGateways;
 use crate::domain::billing::billing_now;
-use crate::domain::commercial::Quote;
+use crate::domain::commercial::{ENTRY_OFFER, OfferKind, Quote};
 use crate::domain::payments::{PaymentMethod, PaymentProvider};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::billing as queries;
+use crate::infrastructure::database::queries::billing_stripe as stripe_queries;
 use crate::infrastructure::gateway::GatewayError;
 
 fn unavailable() -> AppError {
@@ -56,6 +57,25 @@ async fn start_hosted_checkout(
         provider,
         method: PaymentMethod::Card,
     };
+    let links = if provider == PaymentProvider::Stripe {
+        gateways
+            .stripe
+            .as_ref()
+            .and_then(|client| client.links())
+            .cloned()
+    } else {
+        None
+    };
+    if links.is_some() {
+        let entry_only = quote.lines.len() == 1
+            && quote
+                .lines
+                .first()
+                .is_some_and(|line| line.kind == OfferKind::Module && line.code == ENTRY_OFFER);
+        if !entry_only {
+            return Err(AppError::Validation("error.payment_method_unavailable"));
+        }
+    }
     let today = billing_now().date_naive();
     if !queries::reserve_contract_checkout(
         pool,
@@ -68,6 +88,12 @@ async fn start_hosted_checkout(
     )
     .await?
     {
+        return Ok(());
+    }
+    if let Some(links) = &links {
+        let url = links.checkout_url(quote.cycle, reference);
+        stripe_queries::store_link_checkout(pool, env, establishment, &reference_text, &url)
+            .await?;
         return Ok(());
     }
     let created = match provider {
@@ -123,6 +149,15 @@ pub async fn reconcile_checkout(
         let client = gateways.inter.as_ref().ok_or_else(unavailable)?;
         billing_inter::run_cycle(pool, client).await?;
         return Ok(true);
+    }
+    if provider == PaymentProvider::Stripe
+        && gateways
+            .stripe
+            .as_ref()
+            .is_some_and(|client| !client.has_api_key())
+        && (row.subscription_id.is_some() || row.checkout_status == "paid")
+    {
+        return Err(AppError::Validation("error.billing_manage_with_provider"));
     }
     if row.checkout_status != "paid" || row.subscription_id.is_some() {
         return Ok(false);
@@ -181,6 +216,9 @@ pub async fn cancel_subscription(
         }
         PaymentProvider::Stripe => {
             let client = gateways.stripe.as_ref().ok_or_else(unavailable)?;
+            if !client.has_api_key() {
+                return Err(AppError::Validation("error.billing_manage_with_provider"));
+            }
             let id = PaymentProvider::Stripe
                 .unqualify(expected_id)
                 .ok_or(AppError::Conflict("error.billing_subscription_changed"))?;

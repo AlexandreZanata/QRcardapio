@@ -144,6 +144,7 @@ async fn stripe_card_subscription_follows_signed_events() {
         "checkout.session.completed",
         json!({
             "id": "cs_test_a1", "mode": "subscription", "subscription": "sub_s1", "client_reference_id": reference,
+            "metadata": {"app": "qrcardapio"},
         }),
     );
     assert_eq!(
@@ -170,7 +171,7 @@ async fn stripe_card_subscription_follows_signed_events() {
     let invoice = |amount: i64| {
         json!({
             "id": "in_paid1", "status": "paid", "currency": "brl", "amount_paid": amount, "amount_remaining": 0,
-            "parent": {"type": "subscription_details", "subscription_details": {"subscription": "sub_s1"}},
+            "parent": {"type": "subscription_details", "subscription_details": {"subscription": "sub_s1", "metadata": {"app": "qrcardapio"}}},
             "lines": {"data": [{"parent": {"type": "subscription_item_details"},
                                  "period": {"start": period_start, "end": period_start + 2_678_400}}]}
         })
