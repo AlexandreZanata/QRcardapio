@@ -93,6 +93,8 @@ A migração `20261124000009_commercial_foundation.sql` é uma migração *expan
 
 A migração `20261124000010_multi_provider_billing.sql` (expand) adiciona `provider`, `payment_method` e `checkout_url` a `billing_checkouts`, `settled_centavos` a `billing_payments`, e cria `billing_payer_profiles` (CPF/CNPJ e endereço do pagador, dado pessoal) e `billing_inter_charges` (uma cobrança Inter por ciclo, reservada antes da chamada à API, com `UNIQUE (billing_reference, cycle_index)`). Identificadores da Stripe e do Inter são gravados como `stripe:<id>`/`inter:<id>` para manter as chaves únicas existentes globais.
 
+A migração `20261218000023_stripe_invoice_payments.sql` (expand) cria `billing_stripe_invoice_payments` (`stripe:pi_…` → `stripe:in_…` por ambiente). Sem chave de API da Stripe, o evento `invoice_payment.paid` grava esse vínculo e os estornos e disputas, que só trazem o payment intent, chegam à fatura por ele. Fatos recebidos antes do vínculo esperam em `billing_pending_payment_changes` sob o payment intent.
+
 `20261124000011_pending_billing_payment_changes.sql` guarda a última reversão ou restauração recebida antes da liquidação de uma cobrança, por ambiente e ID de pagamento. O pipeline consome esse fato na transação que grava a liquidação, antes de avaliar a ativação, a cobertura e as comissões. A reserva da primeira cobrança Inter acompanha a criação do checkout e do contrato, e o estado liquidado acompanha os efeitos financeiros na mesma transação.
 
 ## Revisão de rascunhos do cardápio

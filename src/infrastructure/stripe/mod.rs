@@ -2,8 +2,11 @@
 //! Requests and the webhook endpoint are pinned to [`API_VERSION`]; see
 //! `docs/architecture/payments/STRIPE.md`.
 
+pub mod links;
 pub mod signature;
 pub mod webhook;
+
+pub use links::PaymentLinks;
 
 use std::time::Duration;
 
@@ -74,12 +77,32 @@ impl StripeClient {
         &self.config
     }
 
+    pub fn has_api_key(&self) -> bool {
+        self.config.authorization().is_some()
+    }
+
+    pub fn links(&self) -> Option<&PaymentLinks> {
+        self.config.links.as_ref()
+    }
+
+    fn require_key(&self) -> Result<(), GatewayError> {
+        if self.has_api_key() {
+            Ok(())
+        } else {
+            Err(GatewayError::NotConfigured)
+        }
+    }
+
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
-        self.http
+        let builder = self
+            .http
             .request(method, format!("{}{path}", self.origin))
-            .header(reqwest::header::AUTHORIZATION, self.config.authorization())
             .header("Stripe-Version", API_VERSION)
-            .header(ACCEPT, "application/json")
+            .header(ACCEPT, "application/json");
+        match self.config.authorization() {
+            Some(authorization) => builder.header(reqwest::header::AUTHORIZATION, authorization),
+            None => builder,
+        }
     }
 
     async fn send<T: for<'de> Deserialize<'de>>(
@@ -101,6 +124,7 @@ impl StripeClient {
         establishment_id: &str,
         quote: &Quote,
     ) -> Result<CheckoutSession, GatewayError> {
+        self.require_key()?;
         #[derive(Deserialize)]
         struct Session {
             id: String,
@@ -137,6 +161,7 @@ impl StripeClient {
         &self,
         session_id: &str,
     ) -> Result<Option<String>, GatewayError> {
+        self.require_key()?;
         #[derive(Deserialize)]
         struct Session {
             subscription: Option<String>,
@@ -152,6 +177,7 @@ impl StripeClient {
 
     /// Stops renewal while keeping the paid period (`cancel_at_period_end`).
     pub async fn cancel_at_period_end(&self, subscription_id: &str) -> Result<(), GatewayError> {
+        self.require_key()?;
         if !valid_id(subscription_id, "sub_") {
             return Err(GatewayError::Response);
         }
@@ -176,6 +202,7 @@ impl StripeClient {
         &self,
         payment_intent: &str,
     ) -> Result<Option<String>, GatewayError> {
+        self.require_key()?;
         #[derive(Deserialize)]
         struct List {
             data: Vec<InvoicePayment>,
@@ -235,7 +262,9 @@ fn checkout_form(
         ("success_url", callback.clone()),
         ("cancel_url", callback),
         ("client_reference_id", reference.clone()),
+        ("metadata[app]", "qrcardapio".to_owned()),
         ("metadata[reference]", reference.clone()),
+        ("subscription_data[metadata][app]", "qrcardapio".to_owned()),
         ("subscription_data[metadata][reference]", reference),
         (
             "subscription_data[metadata][establishment_id]",
@@ -285,6 +314,8 @@ mod tests {
             get("client_reference_id"),
             Some(Uuid::nil().to_string().as_str())
         );
+        assert_eq!(get("metadata[app]"), Some("qrcardapio"));
+        assert_eq!(get("subscription_data[metadata][app]"), Some("qrcardapio"));
         assert_eq!(get("expires_at"), Some("3100"));
         assert_eq!(get("allowed_payment_method_types[]"), Some("card"));
         assert!(

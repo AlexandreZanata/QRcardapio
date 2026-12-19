@@ -10,6 +10,7 @@ pub mod billing;
 pub mod billing_inter;
 pub mod billing_payers;
 pub mod billing_payments;
+pub mod billing_stripe;
 pub mod business_hours;
 pub mod catalog_snapshots;
 pub mod categories;

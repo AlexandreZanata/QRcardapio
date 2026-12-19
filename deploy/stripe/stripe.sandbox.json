@@ -1,0 +1,23 @@
+{
+  "product": "prod_VpqySrhKKyfJ8B",
+  "mode": "sandbox",
+  "site": "http://127.0.0.1:8080",
+  "api_version": "2026-11-18.endive",
+  "currency": "brl",
+  "offer": "menu",
+  "catalog_version": 1,
+  "price_monthly": "price_1UoBGO4XVGVBGMlo0tinipan",
+  "amount_monthly": "2990",
+  "link_monthly": "plink_1UoBGQ4XVGVBGMloiWaHdo8K",
+  "link_url_monthly": "https://buy.stripe.com/test_4gM4gscl44INdMQdP0dIA00",
+  "price_semiannual": "price_1UoBGQ4XVGVBGMloGaZ1uBTQ",
+  "amount_semiannual": "17043",
+  "link_semiannual": "plink_1UoBGS4XVGVBGMlo7RX38mv2",
+  "link_url_semiannual": "https://buy.stripe.com/test_6oUcMY2Ku0sx4cgfX8dIA01",
+  "price_annual": "price_1UoBGS4XVGVBGMloEKRLLGzI",
+  "amount_annual": "32292",
+  "link_annual": "plink_1UoBGU4XVGVBGMlovOhJXrtR",
+  "link_url_annual": "https://buy.stripe.com/test_6oUfZagBkfnr38c26idIA02",
+  "portal_configuration": "bpc_1UoBGU4XVGVBGMlo4ZHRJLwN",
+  "portal_login_url": "https://billing.stripe.com/p/login/test_4gM4gscl44INdMQdP0dIA00"
+}

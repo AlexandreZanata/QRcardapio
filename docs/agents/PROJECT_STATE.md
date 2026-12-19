@@ -61,6 +61,7 @@ The three providers can be active at the same time; the owner chooses the paymen
 |---|---|
 | Provider-neutral `GatewayEvent` pipeline shared by all providers | Implemented and tested |
 | Stripe card subscriptions (hosted Checkout, API `2026-11-18.endive`, HMAC webhooks, refunds and disputes via `invoice_payments`, cancel at period end) | Implemented, tested with signed events and an API mock; **not homologated** |
+| Stripe Payment Links mode (no API key; one link per cycle, `client_reference_id`, portal for cancel and card update, shared-account event filter, refunds and disputes through `invoice_payment.paid`) | Implemented and tested with real sandbox events (2026-12-18); production provider; first live purchase pending |
 | Banco Inter Pix/boleto (Cobrança v3 per cycle, mTLS + cached OAuth, payer data, secret-path webhook with re-fetch, hourly renewal and reconciliation, cancel) | Implemented, tested with an API mock; **not homologated** |
 | Asaas | Unchanged behavior; sandbox homologation still pending |
 | Refunds of Inter charges, Pix Automático, Stripe Pix/Boleto | Planned |
@@ -167,7 +168,13 @@ O seletor de planos pode ser fechado pelo fundo da página, pelo botão de fecha
 
 A cobrança pode ser habilitada por ambiente. O modal compara os ciclos mensal, semestral com 5% e anual com 10%. O checkout e a cobertura usam o ciclo e o preço contratados. O proprietário contrata pelo checkout hospedado do Asaas, acompanha a cobrança no painel e pode cancelar a renovação. Webhooks autenticados e idempotentes sincronizam o acesso à publicação. Cardápios já publicados mantêm a entrega estática. A configuração e a homologação estão no [runbook](../operations/RUNBOOK.md#habilitação-do-asaas). A suíte local validou o ciclo financeiro com webhooks simulados. A validação na conta Sandbox do Asaas está pendente. Os [resultados de carga](../performance/PERFORMANCE.md#verificação-local-após-a-integração-asaas--23112026) incluem o proxy Caddy e a reentrega de webhooks a 1 vCPU.
 
-Em 18/12/2026, a produção não tinha nenhum provedor de cobrança configurado. As variáveis do Asaas estavam vazias e não havia Stripe nem Inter. Por isso, a cobrança estava desativada: a landing ocultava os planos, `/dashboard/billing` e os webhooks respondiam 404 e a publicação não exigia assinatura. O banco tinha zero checkouts, pagamentos e contratos. Para vender, configure um provedor seguindo o [runbook](../operations/RUNBOOK.md#habilitação-do-asaas) e conclua a homologação no Sandbox.
+Em 18/12/2026, antes da Stripe, a produção não tinha nenhum provedor de cobrança configurado. As variáveis do Asaas estavam vazias e não havia Stripe nem Inter. Por isso, a cobrança estava desativada: a landing ocultava os planos, `/dashboard/billing` e os webhooks respondiam 404 e a publicação não exigia assinatura. O banco tinha zero checkouts, pagamentos e contratos. Para vender, configure um provedor seguindo o [runbook](../operations/RUNBOOK.md#habilitação-do-asaas) e conclua a homologação no Sandbox.
+
+### Venda pela Stripe (Payment Links)
+
+A partir de 18/12/2026, o QR Menu é vendido pela Stripe na conta da Zaflas, em BRL, sem chave de API no servidor. O modo segue o mesmo desenho da outra loja que usa a conta. `deploy/stripe/stripe_setup.sh` criou o produto, os preços e um Payment Link por ciclo: mensal R$ 29,90, semestral R$ 170,43 e anual R$ 322,92, todos vindos do catálogo comercial. O script também criou o portal do cliente e o webhook `https://qrcardapio.com.br/webhooks/stripe`. O servidor lê `STRIPE_LINKS=live` e o segredo do webhook por arquivo. Na partida, confere cada valor contra o catálogo.
+
+O checkout reserva o contrato e encaminha ao link do ciclo com a referência. O webhook ignora eventos da outra loja e libera a publicação só com a fatura paga no valor exato do contrato. Estornos e disputas revogam a cobertura. O proprietário cancela, troca o cartão e baixa recibos pelo portal da Stripe. O período ainda não pago pode ser trocado. Os testes reproduzem eventos reais do sandbox: compra, estorno, disputa ganha, cartão recusado e cancelamento. A primeira compra real em produção deve ser feita pelo dono da conta. [Stripe](../architecture/payments/STRIPE.md#payment-links-mode-no-api-key) · [Runbook](../operations/RUNBOOK.md#stripe)
 
 ## Integrações de IA
 

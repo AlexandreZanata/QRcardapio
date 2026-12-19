@@ -6,18 +6,22 @@ use sqlx::SqlitePool;
 
 use crate::application::billing::provider_error;
 use crate::domain::billing::billing_now;
-use crate::domain::payments::{GatewayEvent, PRIORITY_REVERSED, PRIORITY_SETTLED, PaymentProvider};
+use crate::domain::payments::{
+    CheckoutState, GatewayEvent, PRIORITY_REVERSED, PRIORITY_SETTLED, PaymentProvider,
+};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::asaas::Webhook;
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::{
-    affiliate_ledger, billing as queries, commercial_contracts,
+    affiliate_ledger, billing as queries, billing_stripe, commercial_contracts,
 };
 use crate::infrastructure::stripe::StripeClient;
 use crate::infrastructure::stripe::webhook::{Event as StripeEvent, Parsed as StripeParsed};
 
-/// Stripe webhook: verified, deduplicated by event id, refunds and disputes resolved to the
-/// paid invoice through the Stripe API.
+/// Stripe webhook: verified and deduplicated by event id. Refunds and disputes
+/// resolve to the paid invoice through the local intent→invoice mapping when
+/// `invoice_payment.paid` was seen, through the Stripe API when a key is
+/// configured, or wait as a pending fact on the payment intent otherwise.
 pub async fn process_stripe_event(
     pool: &SqlitePool,
     client: &StripeClient,
@@ -35,30 +39,104 @@ pub async fn process_stripe_event(
         tracing::warn!(reason, "invalid Stripe event");
         AppError::Validation("error.invalid_billing_event")
     })?;
-    let events = match parsed {
-        StripeParsed::Ignore => return Ok(()),
-        StripeParsed::Apply(events) => events,
+    match parsed {
+        StripeParsed::Ignore => Ok(()),
+        StripeParsed::Apply(events) => apply_events(pool, env, Some(&key), events).await,
+        StripeParsed::InvoicePayment {
+            payment_intent,
+            invoice,
+        } => {
+            let Some(mut tx) = queries::begin_event(pool, env, &key).await? else {
+                return Ok(());
+            };
+            let payment_intent = PaymentProvider::Stripe.qualify(&payment_intent);
+            let invoice = PaymentProvider::Stripe.qualify(&invoice);
+            billing_stripe::record_invoice_payment(&mut tx, env, &payment_intent, &invoice).await?;
+            if let Some(change) =
+                queries::take_payment_change(&mut tx, env, &payment_intent).await?
+            {
+                let restore = change.restore;
+                let subscription = apply_payment_change(
+                    &mut tx,
+                    env,
+                    &invoice,
+                    &change.event_at,
+                    restore,
+                    billing_now().date_naive(),
+                    &Utc::now().to_rfc3339(),
+                )
+                .await?;
+                if restore && let Some(subscription) = subscription {
+                    commercial_contracts::activate_for_subscription(
+                        &mut tx,
+                        env,
+                        &subscription,
+                        Some(&key),
+                    )
+                    .await?;
+                }
+            }
+            tx.commit().await?;
+            Ok(())
+        }
         StripeParsed::Charge {
             payment_intent,
             restore,
             at,
         } => {
-            let invoice = client
-                .invoice_for_payment_intent(&payment_intent)
-                .await
-                .map_err(provider_error)?;
-            let Some(invoice) = invoice else {
+            let qualified = PaymentProvider::Stripe.qualify(&payment_intent);
+            let Some(mut tx) = queries::begin_event(pool, env, &key).await? else {
                 return Ok(());
             };
-            let payment_id = PaymentProvider::Stripe.qualify(&invoice);
-            vec![if restore {
-                GatewayEvent::PaymentRestored { payment_id, at }
-            } else {
-                GatewayEvent::PaymentReversed { payment_id, at }
-            }]
+            if let Some(invoice) =
+                billing_stripe::invoice_for_payment_intent(&mut tx, env, &qualified).await?
+            {
+                let subscription = apply_payment_change(
+                    &mut tx,
+                    env,
+                    &invoice,
+                    &at,
+                    restore,
+                    billing_now().date_naive(),
+                    &Utc::now().to_rfc3339(),
+                )
+                .await?;
+                if restore && let Some(subscription) = subscription {
+                    commercial_contracts::activate_for_subscription(
+                        &mut tx,
+                        env,
+                        &subscription,
+                        Some(&key),
+                    )
+                    .await?;
+                }
+                tx.commit().await?;
+                return Ok(());
+            }
+            if client.has_api_key() {
+                // Network lookup before the write transaction, as before: release
+                // the deduplication transaction and re-enter through apply_events.
+                tx.rollback().await?;
+                let Some(invoice) = client
+                    .invoice_for_payment_intent(&payment_intent)
+                    .await
+                    .map_err(provider_error)?
+                else {
+                    return Ok(());
+                };
+                let payment_id = PaymentProvider::Stripe.qualify(&invoice);
+                let event = if restore {
+                    GatewayEvent::PaymentRestored { payment_id, at }
+                } else {
+                    GatewayEvent::PaymentReversed { payment_id, at }
+                };
+                return apply_events(pool, env, Some(&key), vec![event]).await;
+            }
+            queries::remember_payment_change(&mut tx, env, &qualified, &at, restore).await?;
+            tx.commit().await?;
+            Ok(())
         }
-    };
-    apply_events(pool, env, Some(&key), events).await
+    }
 }
 
 /// Asaas webhook entry point: parses, deduplicates by event id and applies the event.
@@ -123,6 +201,25 @@ async fn apply_one(
             reference,
             state,
         } => {
+            if state == CheckoutState::Paid
+                && id.starts_with("stripe:")
+                && let Some(reference) = reference.as_deref()
+                && let Some((existing_id, existing_status)) =
+                    billing_stripe::checkout_for_reference(tx, env, reference).await?
+                && existing_status == "paid"
+                && existing_id
+                    .as_deref()
+                    .is_some_and(|existing| existing != id)
+            {
+                tracing::warn!(session_id = %id, "duplicate paid Stripe checkout session for an already paid checkout");
+            }
+            if state == CheckoutState::Paid
+                && id.starts_with("stripe:")
+                && let Some(reference) = reference.as_deref()
+                && !billing_stripe::revive_discarded_checkout(tx, env, reference).await?
+            {
+                tracing::warn!(session_id = %id, "paid Stripe session for a discarded checkout while another checkout is paid");
+            }
             queries::record_checkout(tx, env, &id, reference.as_deref(), state.as_str()).await?;
         }
         GatewayEvent::Subscription {

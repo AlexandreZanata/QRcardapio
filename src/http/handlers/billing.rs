@@ -13,7 +13,8 @@ use crate::domain::commercial::ENTRY_OFFER;
 use crate::domain::entitlements::{Operation, OperationalStatus};
 use crate::domain::payments::{PaymentMethod, PaymentProvider};
 use crate::error::{AppError, AppResult};
-use crate::http::handlers::{dashboard::CsrfForm, onboarding::PlanIntent};
+use crate::http::handlers::dashboard::CsrfForm;
+use crate::http::handlers::onboarding::PlanIntent;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
@@ -25,12 +26,20 @@ use crate::infrastructure::database::queries::{
 use crate::rendering::billing::{BillingTemplate, ChargeView, MethodOffer, ModuleCard, PlanOffer};
 use crate::rendering::{PageMeta, render_html};
 
+#[derive(Deserialize)]
+pub struct BillingQuery {
+    #[serde(flatten)]
+    plan: PlanIntent,
+    #[serde(default)]
+    stripe: String,
+}
+
 pub async fn page(
     State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
     tenant: TenantContext,
     jar: CookieJar,
-    Query(intent): Query<PlanIntent>,
+    Query(query): Query<BillingQuery>,
 ) -> AppResult<Response> {
     let env = billing_environment(&state)?;
     let est = &tenant.establishment.id;
@@ -50,7 +59,7 @@ pub async fn page(
         ),
     )?;
     let paid_through = coverage.as_ref().map(|row| row.paid_through);
-    let selected = intent.selected().unwrap_or_default();
+    let selected = query.plan.selected().unwrap_or_default();
     let (plan, price) = current
         .as_ref()
         .map(|row| (row.plan_months, row.price_centavos))
@@ -82,6 +91,27 @@ pub async fn page(
         _ => None,
     };
     let methods = state.billing.methods();
+    let stripe_no_key = current
+        .as_ref()
+        .is_some_and(|row| row.provider == PaymentProvider::Stripe.as_str())
+        && state
+            .billing
+            .stripe
+            .as_ref()
+            .is_some_and(|client| !client.has_api_key());
+    let link_unpaid = current.as_ref().is_some_and(|row| {
+        row.checkout_status == "open" && row.checkout_id.is_none() && row.subscription_id.is_none()
+    });
+    let stripe_portal_url = (stripe_no_key && !link_unpaid)
+        .then(|| {
+            state
+                .billing
+                .stripe
+                .as_ref()
+                .and_then(|client| client.links())
+                .map(|links| links.portal_url().to_owned())
+        })
+        .flatten();
     let start_checkout = current.is_none() && paid_through.is_none();
     let checkout_url = current
         .as_ref()
@@ -103,10 +133,18 @@ pub async fn page(
         is_owner,
         start_checkout,
         checkout_url,
-        can_reconcile: current
-            .as_ref()
-            .is_some_and(|row| row.checkout_status == "paid" && row.subscription_id.is_none()),
-        cancellable_id: current.and_then(|row| row.subscription_id),
+        can_reconcile: !stripe_no_key
+            && current
+                .as_ref()
+                .is_some_and(|row| row.checkout_status == "paid" && row.subscription_id.is_none()),
+        cancellable_id: if stripe_no_key {
+            None
+        } else {
+            current.and_then(|row| row.subscription_id)
+        },
+        stripe_portal_url,
+        can_discard: is_owner && stripe_no_key && link_unpaid,
+        stripe_return_notice: query.stripe == "success",
         modules: modules.into_iter().map(ModuleCard::from_overview).collect(),
         show_payer_form: is_owner && start_checkout && methods.contains(&PaymentMethod::PixBoleto),
         methods: methods
@@ -217,7 +255,7 @@ pub async fn cancel(
     ))
 }
 
-fn billing_environment(state: &AppState) -> AppResult<&'static str> {
+pub(crate) fn billing_environment(state: &AppState) -> AppResult<&'static str> {
     state
         .billing
         .environment()

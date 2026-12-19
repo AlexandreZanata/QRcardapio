@@ -88,6 +88,7 @@ Phases 4 to 11 run one at a time. Each module reaches `available` and is consoli
 | i18n parity of all new keys in `pt-BR`, `en`, `es` | **Implemented and tested** (`tests/i18n.rs`) |
 | Documentation (ADRs, business, roadmap, module specs) | **Implemented** (module specs under reconciliation) |
 | Asaas Sandbox homologation of checkout, renewal, refund, chargeback, cancellation and reconciliation | **Blocked**: no Asaas Sandbox credentials in this environment |
+| Stripe sale of QR Menu by Payment Links (checkout, coverage, refund, dispute, cancellation, foreign events of the shared account) | **Implemented and tested** with real sandbox events on 2026-12-18; production uses it; first live purchase pending ([Stripe](../architecture/payments/STRIPE.md#payment-links-mode-no-api-key)) |
 | Live smoke test of this release on a running instance (deploy, migration, registry start-up, `republish-all`, billing page, rollback procedure) | **Planned**: not executed in this mission |
 | Benchmarks on production hardware (1 vCPU / 1 GB VPS) after the commercial foundation | **Planned**: only local benchmarks exist ([PERFORMANCE.md](../performance/PERFORMANCE.md)) |
 

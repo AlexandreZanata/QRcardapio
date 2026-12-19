@@ -1,0 +1,35 @@
+{
+ "api_version": "2026-12-16.endive",
+ "created": 1797639238,
+ "data": {
+  "object": {
+   "amount_paid": 2990,
+   "amount_requested": 2990,
+   "created": 1797639192,
+   "currency": "brl",
+   "id": "inpay_1UoBGw4XVGVBGMlo9Oq8TvfE",
+   "invoice": "in_1UoBGu4XVGVBGMlowXJr8BPW",
+   "is_default": true,
+   "livemode": false,
+   "object": "invoice_payment",
+   "payment": {
+    "payment_intent": "pi_3UoBGu4XVGVBGMlo03jD4C3j",
+    "type": "payment_intent"
+   },
+   "status": "paid",
+   "status_transitions": {
+    "canceled_at": null,
+    "paid_at": 1797639192
+   }
+  }
+ },
+ "id": "evt_1UoBHe4XVGVBGMlogDJD4By7",
+ "livemode": false,
+ "object": "event",
+ "pending_webhooks": 2,
+ "request": {
+  "id": null,
+  "idempotency_key": null
+ },
+ "type": "invoice_payment.paid"
+}

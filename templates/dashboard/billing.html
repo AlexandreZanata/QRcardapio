@@ -24,6 +24,13 @@
     <p class="field-hint" data-i18n="error.billing_owner_required">{{ page.t("error.billing_owner_required") }}</p>
     {% else if let Some(url) = checkout_url %}
     <a class="btn btn-primary" href="{{ url }}" referrerpolicy="no-referrer" data-i18n="billing.resume_checkout">{{ page.t("billing.resume_checkout") }}</a>
+    {% if can_discard %}
+    <form method="post" action="/dashboard/billing/checkout/discard" class="mt-4">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn btn-secondary" type="submit" data-i18n="billing.discard_checkout">{{ page.t("billing.discard_checkout") }}</button>
+    </form>
+    <p class="field-hint" data-i18n="billing.discard_checkout_hint">{{ page.t("billing.discard_checkout_hint") }}</p>
+    {% endif %}
     {% else if start_checkout %}
     <nav class="inline-actions mb-4" aria-label="{{ page.t("billing.choose_period") }}" data-i18n-aria="billing.choose_period">
       {% for offer in plans %}
@@ -56,6 +63,9 @@
   </section>
   <section class="card" aria-labelledby="billing-status-title">
     <h2 id="billing-status-title" data-i18n="billing.status_heading">{{ page.t("billing.status_heading") }}</h2>
+    {% if stripe_return_notice %}
+    <p role="status" data-i18n="billing.stripe_return">{{ page.t("billing.stripe_return") }}</p>
+    {% endif %}
     <p role="status" data-i18n="{{ status_key }}">{{ page.t(status_key) }}</p>
     {% if let Some(date) = paid_through %}
     <p class="field-hint">
@@ -64,6 +74,10 @@
     </p>
     {% endif %}
     {% if is_owner %}
+    {% if let Some(portal) = stripe_portal_url %}
+    <p><a class="btn btn-secondary" href="{{ portal }}" rel="noreferrer" data-i18n="billing.manage_stripe">{{ page.t("billing.manage_stripe") }}</a></p>
+    <p class="field-hint" data-i18n="billing.manage_stripe_hint">{{ page.t("billing.manage_stripe_hint") }}</p>
+    {% endif %}
     {% if can_reconcile %}
     <form method="post" action="/dashboard/billing/reconcile">
       <input type="hidden" name="_csrf" value="{{ csrf_token }}">

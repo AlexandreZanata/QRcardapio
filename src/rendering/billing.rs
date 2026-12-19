@@ -32,6 +32,10 @@ pub struct BillingTemplate {
     pub inter_charge: Option<ChargeView>,
     pub show_payer_form: bool,
     pub payer_summary: Option<String>,
+    pub stripe_portal_url: Option<String>,
+    /// Payment Links mode: the unpaid link can be discarded to choose another cycle.
+    pub can_discard: bool,
+    pub stripe_return_notice: bool,
 }
 
 /// A payment method the owner can choose. `blocked_key` explains why it cannot start yet.

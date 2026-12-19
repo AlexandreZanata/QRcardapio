@@ -201,6 +201,17 @@ Asaas, Stripe and Inter can be active at the same time ([ADR-011](../decisions/A
 
 ### Stripe
 
+**Production (Payment Links, no API key).** See [Stripe](../architecture/payments/STRIPE.md#payment-links-mode-no-api-key).
+
+1. With the Stripe CLI logged in to the account (`stripe switch <acct> --live` for production), run `deploy/stripe/stripe_setup.sh live https://<domain>` (or `sandbox http://127.0.0.1:8080`). It is idempotent: existing objects are reused by lookup key or metadata. Commit the regenerated `deploy/stripe/stripe.<mode>.json`; never commit the secret file.
+2. Copy `~/.config/qrcardapio/stripe-webhook-secret.live` to `/etc/qrcardapio/stripe-webhook-secret` (owner root, group of the service user, mode `0640`), then add to `/etc/qrcardapio/server.env`: `STRIPE_LINKS=live` and `STRIPE_WEBHOOK_SECRET_FILE=/etc/qrcardapio/stripe-webhook-secret`. Leave `STRIPE_SECRET_KEY` unset. Restart `qrcardapio`. The server refuses to start if a link amount differs from the commercial catalog.
+3. Check: the landing shows the plans; `POST /webhooks/stripe` without a signature returns `400` (not `404`); `/dashboard/billing` → Card redirects to `buy.stripe.com` with `client_reference_id`; Stripe Dashboard → Webhooks shows `200` deliveries (events of the other product on the account are acknowledged and ignored).
+4. Homologation (owner): buy the monthly plan with a real card, confirm coverage and publishing on `/dashboard/billing`, open **Gerenciar assinatura** (portal login by e-mail), cancel the renewal, then refund the charge in the Stripe Dashboard and confirm publishing is blocked.
+5. Duplicate purchase (`warn` "paid Stripe session for a discarded checkout while another checkout is paid" or "duplicate paid Stripe checkout session"): refund that session's payment and cancel its subscription in the Stripe Dashboard.
+6. Disable: remove `STRIPE_LINKS` and `STRIPE_WEBHOOK_SECRET_FILE`, restart, and disable the endpoint in the Stripe Dashboard. Active subscriptions keep renewing at Stripe until cancelled there.
+
+**API-key mode** (kept for accounts with a restricted key):
+
 1. Dashboard (Sandbox first) → Developers → API keys: create a **restricted key** (`rk_test_…`) with write access to Checkout Sessions and Subscriptions and read access to Invoices/Invoice Payments; set `STRIPE_SECRET_KEY`.
 2. Workbench → Webhooks → add endpoint `https://<domain>/webhooks/stripe`, payload **snapshot**, API version **2026-11-18.endive**, events: `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`. Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
 3. Sandbox homologation: subscribe with card `4242 4242 4242 4242`; confirm the session, subscription and `invoice.paid` events (HTTP 200), coverage on `/dashboard/billing`, `SubscriptionActivated` in `domain_events`; cancel renewal (Stripe shows "cancels at period end"); refund the charge from the Dashboard and confirm publishing is blocked; resend an event from the Dashboard and confirm nothing changes.

@@ -5,6 +5,7 @@ pub mod admin_outbox;
 pub mod affiliates;
 pub mod auth;
 pub mod billing;
+pub mod billing_links;
 pub mod billing_payer;
 pub mod billing_webhooks;
 pub mod categories;
