@@ -61,7 +61,7 @@ A migração `20261123000005_mcp_oauth.sql` mantém solicitações de autorizaç
 
 ## Identidade Google
 
-A migração `20261123000007_google_oidc.sql` cria `google_identities` e `google_oauth_flows`. A primeira tabela tem um `sub` único do Google por conta local. Cadastro e vínculo são transacionais. A segunda tabela registra o estado temporário por hash e o consome com `DELETE … RETURNING`, atrelado ao navegador, cliente e URI de retorno. A limpeza expira esses registros e as referências encerram fluxos ligados a sessões ou autorizações MCP excluídas.
+A migração `20261123000007_google_oidc.sql` cria `google_identities` e `google_oauth_flows`. A primeira tabela tem um `sub` único do Google por conta local. Cadastro e vínculo são transacionais. A segunda tabela registra o estado temporário por hash e o consome com `DELETE … RETURNING`, atrelado ao navegador, cliente e URI de retorno. A limpeza expira esses registros e as referências encerram fluxos ligados a sessões ou autorizações MCP excluídas. A migração `20261219000025_google_flow_referrals.sql` cria a tabela lateral `google_oauth_flow_referrals` (código de indicação digitado antes do Google, chave `state_hash`, `ON DELETE CASCADE`); o consumo lê o código e apaga o fluxo na mesma transação `BEGIN IMMEDIATE`.
 
 Uma conta criada via Google tem senha local vazia até cadastrar uma pelo processo de recuperação. O login por senha faz a verificação Argon2 de referência para essas contas. Tokens Google de identidade, acesso e renovação são descartados após o callback.
 

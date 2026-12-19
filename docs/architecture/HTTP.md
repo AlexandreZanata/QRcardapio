@@ -94,7 +94,7 @@ The [Commerce Core OpenAPI contract v1](../../contracts/openapi/commerce.v1.json
 
 ## Cadastro e login com o Google
 
-- `GET /auth/google/start` inicia autorização Google. O parâmetro `plan` preserva a seleção de assinatura quando disponível.
+- `GET /auth/google/start` inicia autorização Google. O parâmetro `plan` preserva a seleção de assinatura quando disponível. O parâmetro opcional `ref` (código de indicação digitado em `/register`, ou o link colado) acompanha só o fluxo de cadastro: a resposta é a mesma para qualquer valor, e o callback aplica a precedência do cookie `qr_ref`.
 - `GET /auth/google/callback` valida e consome a solicitação do navegador e redireciona com uma sessão local ou mensagem traduzida.
 - `GET /account/security` exibe o vínculo da conta autenticada. `POST /auth/google/link` e `POST /account/google/unlink` exigem CSRF e sessão local.
 - `GET /mcp/oauth/google/start?flow=…` exige a solicitação MCP válida do mesmo navegador. A configuração inicial pode continuar por `/onboarding?mcp=…`, com nova validação da solicitação no consentimento.

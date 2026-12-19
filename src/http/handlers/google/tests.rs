@@ -1,6 +1,7 @@
 mod fixture;
 mod linking;
 mod mcp;
+mod referral;
 
 use std::sync::atomic::Ordering;
 
