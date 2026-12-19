@@ -30,6 +30,14 @@ async fn customer_export_and_erasure_are_owner_only_and_retain_order_facts() {
     assert_eq!(new.status(), StatusCode::SEE_OTHER);
     let detail_path = location(&new);
     let customer = detail_path.rsplit('/').next().unwrap();
+    let detail = page_html(get(&h.app, &owner_a, &detail_path).await).await;
+    assert!(detail.contains(r#"name="name" type="text" value="Customer Sample""#));
+    assert!(detail.contains(r#"data-guide-key="guide.customer_privacy""#));
+    let list = page_html(get(&h.app, &owner_a, "/dashboard/customers").await).await;
+    assert!(list.contains(&format!(
+        r#"href="/dashboard/customers/{customer}">Customer Sample</a>"#
+    )));
+    assert!(list.contains(r#"id="customer-name" name="name" type="text" value="""#));
     assert_eq!(
         post_form(
             &h.app,
@@ -236,4 +244,10 @@ async fn customer_export_and_erasure_are_owner_only_and_retain_order_facts() {
     .await
     .unwrap();
     assert_eq!(other_count, 1);
+}
+
+async fn page_html(response: axum::response::Response) -> String {
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    String::from_utf8(bytes.to_vec()).unwrap()
 }

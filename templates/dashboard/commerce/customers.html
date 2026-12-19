@@ -1,124 +1,236 @@
 {% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+{% import "components/guide_hint.html" as guide %}
+{% import "components/panel_empty.html" as empty %}
 {% import "dashboard/commerce/fields.html" as fields %}
-{% block page_styles %}<link rel="stylesheet" href="/static/css/dashboard-commerce.css">{% endblock %}
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/panel-pages.css">
+<link rel="stylesheet" href="/static/css/commerce-customers.css">
+{% endblock %}
 
-{% macro profile(name, phone, email) %}
-<div class="commerce-form-grid">
-  <label class="commerce-field">
-    <span data-i18n="commerce.field.name">{{ page.t("commerce.field.name") }}</span>
-    <input type="text" name="name" value="{{ name }}" maxlength="80" required>
-  </label>
-  <label class="commerce-field">
-    <span data-i18n="commerce.customer.phone">{{ page.t("commerce.customer.phone") }}</span>
-    <input type="tel" name="phone_e164" value="{{ phone }}" maxlength="32" required>
-  </label>
-  {{ fields::input("commerce.customer.email", "email", email, "email", 254) }}
+{% macro field(field_id, field_name, label_key, field_value, limit, required, kind, mode) %}
+<div class="dashboard-field">
+  <label class="dashboard-field-label" for="{{ field_id }}" data-i18n="{{ label_key }}">{{ page.t(label_key) }}</label>
+  <input class="dashboard-control" id="{{ field_id }}" name="{{ field_name }}" type="{{ kind }}" value="{{ field_value }}" maxlength="{{ limit }}"
+         {% if !mode.is_empty() %}inputmode="{{ mode }}"{% endif %}{% if required %} required{% endif %}>
 </div>
 {% endmacro %}
 
-{% macro address(value, federal_units) %}
-<div class="commerce-form-grid">
-  <label class="commerce-field"><span data-i18n="commerce.address.street">{{ page.t("commerce.address.street") }}</span><input type="text" name="street" maxlength="120" value="{{ value.street }}" required></label>
-  <label class="commerce-field"><span data-i18n="commerce.address.number">{{ page.t("commerce.address.number") }}</span><input type="text" name="street_number" maxlength="20" value="{{ value.street_number }}" required></label>
-  {{ fields::input("commerce.address.complement", "complement", value.complement, "text", 80) }}
-  <label class="commerce-field"><span data-i18n="commerce.address.neighborhood">{{ page.t("commerce.address.neighborhood") }}</span><input type="text" name="neighborhood" maxlength="80" value="{{ value.neighborhood }}" required></label>
-  <label class="commerce-field"><span data-i18n="commerce.address.city">{{ page.t("commerce.address.city") }}</span><input type="text" name="city" maxlength="80" value="{{ value.city }}" required></label>
-  <label class="commerce-field">
-    <span data-i18n="commerce.address.state">{{ page.t("commerce.address.state") }}</span>
-    <select name="uf" required>
+{% macro profile(name_value, phone_value, email_value) %}
+<div class="panel-fields">
+  {{ field("customer-name", "name", "commerce.field.name", name_value, 80, true, "text", "") }}
+  {{ field("customer-phone", "phone_e164", "commerce.customer.phone", phone_value, 32, true, "tel", "tel") }}
+  {{ field("customer-email", "email", "commerce.customer.email", email_value, 254, false, "email", "email") }}
+</div>
+{% endmacro %}
+
+{% macro address(prefix, entry_address, federal_units) %}
+<div class="panel-fields customers-address-fields">
+  {{ field(prefix ~ "-street", "street", "commerce.address.street", entry_address.street, 120, true, "text", "") }}
+  {{ field(prefix ~ "-number", "street_number", "commerce.address.number", entry_address.street_number, 20, true, "text", "") }}
+  {{ field(prefix ~ "-complement", "complement", "commerce.address.complement", entry_address.complement, 80, false, "text", "") }}
+  {{ field(prefix ~ "-neighborhood", "neighborhood", "commerce.address.neighborhood", entry_address.neighborhood, 80, true, "text", "") }}
+  {{ field(prefix ~ "-city", "city", "commerce.address.city", entry_address.city, 80, true, "text", "") }}
+  <div class="dashboard-field">
+    <label class="dashboard-field-label" for="{{ prefix }}-uf" data-i18n="commerce.address.state">{{ page.t("commerce.address.state") }}</label>
+    <select class="dashboard-control" id="{{ prefix }}-uf" name="uf" required>
       <option value="" data-i18n="commerce.address.pick_state">{{ page.t("commerce.address.pick_state") }}</option>
-      {% for uf in federal_units %}<option value="{{ uf }}"{% if *uf == value.uf %} selected{% endif %}>{{ uf }}</option>{% endfor %}
+      {% for uf in federal_units %}<option value="{{ uf }}"{% if *uf == entry_address.uf %} selected{% endif %}>{{ uf }}</option>{% endfor %}
     </select>
-  </label>
-  <label class="commerce-field"><span data-i18n="commerce.address.cep">{{ page.t("commerce.address.cep") }}</span><input type="text" inputmode="numeric" name="cep" maxlength="9" value="{{ value.cep }}" required></label>
-  {{ fields::input("commerce.address.reference", "reference", value.reference, "text", 140) }}
+  </div>
+  {{ field(prefix ~ "-cep", "cep", "commerce.address.cep", entry_address.cep, 9, true, "text", "numeric") }}
+  {{ field(prefix ~ "-reference", "reference", "commerce.address.reference", entry_address.reference, 140, false, "text", "") }}
 </div>
 {% endmacro %}
 
 {% block content %}
-<div class="commerce-page">
 {% match view %}
-  {% when CustomerView::Index with { customers, previous, next } %}
-  <h1 data-i18n="commerce.customer.title">{{ page.t("commerce.customer.title") }}</h1>
-  <section class="commerce-card commerce-stack">
-    <h2 data-i18n="commerce.customer.new">{{ page.t("commerce.customer.new") }}</h2>
-    <form class="commerce-stack" method="post" action="/dashboard/customers">
-      {{ fields::csrf() }}{{ profile("", "", "") }}
-      <div>{{ fields::submit("commerce.action.save") }}</div>
-    </form>
-  </section>
-  {% if customers.is_empty() %}
-    <p data-i18n="commerce.customer.empty">{{ page.t("commerce.customer.empty") }}</p>
-  {% else %}
-    <div class="commerce-stack">
-      {% for customer in customers %}
-      <a class="commerce-card commerce-row" href="/dashboard/customers/{{ customer.id }}">
-        <strong>{{ customer.name }}</strong><span>{{ customer.phone_e164 }}</span>
-      </a>
-      {% endfor %}
-    </div>
-  {% endif %}
-  <div class="commerce-actions">
-    {% if let Some(previous) = previous %}<a class="btn btn-secondary" href="/dashboard/customers?page={{ previous }}" data-i18n="commerce.action.previous">{{ page.t("commerce.action.previous") }}</a>{% endif %}
-    {% if let Some(next) = next %}<a class="btn btn-secondary" href="/dashboard/customers?page={{ next }}" data-i18n="commerce.action.next">{{ page.t("commerce.action.next") }}</a>{% endif %}
+{% when CustomerView::Index with { customers, previous, next } %}
+<div class="page-top panel-page-top panel-heading">
+  <span class="panel-heading-icon">{{ icons::panel("users") }}</span>
+  <div class="panel-heading-copy">
+    <h1 data-i18n="commerce.customer.title">{{ page.t("commerce.customer.title") }}</h1>
+    <p data-i18n="commerce.customer.subtitle">{{ page.t("commerce.customer.subtitle") }}</p>
   </div>
-  {% when CustomerView::Detail with (detail) %}
-  {% let customer = detail.customer %}
-  {% let addresses = detail.addresses %}
-  <a href="/dashboard/customers" data-i18n="commerce.customer.title">{{ page.t("commerce.customer.title") }}</a>
-  <h1>{{ customer.name }}</h1>
-  <section class="commerce-card">
-    {% let email = customer.email.as_deref().unwrap_or_default() %}
-    <form class="commerce-stack" action="/dashboard/customers/{{ customer.id }}" method="post">
-      {{ fields::csrf() }}{{ profile(customer.name, customer.phone_e164, email) }}
-      <div>{{ fields::submit("commerce.action.save") }}</div>
+</div>
+
+<div class="panel-split">
+  <section class="card panel-card dashboard-table-card" aria-labelledby="customers-list-title" {{ guide::hint("guide.customers_list") }}>
+    {{ controls::section_heading("customers-list-title", "commerce.customer.list", "users", "blue") }}
+    {% if customers.is_empty() %}
+    {{ empty::message("commerce.customer.empty") }}
+    {% else %}
+    <div class="table-wrap" role="region" aria-labelledby="customers-list-title" tabindex="0">
+      <table class="mobile-table customers-table">
+        <thead>
+          <tr>
+            <th scope="col" data-i18n="commerce.field.name">{{ page.t("commerce.field.name") }}</th>
+            <th scope="col" data-i18n="commerce.customer.col_phone">{{ page.t("commerce.customer.col_phone") }}</th>
+            <th scope="col" data-i18n="commerce.customer.col_email">{{ page.t("commerce.customer.col_email") }}</th>
+            <th scope="col"><span class="customers-hidden" data-i18n="commerce.customer.open">{{ page.t("commerce.customer.open") }}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for customer in customers %}
+          <tr>
+            <td>
+              {{ controls::mobile_cell_label("commerce.field.name") }}
+              <div class="mobile-table-value"><a class="customers-name" href="/dashboard/customers/{{ customer.id }}">{{ customer.name }}</a></div>
+            </td>
+            <td>
+              {{ controls::mobile_cell_label("commerce.customer.col_phone") }}
+              <div class="mobile-table-value customers-phone">{{ customer.phone_e164 }}</div>
+            </td>
+            <td>
+              {{ controls::mobile_cell_label("commerce.customer.col_email") }}
+              <div class="mobile-table-value">{% if let Some(email) = customer.email.as_deref() %}{{ email }}{% else %}<span class="customers-muted">—</span>{% endif %}</div>
+            </td>
+            <td class="customers-open">
+              <a class="btn btn-sm panel-action" href="/dashboard/customers/{{ customer.id }}">
+                {{ icons::panel("edit") }} <span data-i18n="commerce.customer.open">{{ page.t("commerce.customer.open") }}</span>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% if previous.is_some() || next.is_some() %}
+    <nav class="customers-pager" aria-label="{{ page.t("commerce.customer.pagination") }}" data-i18n-aria="commerce.customer.pagination">
+      {% if let Some(previous) = previous %}
+      <a class="btn panel-action" rel="prev" href="/dashboard/customers?page={{ previous }}">{{ icons::panel("back") }} <span data-i18n="commerce.action.previous">{{ page.t("commerce.action.previous") }}</span></a>
+      {% endif %}
+      {% if let Some(next) = next %}
+      <a class="btn panel-action" rel="next" href="/dashboard/customers?page={{ next }}"><span data-i18n="commerce.action.next">{{ page.t("commerce.action.next") }}</span> {{ icons::panel("next") }}</a>
+      {% endif %}
+    </nav>
+    {% endif %}
+  </section>
+
+  <section class="card panel-card" aria-labelledby="customers-new-title">
+    {{ controls::section_heading("customers-new-title", "commerce.customer.new", "add", "yellow") }}
+    <p class="panel-card-lead" data-i18n="commerce.customer.new_hint">{{ page.t("commerce.customer.new_hint") }}</p>
+    <form class="panel-form customers-new" method="post" action="/dashboard/customers" {{ guide::hint("guide.customers_new") }}>
+      {{ fields::csrf() }}
+      {{ profile("", "", "") }}
+      <div class="panel-card-footer">
+        {{ controls::submit("commerce.customer.create", "add", primary=true) }}
+      </div>
     </form>
   </section>
-  <section class="commerce-card commerce-stack">
-    <h2 data-i18n="commerce.customer.addresses">{{ page.t("commerce.customer.addresses") }}</h2>
-    {% for entry in addresses %}
-      <details class="commerce-entry">
-        <summary>{{ entry.address.street }}, {{ entry.address.street_number }} · {{ entry.address.neighborhood }}</summary>
-        <form class="commerce-stack" method="post" action="/dashboard/customers/{{ customer.id }}/addresses">
-          {{ fields::csrf() }}
-          <input type="hidden" name="id" value="{{ entry.id }}">
-          {{ address(entry.address, detail.states) }}
-          <div class="commerce-actions">
-            {{ fields::submit("commerce.action.save") }}
-            <button class="btn btn-secondary" type="submit" formaction="/dashboard/customers/{{ customer.id }}/addresses/{{ entry.id }}/delete" formnovalidate data-i18n="commerce.action.remove">{{ page.t("commerce.action.remove") }}</button>
-          </div>
-        </form>
-      </details>
-    {% endfor %}
-    <details class="commerce-entry"{% if addresses.is_empty() %} open{% endif %}>
-      <summary data-i18n="commerce.customer.new_address">{{ page.t("commerce.customer.new_address") }}</summary>
-      <form class="commerce-stack" method="post" action="/dashboard/customers/{{ customer.id }}/addresses">
-        {{ fields::csrf() }}{{ address(detail.blank_address, detail.states) }}
-        <div>{{ fields::submit("commerce.action.save") }}</div>
+</div>
+
+{% when CustomerView::Detail with (detail) %}
+{% let customer = detail.customer %}
+{% let addresses = detail.addresses %}
+{% let email = customer.email.as_deref().unwrap_or_default() %}
+{% let has_privacy = detail.can_export || detail.can_erase %}
+<a class="panel-back" href="/dashboard/customers">{{ icons::panel("back") }} <span data-i18n="commerce.customer.back">{{ page.t("commerce.customer.back") }}</span></a>
+<div class="page-top panel-page-top panel-heading">
+  <span class="panel-heading-icon">{{ icons::panel("users") }}</span>
+  <div class="panel-heading-copy">
+    <h1>{{ customer.name }}</h1>
+    <p>{{ customer.phone_e164 }}{% if !email.is_empty() %} · {{ email }}{% endif %}</p>
+  </div>
+</div>
+
+<div class="panel-split{% if !has_privacy %} panel-split-single{% endif %}">
+  <div class="panel-column">
+    <section class="card panel-card" aria-labelledby="customer-profile-title" {{ guide::hint("guide.customer_profile") }}>
+      {{ controls::section_heading("customer-profile-title", "commerce.customer.profile", "edit", "blue") }}
+      <form class="panel-form" action="/dashboard/customers/{{ customer.id }}" method="post">
+        {{ fields::csrf() }}
+        {{ profile(customer.name, customer.phone_e164, email) }}
+        <div class="panel-card-footer">
+          {{ controls::submit("commerce.customer.save_profile", "check", primary=true) }}
+        </div>
       </form>
-    </details>
-  </section>
-  {% if detail.can_export || detail.can_erase %}
-    <section class="commerce-card commerce-stack">
-      <h2 data-i18n="commerce.customer.privacy">{{ page.t("commerce.customer.privacy") }}</h2>
-      {% if detail.can_export %}
-        <form method="post" action="/dashboard/customers/{{ customer.id }}/export">
-          {{ fields::csrf() }}{{ fields::submit("commerce.customer.export") }}
-        </form>
+    </section>
+
+    <section class="card panel-card" aria-labelledby="customer-addresses-title" {{ guide::hint("guide.customer_addresses") }}>
+      {{ controls::section_heading("customer-addresses-title", "commerce.customer.addresses", "map", "yellow") }}
+      <p class="panel-card-lead" data-i18n="commerce.customer.addresses_hint">{{ page.t("commerce.customer.addresses_hint") }}</p>
+      {% if addresses.is_empty() %}
+      <p class="panel-card-empty" data-i18n="commerce.customer.addresses_empty">{{ page.t("commerce.customer.addresses_empty") }}</p>
       {% endif %}
-      {% if detail.can_erase %}
-        <details class="commerce-entry">
-          <summary data-i18n="commerce.customer.erase">{{ page.t("commerce.customer.erase") }}</summary>
-          <form class="commerce-stack" method="post" action="/dashboard/customers/{{ customer.id }}/erase">
+      <div class="customers-addresses">
+        {% for entry in addresses %}
+        <details class="customers-address">
+          <summary>
+            <span class="customers-address-icon">{{ icons::panel("map") }}</span>
+            <span class="customers-address-copy">
+              <strong>{{ entry.address.street }}, {{ entry.address.street_number }}</strong>
+              <span>{{ entry.address.neighborhood }} · {{ entry.address.city }}/{{ entry.address.uf }}</span>
+            </span>
+            <span class="customers-address-toggle" aria-hidden="true">{{ icons::panel("down") }}</span>
+          </summary>
+          <form class="panel-form customers-address-form" method="post" action="/dashboard/customers/{{ customer.id }}/addresses">
             {{ fields::csrf() }}
-            <p data-i18n="commerce.customer.erase_hint">{{ page.t("commerce.customer.erase_hint") }}</p>
-            <label class="commerce-check"><input type="checkbox" name="confirm" value="1" required><span data-i18n="commerce.customer.erase_confirm_label">{{ page.t("commerce.customer.erase_confirm_label") }}</span></label>
-            <div>{{ fields::submit("commerce.customer.erase") }}</div>
+            <input type="hidden" name="id" value="{{ entry.id }}">
+            {{ address("address-" ~ loop.index, entry.address, detail.states) }}
+            <div class="panel-card-footer">
+              <button class="btn btn-sm btn-ghost customers-remove" type="submit" formaction="/dashboard/customers/{{ customer.id }}/addresses/{{ entry.id }}/delete" formnovalidate>
+                {{ icons::panel("delete") }} <span data-i18n="commerce.action.remove">{{ page.t("commerce.action.remove") }}</span>
+              </button>
+              {{ controls::submit("commerce.customer.save_address", "check", primary=true) }}
+            </div>
           </form>
         </details>
-      {% endif %}
+        {% endfor %}
+        <details class="customers-address customers-address-new"{% if addresses.is_empty() %} open{% endif %}>
+          <summary>
+            <span class="customers-address-icon">{{ icons::panel("add") }}</span>
+            <span class="customers-address-copy"><strong data-i18n="commerce.customer.new_address">{{ page.t("commerce.customer.new_address") }}</strong></span>
+            <span class="customers-address-toggle" aria-hidden="true">{{ icons::panel("down") }}</span>
+          </summary>
+          <form class="panel-form customers-address-form" method="post" action="/dashboard/customers/{{ customer.id }}/addresses">
+            {{ fields::csrf() }}
+            {{ address("address-new", detail.blank_address, detail.states) }}
+            <div class="panel-card-footer">
+              {{ controls::submit("commerce.customer.save_address", "check", primary=true) }}
+            </div>
+          </form>
+        </details>
+      </div>
     </section>
+  </div>
+
+  {% if has_privacy %}
+  <div class="panel-column">
+    <section class="card panel-card" aria-labelledby="customer-privacy-title" {{ guide::hint("guide.customer_privacy") }}>
+      {{ controls::section_heading("customer-privacy-title", "commerce.customer.privacy", "lock", "pink") }}
+      <p class="panel-card-lead" data-i18n="commerce.customer.privacy_hint">{{ page.t("commerce.customer.privacy_hint") }}</p>
+      <div class="customers-privacy">
+        {% if detail.can_export %}
+        <form method="post" action="/dashboard/customers/{{ customer.id }}/export">
+          {{ fields::csrf() }}
+          {{ controls::submit("commerce.customer.export", "download") }}
+        </form>
+        {% endif %}
+        {% if detail.can_erase %}
+        <details class="panel-danger-zone customers-erase">
+          <summary>
+            {{ icons::panel("delete") }} <span data-i18n="commerce.customer.erase">{{ page.t("commerce.customer.erase") }}</span>
+          </summary>
+          <form class="panel-form" method="post" action="/dashboard/customers/{{ customer.id }}/erase">
+            {{ fields::csrf() }}
+            <p data-i18n="commerce.customer.erase_hint">{{ page.t("commerce.customer.erase_hint") }}</p>
+            <label class="checkbox-row dashboard-check">
+              <input type="checkbox" name="confirm" value="1" required>
+              <span data-i18n="commerce.customer.erase_confirm_label">{{ page.t("commerce.customer.erase_confirm_label") }}</span>
+            </label>
+            <button class="btn panel-action panel-action-danger" type="submit">
+              {{ icons::panel("delete") }} <span data-i18n="commerce.customer.erase">{{ page.t("commerce.customer.erase") }}</span>
+            </button>
+          </form>
+        </details>
+        {% endif %}
+      </div>
+    </section>
+  </div>
   {% endif %}
-{% endmatch %}
 </div>
+{% endmatch %}
 {% endblock %}

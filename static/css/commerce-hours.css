@@ -1,0 +1,193 @@
+.hours-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hours-modes legend { margin-bottom: 0.45rem; padding: 0; }
+
+.hours-mode {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 4.2rem;
+  padding: 0.75rem 0.9rem;
+  border: 1.5px solid #cdd2e1;
+  border-radius: 0.8rem;
+  background: #fafbff;
+  cursor: pointer;
+}
+
+.hours-mode:hover { border-color: #8f9ad0; }
+
+.hours-mode input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hours-mode-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border: 1px solid #cdd2e1;
+  border-radius: 0.65rem;
+  background: #fff;
+}
+
+.hours-mode-icon .panel-icon { width: 1.35rem; height: 1.35rem; }
+
+.hours-mode-copy {
+  display: grid;
+  flex: 1;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.hours-mode-copy span { color: #565d73; font-size: 0.85rem; line-height: 1.35; }
+
+.hours-mode-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 1.5px solid #9aa2bf;
+  border-radius: 0.45rem;
+  background: #fff;
+}
+
+.hours-mode:has(input:checked) {
+  border-color: var(--qr-blue);
+  background: #eef0ff;
+  box-shadow: 0 2px 0 #c9cffc;
+}
+
+.hours-mode:has(input:checked) .hours-mode-icon { border-color: #161721; background: #dfe4ff; }
+
+.hours-mode input:checked ~ .hours-mode-check {
+  border-color: var(--qr-blue);
+  background: var(--qr-blue);
+}
+
+.hours-mode input:checked ~ .hours-mode-check::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.72rem;
+  margin-top: -0.15rem;
+  border: solid #fff;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+
+.hours-mode:has(input:focus-visible) { outline: 2px solid var(--qr-blue); outline-offset: 2px; }
+
+.hours-week {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #e1e4ef;
+  border-radius: 0.8rem;
+  overflow: hidden;
+}
+
+.hours-day {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 11rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.55rem 0.8rem;
+  background: #fff;
+}
+
+.hours-day + .hours-day { border-top: 1px solid #eceef5; }
+.hours-day:nth-child(even) { background: #fafbff; }
+.hours-day-name { font-weight: 750; color: #171a2d; }
+
+.hours-day .dashboard-control,
+.hours-exception .dashboard-control {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #bfc5d7;
+  border-radius: 0.65rem;
+  color: #171a2d;
+  font: inherit;
+  background: #fafbff;
+}
+
+.hours-day .dashboard-control:placeholder-shown,
+.hours-exception .dashboard-control:placeholder-shown { background: #f3f4f9; }
+
+.hours-day .dashboard-control::placeholder,
+.hours-exception .dashboard-control::placeholder { color: #7a8097; font-weight: 650; }
+
+.hours-day .dashboard-control:focus,
+.hours-exception .dashboard-control:focus {
+  outline: 2px solid #263be8;
+  outline-offset: -1px;
+  border-color: #263be8;
+  background: #fff;
+}
+
+.hours-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.7rem;
+}
+
+.hours-inline-form .dashboard-field { flex: 1 1 12rem; }
+
+.hours-exceptions {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.hours-exception {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid #e1e4ef;
+  border-radius: 0.75rem;
+  background: #fafbff;
+}
+
+.hours-exception-date { font-weight: 800; color: #171a2d; }
+
+.hours-exception-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.hours-remove { color: #ad2452; }
+.hours-remove .panel-icon { width: 1.05rem; height: 1.05rem; }
+
+.hours-exception-new {
+  display: grid;
+  gap: 0.8rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e6e8f1;
+}
+
+.hours-exception-new .btn { justify-self: start; }
+
+@media (max-width: 34rem) {
+  .hours-day { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+  .hours-inline-form .btn,
+  .hours-exception-new .btn { width: 100%; }
+}

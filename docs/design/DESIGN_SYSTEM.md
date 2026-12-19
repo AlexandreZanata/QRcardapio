@@ -47,6 +47,14 @@ The menu editor shows a single table with category headers separating product ro
 
 Operational records, OCR history, and OCR review use the mobile table labels in `dashboard-tables.css`. Narrow screens show each row with its field labels so values and inputs can be read without horizontal scrolling. The QR sheet scales its symbol within the available screen width and keeps a separate print layout.
 
+### Card pages: business hours and customers
+
+The business hours and customers pages follow the settings layout through `static/css/panel-pages.css`. Each page has a heading with a yellow icon tile and a subtitle, a main column and a side column, and cards with icon section headings. The side column stacks below the main column under 62rem. Primary actions sit in a card footer and use the blue variant from `components/panel_controls.html`.
+
+`commerce-hours.css` shows delivery and pickup as selectable cards and the standard week as one row per day. An empty day shows the translated "Closed" placeholder. The service status in the heading is green when open, yellow when paused and gray when closed. Special dates appear with a localized date in the side column, next to the pause control.
+
+`commerce-customers.css` lists customers in a table with the mobile labels from `dashboard-tables.css`, with the new customer form in the side column. The customer page groups the profile and addresses in the main column and puts export and erasure in a privacy card. Both pages attach contextual tutorial hints. The add-on catalog and delivery screens still use `dashboard-commerce.css`.
+
 ### Landing page assets
 
 The Google Maps section pairs the landing's highlighted headline and buttons with two HTML mockups. The profile shows Brasa 128, a fictional hamburger restaurant with a cream façade, cobalt frames, and a yellow awning. The phone illustrates the review invitation shown in a published menu. The profile panel combines the storefront, business details, and a labeled comparison of simulated averages, totals, and 1–5 star distributions. The before card uses light gray and the after card uses the landing's cobalt blue with white text and yellow rating bars. The overlapping phone shows the invitation above a burger photograph. Narrow screens place the rating comparison below the overlap inside the profile panel. Profile views are an owner performance metric and sit outside the public profile demonstration. [Google Business Profile performance documentation](https://support.google.com/business/answer/9918094?hl=pt-BR)

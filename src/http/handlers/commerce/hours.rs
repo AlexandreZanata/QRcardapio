@@ -18,6 +18,7 @@ use crate::domain::product::parse_price_centavos;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
+use crate::i18n::Locale;
 use crate::infrastructure::database::queries::business_hours;
 use crate::rendering::{PageMeta, render_html};
 
@@ -37,7 +38,7 @@ struct HoursPage {
     zones: [&'static str; 5],
     settings: CommercialSettings,
     days: Vec<DayInput>,
-    exceptions: Vec<(String, String)>,
+    exceptions: Vec<ExceptionRow>,
     paused: bool,
     open: bool,
 }
@@ -46,6 +47,20 @@ struct DayInput {
     field: &'static str,
     key: &'static str,
     windows: String,
+}
+
+struct ExceptionRow {
+    date: String,
+    label: String,
+    windows: String,
+}
+
+fn date_label(date: NaiveDate, locale: Locale) -> String {
+    let pattern = match locale {
+        Locale::En => "%b %-d, %Y",
+        Locale::PtBr | Locale::Es => "%d/%m/%Y",
+    };
+    date.format(pattern).to_string()
 }
 
 pub async fn page(
@@ -91,7 +106,11 @@ pub async fn page(
             exceptions: schedule
                 .exceptions
                 .into_iter()
-                .map(|(date, windows)| (date.to_string(), windows.to_string()))
+                .map(|(date, windows)| ExceptionRow {
+                    date: date.to_string(),
+                    label: date_label(date, locale),
+                    windows: windows.to_string(),
+                })
                 .collect(),
             paused,
             open,

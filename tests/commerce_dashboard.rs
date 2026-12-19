@@ -266,6 +266,23 @@ async fn hours_dashboard_persists_modes_exceptions_and_tenant_pause() {
             .settings
             .paused_at(instant)
     );
+    let html = page_html(get(&h.app, &login, "/dashboard/hours").await).await;
+    for expected in [
+        "panel-split",
+        "panel-status-paused",
+        r#"name="pickup" value="1" checked"#,
+        r#"<time class="hours-exception-date" datetime="2026-11-24">24/11/2026</time>"#,
+        r#"data-i18n-placeholder="commerce.hours.closed_placeholder""#,
+        r#"data-guide-key="guide.hours_week""#,
+    ] {
+        assert!(html.contains(expected), "missing {expected}");
+    }
+}
+
+async fn page_html(response: axum::response::Response) -> String {
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    String::from_utf8(bytes.to_vec()).unwrap()
 }
 
 #[tokio::test]
