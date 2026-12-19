@@ -1,85 +1,160 @@
 {% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+{% import "components/guide_hint.html" as guide %}
 {% import "dashboard/commerce/fields.html" as fields %}
-{% block page_styles %}<link rel="stylesheet" href="/static/css/dashboard-commerce.css">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="/static/css/panel-pages.css">
+<link rel="stylesheet" href="/static/css/commerce-hours.css">{% endblock %}
+
+{% macro mode(name, label_key, hint_key, icon, checked) %}
+<label class="hours-mode">
+  <input type="checkbox" name="{{ name }}" value="1"{% if checked %} checked{% endif %}>
+  <span class="hours-mode-icon">{{ icons::panel(icon) }}</span>
+  <span class="hours-mode-copy">
+    <strong data-i18n="{{ label_key }}">{{ page.t(label_key) }}</strong>
+    <span data-i18n="{{ hint_key }}">{{ page.t(hint_key) }}</span>
+  </span>
+  <span class="hours-mode-check" aria-hidden="true"></span>
+</label>
+{% endmacro %}
+
 {% block content %}
-<div class="commerce-page">
-  <h1 data-i18n="commerce.hours.title">{{ page.t("commerce.hours.title") }}</h1>
-  <section class="commerce-card commerce-stack">
-    <div class="commerce-row">
-      <h2 data-i18n="commerce.hours.settings">{{ page.t("commerce.hours.settings") }}</h2>
-      {% if paused %}<span class="badge badge-neutral" data-i18n="commerce.hours.paused">{{ page.t("commerce.hours.paused") }}</span>
-      {% else if open %}<span class="badge badge-neutral" data-i18n="commerce.hours.open">{{ page.t("commerce.hours.open") }}</span>
-      {% else %}<span class="badge badge-neutral" data-i18n="commerce.hours.closed">{{ page.t("commerce.hours.closed") }}</span>{% endif %}
-    </div>
-    <form class="commerce-stack" method="post" action="/dashboard/hours">
-      {{ fields::csrf() }}
-      <div class="commerce-form-grid">
-        <label class="commerce-field">
-          <span data-i18n="commerce.hours.zone">{{ page.t("commerce.hours.zone") }}</span>
-          <select name="time_zone">
-            {% for zone in zones %}<option value="{{ zone }}"{% if *zone == settings.time_zone %} selected{% endif %}>{{ zone }}</option>{% endfor %}
-          </select>
-        </label>
-        <label class="commerce-field">
-          <span data-i18n="commerce.hours.minimum">{{ page.t("commerce.hours.minimum") }}</span>
-          <input type="text" name="minimum" inputmode="decimal" value="{{ page.price(*settings.minimum_centavos) }}" maxlength="16" required>
-        </label>
-        {{ fields::number("commerce.hours.acceptance", "acceptance_minutes", settings.acceptance_minutes, 3, 30) }}
-      </div>
-      <div class="commerce-actions">
-        {{ fields::check("commerce.hours.delivery", "delivery", settings.delivery) }}
-        {{ fields::check("commerce.hours.pickup", "pickup", settings.pickup) }}
-      </div>
-      <div>{{ fields::submit("commerce.action.save") }}</div>
-    </form>
-    <form class="commerce-actions" method="post" action="/dashboard/hours/pause">
-      {{ fields::csrf() }}
-      <label class="commerce-field">
-        <span data-i18n="commerce.hours.pause">{{ page.t("commerce.hours.pause") }}</span>
-        <select name="duration">
-          <option value="15" data-i18n="commerce.hours.pause_15">{{ page.t("commerce.hours.pause_15") }}</option>
-          <option value="30" data-i18n="commerce.hours.pause_30">{{ page.t("commerce.hours.pause_30") }}</option>
-          <option value="60" data-i18n="commerce.hours.pause_60">{{ page.t("commerce.hours.pause_60") }}</option>
-          <option value="indefinite" data-i18n="commerce.hours.pause_indefinite">{{ page.t("commerce.hours.pause_indefinite") }}</option>
-          <option value="resume"{% if paused %} selected{% endif %} data-i18n="commerce.hours.resume">{{ page.t("commerce.hours.resume") }}</option>
-        </select>
-      </label>
-      {{ fields::submit("commerce.action.apply") }}
-    </form>
-  </section>
-  <section class="commerce-card commerce-stack">
-    <h2 data-i18n="commerce.hours.week">{{ page.t("commerce.hours.week") }}</h2>
-    <p data-i18n="commerce.hours.interval_hint">{{ page.t("commerce.hours.interval_hint") }}</p>
-    <form class="commerce-stack" method="post" action="/dashboard/hours/week">
-      {{ fields::csrf() }}
-      <div class="commerce-form-grid">
-        {% for day in days %}{{ fields::input(day.key, day.field, day.windows, "text", 180) }}{% endfor %}
-      </div>
-      <div>{{ fields::submit("commerce.action.save") }}</div>
-    </form>
-  </section>
-  <section class="commerce-card commerce-stack">
-    <h2 data-i18n="commerce.hours.exceptions">{{ page.t("commerce.hours.exceptions") }}</h2>
-    {% for (date, windows) in exceptions %}
-      <form class="commerce-stack commerce-entry" method="post" action="/dashboard/hours/exceptions">
+<div class="page-top panel-page-top panel-heading">
+  <span class="panel-heading-icon">{{ icons::panel("history") }}</span>
+  <div class="panel-heading-copy">
+    <h1 data-i18n="commerce.hours.title">{{ page.t("commerce.hours.title") }}</h1>
+    <p data-i18n="commerce.hours.subtitle">{{ page.t("commerce.hours.subtitle") }}</p>
+  </div>
+  {% if paused %}
+  <span class="panel-status panel-status-paused" role="status" data-i18n="commerce.hours.paused">{{ page.t("commerce.hours.paused") }}</span>
+  {% else if open %}
+  <span class="panel-status panel-status-open" role="status" data-i18n="commerce.hours.open">{{ page.t("commerce.hours.open") }}</span>
+  {% else %}
+  <span class="panel-status panel-status-closed" role="status" data-i18n="commerce.hours.closed">{{ page.t("commerce.hours.closed") }}</span>
+  {% endif %}
+</div>
+
+<div class="panel-split">
+  <div class="panel-column">
+    <section class="card panel-card" aria-labelledby="hours-settings-title">
+      {{ controls::section_heading("hours-settings-title", "commerce.hours.settings", "settings", "blue") }}
+      <form class="panel-form" method="post" action="/dashboard/hours">
         {{ fields::csrf() }}
-        <input type="hidden" name="date" value="{{ date }}">
-        <time datetime="{{ date }}">{{ date }}</time>
-        {{ fields::input("commerce.hours.exception_windows", "windows", windows, "text", 180) }}
-        <div class="commerce-actions">
-          {{ fields::submit("commerce.action.save") }}
-          <button class="btn btn-secondary" type="submit" formaction="/dashboard/hours/exceptions/delete" data-i18n="commerce.action.remove">{{ page.t("commerce.action.remove") }}</button>
+        <div class="panel-fields">
+          <div class="dashboard-field" {{ guide::hint("guide.hours_zone") }}>
+            <label class="dashboard-field-label" for="time_zone" data-i18n="commerce.hours.zone">{{ page.t("commerce.hours.zone") }}</label>
+            <select class="dashboard-control" id="time_zone" name="time_zone" aria-describedby="time_zone-hint">
+              {% for zone in zones %}<option value="{{ zone }}"{% if *zone == settings.time_zone %} selected{% endif %}>{{ zone }}</option>{% endfor %}
+            </select>
+            <p id="time_zone-hint" class="dashboard-field-hint" data-i18n="commerce.hours.zone_hint">{{ page.t("commerce.hours.zone_hint") }}</p>
+          </div>
+          <div class="dashboard-field" {{ guide::hint("guide.hours_minimum") }}>
+            <label class="dashboard-field-label" for="minimum" data-i18n="commerce.hours.minimum">{{ page.t("commerce.hours.minimum") }}</label>
+            <input class="dashboard-control" id="minimum" name="minimum" type="text" inputmode="decimal" maxlength="16" required
+                   value="{{ page.price(*settings.minimum_centavos) }}" aria-describedby="minimum-hint">
+            <p id="minimum-hint" class="dashboard-field-hint" data-i18n="commerce.hours.minimum_hint">{{ page.t("commerce.hours.minimum_hint") }}</p>
+          </div>
+          <div class="dashboard-field" {{ guide::hint("guide.hours_acceptance") }}>
+            <label class="dashboard-field-label" for="acceptance_minutes" data-i18n="commerce.hours.acceptance">{{ page.t("commerce.hours.acceptance") }}</label>
+            <input class="dashboard-control" id="acceptance_minutes" name="acceptance_minutes" type="number" min="3" max="30" required
+                   value="{{ settings.acceptance_minutes }}" aria-describedby="acceptance_minutes-hint">
+            <p id="acceptance_minutes-hint" class="dashboard-field-hint" data-i18n="commerce.hours.acceptance_hint">{{ page.t("commerce.hours.acceptance_hint") }}</p>
+          </div>
+        </div>
+        <fieldset class="hours-modes" {{ guide::hint("guide.hours_modes") }}>
+          <legend class="dashboard-field-label" data-i18n="commerce.hours.modes">{{ page.t("commerce.hours.modes") }}</legend>
+          {{ mode("delivery", "commerce.hours.delivery", "commerce.hours.delivery_hint", "map", settings.delivery) }}
+          {{ mode("pickup", "commerce.hours.pickup", "commerce.hours.pickup_hint", "store", settings.pickup) }}
+        </fieldset>
+        <div class="panel-card-footer">
+          {{ controls::submit("commerce.hours.save_settings", "check", primary=true) }}
         </div>
       </form>
-    {% endfor %}
-    <form class="commerce-stack" method="post" action="/dashboard/hours/exceptions">
-      {{ fields::csrf() }}
-      <div class="commerce-form-grid">
-        <label class="commerce-field"><span data-i18n="commerce.hours.date">{{ page.t("commerce.hours.date") }}</span><input type="date" name="date" required></label>
-        {{ fields::input("commerce.hours.exception_windows", "windows", "", "text", 180) }}
-      </div>
-      <div>{{ fields::submit("commerce.action.save") }}</div>
-    </form>
-  </section>
+    </section>
+
+    <section class="card panel-card" aria-labelledby="hours-week-title">
+      {{ controls::section_heading("hours-week-title", "commerce.hours.week", "activity", "yellow") }}
+      <p class="panel-card-lead" data-i18n="commerce.hours.interval_hint">{{ page.t("commerce.hours.interval_hint") }}</p>
+      <form class="panel-form" method="post" action="/dashboard/hours/week">
+        {{ fields::csrf() }}
+        <ul class="hours-week" role="list" {{ guide::hint("guide.hours_week") }}>
+          {% for day in days %}
+          <li class="hours-day">
+            <label class="hours-day-name" for="hours-{{ day.field }}" data-i18n="{{ day.key }}">{{ page.t(day.key) }}</label>
+            <input class="dashboard-control" id="hours-{{ day.field }}" name="{{ day.field }}" type="text" value="{{ day.windows }}" maxlength="180"
+                   placeholder="{{ page.t("commerce.hours.closed_placeholder") }}" data-i18n-placeholder="commerce.hours.closed_placeholder">
+          </li>
+          {% endfor %}
+        </ul>
+        <div class="panel-card-footer">
+          {{ controls::submit("commerce.hours.save_week", "check", primary=true) }}
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <div class="panel-column">
+    <section class="card panel-card" aria-labelledby="hours-pause-title">
+      {{ controls::section_heading("hours-pause-title", "commerce.hours.pause", "pending", "pink") }}
+      <p class="panel-card-lead" data-i18n="commerce.hours.pause_hint">{{ page.t("commerce.hours.pause_hint") }}</p>
+      <form class="hours-inline-form" method="post" action="/dashboard/hours/pause" {{ guide::hint("guide.hours_pause") }}>
+        {{ fields::csrf() }}
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="pause-duration" data-i18n="commerce.hours.pause_duration">{{ page.t("commerce.hours.pause_duration") }}</label>
+          <select class="dashboard-control" id="pause-duration" name="duration">
+            <option value="15" data-i18n="commerce.hours.pause_15">{{ page.t("commerce.hours.pause_15") }}</option>
+            <option value="30" data-i18n="commerce.hours.pause_30">{{ page.t("commerce.hours.pause_30") }}</option>
+            <option value="60" data-i18n="commerce.hours.pause_60">{{ page.t("commerce.hours.pause_60") }}</option>
+            <option value="indefinite" data-i18n="commerce.hours.pause_indefinite">{{ page.t("commerce.hours.pause_indefinite") }}</option>
+            <option value="resume"{% if paused %} selected{% endif %} data-i18n="commerce.hours.resume">{{ page.t("commerce.hours.resume") }}</option>
+          </select>
+        </div>
+        {{ controls::submit("commerce.action.apply", "next") }}
+      </form>
+    </section>
+
+    <section class="card panel-card" aria-labelledby="hours-exceptions-title">
+      {{ controls::section_heading("hours-exceptions-title", "commerce.hours.exceptions", "activity", "blue") }}
+      <p class="panel-card-lead" data-i18n="commerce.hours.exceptions_hint">{{ page.t("commerce.hours.exceptions_hint") }}</p>
+      {% if exceptions.is_empty() %}
+      <p class="panel-card-empty" data-i18n="commerce.hours.exceptions_empty">{{ page.t("commerce.hours.exceptions_empty") }}</p>
+      {% else %}
+      <ul class="hours-exceptions" role="list">
+        {% for exception in exceptions %}
+        <li>
+          <form class="hours-exception" method="post" action="/dashboard/hours/exceptions">
+            {{ fields::csrf() }}
+            <input type="hidden" name="date" value="{{ exception.date }}">
+            <time class="hours-exception-date" datetime="{{ exception.date }}">{{ exception.label }}</time>
+            <input class="dashboard-control" id="hours-exception-{{ loop.index }}" name="windows" type="text" value="{{ exception.windows }}" maxlength="180"
+                   aria-label="{{ page.t("commerce.hours.exception_windows") }}" data-i18n-aria="commerce.hours.exception_windows"
+                   placeholder="{{ page.t("commerce.hours.closed_placeholder") }}" data-i18n-placeholder="commerce.hours.closed_placeholder">
+            <div class="hours-exception-actions">
+              <button class="btn btn-sm btn-secondary" type="submit" data-i18n="commerce.action.save">{{ page.t("commerce.action.save") }}</button>
+              <button class="btn btn-sm btn-ghost hours-remove" type="submit" formaction="/dashboard/hours/exceptions/delete">
+                {{ icons::panel("delete") }} <span data-i18n="commerce.action.remove">{{ page.t("commerce.action.remove") }}</span>
+              </button>
+            </div>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form class="hours-exception-new" method="post" action="/dashboard/hours/exceptions" {{ guide::hint("guide.hours_exceptions") }}>
+        {{ fields::csrf() }}
+        <h3 class="panel-subheading" data-i18n="commerce.hours.add_exception">{{ page.t("commerce.hours.add_exception") }}</h3>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="hours-new-date" data-i18n="commerce.hours.date">{{ page.t("commerce.hours.date") }}</label>
+          <input class="dashboard-control" id="hours-new-date" name="date" type="date" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="hours-new-windows" data-i18n="commerce.hours.exception_windows">{{ page.t("commerce.hours.exception_windows") }}</label>
+          <input class="dashboard-control" id="hours-new-windows" name="windows" type="text" maxlength="180"
+                 placeholder="{{ page.t("commerce.hours.closed_placeholder") }}" data-i18n-placeholder="commerce.hours.closed_placeholder">
+        </div>
+        {{ controls::submit("commerce.hours.add_exception", "add") }}
+      </form>
+    </section>
+  </div>
 </div>
 {% endblock %}
