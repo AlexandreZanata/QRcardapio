@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-11-30
+Last updated: 2026-12-18
 
 ## Current Status — MVP Complete
 
@@ -101,6 +101,8 @@ The next qualification increment passed over direct HTTP and Caddy 2.10.2 in nat
 
 The browser qualification passed in Chrome 158.0.8127.36 on loopback, with direct HTTP and with Caddy 2.10.2 in native and Compose modes. With a mobile touch viewport and keyboard navigation, it verifies that republishing replaces only the selected storefront’s offline cache, retains both carts, and allows checkout retry with the same idempotency key. The customer can see staff acceptance on the private tracking screen. The storefront now installs an offline shell whose HTML matches its service worker, restores checkout focus after failed submissions and pauses tracking requests in background tabs. [Browser qualification](../operations/RUNBOOK.md#qr-delivery-browser-qualification)
 
+The target VPS qualified candidate `16184d1` on 2026-12-14 in an isolated checkout, with CPU 3 pinned, a 1 GiB cap without swap and SQLite WAL/FULL on ext4. Formatting, strict Clippy, 212 tests, the release build and the HTTP smoke passed. The smoke ran with direct HTTP and with the host Caddy 2.11.2. The deployed release `0739217` and the candidate both started on the same database in the rollback drill. The 600-second run completed 51.90 orders/s with checkout p95 and p99 of 20.258 ms and 36.780 ms. Static p95 ratios were 0.810× for the menu and 0.760× for the storefront. All 31,230 orders and 124,920 events reconciled. Latency through TLS and the CDN, physical-device checks and the pilot remain open. [Target VPS qualification](../performance/PERFORMANCE.md#target-vps-qualification-on-2026-12-14)
+
 ## Landing and Panel Refresh
 
 The homepage includes native 4K browser captures of the owner dashboard and public mobile menu, with responsive WebP variants on the landing. The owner dashboard and operational administration share responsive side navigation. Operational tables include translated statuses and empty states.
@@ -164,6 +166,8 @@ Os selos semestral e anual reservam espaço no canto dos cartões e exibem os pe
 O seletor de planos pode ser fechado pelo fundo da página, pelo botão de fechar ou por Escape.
 
 A cobrança pode ser habilitada por ambiente. O modal compara os ciclos mensal, semestral com 5% e anual com 10%. O checkout e a cobertura usam o ciclo e o preço contratados. O proprietário contrata pelo checkout hospedado do Asaas, acompanha a cobrança no painel e pode cancelar a renovação. Webhooks autenticados e idempotentes sincronizam o acesso à publicação. Cardápios já publicados mantêm a entrega estática. A configuração e a homologação estão no [runbook](../operations/RUNBOOK.md#habilitação-do-asaas). A suíte local validou o ciclo financeiro com webhooks simulados. A validação na conta Sandbox do Asaas está pendente. Os [resultados de carga](../performance/PERFORMANCE.md#verificação-local-após-a-integração-asaas--23112026) incluem o proxy Caddy e a reentrega de webhooks a 1 vCPU.
+
+Em 18/12/2026, a produção não tinha nenhum provedor de cobrança configurado. As variáveis do Asaas estavam vazias e não havia Stripe nem Inter. Por isso, a cobrança estava desativada: a landing ocultava os planos, `/dashboard/billing` e os webhooks respondiam 404 e a publicação não exigia assinatura. O banco tinha zero checkouts, pagamentos e contratos. Para vender, configure um provedor seguindo o [runbook](../operations/RUNBOOK.md#habilitação-do-asaas) e conclua a homologação no Sandbox.
 
 ## Integrações de IA
 

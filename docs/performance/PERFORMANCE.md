@@ -226,3 +226,23 @@ The 600-second release run passed every gate in the Axum benchmark. It used logi
 | Static storefront p95 ≤ 2× baseline | 0.310 ms, 1.006× baseline | Passed |
 
 The run reconciled 27,229 completed orders, including 13,613 deliveries and 13,616 pickups, with 3,072 idempotent replays, 27,229 pending offline payments and 81,687 staff transitions. All 108,916 order events were published, with 27,229 notification consumer receipts. It found zero duplicate orders or monetary discrepancies. The same suite on the target VPS and end-to-end measurements through its production proxy remain part of deployment qualification.
+
+### Target VPS qualification on 2026-12-14
+
+Candidate `16184d1` ran on the reference VPS in an isolated checkout under `/var/tmp`, outside the production service and its data directory. The host was the production machine (4 vCPU, 16 GiB, ext4 on `/dev/sda1`). The benchmark scope pinned the process to CPU 3 with a 1 GiB memory cap and swap disabled, and the fixtures used SQLite WAL/FULL on the same ext4 volume. Production serves `/c/{slug}` and `/s/{slug}/` through the Axum fallback behind Caddy, so the in-process static measurement covers the native routing path.
+
+On the same host, Rust 1.100.0 ran formatting, strict Clippy, all 212 tests and a locked release build. The [HTTP and restore smoke](../operations/RUNBOOK.md#qr-delivery-http-and-restore-qualification) passed with direct HTTP and with the host's Caddy 2.11.2 in native mode. The rollback drill migrated a fresh database with the deployed release `0739217`, then started the candidate, the deployed release and the candidate again. Each start served `/readyz` and the public demo with HTTP 200. The migration level stayed at `20261126000022`, and SQLite integrity and foreign key checks passed.
+
+The 600-second run passed every gate:
+
+| Gate | Result on the VPS | Outcome |
+|---|---:|---|
+| Completed orders/s ≥ 30 | 51.90 over 601.70 s including drain | Passed |
+| Quote p95 ≤ 50 ms | 3.115 ms | Passed |
+| Checkout p95 ≤ 300 ms and p99 ≤ 1 s | 20.258 ms p95 and 36.780 ms p99 | Passed |
+| Static menu p95 ≤ 2× baseline | 0.165 ms, 0.810× baseline (0.203 ms) | Passed |
+| Static storefront p95 ≤ 2× baseline | 0.167 ms, 0.760× baseline (0.219 ms) | Passed |
+
+The run reconciled 31,230 orders (15,615 deliveries and 15,615 pickups), 3,520 idempotent replays, 31,230 pending offline payments and 93,690 staff transitions, with no duplicate orders or monetary discrepancies. All 124,920 order events were published, and 31,230 notification consumer receipts were reconciled. Staff processing p95 was 37.017 ms per order, and queue wait p95 was 3.85 s. Completions ranged from 2,697 to 3,545 per minute. At the end of the run, host-wide pressure (`some avg60`) was 21.86% for CPU and 11.72% for I/O.
+
+This run qualifies the application and storage path on the target host. Latency through TLS and the CDN, physical devices and the pilot remain open.
