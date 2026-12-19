@@ -33,7 +33,7 @@ A visita à home com o fragmento `#demonstracao` é encaminhada pelo navegador p
 | Method | Path | Protection | Notes |
 |---|---|---|---|
 | `GET`/`POST` | `/login` | IP rate limit (10/min) | Rotates session cookie (`qr_session`) on success. |
-| `GET`/`POST` | `/register` | IP rate limit (5/min) + honeypot | Creates owner account, issues session cookie, redirects to `/onboarding`. |
+| `GET`/`POST` | `/register` | IP rate limit (5/min) + honeypot | Creates owner account, issues session cookie, redirects to `/onboarding`. Optional `referral_code` field (prefilled from `qr_ref`): used only without the cookie; unknown codes are ignored silently. See [Affiliates](AFFILIATES.md#10-atribuição-além-do-cookie). |
 | `POST` | `/logout` | `AuthContext` + CSRF | Deletes session hash from SQLite and clears `qr_session`. |
 | `GET`/`POST` | `/reset-password` | IP rate limit (5/min) | Redeems single-use CLI token, rotates hash, revokes all active sessions. |
 
@@ -113,7 +113,7 @@ Todas as rotas abaixo aplicam `Cache-Control: no-store` e limite de corpo de 16 
 | `GET` | `/dashboard/affiliate` | `AuthContext` | Portal do afiliado (funciona com ou sem estabelecimento): autoativação, link de indicação, cota mensal, chave PIX, indicados (e-mail mascarado LGPD), extrato de comissões e histórico de repasses. |
 | `POST` | `/dashboard/affiliate/activate`, `/pix` | `AuthContext` + CSRF | Autoativação com cota padrão global e atualização da chave PIX. |
 | `GET` | `/admin/affiliates`, `/admin/affiliates/{id}` | `AdminContext` | Visão geral por ambiente (`production`/`sandbox`), regras padrão, cadastro manual, edição de cota mensal/status/carência, baixa manual PIX e auditoria de indicados/extrato. |
-| `POST` | `/admin/affiliates/settings`, `/enroll`, `/{id}/update`, `/{id}/payout`, `/{id}/referrals/{referral_id}/disqualify` | `AdminContext` + CSRF | Mutação das regras padrão, cadastro/edição de afiliado, liquidação atômica de repasse PIX (exige `confirm=yes`) e desqualificação de indicação com estorno das parcelas em aberto. |
+| `POST` | `/admin/affiliates/settings`, `/enroll`, `/{id}/update`, `/{id}/payout`, `/{id}/referrals/attach`, `/{id}/referrals/{referral_id}/disqualify` | `AdminContext` + CSRF | Mutação das regras padrão, cadastro/edição de afiliado, liquidação atômica de repasse PIX (exige `confirm=yes`), vínculo manual de conta existente sem indicação e sem pagamento (exige `confirm=yes`) e desqualificação de indicação com estorno das parcelas em aberto. |
 
 [Arquitetura do Programa de Afiliados](AFFILIATES.md)
 

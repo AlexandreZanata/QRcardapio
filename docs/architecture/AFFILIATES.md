@@ -13,9 +13,9 @@ Cada afiliado recebe um link exclusivo (`https://qrcardapio.com.br/r/{codigo}` o
 | Camada | Módulos | Responsabilidade |
 |---|---|---|
 | Domain | `src/domain/affiliate.rs`, `src/domain/affiliate_math.rs` | Enums, validação de códigos/chaves PIX, aritmética 100% inteira (centavos e basis points), parcelamento mensal, canonicalização anti-autoindicação e mascaramento LGPD de e-mail. |
-| Infrastructure | `src/infrastructure/database/queries/{affiliates,affiliate_referrals,affiliate_ledger,affiliate_payouts}.rs` | Persistência SQLite, sincronização idempotente dentro da transação de cobrança Asaas e baixa atômica de repasses via `BEGIN IMMEDIATE`. |
-| Application | `src/application/{affiliates,affiliate_operations}.rs`, hooks em `application/{billing,establishments}.rs` | Regras globais, autoativação, cadastro/edição admin, captura de cliques, atribuição imutável no cadastro, desqualificação e liquidação de PIX. |
-| HTTP & Rendering | `src/http/handlers/{affiliates,admin_affiliates,admin_affiliate_detail}.rs`, `src/rendering/affiliates.rs` | Captura `/r/{code}` e `/?ref=`, portal `/dashboard/affiliate`, painel `/admin/affiliates` e detalhe `/admin/affiliates/{id}`. |
+| Infrastructure | `src/infrastructure/database/queries/{affiliates,affiliate_referrals,affiliate_attributions,affiliate_ledger,affiliate_payouts}.rs` | Persistência SQLite, sincronização idempotente dentro da transação de cobrança Asaas e baixa atômica de repasses via `BEGIN IMMEDIATE`. |
+| Application | `src/application/{affiliates,affiliate_attribution,affiliate_operations}.rs`, hooks em `application/{billing,establishments}.rs` | Regras globais, autoativação, cadastro/edição admin, captura de cliques, atribuição imutável (cookie, código digitado ou vínculo manual), desqualificação e liquidação de PIX. |
+| HTTP & Rendering | `src/http/handlers/{affiliates,admin_affiliates,admin_affiliate_detail,auth}.rs`, `src/rendering/affiliates.rs` | Captura `/r/{code}` e `/?ref=`, campo opcional "Código de indicação" em `/register`, portal `/dashboard/affiliate`, painel `/admin/affiliates` e detalhe `/admin/affiliates/{id}` (com vínculo manual). |
 | Templates & CSS | `templates/dashboard/{affiliate,admin_affiliates,admin_affiliate_detail}.html`, `static/css/affiliates.css` | SSR Askama com CSP estrita (zero inline JS/CSS) e 100% de paridade i18n em `pt-BR`, `en` e `es`. |
 
 ## 3. Regras de Negócio e Proteções Contra Falhas Financeiras
@@ -39,7 +39,7 @@ Cada afiliado recebe um link exclusivo (`https://qrcardapio.com.br/r/{codigo}` o
    - `affiliate_evaluated_payments` registra pagamentos já avaliados na primeira confirmação válida, impedindo que um `PAYMENT_RECEIVED` 30 dias depois conceda comissão retroativa a um pagamento originalmente inelegível (ex.: afiliado revogado no dia da compra).
    - Pagamentos com valor divergente de `billing_checkouts.price_centavos` não geram comissão (mesma regra de `billing_coverage`).
 6. **Prevenção de autoindicação e sequestro de atribuição**:
-   - Atribuição gravada uma única vez na criação da conta (`/register` ou primeiro cadastro via Google OAuth) com `UNIQUE (referred_account_id)`; contas já existentes nunca são reatribuídas.
+   - Atribuição gravada uma única vez com `UNIQUE (referred_account_id)`: na criação da conta (`/register` ou primeiro cadastro via Google OAuth) ou, depois, pelo vínculo manual do administrador (seção 10). Contas já atribuídas nunca são reatribuídas.
    - Bloqueia autoindicação por `account_id`, por identidade canônica de e-mail (`+alias` e pontos/equivalência `gmail.com`/`googlemail.com`) e novamente no webhook verificando `establishment_members`.
    - Links com `?ref=` redirecionam com `302` e `Cache-Control: no-store` para a URL canônica limpa, protegendo SEO e evitando cache de `Set-Cookie`. `/r/` está bloqueado em `robots.txt` e rejeita redirecionamentos abertos.
 7. **Ciclo de vida de status (`active`, `paused`, `revoked`)**:
@@ -57,3 +57,23 @@ Cada afiliado recebe um link exclusivo (`https://qrcardapio.com.br/r/{codigo}` o
 - Nunca entram na base: vendas de alimentos, taxas de entrega, valores repassados a restaurantes, valores estornados, créditos não pagos e receitas inelegíveis.
 - Regras planejadas para alterações: upgrade ou adição de módulo gera comissão sobre o novo valor elegível somente a partir do próximo pagamento confirmado; downgrade reduz a base dos pagamentos seguintes; descontos reduzem a base porque ela é o valor efetivamente pago; troca de ciclo segue o parcelamento mensal existente (`1`, `6`, `12`); pacotes contam pelo preço do pacote, não pela soma dos módulos. Contratos e lançamentos já gravados nunca são recalculados.
 - Teste: `tests/commercial_engine.rs` (`affiliate_commissions_use_eligible_saas_revenue_once_per_establishment`).
+
+## 10. Atribuição além do cookie
+
+O cookie `qr_ref` se perde quando o dono abre o link no navegador interno do WhatsApp e se cadastra em outro navegador, ou quando se cadastra em outro aparelho. Há três origens de atribuição, auditadas em `affiliate_referral_attributions` (`source` = `link`, `code` ou `admin`; indicações anteriores à tabela não têm linha e contam como `link`):
+
+1. **Link (`link`)**: o cookie `qr_ref` gravado por `/r/{code}` ou `?ref=`.
+2. **Código digitado (`code`)**: campo opcional "Código de indicação" em `/register`, preenchido com o código do cookie quando ele existe. Aceita o código ou o link colado inteiro (`…/r/{code}`, `…?ref={code}`). Precedência (`application::affiliates::attribute_signup`): o cookie vence (último clique); o código digitado só vale sem cookie ou quando o afiliado do cookie não aceita mais indicações. As mesmas regras de `attribute_new_account` se aplicam (afiliado `active`, sem autoindicação por conta ou e-mail canônico). Códigos desconhecidos, inativos ou malformados são ignorados em silêncio: a resposta é idêntica à de um código válido, então o formulário não revela se um código existe. Código digitado não conta como clique.
+   - O cadastro via Google não tem etapa anterior ao redirecionamento: continua usando só o cookie. Para quem perdeu o link, o administrador usa o vínculo manual.
+3. **Vínculo manual (`admin`)**: em `/admin/affiliates/{id}`, o administrador informa o e-mail de uma conta existente (`POST /admin/affiliates/{id}/referrals/attach`, `AdminContext` + CSRF + `confirm=yes`). Recusado, cada caso com sua chave i18n, quando:
+   - o afiliado não está `active` (`error.affiliate_attach_inactive`);
+   - a conta é o próprio afiliado: mesmo `account_id`, mesma identidade canônica de e-mail, ou o afiliado é membro de um estabelecimento da conta (`error.affiliate_attach_self`);
+   - a conta, ou o estabelecimento dela, já tem indicação (`error.affiliate_attach_already_referred`);
+   - um estabelecimento de que a conta é dona tem pagamento confirmado, mesmo que estornado depois, ou já avaliado em `affiliate_evaluated_payments` (`error.affiliate_attach_has_payments`). Comissões nunca são retroativas: só pagamentos futuros geram comissão.
+   - As verificações e a gravação acontecem na mesma transação `BEGIN IMMEDIATE` (`queries::affiliate_attributions::attach_existing_account`), serializada com os webhooks de cobrança. Se a conta já é dona de um estabelecimento, `referred_establishment_id` é vinculado ao primeiro deles (mesma regra do cadastro). Quem vinculou e quando ficam em `affiliate_referral_attributions.attributed_by_account_id` e `created_at`, e o painel mostra "Vínculo manual · e-mail do admin" na lista de indicados.
+
+## 11. Indicados pagantes
+
+`affiliate_referrals.status` é histórico: `active` significa que a indicação já gerou comissão e não volta atrás com estorno ou cancelamento (o razão financeiro nunca é reescrito). A estatística "Indicados pagantes" (visão geral do admin, lista de afiliados, detalhe e portal do parceiro) conta indicações não desqualificadas cujo estabelecimento tem **cobertura paga hoje** no ambiente exibido, pela mesma regra de `billing_coverage` usada no acesso (`due_date <= hoje < paid_through`): `domain::affiliate::is_paying_referral` e o predicado SQL `referral_covered!` em `queries/affiliate_referrals.rs`. Um estorno total remove a cobertura na hora; um cancelamento deixa de contar quando o período pago termina. O selo da indicação segue a mesma regra: "Assinante ativo" com cobertura, "Assinatura encerrada" para quem já pagou e não tem mais cobertura, "Cadastrado" para quem nunca pagou.
+
+Testes: `tests/affiliate_attribution.rs` (código digitado, precedência do cookie, código desconhecido, autoindicação por código, vínculo manual e cada recusa, estatística após estorno e após o fim do período) e `tests/affiliate_stripe_e2e.rs` (jornada completa pelos Payment Links da Stripe, com a estatística antes e depois do estorno).

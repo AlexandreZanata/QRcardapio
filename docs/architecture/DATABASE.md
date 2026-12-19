@@ -75,6 +75,8 @@ A migração `20261124000008_affiliate_program.sql` adiciona seis tabelas com in
 - `affiliate_payouts`: registro de repasses manuais via PIX com `pix_key_snapshot`, comprovante (`reference`), `entries_count`, `paid_by_account_id` e liquidação atômica em `BEGIN IMMEDIATE`.
 - `affiliate_evaluated_payments`: registro idempotente de pagamentos já avaliados na primeira confirmação válida para impedir concessão retroativa em eventos `PAYMENT_RECEIVED` tardios. Veja [Programa de Afiliados](AFFILIATES.md).
 
+A migração `20261219000024_affiliate_referral_attributions.sql` (expand, idempotente, sem `ALTER TABLE`) cria `affiliate_referral_attributions` (`referral_id` → origem `link`|`code`|`admin`, `attributed_by_account_id` do administrador e `created_at`). Indicações anteriores não têm linha e contam como `link`. Veja [Atribuição além do cookie](AFFILIATES.md#10-atribuição-além-do-cookie).
+
 ## Commercial Engine e Entitlement Engine
 
 A migração `20261124000009_commercial_foundation.sql` é uma migração *expand* idempotente (somente `CREATE … IF NOT EXISTS` e `INSERT … ON CONFLICT DO NOTHING`, sem `ALTER TABLE`):

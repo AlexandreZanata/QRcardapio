@@ -1,8 +1,8 @@
 use askama::Template;
 
 use crate::domain::affiliate::{
-    AffiliateStatus, CommissionStatus, CommissionType, EntryKind, ReferralStatus,
-    format_commission_rate,
+    AffiliateStatus, AttributionSource, CommissionStatus, CommissionType, EntryKind,
+    ReferralStatus, format_commission_rate, is_paying_referral,
 };
 use crate::i18n::{Locale, format_price};
 
@@ -37,6 +37,10 @@ pub struct ReferralView {
     pub disqualified_reason: String,
     pub attributed_at: String,
     pub first_paid_at: Option<String>,
+    /// i18n key of a non-link attribution (typed code, admin), empty for the referral link.
+    pub source_key: &'static str,
+    /// Administrator who attached the account (admin view only).
+    pub attributed_by: String,
 }
 
 pub struct CommissionView {
@@ -158,6 +162,7 @@ pub struct AdminAffiliateDetailTemplate {
     pub paid_formatted: String,
     pub voided_formatted: String,
     pub can_settle_payout: bool,
+    pub can_attach_referral: bool,
     pub referrals: Vec<ReferralView>,
     pub commissions: Vec<CommissionView>,
     pub payouts: Vec<PayoutView>,
@@ -171,11 +176,27 @@ pub fn affiliate_status_meta(status: AffiliateStatus) -> (&'static str, &'static
     }
 }
 
-pub fn referral_status_meta(status: ReferralStatus) -> (&'static str, &'static str) {
+/// Badge for a referral: "paying" follows today's paid coverage, so a refunded or cancelled
+/// subscription reads as ended even though the stored status keeps its history.
+pub fn referral_status_meta(
+    status: ReferralStatus,
+    covered_today: bool,
+) -> (&'static str, &'static str) {
+    if is_paying_referral(status, covered_today) {
+        return ("affiliate.ref_status_active", "badge-success");
+    }
     match status {
         ReferralStatus::SignedUp => ("affiliate.ref_status_signed_up", "badge-neutral"),
-        ReferralStatus::Active => ("affiliate.ref_status_active", "badge-success"),
+        ReferralStatus::Active => ("affiliate.ref_status_ended", "badge-warning"),
         ReferralStatus::Disqualified => ("affiliate.ref_status_disqualified", "badge-danger"),
+    }
+}
+
+pub const fn referral_source_key(source: AttributionSource) -> &'static str {
+    match source {
+        AttributionSource::Link => "",
+        AttributionSource::Code => "affiliate.source_code",
+        AttributionSource::Admin => "affiliate.source_admin",
     }
 }
 

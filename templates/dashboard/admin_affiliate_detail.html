@@ -158,6 +158,37 @@
   </section>
 </div>
 
+<section class="card mb-4" aria-labelledby="admin-aff-attach-heading">
+  <h2 class="dashboard-card-heading" id="admin-aff-attach-heading">
+    {{ icons::panel("users") }}
+    <span data-i18n="admin_affiliates.attach_heading">{{ page.t("admin_affiliates.attach_heading") }}</span>
+  </h2>
+  <p class="dashboard-field-hint mb-4" data-i18n="admin_affiliates.attach_hint">{{ page.t("admin_affiliates.attach_hint") }}</p>
+  {% if can_attach_referral %}
+  <form class="form-stack" method="post" action="/admin/affiliates/{{ affiliate_id }}/referrals/attach">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="attach-email" data-i18n="admin_affiliates.attach_email_label">{{ page.t("admin_affiliates.attach_email_label") }}</label>
+      <input class="dashboard-control" id="attach-email" name="email" type="email" maxlength="254" required autocomplete="off">
+    </div>
+    <label class="affiliate-checkbox-row">
+      <input type="checkbox" name="confirm" value="yes" required>
+      <span data-i18n="admin_affiliates.attach_confirm_label">{{ page.t("admin_affiliates.attach_confirm_label") }}</span>
+    </label>
+    <div>
+      <button class="btn panel-action panel-action-primary" type="submit">
+        {{ icons::panel("check") }}
+        <span data-i18n="admin_affiliates.attach_submit">{{ page.t("admin_affiliates.attach_submit") }}</span>
+      </button>
+    </div>
+  </form>
+  {% else %}
+  <div class="panel-empty">
+    <p data-i18n="error.affiliate_attach_inactive">{{ page.t("error.affiliate_attach_inactive") }}</p>
+  </div>
+  {% endif %}
+</section>
+
 <section class="card dashboard-table-card mb-4" aria-labelledby="admin-aff-refs-heading">
   <h2 class="dashboard-card-heading" id="admin-aff-refs-heading">
     {{ icons::panel("users") }}
@@ -195,6 +226,7 @@
             <div class="mobile-table-value">
               <span class="badge {{ r.status_badge }}" data-i18n="{{ r.status_key }}">{{ page.t(r.status_key) }}</span>
               {% if !r.disqualified_reason.is_empty() %}<span class="dashboard-field-hint">{{ r.disqualified_reason }}</span>{% endif %}
+              {% if !r.source_key.is_empty() %}<span class="dashboard-field-hint"><span data-i18n="{{ r.source_key }}">{{ page.t(r.source_key) }}</span>{% if !r.attributed_by.is_empty() %} · {{ r.attributed_by }}{% endif %}</span>{% endif %}
             </div>
           </td>
           <td role="cell">

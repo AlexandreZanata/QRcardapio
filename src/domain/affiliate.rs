@@ -188,6 +188,42 @@ impl EntryKind {
     }
 }
 
+/// A referral counts as paying while its establishment has paid coverage today. The stored
+/// `status` is history (`active` = generated a commission once): a refund or a cancellation
+/// ends the coverage, not the row, so stats must not read `status` alone.
+pub const fn is_paying_referral(status: ReferralStatus, covered_today: bool) -> bool {
+    covered_today && !matches!(status, ReferralStatus::Disqualified)
+}
+
+/// How a referral was attributed. Rows older than the attribution audit read as `Link`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttributionSource {
+    /// `qr_ref` cookie set by the referral link.
+    Link,
+    /// Code typed in the optional sign-up field (no cookie).
+    Code,
+    /// Existing account attached by an administrator.
+    Admin,
+}
+
+impl AttributionSource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Link => "link",
+            Self::Code => "code",
+            Self::Admin => "admin",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "code" => Self::Code,
+            "admin" => Self::Admin,
+            _ => Self::Link,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AffiliateCode(String);
 
@@ -240,6 +276,19 @@ impl AffiliateCode {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Parses a code typed by a person, who may paste the whole referral link
+    /// (`https://…/r/{code}` or `…?ref={code}`) instead of the bare code.
+    pub fn parse_typed(raw: &str) -> AppResult<Self> {
+        let raw = raw.trim();
+        let tail = match (raw.rfind("/r/"), raw.rfind("ref=")) {
+            (Some(at), _) => &raw[at + 3..],
+            (None, Some(at)) => &raw[at + 4..],
+            (None, None) => raw,
+        };
+        let end = tail.find(['/', '?', '&', '#']).unwrap_or(tail.len());
+        Self::parse(&tail[..end])
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -285,5 +334,31 @@ mod tests {
         assert!(AffiliateCode::parse("admin").is_err());
         assert!(AffiliateCode::parse("dashboard").is_err());
         assert!(AffiliateCode::parse("joao_silva").is_err());
+    }
+
+    #[test]
+    fn typed_codes_accept_pasted_referral_links() {
+        let code = |raw: &str| AffiliateCode::parse_typed(raw).map(|c| c.as_str().to_owned());
+        assert_eq!(code(" Maria-Indica ").unwrap(), "maria-indica");
+        assert_eq!(
+            code("https://qrcardapio.com.br/r/maria-indica?plan=monthly").unwrap(),
+            "maria-indica"
+        );
+        assert_eq!(
+            code("qrcardapio.com.br/?ref=maria-indica&x=1").unwrap(),
+            "maria-indica"
+        );
+        assert!(code("https://qrcardapio.com.br/").is_err());
+        assert!(code("").is_err());
+    }
+
+    #[test]
+    fn paying_referrals_follow_current_coverage_not_history() {
+        assert!(is_paying_referral(ReferralStatus::Active, true));
+        assert!(!is_paying_referral(ReferralStatus::Active, false));
+        assert!(is_paying_referral(ReferralStatus::SignedUp, true));
+        assert!(!is_paying_referral(ReferralStatus::Disqualified, true));
+        assert_eq!(AttributionSource::parse("admin"), AttributionSource::Admin);
+        assert_eq!(AttributionSource::parse("unknown"), AttributionSource::Link);
     }
 }

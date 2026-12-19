@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 
 ## Current Status — MVP Complete
 
@@ -234,3 +234,4 @@ Implementado de forma modular em `migrations/20261124000008_affiliate_program.sq
 - Autoativação aberta para qualquer conta autenticada (mesmo sem restaurante) em `/dashboard/affiliate` usando cota padrão configurável pelo admin, além de cadastro e personalização individual de cota mensal (`R$/mês` ou `%` da assinatura), carência (padrão 15 dias) e status (`active`/`paused`/`revoked`) em `/admin/affiliates`.
 - Captura de indicação via `/r/{code}` e `/?ref={code}` (com redirecionamento `302 no-store` para URL canônica limpa e `Disallow: /r/`), atribuição imutável no cadastro (`/register` e primeiro login via Google OAuth), bloqueio de autoindicação (`account_id`, e-mail canônico `+alias`/Gmail e `establishment_members`) e mascaramento LGPD de e-mails no portal do parceiro.
 - Sincronização atômica na mesma transação `BEGIN IMMEDIATE` dos webhooks Asaas e reconciliação: parcelamento mês a mês (`1x`, `6x`, `12x`) em centavos inteiros com snapshot imutável da cota, estorno automático de parcelas não pagas, geração de clawback negativo para parcelas já repassadas com compensação em repasses futuros, proteção contra eventos D+30 retroativos e baixa manual de PIX atômica isolada por ambiente (`sandbox`/`production`). Validado com 7 suítes de testes de integração em `tests/affiliates.rs` + 6 testes unitários de domínio (70 testes totais passando). Veja [Programa de Afiliados](../architecture/AFFILIATES.md).
+- Atribuição além do cookie (2026-12-19): campo opcional "Código de indicação" em `/register` (o cookie vence; código desconhecido é ignorado em silêncio; aceita o link colado), vínculo manual de conta existente em `/admin/affiliates/{id}` (só sem indicação, sem ser o próprio afiliado e sem pagamento confirmado; auditoria em `affiliate_referral_attributions`, migração `20261219000024`) e "Indicados pagantes" derivado da cobertura paga de hoje, não do `status` histórico (estorno e fim do período deixam de contar). O cadastro via Google segue só com o cookie (não há etapa antes do redirecionamento). Testes: `tests/affiliate_attribution.rs` e `tests/affiliate_stripe_e2e.rs`. Veja [Programa de Afiliados](../architecture/AFFILIATES.md#10-atribuição-além-do-cookie).
