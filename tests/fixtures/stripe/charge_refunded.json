@@ -1,0 +1,134 @@
+{
+ "api_version": "2026-12-16.endive",
+ "created": 1797639225,
+ "data": {
+  "object": {
+   "amount": 2990,
+   "amount_captured": 2990,
+   "amount_refunded": 2990,
+   "application": null,
+   "application_fee": null,
+   "application_fee_amount": null,
+   "balance_transaction": "txn_3UoBGu4XVGVBGMlo0BUqxpuW",
+   "billing_details": {
+    "address": {
+     "city": null,
+     "country": "BR",
+     "line1": null,
+     "line2": null,
+     "postal_code": null,
+     "state": null
+    },
+    "email": "cliente@example.com",
+    "name": "Cliente Teste",
+    "phone": null,
+    "tax_id": null
+   },
+   "calculated_statement_descriptor": "AREA RESTRITA DE ZAFLA",
+   "captured": true,
+   "created": 1797639192,
+   "currency": "brl",
+   "customer": "cus_Vpqy9pzyOiUaIs",
+   "description": "QR Cardápio — QR Menu (monthly)",
+   "destination": null,
+   "dispute": null,
+   "disputed": false,
+   "failure_balance_transaction": null,
+   "failure_code": null,
+   "failure_message": null,
+   "fraud_details": {},
+   "id": "ch_3UoBGu4XVGVBGMlo0zQa9aOW",
+   "livemode": false,
+   "metadata": {},
+   "object": "charge",
+   "on_behalf_of": null,
+   "order": null,
+   "outcome": {
+    "advice_code": null,
+    "network_advice_code": null,
+    "network_decline_code": null,
+    "network_status": "approved_by_network",
+    "reason": null,
+    "risk_level": "normal",
+    "risk_score": 46,
+    "seller_message": "Payment complete.",
+    "type": "authorized"
+   },
+   "paid": true,
+   "payment_intent": "pi_3UoBGu4XVGVBGMlo03jD4C3j",
+   "payment_method": "pm_1UoBGt4XVGVBGMloUFiYCrDW",
+   "payment_method_details": {
+    "card": {
+     "amount_authorized": 2990,
+     "authorization_code": "547810",
+     "brand": "visa",
+     "checks": {
+      "address_line1_check": null,
+      "address_postal_code_check": null,
+      "cvc_check": "pass"
+     },
+     "country": "US",
+     "electronic_commerce_indicator": "07",
+     "exp_month": 12,
+     "exp_year": 2030,
+     "extended_authorization": {
+      "status": "disabled"
+     },
+     "fingerprint": "mXpxxaLjy8n1RIeH",
+     "funding": "credit",
+     "incremental_authorization": {
+      "status": "unavailable"
+     },
+     "installments": null,
+     "last4": "4242",
+     "mandate": null,
+     "multicapture": {
+      "status": "unavailable"
+     },
+     "network": "visa",
+     "network_token": {
+      "used": false
+     },
+     "network_transaction_id": "109881121201209",
+     "overcapture": {
+      "maximum_amount_capturable": 2990,
+      "status": "unavailable"
+     },
+     "regulated_status": "unregulated",
+     "three_d_secure": null,
+     "transaction_link_id": null,
+     "wallet": null
+    },
+    "type": "card"
+   },
+   "radar_options": {},
+   "receipt_email": null,
+   "receipt_number": null,
+   "receipt_url": "https://pay.stripe.com/receipts/invoices/CAcaFwoVYWNjdF8xVHFMOWE0WFZHVkJHTWxvKLqYl9kGMgaOwYUmPcg6LBZIA4xoS8EXyQ8r-kBMZtqhx48hPQVBevWyU_Ld34CrSUXzv65nSZy_Qy5Z?s=ap",
+   "refunded": true,
+   "review": null,
+   "shipping": null,
+   "source": null,
+   "source_transfer": null,
+   "statement_descriptor": null,
+   "statement_descriptor_suffix": null,
+   "status": "succeeded",
+   "transfer_data": null,
+   "transfer_group": null
+  },
+  "previous_attributes": {
+   "amount_refunded": 0,
+   "receipt_url": "https://pay.stripe.com/receipts/invoices/CAcaFwoVYWNjdF8xVHFMOWE0WFZHVkJHTWxvKLmYl9kGMgZWMlroWY46LBbunJpLMjlUrx3gU8gR4Bg8ddzahoA7zCrgK-uZP7axn-_YmllgEeziZFr-?s=ap",
+   "refunded": false
+  }
+ },
+ "id": "evt_3UoBGu4XVGVBGMlo0qXpDyr2",
+ "livemode": false,
+ "object": "event",
+ "pending_webhooks": 2,
+ "request": {
+  "id": "req_eMjmHMrBAVaJUA",
+  "idempotency_key": "b56a360b-3515-463d-9569-5b31180c59c0"
+ },
+ "type": "charge.refunded"
+}
