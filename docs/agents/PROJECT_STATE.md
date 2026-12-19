@@ -126,6 +126,8 @@ Menu import separates file upload, pasted text, and illustrated tips. The menu e
 
 A visão geral usa selos ilustrados de publicação e cartões em azul, rosa e amarelo para categorias, produtos e versão publicada. Os selos distinguem o cardápio no ar, o estado atualizado, as alterações pendentes e o rascunho. Os cartões se empilham em telas estreitas.
 
+A jornada de assinatura (cadastro, login, configuração do estabelecimento e pagamento) usa o estilo da landing. Ela mostra a barra de etapas, o plano escolhido com troca de período, a prévia ao vivo do cardápio e a etapa de pagamento com os três períodos. Ver [Design System](../design/DESIGN_SYSTEM.md#jornada-de-assinatura).
+
 The category creation dialog shares its fields with the standalone category form and shows validation without leaving the editor. The overview uses an illustrated, keyboard-accessible confirmation for taking a menu offline.
 
 The product dialog opens from the editor, a category row, or the product creation URL. It shares the standard fields and photo picker with the standalone form and edit page. Localized validation stays in the dialog, and a successful save returns to the same editor page.

@@ -114,6 +114,16 @@ O modal de preços fecha pelo botão de fechar, pela tecla Escape ou por um cliq
 
 O painel agrupa preço, situação da assinatura e ações. O proprietário inicia o checkout pelo formulário local do painel e segue por um link para o Asaas, preservando a diretiva `form-action 'self'`.
 
+### Jornada de assinatura
+
+Cadastro, login, redefinição de senha e configuração do estabelecimento usam o layout `layouts/journey.html`. O layout tem cabeçalho e rodapé próprios, com os links de Termos e Privacidade no idioma da página. Os estilos seguem a landing: fundo creme, contornos escuros, sombras deslocadas, destaques amarelo e rosa e formas azul e rosa ao fundo. `journey-shared.css` guarda as variáveis, a barra de etapas e os selos de confiança. `journey.css` cuida do cartão do formulário, `journey-plan.css` do plano escolhido e da arte de boas-vindas, e `journey-onboarding.css` da prévia do cardápio.
+
+Quem chega com `?plan=` vê três etapas: conta, estabelecimento e pagamento. Sem plano, vê as quatro etapas do primeiro cardápio. A coluna lateral mostra o plano escolhido, com preço, desconto, benefícios e troca de período por links `?plan=`. Em telas estreitas, uma faixa amarela no topo do cartão resume o plano. Sem plano, a coluna lateral mostra o título da landing, o celular do cardápio demonstrativo e os três passos. O celular aparece só quando a coluna tem largura para ele (container query).
+
+A configuração do estabelecimento mostra uma prévia ao vivo do topo do cardápio. `static/js/onboarding-preview.js` atualiza nome, inicial, descrição, endereço e cor da marca enquanto o proprietário digita. A cor entra por `style.setProperty`, que a CSP permite. O texto padrão da prévia usa `data-i18n` e troca de idioma sem recarregar.
+
+Na página de assinatura, o proprietário sem assinatura vê a etapa de pagamento no mesmo estilo. São três cartões de período, o botão de pagar com o total e os selos de confiança. Depois de iniciar o checkout, a etapa mostra o período escolhido, o link para a página de pagamento e a opção de trocar o período. Na volta do pagamento, mostra a mensagem de confirmação. O formulário continua local e o pagamento segue por link, preservando a diretiva `form-action 'self'`.
+
 ### Link do cardápio no cadastro
 
 O campo de endereço inicial mostra o prefixo `/c/` e explica a geração automática quando o campo está vazio. O endereço atribuído pode receber um código curto para nomes repetidos. Antes de publicar, o proprietário pode escolher um endereço personalizado. Após publicar, o painel exibe o endereço como somente leitura.

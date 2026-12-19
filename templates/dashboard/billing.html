@@ -3,9 +3,14 @@
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/modules.css">
+{% if is_owner && (start_checkout || checkout_url.is_some()) %}
+<link rel="stylesheet" href="/static/css/journey-shared.css">
+<link rel="stylesheet" href="/static/css/billing-checkout.css">
+{% endif %}
 {% endblock %}
 
 {% block content %}
+{% let in_checkout = is_owner && (start_checkout || checkout_url.is_some()) %}
 <div class="page-top">
   <div>
     <h1 data-i18n="billing.heading">{{ page.t("billing.heading") }}</h1>
@@ -14,7 +19,12 @@
   <a class="btn btn-secondary" href="/dashboard" data-i18n="nav.overview">{{ page.t("nav.overview") }}</a>
 </div>
 
-<div class="grid-2">
+{% if in_checkout %}
+{% include "dashboard/billing_checkout.html" %}
+{% endif %}
+
+<div class="grid-2{% if in_checkout %} billing-after-checkout{% endif %}">
+  {% if !in_checkout %}
   <section class="card" aria-labelledby="billing-plan-title">
     <p class="module-eyebrow">{{ plan.offer_name }}</p>
     <h2 id="billing-plan-title" data-i18n="{{ plan.name_key }}">{{ page.t(plan.name_key) }}</h2>
@@ -22,45 +32,10 @@
     <p data-i18n="billing.payment_method">{{ page.t("billing.payment_method") }}</p>
     {% if !is_owner %}
     <p class="field-hint" data-i18n="error.billing_owner_required">{{ page.t("error.billing_owner_required") }}</p>
-    {% else if let Some(url) = checkout_url %}
-    <a class="btn btn-primary" href="{{ url }}" referrerpolicy="no-referrer" data-i18n="billing.resume_checkout">{{ page.t("billing.resume_checkout") }}</a>
-    {% if can_discard %}
-    <form method="post" action="/dashboard/billing/checkout/discard" class="mt-4">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-      <button class="btn btn-secondary" type="submit" data-i18n="billing.discard_checkout">{{ page.t("billing.discard_checkout") }}</button>
-    </form>
-    <p class="field-hint" data-i18n="billing.discard_checkout_hint">{{ page.t("billing.discard_checkout_hint") }}</p>
-    {% endif %}
-    {% else if start_checkout %}
-    <nav class="inline-actions mb-4" aria-label="{{ page.t("billing.choose_period") }}" data-i18n-aria="billing.choose_period">
-      {% for offer in plans %}
-      <a class="btn panel-action{% if plan.key == offer.key %} panel-action-primary{% endif %}"
-         href="/dashboard/billing?plan={{ offer.key }}"{% if plan.key == offer.key %} aria-current="page"{% endif %}
-         data-i18n="{{ offer.name_key }}">{{ page.t(offer.name_key) }}</a>
-      {% endfor %}
-    </nav>
-    <h3 class="billing-methods-title" data-i18n="billing.method_heading">{{ page.t("billing.method_heading") }}</h3>
-    <ul class="billing-methods">
-      {% for method in methods %}
-      <li class="billing-method">
-        <strong data-i18n="{{ method.name_key }}">{{ page.t(method.name_key) }}</strong>
-        <p class="field-hint" data-i18n="{{ method.hint_key }}">{{ page.t(method.hint_key) }}</p>
-        {% if method.blocked_key.is_empty() %}
-        <form method="post" action="/dashboard/billing/checkout">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-          <input type="hidden" name="plan" value="{{ plan.key }}">
-          <input type="hidden" name="offer" value="{{ plan.offer }}">
-          <input type="hidden" name="method" value="{{ method.key }}">
-          <button class="btn panel-action panel-action-primary" type="submit" data-i18n="{{ method.submit_key }}">{{ page.t(method.submit_key) }}</button>
-        </form>
-        {% else %}
-        <p class="field-hint" data-i18n="{{ method.blocked_key }}">{{ page.t(method.blocked_key) }}</p>
-        {% endif %}
-      </li>
-      {% endfor %}
-    </ul>
     {% endif %}
   </section>
+  {% endif %}
+  {% if !in_checkout || paid_through.is_some() || stripe_portal_url.is_some() || can_reconcile || (stripe_return_notice && checkout_url.is_none()) %}
   <section class="card" aria-labelledby="billing-status-title">
     <h2 id="billing-status-title" data-i18n="billing.status_heading">{{ page.t("billing.status_heading") }}</h2>
     {% if stripe_return_notice %}
@@ -94,6 +69,7 @@
     {% endif %}
     {% endif %}
   </section>
+  {% endif %}
 </div>
 
 {% if let Some(charge) = inter_charge %}

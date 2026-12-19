@@ -1,0 +1,114 @@
+/* Shared by the journey pages and the checkout step in the dashboard. */
+body:has(.journey-page),
+.journey-checkout {
+  --landing-paper: #fff9ee;
+  --landing-ink: #161721;
+  --landing-blue: var(--qr-blue);
+  --landing-yellow: #ffdc38;
+  --landing-pink: #ff5596;
+  --landing-rule: #ded4c4;
+  --journey-muted: #4a4552;
+}
+
+body:has(.journey-page) {
+  --brand-accent: var(--landing-blue);
+  color: var(--landing-ink);
+  background: var(--landing-paper);
+}
+
+.journey-page .ui-icon,
+.journey-checkout .ui-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.journey-page .landing-sticker,
+.journey-checkout .landing-sticker { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+
+.journey-eyebrow {
+  margin: 0 0 0.7rem;
+  color: var(--landing-blue);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.journey-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journey-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #6a6470;
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.journey-step + .journey-step::before {
+  content: "";
+  width: clamp(1rem, 4vw, 3.25rem);
+  height: 2px;
+  margin-inline-end: 0.15rem;
+  background: var(--landing-rule);
+}
+
+.journey-step.is-done::before,
+.journey-step.is-current::before { background: var(--landing-ink); }
+.journey-step.is-done,
+.journey-step.is-current { color: var(--landing-ink); }
+
+.journey-step-mark {
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 2px solid var(--landing-ink);
+  border-radius: 50%;
+  background: var(--landing-paper);
+  font-weight: 900;
+}
+
+.journey-step.is-current .journey-step-mark { background: var(--landing-yellow); box-shadow: 2px 2px 0 var(--landing-ink); }
+.journey-step.is-done .journey-step-mark { background: var(--landing-blue); color: #fff; }
+.journey-step.is-done .ui-icon { stroke-width: 3; }
+
+.journey-plan-trust {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 1rem 0 0;
+  border-top: 1px dashed var(--landing-rule);
+  color: var(--journey-muted);
+  font-size: 0.88rem;
+  font-weight: 700;
+  list-style: none;
+}
+
+.journey-plan-trust li { display: flex; align-items: flex-start; gap: 0.55rem; line-height: 1.35; }
+
+@media (max-width: 34rem) {
+  .journey-step:not(.is-current) .journey-step-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

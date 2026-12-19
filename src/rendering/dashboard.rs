@@ -1,19 +1,15 @@
 use askama::Template;
 
 use super::PageMeta;
+use super::journey::JourneyPlan;
 
 #[derive(Template)]
 #[template(path = "dashboard/onboarding.html")]
 pub struct OnboardingTemplate {
     pub google_enabled: bool,
     pub page: PageMeta,
-    pub brand_name: String,
-    pub has_establishment: bool,
-    pub has_theme: bool,
-    pub is_admin: bool,
-    pub active_nav: &'static str,
     pub csrf_token: String,
-    pub step: u8,
+    pub plan_choice: Option<JourneyPlan>,
     pub continuation_suffix: String,
     pub base_host: String,
     pub name_value: String,

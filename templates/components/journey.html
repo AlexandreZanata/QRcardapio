@@ -1,0 +1,116 @@
+{% import "components/icons.html" as icons %}
+
+{% macro step(number, current, key) %}
+<li class="journey-step{% if number < current %} is-done{% else if number == current %} is-current{% endif %}"{% if number == current %} aria-current="step"{% endif %}>
+  <span class="journey-step-mark" aria-hidden="true">{% if number < current %}{{ icons::icon("check") }}{% else %}{{ number }}{% endif %}</span>
+  <span class="journey-step-label" data-i18n="{{ key }}">{{ page.t(key) }}</span>
+</li>
+{% endmacro %}
+
+{% macro steps(current, paid) %}
+<ol class="journey-steps" aria-label="{{ page.t("journey.steps_label") }}" data-i18n-aria="journey.steps_label">
+  {{ step(1, current, "onboarding.step_account") }}
+  {{ step(2, current, "onboarding.step_place") }}
+  {% if paid %}
+  {{ step(3, current, "onboarding.step_payment") }}
+  {% else %}
+  {{ step(3, current, "onboarding.step_menu") }}
+  {{ step(4, current, "onboarding.step_publish") }}
+  {% endif %}
+</ol>
+{% endmacro %}
+
+{% macro plan_line(choice) %}
+<p class="journey-plan-line">
+  <span class="journey-plan-line-art" aria-hidden="true">{{ icons::sticker(choice.selected.art) }}</span>
+  <span>
+    <span data-i18n="landing.plan_name">{{ page.t("landing.plan_name") }}</span> ·
+    <span data-i18n="{{ choice.selected.name_key }}">{{ page.t(choice.selected.name_key) }}</span>
+    <strong>{{ choice.selected.price }}</strong>
+    <span data-i18n="{{ choice.selected.period_key }}">{{ page.t(choice.selected.period_key) }}</span>
+  </span>
+</p>
+{% endmacro %}
+
+{% macro plan_card(choice) %}
+<section class="journey-plan" aria-labelledby="journey-plan-title">
+  <p class="journey-eyebrow" data-i18n="journey.your_plan">{{ page.t("journey.your_plan") }}</p>
+  <div class="journey-plan-head">
+    <div class="journey-plan-art" aria-hidden="true">
+      {{ icons::sticker(choice.selected.art) }}
+      {% if choice.selected.discount > 0 %}<strong>{{ choice.selected.discount }}%</strong>{% endif %}
+    </div>
+    <div class="journey-plan-copy">
+      <h2 id="journey-plan-title" class="journey-plan-title">
+        <span data-i18n="landing.plan_name">{{ page.t("landing.plan_name") }}</span>
+        <span class="journey-plan-period" data-i18n="{{ choice.selected.name_key }}">{{ page.t(choice.selected.name_key) }}</span>
+      </h2>
+      {% if choice.selected.discount > 0 %}
+      <p class="journey-plan-original">
+        <span data-i18n="landing.plan_regular_price">{{ page.t("landing.plan_regular_price") }}</span>
+        <del>{{ choice.selected.full_price }}</del>
+      </p>
+      {% endif %}
+      <p class="journey-plan-price">
+        <strong>{{ choice.selected.price }}</strong>
+        <span data-i18n="{{ choice.selected.period_key }}">{{ page.t(choice.selected.period_key) }}</span>
+      </p>
+    </div>
+  </div>
+
+  <nav class="journey-plan-switch" aria-label="{{ page.t("billing.choose_period") }}" data-i18n-aria="billing.choose_period">
+    {% for offer in choice.options %}
+    <a class="journey-plan-option" href="?plan={{ offer.key }}"{% if offer.key == choice.selected.key %} aria-current="true"{% endif %}>
+      <span data-i18n="{{ offer.name_key }}">{{ page.t(offer.name_key) }}</span>
+      {% if offer.discount > 0 %}<small>−{{ offer.discount }}%</small>{% endif %}
+    </a>
+    {% endfor %}
+  </nav>
+
+  <ul class="journey-plan-benefits">
+    {% for key in ["landing.plan_feature_menu", "landing.plan_feature_qr", "landing.plan_feature_updates", "landing.plan_feature_style", "landing.plan_feature_reviews"] %}
+    <li>{{ icons::icon("check") }} <span data-i18n="{{ key }}">{{ page.t(key) }}</span></li>
+    {% endfor %}
+  </ul>
+
+  <ul class="journey-plan-trust">
+    <li>{{ icons::icon("check") }} <span data-i18n="journey.secure_payment">{{ page.t("journey.secure_payment") }}</span></li>
+    <li>{{ icons::icon("check") }} <span data-i18n="landing.plan_cancel_note">{{ page.t("landing.plan_cancel_note") }}</span></li>
+  </ul>
+</section>
+{% endmacro %}
+
+{% macro hero_step(sticker, title_key, body_key) %}
+<li class="journey-hero-step">
+  {{ icons::sticker(sticker) }}
+  <span>
+    <strong data-i18n="{{ title_key }}">{{ page.t(title_key) }}</strong>
+    <span data-i18n="{{ body_key }}">{{ page.t(body_key) }}</span>
+  </span>
+</li>
+{% endmacro %}
+
+{% macro hero_art() %}
+<div class="journey-hero">
+  <p class="journey-hero-title">
+    <span class="hero-line" data-i18n="landing.hero_title">{{ page.t("landing.hero_title") }}</span>
+    <span class="hero-line"><span class="hero-highlight hero-highlight-yellow" data-i18n="landing.hero_line_simple">{{ page.t("landing.hero_line_simple") }}</span></span>
+    <span class="hero-line"><span class="hero-highlight hero-highlight-pink" data-i18n="landing.hero_line_table">{{ page.t("landing.hero_line_table") }}</span></span>
+  </p>
+  <div class="journey-hero-stage" aria-hidden="true">
+    <img class="journey-hero-phone" src="/static/images/landing-menu-540.webp" width="540" height="960" alt="" decoding="async">
+    <div class="journey-hero-burst">{{ icons::sticker("burst") }}</div>
+  </div>
+  <ol class="journey-hero-steps">
+    {{ hero_step("storefront", "landing.step1_title", "landing.step1_body") }}
+    {{ hero_step("menu-book", "landing.step2_title", "landing.step2_body") }}
+    {{ hero_step("qr-printer", "landing.step3_title", "landing.step3_body") }}
+  </ol>
+</div>
+{% endmacro %}
+
+{% macro aside(plan_choice) %}
+<aside class="journey-aside">
+  {% if let Some(choice) = plan_choice %}{{ plan_card(choice) }}{% else %}{{ hero_art() }}{% endif %}
+</aside>
+{% endmacro %}

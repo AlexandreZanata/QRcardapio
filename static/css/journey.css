@@ -1,0 +1,152 @@
+/* Subscription journey layout: header, card, form and footer. */
+
+.journey-container {
+  max-width: 76rem;
+  width: calc(100% - clamp(1.5rem, 6vw, 5rem));
+  margin-inline: auto;
+}
+
+.journey-header { border-bottom: 2px solid var(--landing-ink); }
+
+.journey-header-inner,
+.journey-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding-block: 0.75rem;
+}
+
+.journey-brand { font-size: clamp(1.2rem, 2vw, 1.5rem); }
+.journey-nav { display: flex; align-items: center; gap: 0.7rem; margin-inline-start: auto; }
+.journey-logout { margin: 0; }
+
+.journey-nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.45rem 0.95rem;
+  border: 2px solid var(--landing-ink);
+  border-radius: 0.75rem;
+  background: var(--landing-paper);
+  box-shadow: 2px 3px 0 var(--landing-ink);
+  color: var(--landing-ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.journey-nav-link:hover { background: #f0e9dd; text-decoration: none; }
+.journey-nav-link:active { box-shadow: 1px 1px 0 var(--landing-ink); transform: translate(1px, 2px); }
+
+.journey-page {
+  display: grid;
+  align-content: center;
+  flex: 1;
+  overflow: clip;
+  padding-block: clamp(1.25rem, 4vw, 3.25rem) clamp(2rem, 6vw, 4.5rem);
+}
+
+
+.journey-shell { display: grid; gap: clamp(1.25rem, 3vw, 2.25rem); }
+
+/* Layout */
+.journey-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 29rem) minmax(0, 1fr);
+  justify-content: center;
+  align-items: start;
+  gap: clamp(1.5rem, 5vw, 4.5rem);
+  isolation: isolate;
+}
+
+.journey-card {
+  position: relative;
+  padding: clamp(1.25rem, 3.5vw, 2.25rem);
+  border: 2px solid var(--landing-ink);
+  border-radius: 1.25rem;
+  background: #fff;
+  box-shadow: 5px 7px 0 var(--landing-ink);
+}
+
+.journey-card::before {
+  position: absolute;
+  z-index: -1;
+  top: -1.15rem;
+  left: -1.15rem;
+  width: 5.5rem;
+  height: 5.5rem;
+  border: 2px solid var(--landing-ink);
+  border-radius: 50%;
+  background: var(--landing-yellow);
+  content: "";
+}
+
+.journey-card h1 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.75rem, 3vw, 2.3rem);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+
+.journey-card-lead { margin: 0 0 1.35rem; color: var(--journey-muted); line-height: 1.5; }
+.journey-card .alert { margin-bottom: 1rem; }
+
+.journey-form .field label,
+.journey-form .dashboard-field-label { font-weight: 800; color: var(--landing-ink); }
+
+.journey-form .field input,
+.journey-form .dashboard-field .dashboard-control {
+  min-height: 50px;
+  padding: 0.72rem 0.9rem;
+  border: 2px solid var(--landing-ink);
+  border-radius: 0.75rem;
+  background: #fffdf8;
+}
+
+.journey-form .field input:hover,
+.journey-form .dashboard-field .dashboard-control:hover:not([readonly]) { border-color: var(--landing-blue); }
+
+.journey-form .field input:focus,
+.journey-form .dashboard-field .dashboard-control:focus {
+  outline: 3px solid var(--landing-blue);
+  outline-offset: 2px;
+  border-color: var(--landing-ink);
+  box-shadow: none;
+  background: #fff;
+}
+
+.journey-label-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.25rem 1rem; }
+.journey-label-row a { font-size: 0.88rem; font-weight: 750; }
+
+.journey-submit { width: 100%; min-height: 54px; margin-top: 0.35rem; font-size: 1.05rem; }
+.journey-submit:focus-visible { outline: 3px solid var(--landing-ink); outline-offset: 3px; }
+
+.journey-card .google-signin {
+  min-height: 50px;
+  border: 2px solid var(--landing-ink);
+  border-radius: 0.75rem;
+}
+
+.journey-card-switch { margin: 1.25rem 0 0; color: var(--journey-muted); text-align: center; }
+.journey-card-switch a { font-weight: 800; }
+.journey-legal-note,
+.journey-next-note { margin: 0.75rem 0 0; color: #6a6470; font-size: 0.82rem; text-align: center; }
+.journey-next-note { margin: 0; }
+
+/* Footer */
+.journey-footer { border-top: 1px solid var(--landing-rule); color: var(--journey-muted); font-size: 0.9rem; }
+.journey-footer-inner > span { margin-inline-end: auto; }
+.journey-footer a { color: var(--landing-ink); font-weight: 700; }
+
+@media (max-width: 60rem) {
+  .journey-grid,
+  .journey-grid-onboarding { grid-template-columns: minmax(0, 34rem); }
+}
+
+@media (max-width: 34rem) {
+  .journey-card::before { width: 3.75rem; height: 3.75rem; top: -0.8rem; left: -0.6rem; }
+  .journey-nav-link { padding-inline: 0.75rem; }
+}

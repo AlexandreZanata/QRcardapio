@@ -1,30 +1,81 @@
-{% extends "layouts/dashboard.html" %}
-{% import "components/guide_hint.html" as guide %}
+{% extends "layouts/journey.html" %}
 {% import "components/form_fields.html" as fields %}
+{% import "components/icons.html" as icons %}
+{% import "components/journey.html" as journey %}
 
-{% block content %}
-<div class="container-narrow">
-  {% include "components/onboarding_progress.html" %}
+{% block journey_head %}
+<link rel="stylesheet" href="/static/css/form-fields.css">
+<link rel="stylesheet" href="/static/css/journey-onboarding.css">
+<script src="/static/js/onboarding-preview.js" type="module"></script>
+{% endblock %}
 
-  <section class="card">
-    <h1 data-i18n="onboarding.heading">{{ page.t("onboarding.heading") }}</h1>
-    <p class="text-muted mb-4" data-i18n="onboarding.subtitle">{{ page.t("onboarding.subtitle") }}</p>
+{% block journey_nav %}
+  <form class="journey-logout" method="post" action="/logout">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <button class="journey-nav-link" type="submit" data-i18n="nav.logout">{{ page.t("nav.logout") }}</button>
+  </form>
+{% endblock %}
 
-    {% if let Some(err) = error_key %}
-    <div class="alert alert-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</div>
-    {% endif %}
+{% block journey_main %}
+<div class="journey-container journey-shell">
+  {% if plan_choice.is_some() %}{{ journey::steps(2, true) }}{% else %}{{ journey::steps(2, false) }}{% endif %}
+  <div class="journey-grid journey-grid-onboarding">
+    <section class="journey-card" aria-labelledby="journey-card-title">
+      {% include "components/flash.html" %}
+      {% if let Some(choice) = plan_choice %}{{ journey::plan_line(choice) }}{% endif %}
+      <h1 id="journey-card-title" data-i18n="onboarding.heading">{{ page.t("onboarding.heading") }}</h1>
+      <p class="journey-card-lead" data-i18n="onboarding.subtitle">{{ page.t("onboarding.subtitle") }}</p>
 
-    <form class="form-stack" method="post" action="/onboarding{{ continuation_suffix }}">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      {% if let Some(err) = error_key %}
+      <div class="alert alert-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</div>
+      {% endif %}
 
-      {{ fields::input("name", "onboarding.name_label", name_value, 100, guide_key="guide.business_name", required=true, placeholder_key="onboarding.name_placeholder") }}
-      {{ fields::slug(base_host, slug_value, automatic=true) }}
-      {{ fields::textarea("description", "onboarding.description_label", description_value, guide_key="guide.business_description", max_length=280, placeholder_key="onboarding.description_placeholder") }}
-      {{ fields::color(accent_color) }}
+      <form class="form-stack journey-form" method="post" action="/onboarding{{ continuation_suffix }}" data-onboarding-form>
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
 
-      <button class="btn btn-primary" type="submit" {{ guide::hint("guide.setup") }} data-i18n="onboarding.submit">{{ page.t("onboarding.submit") }}</button>
-    </form>
-    {% if google_enabled %}<p class="mt-4"><a href="/account/security" data-i18n="google.account">{{ page.t("google.account") }}</a></p>{% endif %}
-  </section>
+        {{ fields::input("name", "onboarding.name_label", name_value, 100, guide_key="guide.business_name", required=true, placeholder_key="onboarding.name_placeholder") }}
+        {{ fields::slug(base_host, slug_value, automatic=true) }}
+        {{ fields::textarea("description", "onboarding.description_label", description_value, guide_key="guide.business_description", max_length=280, placeholder_key="onboarding.description_placeholder") }}
+        {{ fields::color(accent_color) }}
+
+        {% if plan_choice.is_some() %}
+        <button class="btn landing-button landing-button-blue journey-submit" type="submit" data-i18n="onboarding.submit_plan">{{ page.t("onboarding.submit_plan") }}</button>
+        <p class="journey-next-note" data-i18n="journey.next_payment">{{ page.t("journey.next_payment") }}</p>
+        {% else %}
+        <button class="btn landing-button landing-button-blue journey-submit" type="submit" data-i18n="onboarding.submit">{{ page.t("onboarding.submit") }}</button>
+        {% endif %}
+      </form>
+      {% if google_enabled %}<p class="journey-card-switch"><a href="/account/security" data-i18n="google.account">{{ page.t("google.account") }}</a></p>{% endif %}
+    </section>
+
+    <aside class="journey-aside journey-onboarding-aside">
+      <section class="journey-preview" aria-labelledby="journey-preview-title" data-onboarding-preview>
+        <p id="journey-preview-title" class="journey-eyebrow" data-i18n="journey.preview_title">{{ page.t("journey.preview_title") }}</p>
+        <div class="journey-preview-phone">
+          <div class="journey-preview-cover">
+            <img src="/static/images/landing-burger.webp" width="720" height="405" alt="" decoding="async">
+          </div>
+          <div class="journey-preview-logo" aria-hidden="true"><span data-preview-initial></span>{{ icons::panel("store") }}</div>
+          <p class="journey-preview-name">
+            <span data-preview-name>{{ name_value }}</span>
+            <span data-preview-fallback="name" data-i18n="journey.preview_name_fallback"{% if !name_value.is_empty() %} hidden{% endif %}>{{ page.t("journey.preview_name_fallback") }}</span>
+          </p>
+          <p class="journey-preview-description">
+            <span data-preview-description>{{ description_value }}</span>
+            <span data-preview-fallback="description" data-i18n="journey.preview_description_fallback"{% if !description_value.is_empty() %} hidden{% endif %}>{{ page.t("journey.preview_description_fallback") }}</span>
+          </p>
+          <div class="journey-preview-chips" aria-hidden="true">
+            <span class="is-active"></span><span></span><span></span>
+          </div>
+          <div class="journey-preview-item" aria-hidden="true"><span></span><span></span></div>
+          <div class="journey-preview-item" aria-hidden="true"><span></span><span></span></div>
+        </div>
+        <p class="journey-preview-url">{{ icons::icon("link") }} <span>{{ base_host }}/c/<strong data-preview-slug>{% if slug_value.is_empty() %}…{% else %}{{ slug_value }}{% endif %}</strong></span></p>
+      </section>
+      {% if let Some(choice) = plan_choice %}
+      <div class="journey-onboarding-plan">{{ journey::plan_line(choice) }}</div>
+      {% endif %}
+    </aside>
+  </div>
 </div>
 {% endblock %}

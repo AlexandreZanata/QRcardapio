@@ -1,25 +1,32 @@
-{% extends "layouts/base.html" %}
+{% extends "layouts/journey.html" %}
 {% import "components/google_signin.html" as google %}
+{% import "components/journey.html" as journey %}
 
-{% block head_extra %}{% if google_enabled %}<link rel="stylesheet" href="/static/css/google-signin.css">{% endif %}{% endblock %}
+{% block journey_head %}{% if google_enabled %}<link rel="stylesheet" href="/static/css/google-signin.css">{% endif %}{% endblock %}
 
-{% block nav_links %}
-  <a class="nav-link" href="/login{{ plan_suffix }}" data-i18n="nav.login">{{ page.t("nav.login") }}</a>
+{% block journey_nav %}
+  <a class="journey-nav-link" href="/login{{ plan_suffix }}" data-i18n="nav.login">{{ page.t("nav.login") }}</a>
 {% endblock %}
 
-{% block content %}
-<main id="main-content" class="auth-wrap">
-  <div class="container">
-    <section class="card auth-card">
+{% block journey_main %}
+<div class="journey-container journey-shell">
+  {% if plan_choice.is_some() %}{{ journey::steps(1, true) }}{% else %}{{ journey::steps(1, false) }}{% endif %}
+  <div class="journey-grid">
+    <section class="journey-card" aria-labelledby="journey-card-title">
       {% include "components/flash.html" %}
-      <h1 data-i18n="auth.register_heading">{{ page.t("auth.register_heading") }}</h1>
-      <p data-i18n="auth.register_subtitle">{{ page.t("auth.register_subtitle") }}</p>
+      {% if let Some(choice) = plan_choice %}{{ journey::plan_line(choice) }}{% endif %}
+      <h1 id="journey-card-title" data-i18n="auth.register_heading">{{ page.t("auth.register_heading") }}</h1>
+      {% if plan_choice.is_some() %}
+      <p class="journey-card-lead" data-i18n="auth.register_subtitle_plan">{{ page.t("auth.register_subtitle_plan") }}</p>
+      {% else %}
+      <p class="journey-card-lead" data-i18n="auth.register_subtitle">{{ page.t("auth.register_subtitle") }}</p>
+      {% endif %}
 
       {% if let Some(err) = error_key %}
       <div class="alert alert-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</div>
       {% endif %}
 
-      <form class="form-stack" method="post" action="/register{{ plan_suffix }}">
+      <form class="form-stack journey-form" method="post" action="/register{{ plan_suffix }}">
         <div class="hp-field" aria-hidden="true">
           <label for="website">Website</label>
           <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
@@ -42,15 +49,25 @@
           <input id="password_confirm" name="password_confirm" type="password" required minlength="8" autocomplete="new-password">
         </div>
 
-        <button class="btn btn-primary btn-block" type="submit" data-i18n="auth.submit_register">{{ page.t("auth.submit_register") }}</button>
+        {% if plan_choice.is_some() %}
+        <button class="btn landing-button landing-button-blue journey-submit" type="submit" data-i18n="auth.submit_register_plan">{{ page.t("auth.submit_register_plan") }}</button>
+        {% else %}
+        <button class="btn landing-button landing-button-blue journey-submit" type="submit" data-i18n="auth.submit_register">{{ page.t("auth.submit_register") }}</button>
+        {% endif %}
       </form>
       {% if google_enabled %}{{ google::button("/auth/google/start" ~ plan_suffix) }}{% endif %}
 
-      <p class="mt-4 text-muted">
+      <p class="journey-card-switch">
         <span data-i18n="auth.has_account">{{ page.t("auth.has_account") }}</span>
         <a href="/login{{ plan_suffix }}" data-i18n="auth.sign_in_here">{{ page.t("auth.sign_in_here") }}</a>
       </p>
+      <p class="journey-legal-note">
+        <span data-i18n="journey.terms_notice">{{ page.t("journey.terms_notice") }}</span>
+        <a href="{{ page.terms_url() }}" data-i18n="legal.terms">{{ page.t("legal.terms") }}</a> ·
+        <a href="{{ page.privacy_url() }}" data-i18n="legal.privacy">{{ page.t("legal.privacy") }}</a>
+      </p>
     </section>
+    {{ journey::aside(plan_choice) }}
   </div>
-</main>
+</div>
 {% endblock %}

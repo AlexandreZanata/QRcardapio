@@ -1,0 +1,41 @@
+{% extends "layouts/base.html" %}
+{% import "components/lang_switcher.html" as languages %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/landing.css">
+<link rel="stylesheet" href="/static/css/journey-shared.css">
+<link rel="stylesheet" href="/static/css/journey.css">
+<link rel="stylesheet" href="/static/css/journey-plan.css">
+{% block journey_head %}{% endblock %}
+{% endblock %}
+
+{% block header %}
+<header class="journey-header">
+  <div class="journey-container journey-header-inner">
+    <a class="landing-brand journey-brand" href="/">
+      <img src="/static/icons/favicon.svg" width="40" height="40" alt="">
+      <span data-i18n="app.name">{{ page.t("app.name") }}</span>
+    </a>
+    <nav class="journey-nav" aria-label="{{ page.t("nav.primary_label") }}" data-i18n-aria="nav.primary_label">
+      {% block journey_nav %}{% endblock %}
+      {{ languages::picker(page.locale_code, page.t("lang.switcher_label")) }}
+    </nav>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<main id="main-content" class="journey-page">
+  {% block journey_main %}{% endblock %}
+</main>
+{% endblock %}
+
+{% block footer %}
+<footer class="journey-footer">
+  <div class="journey-container journey-footer-inner">
+    <span data-i18n="landing.footer_copy">{{ page.t("landing.footer_copy") }}</span>
+    <a href="{{ page.terms_url() }}" data-i18n="legal.terms">{{ page.t("legal.terms") }}</a>
+    <a href="{{ page.privacy_url() }}" data-i18n="legal.privacy">{{ page.t("legal.privacy") }}</a>
+  </div>
+</footer>
+{% endblock %}

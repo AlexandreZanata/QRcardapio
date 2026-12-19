@@ -1,25 +1,28 @@
-{% extends "layouts/base.html" %}
+{% extends "layouts/journey.html" %}
 {% import "components/google_signin.html" as google %}
+{% import "components/journey.html" as journey %}
 
-{% block head_extra %}{% if google_enabled %}<link rel="stylesheet" href="/static/css/google-signin.css">{% endif %}{% endblock %}
+{% block journey_head %}{% if google_enabled %}<link rel="stylesheet" href="/static/css/google-signin.css">{% endif %}{% endblock %}
 
-{% block nav_links %}
-  <a class="nav-link" href="/register{{ plan_suffix }}" data-i18n="nav.register">{{ page.t("nav.register") }}</a>
+{% block journey_nav %}
+  <a class="journey-nav-link" href="/register{{ plan_suffix }}" data-i18n="nav.register">{{ page.t("nav.register") }}</a>
 {% endblock %}
 
-{% block content %}
-<main id="main-content" class="auth-wrap">
-  <div class="container">
-    <section class="card auth-card">
+{% block journey_main %}
+<div class="journey-container journey-shell">
+  {% if plan_choice.is_some() %}{{ journey::steps(1, true) }}{% endif %}
+  <div class="journey-grid">
+    <section class="journey-card" aria-labelledby="journey-card-title">
       {% include "components/flash.html" %}
-      <h1 data-i18n="auth.login_heading">{{ page.t("auth.login_heading") }}</h1>
-      <p data-i18n="auth.login_subtitle">{{ page.t("auth.login_subtitle") }}</p>
+      {% if let Some(choice) = plan_choice %}{{ journey::plan_line(choice) }}{% endif %}
+      <h1 id="journey-card-title" data-i18n="auth.login_heading">{{ page.t("auth.login_heading") }}</h1>
+      <p class="journey-card-lead" data-i18n="auth.login_subtitle">{{ page.t("auth.login_subtitle") }}</p>
 
       {% if let Some(err) = error_key %}
       <div class="alert alert-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</div>
       {% endif %}
 
-      <form class="form-stack" method="post" action="/login{{ plan_suffix }}">
+      <form class="form-stack journey-form" method="post" action="/login{{ plan_suffix }}">
         <div class="field">
           <label for="email" data-i18n="auth.email_label">{{ page.t("auth.email_label") }}</label>
           <input id="email" name="email" type="email" value="{{ email_value }}" required autocomplete="email"
@@ -27,23 +30,23 @@
         </div>
 
         <div class="field">
-          <label for="password" data-i18n="auth.password_label">{{ page.t("auth.password_label") }}</label>
+          <div class="journey-label-row">
+            <label for="password" data-i18n="auth.password_label">{{ page.t("auth.password_label") }}</label>
+            <a href="/reset-password" data-i18n="auth.forgot_password">{{ page.t("auth.forgot_password") }}</a>
+          </div>
           <input id="password" name="password" type="password" required autocomplete="current-password">
         </div>
 
-        <button class="btn btn-primary btn-block" type="submit" data-i18n="auth.submit_login">{{ page.t("auth.submit_login") }}</button>
+        <button class="btn landing-button landing-button-blue journey-submit" type="submit" data-i18n="auth.submit_login">{{ page.t("auth.submit_login") }}</button>
       </form>
       {% if google_enabled %}{{ google::button("/auth/google/start" ~ plan_suffix) }}{% endif %}
 
-      <p class="mt-4 text-muted">
+      <p class="journey-card-switch">
         <span data-i18n="auth.no_account">{{ page.t("auth.no_account") }}</span>
         <a href="/register{{ plan_suffix }}" data-i18n="auth.create_one">{{ page.t("auth.create_one") }}</a>
       </p>
-      <p class="mt-2 field-hint">
-        <a href="/reset-password" data-i18n="auth.forgot_password">{{ page.t("auth.forgot_password") }}</a>
-        — <span data-i18n="auth.forgot_help">{{ page.t("auth.forgot_help") }}</span>
-      </p>
     </section>
+    {{ journey::aside(plan_choice) }}
   </div>
-</main>
+</div>
 {% endblock %}
