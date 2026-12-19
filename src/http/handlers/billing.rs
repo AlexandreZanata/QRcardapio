@@ -99,7 +99,10 @@ pub async fn page(
             .stripe
             .as_ref()
             .is_some_and(|client| !client.has_api_key());
-    let stripe_portal_url = stripe_no_key
+    let link_unpaid = current.as_ref().is_some_and(|row| {
+        row.checkout_status == "open" && row.checkout_id.is_none() && row.subscription_id.is_none()
+    });
+    let stripe_portal_url = (stripe_no_key && !link_unpaid)
         .then(|| {
             state
                 .billing
@@ -140,6 +143,7 @@ pub async fn page(
             current.and_then(|row| row.subscription_id)
         },
         stripe_portal_url,
+        can_discard: is_owner && stripe_no_key && link_unpaid,
         stripe_return_notice: query.stripe == "success",
         modules: modules.into_iter().map(ModuleCard::from_overview).collect(),
         show_payer_form: is_owner && start_checkout && methods.contains(&PaymentMethod::PixBoleto),
@@ -251,7 +255,7 @@ pub async fn cancel(
     ))
 }
 
-fn billing_environment(state: &AppState) -> AppResult<&'static str> {
+pub(crate) fn billing_environment(state: &AppState) -> AppResult<&'static str> {
     state
         .billing
         .environment()

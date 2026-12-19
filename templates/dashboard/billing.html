@@ -24,6 +24,13 @@
     <p class="field-hint" data-i18n="error.billing_owner_required">{{ page.t("error.billing_owner_required") }}</p>
     {% else if let Some(url) = checkout_url %}
     <a class="btn btn-primary" href="{{ url }}" referrerpolicy="no-referrer" data-i18n="billing.resume_checkout">{{ page.t("billing.resume_checkout") }}</a>
+    {% if can_discard %}
+    <form method="post" action="/dashboard/billing/checkout/discard" class="mt-4">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn btn-secondary" type="submit" data-i18n="billing.discard_checkout">{{ page.t("billing.discard_checkout") }}</button>
+    </form>
+    <p class="field-hint" data-i18n="billing.discard_checkout_hint">{{ page.t("billing.discard_checkout_hint") }}</p>
+    {% endif %}
     {% else if start_checkout %}
     <nav class="inline-actions mb-4" aria-label="{{ page.t("billing.choose_period") }}" data-i18n-aria="billing.choose_period">
       {% for offer in plans %}

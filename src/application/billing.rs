@@ -242,3 +242,21 @@ pub(crate) fn provider_error(error: GatewayError) -> AppError {
 }
 
 pub use super::billing_events::{apply_events, process_stripe_event, process_webhook};
+
+/// Payment Links mode: lets the owner pick another cycle while the current link is unpaid.
+/// Returns `false` when there was nothing to discard (already paid or not a link checkout).
+pub async fn discard_link_checkout(
+    pool: &SqlitePool,
+    gateways: &BillingGateways,
+    establishment: &str,
+) -> AppResult<bool> {
+    let env = gateways.environment().ok_or_else(unavailable)?;
+    if !gateways
+        .stripe
+        .as_ref()
+        .is_some_and(|client| client.links().is_some())
+    {
+        return Err(unavailable());
+    }
+    stripe_queries::discard_link_checkout(pool, env, establishment).await
+}

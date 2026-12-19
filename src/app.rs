@@ -15,7 +15,7 @@ use crate::application::publishing::PublishLocks;
 use crate::config::Config;
 use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
-    admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_payer,
+    admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_links, billing_payer,
     billing_webhooks, categories, dashboard, delivery, google, health, mcp, menu_editor, ocr,
     onboarding, products, public, qr, seo, settings,
 };
@@ -221,6 +221,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/dashboard/billing", get(billing::page))
         .route("/dashboard/billing/checkout", post(billing::checkout))
         .route("/dashboard/billing/cancel", post(billing::cancel))
+        .route(
+            "/dashboard/billing/checkout/discard",
+            post(billing_links::discard),
+        )
         .route("/dashboard/billing/reconcile", post(billing::reconcile))
         .route("/dashboard/billing/payer", post(billing_payer::save))
         .route("/dashboard/billing/pix.svg", get(billing_payer::pix_svg))

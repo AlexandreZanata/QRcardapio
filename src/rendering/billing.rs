@@ -33,6 +33,8 @@ pub struct BillingTemplate {
     pub show_payer_form: bool,
     pub payer_summary: Option<String>,
     pub stripe_portal_url: Option<String>,
+    /// Payment Links mode: the unpaid link can be discarded to choose another cycle.
+    pub can_discard: bool,
     pub stripe_return_notice: bool,
 }
 

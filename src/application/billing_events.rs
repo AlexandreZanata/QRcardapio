@@ -213,6 +213,13 @@ async fn apply_one(
             {
                 tracing::warn!(session_id = %id, "duplicate paid Stripe checkout session for an already paid checkout");
             }
+            if state == CheckoutState::Paid
+                && id.starts_with("stripe:")
+                && let Some(reference) = reference.as_deref()
+                && !billing_stripe::revive_discarded_checkout(tx, env, reference).await?
+            {
+                tracing::warn!(session_id = %id, "paid Stripe session for a discarded checkout while another checkout is paid");
+            }
             queries::record_checkout(tx, env, &id, reference.as_deref(), state.as_str()).await?;
         }
         GatewayEvent::Subscription {
