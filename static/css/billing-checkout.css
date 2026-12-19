@@ -1,0 +1,157 @@
+/* Checkout step on the subscription page, in the landing-page look. */
+.journey-checkout { display: grid; gap: 1.25rem; margin-bottom: 1.75rem; }
+.journey-checkout .journey-steps { justify-content: flex-start; }
+
+.journey-checkout-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 21rem);
+  grid-template-areas: "intro pay" "plans pay";
+  gap: 1.5rem 2rem;
+  padding: clamp(1.1rem, 3vw, 2rem);
+  border: 2px solid var(--landing-ink);
+  border-radius: 1.25rem;
+  background: #fff;
+  box-shadow: 5px 7px 0 var(--landing-ink);
+  color: var(--landing-ink);
+}
+
+.journey-checkout-intro { grid-area: intro; }
+
+.journey-checkout-intro h2 {
+  margin: 0 0 0.4rem;
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+}
+
+.journey-checkout-intro p:last-child { margin: 0; color: var(--journey-muted); }
+
+.journey-checkout-plans {
+  grid-area: plans;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+  align-self: start;
+}
+
+.journey-checkout-plan {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 1rem 0.9rem 0.9rem;
+  border: 2px solid var(--landing-ink);
+  border-radius: 1rem;
+  background: var(--landing-paper);
+  color: var(--landing-ink);
+}
+
+.journey-checkout-plan:hover { background: #f0e9dd; text-decoration: none; }
+.journey-checkout-plan:focus-visible { outline: 3px solid var(--landing-blue); outline-offset: 3px; }
+.journey-checkout-plan[aria-current="page"] { background: var(--landing-blue); color: #fff; box-shadow: 3px 4px 0 var(--landing-ink); }
+
+.journey-checkout-best {
+  position: absolute;
+  top: -0.8rem;
+  right: 0.6rem;
+  padding: 0.1rem 0.5rem;
+  border: 2px solid var(--landing-ink);
+  border-radius: 0.5rem;
+  background: var(--landing-pink);
+  color: var(--landing-ink);
+  font-size: 0.72rem;
+  font-weight: 900;
+  transform: rotate(3deg);
+}
+
+.journey-checkout-art { width: 3rem; margin-bottom: 0.35rem; }
+.journey-checkout-name { font-size: 1rem; font-weight: 900; }
+.journey-checkout-price { font-size: clamp(1.3rem, 2.2vw, 1.6rem); font-weight: 900; letter-spacing: -0.04em; white-space: nowrap; }
+.journey-checkout-period { color: var(--journey-muted); font-size: 0.85rem; font-weight: 700; }
+.journey-checkout-deal { margin-top: 0.3rem; color: var(--landing-blue); font-size: 0.78rem; font-weight: 900; }
+.journey-checkout-deal del { color: #6a6470; font-weight: 600; }
+.journey-checkout-plan[aria-current="page"] .journey-checkout-period { color: #dfe3ff; }
+.journey-checkout-plan[aria-current="page"] .journey-checkout-deal { color: var(--landing-yellow); }
+.journey-checkout-plan[aria-current="page"] .journey-checkout-deal del { color: #c9ceff; }
+
+.journey-checkout-pay {
+  grid-area: pay;
+  align-self: start;
+  padding: 1.1rem;
+  border: 2px solid var(--landing-ink);
+  border-radius: 1rem;
+  background: #fffbf2;
+}
+
+.journey-checkout-method-name { margin: 0 0 0.25rem; font-weight: 900; }
+.journey-checkout-method + .journey-checkout-method { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--landing-rule); }
+.journey-checkout-method form { margin: 0; }
+
+.journey-checkout-submit {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 0.75rem;
+  padding: 0.7rem 1rem;
+  border: 2px solid var(--landing-ink);
+  border-radius: 0.85rem;
+  background: var(--landing-blue);
+  box-shadow: 3px 4px 0 var(--landing-ink);
+  color: #fff;
+  font-size: 1.02rem;
+  font-weight: 900;
+  text-align: start;
+}
+
+.journey-checkout-submit:hover { background: var(--qr-blue-hover); color: #fff; }
+.journey-checkout-submit:active { box-shadow: 1px 1px 0 var(--landing-ink); transform: translate(2px, 3px); }
+.journey-checkout-submit:focus-visible { outline: 3px solid var(--landing-ink); outline-offset: 3px; }
+
+.journey-checkout-total {
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--landing-yellow);
+  color: var(--landing-ink);
+  white-space: nowrap;
+}
+
+.journey-checkout-chosen { grid-template-columns: minmax(0, 17rem); }
+.journey-checkout-discard { margin: 0.9rem 0 0.35rem; }
+
+.journey-checkout-secondary {
+  width: 100%;
+  min-height: 46px;
+  border: 2px solid var(--landing-ink);
+  border-radius: 0.8rem;
+  background: var(--landing-paper);
+  color: var(--landing-ink);
+  font-weight: 800;
+}
+
+.journey-checkout-secondary:hover { background: #f0e9dd; }
+.billing-after-checkout { grid-template-columns: minmax(0, 1fr); }
+
+@media (max-width: 64rem) {
+  .journey-checkout-card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "intro" "plans" "pay"; }
+}
+
+@media (max-width: 40rem) {
+  .journey-checkout-plans,
+  .journey-checkout-chosen { grid-template-columns: minmax(0, 1fr); }
+
+  .journey-checkout-plan {
+    display: grid;
+    grid-template-columns: 2.6rem minmax(0, 1fr) auto;
+    grid-template-areas: "art name price" "art deal period";
+    align-items: center;
+    column-gap: 0.75rem;
+  }
+
+  .journey-checkout-art { grid-area: art; width: 100%; margin: 0; }
+  .journey-checkout-name { grid-area: name; }
+  .journey-checkout-price { grid-area: price; justify-self: end; }
+  .journey-checkout-period { grid-area: period; justify-self: end; }
+  .journey-checkout-deal { grid-area: deal; margin: 0; }
+}

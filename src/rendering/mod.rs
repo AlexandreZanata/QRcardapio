@@ -7,6 +7,7 @@ pub mod dashboard;
 pub mod delivery;
 pub mod error_page;
 pub mod google;
+pub mod journey;
 pub mod landing;
 pub mod mcp;
 pub mod menu_editor;
@@ -23,6 +24,8 @@ use axum::response::{Html, IntoResponse, Response};
 use crate::error::{AppError, AppResult};
 use crate::i18n::{Catalog, Locale, format_price};
 use crate::seo::SeoMeta;
+use crate::seo::legal::LegalPageId;
+use crate::seo::routes::RouteCluster;
 
 #[derive(Debug, Clone)]
 pub struct FlashMessage {
@@ -42,6 +45,16 @@ pub struct PageMeta {
 }
 
 impl PageMeta {
+    /// Terms of use page in the page's locale.
+    pub fn terms_url(&self) -> &'static str {
+        RouteCluster::Legal(LegalPageId::Terms).path_for(self.locale)
+    }
+
+    /// Privacy policy page in the page's locale.
+    pub fn privacy_url(&self) -> &'static str {
+        RouteCluster::Legal(LegalPageId::Privacy).path_for(self.locale)
+    }
+
     pub fn new(locale: Locale, title_key: &'static str, flash: Option<FlashMessage>) -> Self {
         Self::with_seo(
             locale,

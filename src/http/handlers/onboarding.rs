@@ -7,7 +7,6 @@ use serde::Deserialize;
 
 use crate::app::AppState;
 use crate::application::establishments::{CreateEstablishmentInput, create_establishment};
-use crate::domain::account::AccountRole;
 use crate::domain::billing::BillingPlan;
 use crate::domain::establishment::AccentColor;
 use crate::error::AppResult;
@@ -16,6 +15,7 @@ use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::database::queries::find_establishment_for_account;
 use crate::rendering::dashboard::OnboardingTemplate;
+use crate::rendering::journey::JourneyPlan;
 use crate::rendering::{PageMeta, render_html};
 
 const BILLING_PAGE: &str = "/dashboard/billing";
@@ -39,6 +39,14 @@ impl PlanIntent {
         }
         String::new()
     }
+
+    /// The plan to show along sign-up and onboarding, when billing is on.
+    pub(crate) fn journey(&self, state: &AppState) -> Option<JourneyPlan> {
+        if !state.billing.enabled() {
+            return None;
+        }
+        self.selected().map(JourneyPlan::new)
+    }
 }
 
 #[derive(Deserialize)]
@@ -54,6 +62,13 @@ impl OnboardingIntent {
             .as_deref()
             .filter(|_| state.config.mcp_enabled)
             .and_then(|id| uuid::Uuid::parse_str(id).ok())
+    }
+
+    fn journey(&self, state: &AppState) -> Option<JourneyPlan> {
+        if self.mcp(state).is_some() {
+            return None;
+        }
+        self.plan.journey(state)
     }
 
     fn suffix(&self, state: &AppState) -> String {
@@ -106,14 +121,9 @@ pub async fn onboarding_page(
     let tpl = OnboardingTemplate {
         google_enabled: state.google.is_some(),
         page: PageMeta::new(locale, "onboarding.page_title", flash),
-        brand_name: "QR Cardápio".to_string(),
-        has_establishment: false,
-        has_theme: false,
-        is_admin: auth.account.role == AccountRole::Admin,
-        active_nav: "",
         csrf_token: auth.csrf_token,
+        plan_choice: intent.journey(&state),
         continuation_suffix,
-        step: 2,
         base_host: state.config.public_base_url.clone(),
         name_value: String::new(),
         slug_value: String::new(),
@@ -152,21 +162,20 @@ pub async fn onboarding_submit(
             jar,
             &intent.destination(&state, "/dashboard/menu"),
             false,
-            "flash.establishment_created",
+            if intent.journey(&state).is_some() {
+                "flash.establishment_created_plan"
+            } else {
+                "flash.establishment_created"
+            },
             state.config.cookie_secure,
         )),
         Err(err) => {
             let tpl = OnboardingTemplate {
                 google_enabled: state.google.is_some(),
                 page: PageMeta::new(locale, "onboarding.page_title", None),
-                brand_name: "QR Cardápio".to_string(),
-                has_establishment: false,
-                has_theme: false,
-                is_admin: auth.account.role == AccountRole::Admin,
-                active_nav: "",
                 csrf_token: auth.csrf_token,
+                plan_choice: intent.journey(&state),
                 continuation_suffix,
-                step: 2,
                 base_host: state.config.public_base_url.clone(),
                 name_value: form.name,
                 slug_value: form.slug,

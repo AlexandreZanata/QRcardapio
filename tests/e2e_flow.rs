@@ -133,6 +133,18 @@ async fn landing_plan_reaches_billing_after_registration_and_login() {
         assert!(landing.contains(&format!("href=\"/login?plan={key}\"")));
     }
 
+    let signup = body_string(send("/register?plan=annual", "", None).await.unwrap()).await;
+    assert!(signup.contains("class=\"journey-steps\""));
+    assert!(signup.contains("data-i18n=\"onboarding.step_payment\""));
+    assert!(signup.contains("class=\"journey-plan\""));
+    assert!(signup.contains("R$ 322,92"));
+    assert!(signup.contains("href=\"?plan=semiannual\""));
+    assert!(signup.contains("data-i18n=\"auth.submit_register_plan\""));
+    let plain_signup = body_string(send("/register", "", None).await.unwrap()).await;
+    assert!(plain_signup.contains("class=\"journey-hero\""));
+    assert!(plain_signup.contains("data-i18n=\"onboarding.step_publish\""));
+    assert!(!plain_signup.contains("class=\"journey-plan\""));
+
     let account = "email=plano%40example.test&password=SenhaForte123";
     let register = send(
         "/register?plan=annual",
@@ -146,6 +158,10 @@ async fn landing_plan_reaches_billing_after_registration_and_login() {
     let cookie = extract_session_cookie(&register).unwrap();
     let onboarding = body_string(send(onboarding_url, &cookie, None).await.unwrap()).await;
     assert!(onboarding.contains("action=\"/onboarding?plan=annual\""));
+    assert!(onboarding.contains("data-onboarding-preview"));
+    assert!(onboarding.contains("aria-current=\"step\""));
+    assert!(onboarding.contains("data-i18n=\"onboarding.submit_plan\""));
+    assert!(onboarding.contains("action=\"/logout\""));
     let csrf = extract_csrf_token(&onboarding);
     let created = send(
         onboarding_url,
@@ -170,6 +186,8 @@ async fn landing_plan_reaches_billing_after_registration_and_login() {
     assert!(billing.contains("R$ 322,92"));
     assert!(billing.contains("name=\"plan\" value=\"annual\""));
     assert!(billing.contains("action=\"/dashboard/billing/checkout\""));
+    assert!(billing.contains("data-i18n=\"journey.checkout_heading\""));
+    assert!(billing.contains("href=\"/dashboard/billing?plan=monthly\""));
 }
 
 #[tokio::test]

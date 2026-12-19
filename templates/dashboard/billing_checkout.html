@@ -1,0 +1,101 @@
+{% import "components/icons.html" as icons %}
+{% import "components/journey.html" as journey %}
+<section class="journey-checkout" aria-labelledby="journey-checkout-title">
+  {{ journey::steps(3, true) }}
+  {% if let Some(url) = checkout_url %}
+  <div class="journey-checkout-card">
+    <div class="journey-checkout-intro">
+      <p class="journey-eyebrow">{{ plan.offer_name }} · <span data-i18n="landing.plan_name">{{ page.t("landing.plan_name") }}</span></p>
+      {% if stripe_return_notice %}
+      <h2 id="journey-checkout-title" data-i18n="journey.confirming_heading">{{ page.t("journey.confirming_heading") }}</h2>
+      <p role="status" data-i18n="billing.stripe_return">{{ page.t("billing.stripe_return") }}</p>
+      {% else %}
+      <h2 id="journey-checkout-title" data-i18n="journey.ready_heading">{{ page.t("journey.ready_heading") }}</h2>
+      <p data-i18n="journey.ready_lead">{{ page.t("journey.ready_lead") }}</p>
+      {% endif %}
+    </div>
+
+    <div class="journey-checkout-plans journey-checkout-chosen">
+      <div class="journey-checkout-plan" aria-current="page">
+        <span class="journey-checkout-art" aria-hidden="true">{{ icons::sticker(plan.art) }}</span>
+        <strong class="journey-checkout-name" data-i18n="{{ plan.name_key }}">{{ page.t(plan.name_key) }}</strong>
+        <span class="journey-checkout-price">{{ plan.price }}</span>
+        <span class="journey-checkout-period" data-i18n="{{ plan.period_key }}">{{ page.t(plan.period_key) }}</span>
+        {% if plan.discount > 0 %}
+        <small class="journey-checkout-deal"><del>{{ plan.full_price }}</del> −{{ plan.discount }}%</small>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="journey-checkout-pay">
+      {% if !stripe_return_notice %}
+      <a class="btn journey-checkout-submit" href="{{ url }}" referrerpolicy="no-referrer">
+        <span data-i18n="billing.resume_checkout">{{ page.t("billing.resume_checkout") }}</span>
+        <span class="journey-checkout-total">{{ plan.price }}</span>
+      </a>
+      {% endif %}
+      {% if can_discard %}
+      <form class="journey-checkout-discard" method="post" action="/dashboard/billing/checkout/discard">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button class="btn journey-checkout-secondary" type="submit" data-i18n="billing.discard_checkout">{{ page.t("billing.discard_checkout") }}</button>
+      </form>
+      <p class="field-hint" data-i18n="billing.discard_checkout_hint">{{ page.t("billing.discard_checkout_hint") }}</p>
+      {% endif %}
+      <ul class="journey-plan-trust">
+        <li>{{ icons::icon("check") }} <span data-i18n="journey.secure_payment">{{ page.t("journey.secure_payment") }}</span></li>
+        <li>{{ icons::icon("check") }} <span data-i18n="landing.plan_cancel_note">{{ page.t("landing.plan_cancel_note") }}</span></li>
+      </ul>
+    </div>
+  </div>
+  {% else %}
+  <div class="journey-checkout-card">
+    <div class="journey-checkout-intro">
+      <p class="journey-eyebrow">{{ plan.offer_name }} · <span data-i18n="landing.plan_name">{{ page.t("landing.plan_name") }}</span></p>
+      <h2 id="journey-checkout-title" data-i18n="journey.checkout_heading">{{ page.t("journey.checkout_heading") }}</h2>
+      <p data-i18n="journey.checkout_lead">{{ page.t("journey.checkout_lead") }}</p>
+    </div>
+
+    <nav class="journey-checkout-plans" aria-label="{{ page.t("billing.choose_period") }}" data-i18n-aria="billing.choose_period">
+      {% for offer in plans %}
+      <a class="journey-checkout-plan" href="/dashboard/billing?plan={{ offer.key }}"{% if plan.key == offer.key %} aria-current="page"{% endif %}>
+        {% if offer.recommended %}<span class="journey-checkout-best" data-i18n="landing.plan_best">{{ page.t("landing.plan_best") }}</span>{% endif %}
+        <span class="journey-checkout-art" aria-hidden="true">{{ icons::sticker(offer.art) }}</span>
+        <strong class="journey-checkout-name" data-i18n="{{ offer.name_key }}">{{ page.t(offer.name_key) }}</strong>
+        <span class="journey-checkout-price">{{ offer.price }}</span>
+        <span class="journey-checkout-period" data-i18n="{{ offer.period_key }}">{{ page.t(offer.period_key) }}</span>
+        {% if offer.discount > 0 %}
+        <small class="journey-checkout-deal"><del>{{ offer.full_price }}</del> −{{ offer.discount }}%</small>
+        {% endif %}
+      </a>
+      {% endfor %}
+    </nav>
+
+    <div class="journey-checkout-pay">
+      {% for method in methods %}
+      <div class="journey-checkout-method">
+        <p class="journey-checkout-method-name" data-i18n="{{ method.name_key }}">{{ page.t(method.name_key) }}</p>
+        <p class="field-hint" data-i18n="{{ method.hint_key }}">{{ page.t(method.hint_key) }}</p>
+        {% if method.blocked_key.is_empty() %}
+        <form method="post" action="/dashboard/billing/checkout">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="plan" value="{{ plan.key }}">
+          <input type="hidden" name="offer" value="{{ plan.offer }}">
+          <input type="hidden" name="method" value="{{ method.key }}">
+          <button class="btn journey-checkout-submit" type="submit">
+            <span data-i18n="{{ method.submit_key }}">{{ page.t(method.submit_key) }}</span>
+            <span class="journey-checkout-total">{{ plan.price }}</span>
+          </button>
+        </form>
+        {% else %}
+        <p class="field-hint" data-i18n="{{ method.blocked_key }}">{{ page.t(method.blocked_key) }}</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+      <ul class="journey-plan-trust">
+        <li>{{ icons::icon("check") }} <span data-i18n="journey.secure_payment">{{ page.t("journey.secure_payment") }}</span></li>
+        <li>{{ icons::icon("check") }} <span data-i18n="landing.plan_cancel_note">{{ page.t("landing.plan_cancel_note") }}</span></li>
+      </ul>
+    </div>
+  </div>
+  {% endif %}
+</section>
