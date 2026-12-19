@@ -2,7 +2,7 @@
 
 Rules for the SaaS subscription an establishment pays to the platform: purchase, activation, coverage, financial events, renewal, cancellation, expiry, suspension, future changes and legacy compatibility. Consumer payments to establishments are a different domain ([COMMERCIAL_MODEL.md](COMMERCIAL_MODEL.md#6-saas-billing-vs-commerce-payments)). Status labels follow [PRODUCT_VISION.md](PRODUCT_VISION.md#status-vocabulary).
 
-Gateway: Asaas hosted recurring checkout. All Asaas flows are **Implemented, not homologated**: the local suite validates them with simulated webhooks; validation in an Asaas Sandbox account is **Blocked** (no Sandbox credentials in this environment). Operational procedure: [BILLING.md](../architecture/BILLING.md) and `docs/operations/RUNBOOK.md` (section "Habilitação do Asaas").
+Gateway: Stripe Payment Links in production since 2026-12-18. Stripe sandbox events pass, and the first live purchase is pending. The Asaas hosted recurring checkout and Banco Inter remain optional adapters, **Implemented, not homologated**. Asaas homologation is not required ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)). Operational procedure: [BILLING.md](../architecture/BILLING.md) and `docs/operations/RUNBOOK.md` (section "Habilitação do Asaas").
 
 ## 1. Core rules
 
@@ -96,7 +96,7 @@ QR Menu specifics (**Implemented and tested**): a lapsed customer's published me
 
 ## 8. Subscription changes
 
-None of these flows exists today. QR Menu is the only sellable module and updating an Asaas subscription value has not been homologated. This section defines the contracts that the implementation must follow.
+None of these flows exists today. QR Menu is the only sellable module and updating a provider subscription value has not been validated. This section defines the contracts that the implementation must follow.
 
 | Change | Effective | Money | Status |
 |---|---|---|---|
@@ -115,7 +115,7 @@ Rules for every change:
 
 1. A change creates a new contract snapshot; the previous contract is closed, never edited. This requires an expand migration: the current `origin` check admits only `checkout` and `legacy_plan`.
 2. Only one pending change per establishment and environment.
-3. Scheduled changes at next renewal ship first. Immediate prorated upgrades are explicitly not enabled before full financial homologation (Asaas Sandbox, refunds, reconciliation).
+3. Scheduled changes at next renewal ship first. Immediate prorated upgrades are explicitly not enabled before full financial homologation (Stripe sandbox and live, refunds, reconciliation).
 4. Downgrades never trigger refunds; access already paid stays until the period end.
 5. Affiliate effects follow [COMMERCIAL_MODEL.md](COMMERCIAL_MODEL.md#9-affiliates-within-the-commercial-model).
 

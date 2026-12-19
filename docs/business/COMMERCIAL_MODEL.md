@@ -66,7 +66,7 @@ A customer may buy one module, any combination of modules, one bundle, the compl
 - The commercial contract (`commercial_contracts` + `commercial_contract_items` + `commercial_contract_capabilities`) is an immutable snapshot of the terms: offer kind, code and version, monthly price, list price, discount in basis points, final line price, currency, cycle, capabilities, bundle code and affiliate-eligible amount. Start and end dates come from confirmed payments.
 - The legacy unique partial index `idx_billing_one_current_checkout` guarantees one open checkout or live subscription per establishment and environment.
 
-Status: **Implemented and tested** for single-offer contracts (QR Menu). Multi-line and bundle quotes are supported by the schema and the quote engine and are exercised in `tests/commercial_engine.rs` against a test catalog in which QR Delivery and QR Start are made sellable, but no multi-line offer is sellable in the real catalog yet. Asaas side: **Implemented, not homologated**.
+Status: **Implemented and tested** for single-offer contracts (QR Menu). Multi-line and bundle quotes are supported by the schema and the quote engine and are exercised in `tests/commercial_engine.rs` against a test catalog in which QR Delivery and QR Start are made sellable, but no multi-line offer is sellable in the real catalog yet. Gateway side: Stripe Payment Links in production, first live purchase pending; Asaas optional.
 
 ## 6. SaaS Billing vs Commerce Payments
 
@@ -74,14 +74,14 @@ Status: **Implemented and tested** for single-offer contracts (QR Menu). Multi-l
 |---|---|---|
 | Payer → payee | Establishment → platform | Consumer → establishment |
 | What | Subscriptions, modules, bundles, add-ons, adjustments | Orders, counter sales, tabs, refunds |
-| Gateway account | Platform's central Asaas account | The establishment's own financial account (planned) |
+| Gateway account | Platform's SaaS billing accounts (Stripe in production) | The establishment's own financial account (planned) |
 | Tables | `billing_*`, `commercial_contract*`, affiliate ledger | `order_payments`, `payment_refunds`, `financial_accounts` (planned) |
 | Status | **Implemented, not homologated** | **Planned** (contracts only) |
 
 Hard rules:
 
 1. Never share credentials, beneficiaries, state machines or ledgers between the two domains.
-2. The platform's central Asaas account must never collect an establishment's sales, not even temporarily.
+2. The platform's SaaS billing accounts must never collect an establishment's sales, not even temporarily.
 3. Offline methods (cash, card machine, pay on delivery) are recorded, not processed, in phase 4.
 4. Online consumer payments (dynamic Pix, card) require per-establishment financial accounts and daily reconciliation; they are contracts only until phase 12. See [COMMERCE_CORE.md](../architecture/COMMERCE_CORE.md#9-saas-billing-vs-commerce-payments).
 5. No platform commission on food orders. Gateway fees, third-party fees and logistics fees are contracted and paid by the establishment directly to those providers and are never part of the subscription total.
@@ -152,7 +152,8 @@ Existing affiliate ledger entries are never recalculated retroactively.
 | Versioned catalog, validator, version registry | **Implemented and tested** |
 | Quotes, contract snapshots, consolidated subscription for QR Menu | **Implemented and tested** |
 | Asaas checkout, webhooks, cancellation, reconciliation | **Implemented, not homologated** |
-| Asaas Sandbox homologation | **Blocked** (credentials unavailable in this environment) |
+| Stripe Payment Links sale of QR Menu | **Implemented and tested** with real sandbox events; first live purchase pending |
+| Asaas Sandbox homologation | **Not required** ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)) |
 | Bundles, add-ons, modules other than QR Menu | **Planned** |
 | Change flows, proration, credits, promotional discounts | **Planned** |
 | Commerce Payments | **Planned** |

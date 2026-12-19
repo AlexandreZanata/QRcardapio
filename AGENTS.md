@@ -7,7 +7,7 @@ Authoritative guide for autonomous coding agents and human contributors working 
 QR Cardápio is a Brazilian multi-tenant SaaS enabling food establishments (restaurants, cafés, snack bars, bakeries, ice cream and açaí shops) to create mobile-first digital menus and permanent printable QR Codes.
 
 - **Core design**: Owner edits save drafts in SQLite. Publishing renders an atomic static HTML/CSS/media snapshot (`published/{slug}/index.html`). Public QR Code scans serve static files directly with **zero database queries**.
-- **Modular commercial foundation**: a free QR Core plus independently sold modules. A versioned catalog compiled from `contracts/commercial/` prices consolidated subscriptions (Asaas); the Entitlement Engine grants capabilities from paid contracts or audited grants. Only QR Menu is sellable today.
+- **Modular commercial foundation**: a free QR Core plus independently sold modules. A versioned catalog compiled from `contracts/commercial/` prices consolidated subscriptions (Stripe in production; Asaas and Inter optional); the Entitlement Engine grants capabilities from paid contracts or audited grants. Only QR Menu is sellable today.
 - **Native i18n (`pt-BR`, `en`, `es`)**: Full UI & menu translation with zero-reload frontend switching (`static/js/i18n.js` on dynamic pages, embedded `#qr-menu-i18n` + `static/js/menu.js` on static public menus).
 
 ## 2. Product Scope and Phase Discipline

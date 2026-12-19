@@ -36,7 +36,7 @@ O Plano Essencial passou a ser o módulo **QR Menu v1** do [catálogo comercial]
 - A primeira confirmação válida de cada contrato grava `SubscriptionActivated` no outbox, uma única vez, mesmo com reentrega ou eventos fora de ordem.
 - Clientes existentes foram migrados para contratos `legacy_plan` sem nova cobrança (`tests/commercial_migration.rs`).
 - Alterações de assinatura (adicionar módulos, trocar ciclo, proporcionalidade) não estão habilitadas; ver [SUBSCRIPTION_RULES](../business/SUBSCRIPTION_RULES.md).
-- A homologação na conta Sandbox do Asaas continua pendente e é requisito para declarar o fluxo homologado.
+- Desde 19/12/2026, a homologação do Asaas não é mais requisito. A Stripe vende em produção, e falta só a primeira compra real ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 
 ## Provedores Stripe e Banco Inter
 

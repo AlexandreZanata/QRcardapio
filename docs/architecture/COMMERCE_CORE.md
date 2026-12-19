@@ -393,7 +393,7 @@ Items 1–4, 6 and 9 are implemented in Increment 1. Item 17 is implemented for 
 2. The offline consumer payment ledger records independent confirmation, cancellation and refunds, with exact balances and immutable history.
 3. The dispatcher adds receipts, checkpoints, retries and per-aggregate dead-letter parking. The system handles acceptance expiry, payment compensation and staff Web Push.
 4. `/admin/outbox` uses platform-admin authorization. Internal callers must retain tenant scoping and verify the channel operation when a channel is introduced. [Performance and rollback evidence](../performance/PERFORMANCE.md#commerce-core-increment-3) records validation.
-5. QR Delivery will wire the core into the storefront, cart, delivery and pickup settings, coupons, tracking and order center after the Phase 3 gates. Asaas homologation remains required before `beta` or `available`.
+5. QR Delivery will wire the core into the storefront, cart, delivery and pickup settings, coupons, tracking and order center after the Phase 3 gates. Before `beta` or `available`, the first live Stripe purchase must be confirmed and the module's offer needs Stripe sandbox evidence ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 
 **Operational recovery**
 

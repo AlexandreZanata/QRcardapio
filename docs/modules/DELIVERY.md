@@ -522,7 +522,7 @@ Suspension follows the top-level `suspension` rule of `authorization-rules.json`
 2. Commerce Core phase 3 completion criteria met.
 3. Open decisions in sections 11 and 16.3 (courier payment confirmation, storefront unpublish operation, remaining endpoints) settled in the contracts, and a JSON Schema in `contracts/events/schemas/` for every Delivery event before it is emitted.
 4. Lifecycle advanced per `module-lifecycle.json`: `planned → development → internal_preview` (explicit grants to 5–10 pilot establishments for at least two weeks with zero lost orders) `→ beta` (explicit enablement, first sales) `→ available`. From `beta` on, the version 1 price is hash-locked (ADR-007).
-5. SaaS checkout sells the module and QR Start through the Commercial Engine, validated in the Asaas Sandbox.
+5. SaaS checkout sells the module and QR Start through the Commercial Engine, with Stripe sandbox evidence. Payment Links sell only the entry offer today, so this needs new links per offer or the Stripe API-key mode ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 6. Consumer privacy notice and terms, establishment terms stating controller and processor roles and the absence of commission.
 7. Lighthouse and physical-device checks (Android Chrome install, iOS Safari add-to-home-screen and push), WCAG AA contrast and keyboard access.
 8. Benchmarks recorded in `docs/performance/PERFORMANCE.md`; runbook entries for storefront republish-all (skipping storefronts with unpublished changes, like the menu `republish-all`), dead-letter handling and order-center outage fallback.

@@ -22,5 +22,5 @@
     { "method": "POST", "path": "/mcp", "audience": "mcp_client", "status": "implemented" }
   ],
   "after_expiry": "The published snapshot stays online at the same URL and QR Code (legacy policy). Drafts, preview, QR codes and unpublishing stay available. Publishing and republishing require menu.publish.",
-  "release_gates": ["entitlement parity with legacy coverage", "Asaas sandbox homologation", "republish-all after deploy"]
+  "release_gates": ["entitlement parity with legacy coverage", "Stripe sandbox evidence (Payment Links mode)", "republish-all after deploy"]
 }

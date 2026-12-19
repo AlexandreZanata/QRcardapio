@@ -11,7 +11,7 @@ Every business and roadmap document uses the same four labels.
 | Label | Meaning |
 |---|---|
 | **Implemented and tested** | Code exists in this repository and automated tests exercise it. |
-| **Implemented, not homologated** | Code exists and local tests pass, but it has not been validated against the real external system (Asaas Sandbox or production) or on production hardware. |
+| **Implemented, not homologated** | Code exists and local tests pass, but it has not been validated against the real external system (a payment provider's sandbox or production) or on production hardware. |
 | **Planned** | Design contract only (JSON contract, ADR or module spec). No production code. Nothing is sold or granted. |
 | **Blocked** | Cannot progress until an external dependency is resolved. The blocker is named. |
 
@@ -83,10 +83,10 @@ The catalog validator rejects any module that lists another commercial module in
 
 | Flow | Who pays whom | Status |
 |---|---|---|
-| SaaS Billing | Establishment pays the platform for modules, bundles and add-ons | **Implemented, not homologated** (Asaas hosted checkout) |
+| SaaS Billing | Establishment pays the platform for modules, bundles and add-ons | **Implemented, not homologated** (Stripe Payment Links in production; first live purchase pending) |
 | Commerce Payments | Consumer pays the establishment for orders, counter sales, tabs | **Planned** (phase 3 contracts, phase 12 online payments) |
 
-They never share credentials, beneficiaries, state or ledgers. The platform's central Asaas account must never collect an establishment's sales. The platform charges no commission on food orders. Details: [COMMERCIAL_MODEL.md](COMMERCIAL_MODEL.md#6-saas-billing-vs-commerce-payments).
+They never share credentials, beneficiaries, state or ledgers. The platform's SaaS billing accounts must never collect an establishment's sales. The platform charges no commission on food orders. Details: [COMMERCIAL_MODEL.md](COMMERCIAL_MODEL.md#6-saas-billing-vs-commerce-payments).
 
 ## 7. Operating constraints every phase inherits
 
@@ -118,7 +118,8 @@ Permanent non-goals:
 | Entitlement Engine (capabilities, grants, five-dimension authorization, grace, suspension) | **Implemented and tested** |
 | Legacy "Plano Essencial" migrated to QR Menu v1 contracts | **Implemented and tested** (`tests/commercial_migration.rs`) |
 | Asaas recurring checkout and webhooks | **Implemented, not homologated** |
-| Asaas Sandbox homologation | **Blocked** (no Sandbox credentials in this environment) |
+| Stripe Payment Links sale of QR Menu | **Implemented and tested** with real sandbox events; first live purchase pending |
+| Asaas Sandbox homologation | **Not required** ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)) |
 | Subscription change flows (upgrade, downgrade, cycle change, proration) | **Planned** (rules in [SUBSCRIPTION_RULES.md](SUBSCRIPTION_RULES.md)) |
 | Commerce Core and modules Delivery through Connect | **Planned** |
 | Bundles and add-ons | **Planned** (priced, not sellable) |
