@@ -1,0 +1,38 @@
+{% extends "seo/layout.html" %}
+{% import "seo/breadcrumb.html" as breadcrumb %}
+
+{% block seo_head %}
+<link rel="stylesheet" href="/static/css/legal-page.css">
+{% endblock %}
+
+{% block seo_main %}
+<article class="legal-document">
+  <div class="landing-container seo-shell">
+    {{ breadcrumb::trail(nav.home_url, doc.title) }}
+
+    <header class="seo-hero legal-hero">
+      <p class="legal-updated">{{ doc.updated_label }}</p>
+      <h1>{{ doc.title }}</h1>
+      <p class="seo-lead">{{ doc.intro }}</p>
+    </header>
+
+    <div class="legal-sections">
+      {% for sec in doc.sections %}
+      <section class="seo-section legal-section" aria-labelledby="legal-heading-{{ loop.index }}">
+        <h2 id="legal-heading-{{ loop.index }}">{{ sec.heading }}</h2>
+        {% for para in sec.paragraphs %}
+        <p>{{ para }}</p>
+        {% endfor %}
+        {% if !sec.bullets.is_empty() %}
+        <ul class="seo-list" role="list">
+          {% for bullet in sec.bullets %}
+          <li>{{ bullet }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </section>
+      {% endfor %}
+    </div>
+  </div>
+</article>
+{% endblock %}

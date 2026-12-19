@@ -276,7 +276,7 @@ async fn seo_contract_sitemap_reciprocity_metadata_and_schema() {
     let app = build_router(AppState::new(cfg, pool.clone()));
     let sitemap_xml = body_str(get(&app, "/sitemap.xml").await).await;
     let entries = parse_sitemap_entries(&sitemap_xml);
-    assert_eq!(entries.len(), 58, "57 static localized pages + 1 menu");
+    assert_eq!(entries.len(), 64, "63 static localized pages + 1 menu");
 
     let mut seen_locs = BTreeSet::new();
     let mut seen_titles = BTreeSet::new();

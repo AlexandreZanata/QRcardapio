@@ -179,7 +179,7 @@ O endpoint MCP remoto usa OAuth 2.1 com PKCE, descoberta RFC 9728/8414, `WWW-Aut
 
 ## Navegação da landing
 
-A landing agrupa links secundários no menu Explorar, ao lado das ações da conta no desktop, e mantém o seletor de idioma na mesma linha da marca. O menu tem um ícone próprio de três traços e reúne as ações de conta em telas estreitas. Os oito segmentos têm cards ilustrados, e cada pergunta frequente tem uma arte própria. O sprite inclui a seta dos segmentos, os controles da FAQ e o selo da arte do Google Maps. O rodapé compartilhado organiza os links em Produto, Para seu negócio, Ferramentas e Guias.
+A landing agrupa links secundários no menu Explorar, ao lado das ações da conta no desktop, e mantém o seletor de idioma na mesma linha da marca. O menu tem um ícone próprio de três traços e reúne as ações de conta em telas estreitas. Os oito segmentos têm cards ilustrados, e cada pergunta frequente tem uma arte própria. O sprite inclui a seta dos segmentos, os controles da FAQ e o selo da arte do Google Maps. O rodapé compartilhado organiza os links em Produto, Para seu negócio, Ferramentas e Guias, e inclui os links localizados de Termos de Uso e Política de Privacidade.
 
 ## Login com o Google e contratos MCP
 
@@ -192,6 +192,10 @@ O cadastro, o login e o consentimento MCP aceitam Google quando as credenciais O
 As oito páginas de segmentos combinam uma arte exclusiva, cores por tema, benefícios em cards, um exemplo de cardápio, dicas operacionais, perguntas frequentes e links relacionados. Soluções, ferramentas e guias compartilham o breadcrumb com destaque para a página atual. O layout serve os mesmos textos e caminhos em português, inglês e espanhol.
 
 A galeria de ferramentas gratuitas destaca o gerador de QR Code, a calculadora de CMV e o criador de placas com uma arte vetorial por ferramenta e cartões responsivos em português, inglês e espanhol.
+
+## Páginas legais
+
+Termos de Uso (`/termos`, `/en/terms`, `/es/terminos`) e Política de Privacidade (`/privacidade`, `/en/privacy`, `/es/privacidad`) seguem o layout público multilíngue compartilhado, com canonical, `hreflang` recíproco, JSON-LD `WebPage` + `BreadcrumbList`, entradas no `sitemap.xml` e links no rodapé compartilhado. O conteúdo cobre assinatura QR Menu, pagamento via Stripe, cancelamento, arrependimento, falha de pagamento, responsabilidades do estabelecimento e tratamento de dados conforme a LGPD.
 
 As páginas das ferramentas reutilizam as artes da galeria e têm uma área de trabalho com formulário, prévia ou resultado, instruções e perguntas frequentes. O gerador oferece SVG e PNG de pelo menos 1024 pixels, a calculadora destaca o preço sugerido e o criador de placas imprime o resultado em uma folha A5.
 

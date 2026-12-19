@@ -1,5 +1,6 @@
 pub mod faq;
 pub mod guides;
+pub mod legal;
 pub mod routes;
 pub mod schema;
 pub mod segments;

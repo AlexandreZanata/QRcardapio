@@ -146,6 +146,8 @@ fn render_landing(state: &AppState, locale: Locale, is_logged_in: bool) -> AppRe
         solutions_url: RouteCluster::SolutionsHub.path_for(locale),
         tools_url: RouteCluster::ToolsHub.path_for(locale),
         guides_url: RouteCluster::GuidesHub.path_for(locale),
+        terms_url: RouteCluster::Legal(crate::seo::legal::LegalPageId::Terms).path_for(locale),
+        privacy_url: RouteCluster::Legal(crate::seo::legal::LegalPageId::Privacy).path_for(locale),
         demo_menu_path: format!("/c/{PUBLIC_DEMO_SLUG}"),
     };
     with_public_cache(render_html(&tpl, StatusCode::OK)?, is_logged_in)

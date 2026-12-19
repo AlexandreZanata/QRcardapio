@@ -1,3 +1,4 @@
+pub mod legal;
 pub mod pages;
 pub mod tools;
 
@@ -14,6 +15,7 @@ use crate::seo::sitemap::{
     PublishedMenuEntry, build_llms_txt, build_manifest_json, build_robots_txt, build_sitemap_xml,
 };
 
+pub use legal::*;
 pub use pages::*;
 pub use tools::*;
 
