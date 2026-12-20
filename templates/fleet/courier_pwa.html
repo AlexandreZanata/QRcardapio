@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="{{ page.locale_code }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#263be8">
+  <title>{{ establishment_name }} — {{ page.t("fleet.courier.heading") }}</title>
+  <link rel="manifest" href="/courier/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/fleet.css">
+</head>
+<body class="courier-body" data-courier-app data-establishment-id="{{ establishment_id }}">
+  <main class="courier-main">
+    <header class="courier-header">
+      <div>
+        <h1>{{ courier_name }}</h1>
+        <p>{{ establishment_name }} · <span data-i18n="fleet.availability.{{ availability }}">{{ page.t_ns("fleet.availability", availability) }}</span></p>
+      </div>
+      <form method="post" action="/courier/availability" class="fleet-inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select class="dashboard-control" name="status" aria-label="{{ page.t("fleet.couriers.availability_label") }}" data-i18n-aria="fleet.couriers.availability_label">
+          <option value="available"{% if availability == "available" %} selected{% endif %} data-i18n="fleet.availability.available">{{ page.t("fleet.availability.available") }}</option>
+          <option value="paused"{% if availability == "paused" %} selected{% endif %} data-i18n="fleet.availability.paused">{{ page.t("fleet.availability.paused") }}</option>
+          <option value="offline"{% if availability == "offline" %} selected{% endif %} data-i18n="fleet.availability.offline">{{ page.t("fleet.availability.offline") }}</option>
+        </select>
+        <button class="btn btn-secondary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+      </form>
+    </header>
+
+    {% if deliveries.is_empty() %}
+    <section class="fleet-empty">
+      <img src="/static/images/state-empty.svg" alt="" width="140" height="120">
+      <p data-i18n="fleet.courier.empty">{{ page.t("fleet.courier.empty") }}</p>
+    </section>
+    {% else %}
+    {% for d in deliveries %}
+    <article class="card fleet-card fleet-card-{{ d.state }}">
+      <div class="fleet-card-head">
+        <div>
+          <h2>{% if !d.recipient_label.is_empty() %}{{ d.recipient_label }}{% else %}{{ d.external_reference }}{% endif %}</h2>
+          <span class="badge {% if d.state == "picked_up" %}badge-success{% else if d.state == "failed" %}badge-danger{% else %}badge-warn{% endif %}" data-i18n="fleet.state.{{ d.state }}">{{ page.t_ns("fleet.state", d.state) }}</span>
+        </div>
+        <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
+          <use href="/static/icons/fleet-scenes.svg#fleet-pin"></use>
+        </svg>
+      </div>
+      <p><strong>{{ d.dropoff_address }}</strong></p>
+      {% if !d.notes.is_empty() %}<p class="field-hint">{{ d.notes }}</p>{% endif %}
+      <p class="field-hint">
+        <span data-i18n="fleet.label.collect">{{ page.t("fleet.label.collect") }}</span>: <strong>{{ d.collect_formatted }}</strong>
+      </p>
+
+      <div class="courier-actions">
+        {% if d.state == "assigned" %}
+        <form method="post" action="/courier/deliveries/{{ d.id }}/transition" data-courier-transition-form>
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="picked_up">
+          <input type="hidden" name="idempotency_key" value="">
+          <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.action.pickup">{{ page.t("fleet.action.pickup") }}</button>
+        </form>
+        <form method="post" action="/courier/deliveries/{{ d.id }}/transition" data-courier-transition-form>
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="pending">
+          <input type="hidden" name="idempotency_key" value="">
+          <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.decline">{{ page.t("fleet.action.decline") }}</button>
+        </form>
+        {% else if d.state == "picked_up" %}
+        <form method="post" action="/courier/deliveries/{{ d.id }}/transition" class="fleet-inline-form" data-courier-transition-form>
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="delivered">
+          <input type="hidden" name="idempotency_key" value="">
+          {% if d.proof_required %}
+          <input class="dashboard-control" name="proof_code" maxlength="8" placeholder="{{ page.t("fleet.placeholder.proof_code") }}" data-i18n-placeholder="fleet.placeholder.proof_code">
+          {% endif %}
+          <input class="dashboard-control" name="proof_note" maxlength="120" placeholder="{{ page.t("fleet.placeholder.proof_note") }}" data-i18n-placeholder="fleet.placeholder.proof_note">
+          <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.action.deliver">{{ page.t("fleet.action.deliver") }}</button>
+        </form>
+        <form method="post" action="/courier/deliveries/{{ d.id }}/transition" class="fleet-inline-form" data-courier-transition-form>
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="failed">
+          <input type="hidden" name="idempotency_key" value="">
+          <select class="dashboard-control" name="incident_reason" aria-label="{{ page.t("fleet.incident.label") }}" data-i18n-aria="fleet.incident.label">
+            <option value="customer_absent" data-i18n="fleet.incident.customer_absent">{{ page.t("fleet.incident.customer_absent") }}</option>
+            <option value="wrong_address" data-i18n="fleet.incident.wrong_address">{{ page.t("fleet.incident.wrong_address") }}</option>
+            <option value="refused" data-i18n="fleet.incident.refused">{{ page.t("fleet.incident.refused") }}</option>
+            <option value="damaged" data-i18n="fleet.incident.damaged">{{ page.t("fleet.incident.damaged") }}</option>
+            <option value="vehicle_problem" data-i18n="fleet.incident.vehicle_problem">{{ page.t("fleet.incident.vehicle_problem") }}</option>
+            <option value="other" data-i18n="fleet.incident.other">{{ page.t("fleet.incident.other") }}</option>
+          </select>
+          <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.fail">{{ page.t("fleet.action.fail") }}</button>
+        </form>
+        {% else if d.state == "failed" %}
+        <form method="post" action="/courier/deliveries/{{ d.id }}/transition" data-courier-transition-form>
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="returned">
+          <input type="hidden" name="idempotency_key" value="">
+          <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.return">{{ page.t("fleet.action.return") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+    {% endif %}
+  </main>
+  <script type="module" src="/static/js/fleet-courier.js"></script>
+</body>
+</html>

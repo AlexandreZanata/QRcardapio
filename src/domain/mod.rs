@@ -11,6 +11,7 @@ pub mod entitlements;
 pub mod establishment;
 pub mod establishment_slug;
 pub mod events;
+pub mod fleet;
 pub mod google_maps;
 pub mod kitchen;
 pub mod mcp;

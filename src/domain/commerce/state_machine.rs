@@ -96,10 +96,10 @@ impl MachineEvent {
             Self::PaymentConfirmed => Some(EventType::PaymentConfirmed),
             Self::PaymentRefunded => Some(EventType::PaymentRefunded),
             Self::TableBillClosed => Some(EventType::TableBillClosed),
-            Self::DeliveryAssigned
-            | Self::DeliveryCompleted
-            | Self::DeliveryFailed
-            | Self::CashRegisterClosed => None,
+            Self::DeliveryAssigned => Some(EventType::DeliveryAssigned),
+            Self::DeliveryCompleted => Some(EventType::DeliveryCompleted),
+            Self::DeliveryFailed => Some(EventType::DeliveryFailed),
+            Self::CashRegisterClosed => None,
         }
     }
 }

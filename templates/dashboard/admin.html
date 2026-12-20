@@ -16,19 +16,26 @@
 </a>
 {% endblock %}
 
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/fleet.css">
+{% endblock %}
+
 {% block content %}
-<div class="page-top dashboard-overview-top">
+<header class="admin-hero-banner">
   <div>
     <h1 data-i18n="admin.heading">{{ page.t("admin.heading") }}</h1>
     <p data-i18n="admin.subtitle">{{ page.t("admin.subtitle") }}</p>
+    <div class="panel-action-row mt-4">
+      <span class="badge badge-neutral">
+        <span data-i18n="admin.sqlite_version">{{ page.t("admin.sqlite_version") }}</span> · {{ sqlite_version }}
+      </span>
+      {{ controls::link("/admin/outbox/recovery", "admin_outbox.title", "history") }}
+    </div>
   </div>
-  <div class="panel-action-row">
-    <span class="badge badge-neutral">
-      <span data-i18n="admin.sqlite_version">{{ page.t("admin.sqlite_version") }}</span> · {{ sqlite_version }}
-    </span>
-    {{ controls::link("/admin/outbox/recovery", "admin_outbox.title", "history") }}
-  </div>
-</div>
+  <svg class="admin-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/fleet-scenes.svg#admin-console"></use>
+  </svg>
+</header>
 
 <div class="stats-grid" {{ guide::hint("guide.admin_stats") }}>
   {{ metrics::metric("users", "violet", "admin.stat_accounts", account_count) }}

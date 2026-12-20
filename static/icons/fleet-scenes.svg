@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="f-sparkle">
+      <path d="M17 1c1 9 6 14 15 16-9 1-14 6-15 15C15 23 10 18 1 17 10 15 15 10 17 1Z" fill="#ffdc38" stroke="#161721" stroke-width="2.4" stroke-linejoin="round"/>
+    </g>
+  </defs>
+
+  <!-- Hero Fleet Scene: cobalt scooter + yellow delivery bag + speed lines -->
+  <symbol id="fleet-scooter" viewBox="0 0 240 160">
+    <ellipse cx="122" cy="138" rx="92" ry="11" fill="#161721" opacity=".12"/>
+    <g class="fleet-speed-lines" stroke="#263be8" stroke-width="4" stroke-linecap="round">
+      <path d="M18 88h22M12 102h18M24 116h16"/>
+    </g>
+    <g class="fleet-ride" stroke="#161721" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Delivery box on rear -->
+      <rect x="46" y="42" width="52" height="46" rx="8" fill="#ffdc38"/>
+      <path d="M46 58h52" stroke-width="3"/>
+      <rect x="64" y="64" width="16" height="14" rx="2" fill="#fff9ee" stroke-width="2.4"/>
+      <path d="M67 67h4v4h-4zm6 0h4v4h-4zm-6 6h4v3h-4z" fill="#161721" stroke="none"/>
+      <!-- Scooter body -->
+      <path d="M56 106c0-18 16-24 44-24h46l20-32h18l-10 38 18 22H56Z" fill="#263be8"/>
+      <path d="M98 82h34c8 0 12 6 12 12H88c0-6 4-12 10-12Z" fill="#90a3ff" stroke="none"/>
+      <!-- Handlebar & headlight -->
+      <path d="M158 50h22" stroke-width="5"/>
+      <circle cx="176" cy="64" r="9" fill="#ffdc38"/>
+      <!-- Seat -->
+      <path d="M98 80h38c6 0 10 4 10 8H94c0-4 2-8 4-8Z" fill="#ff5596"/>
+      <!-- Wheels -->
+      <circle cx="78" cy="120" r="18" fill="#fff9ee"/>
+      <circle cx="78" cy="120" r="8" fill="#ffdc38"/>
+      <circle cx="172" cy="120" r="18" fill="#fff9ee"/>
+      <circle cx="172" cy="120" r="8" fill="#ffdc38"/>
+    </g>
+    <use href="#f-sparkle" transform="translate(194 26) scale(.62)"/>
+    <use href="#f-sparkle" transform="translate(26 30) scale(.46)"/>
+  </symbol>
+
+  <!-- Courier Helmet Badge -->
+  <symbol id="fleet-helmet" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 36c0-14 9-24 22-24 12 0 20 8 20 20v12H16c-3 0-4-3-4-8Z" fill="#263be8"/>
+      <path d="M36 24h18v12H36a6 6 0 0 1 0-12Z" fill="#ffdc38"/>
+      <path d="M22 22c3-4 7-6 12-6" fill="none" stroke="#fff9ee" stroke-width="3"/>
+    </g>
+  </symbol>
+
+  <!-- Payout Ledger Coin -->
+  <symbol id="fleet-coin" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="32" cy="32" r="22" fill="#ffdc38"/>
+      <circle cx="32" cy="32" r="15" fill="#fff9ee" stroke-width="2.4"/>
+      <path d="M32 22v20M27 27c0-3 10-3 10 1s-10 2-10 6 10 4 10 1" fill="none" stroke="#161721" stroke-width="3"/>
+    </g>
+  </symbol>
+
+  <!-- Route Pin -->
+  <symbol id="fleet-pin" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 8c11 0 20 8 20 19 0 14-20 29-20 29S12 41 12 27c0-11 9-19 20-19Z" fill="#ff5596"/>
+      <circle cx="32" cy="27" r="8" fill="#fff9ee"/>
+    </g>
+  </symbol>
+
+  <!-- Platform Admin Hub Scene -->
+  <symbol id="admin-console" viewBox="0 0 240 160">
+    <ellipse cx="120" cy="138" rx="92" ry="11" fill="#161721" opacity=".12"/>
+    <g stroke="#161721" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="44" y="26" width="152" height="96" rx="14" fill="#fff9ee"/>
+      <path d="M44 48h152" stroke-width="3"/>
+      <circle cx="62" cy="37" r="4" fill="#ff5596"/>
+      <circle cx="76" cy="37" r="4" fill="#ffdc38"/>
+      <circle cx="90" cy="37" r="4" fill="#263be8"/>
+      <rect x="62" y="64" width="44" height="40" rx="6" fill="#90a3ff"/>
+      <rect x="118" y="64" width="60" height="16" rx="5" fill="#ffdc38"/>
+      <rect x="118" y="88" width="40" height="16" rx="5" fill="#ff8db4"/>
+      <path d="M100 122h40l8 12H92Z" fill="#263be8"/>
+    </g>
+    <use href="#f-sparkle" transform="translate(190 78) scale(.56)"/>
+    <use href="#f-sparkle" transform="translate(18 42) scale(.46)"/>
+  </symbol>
+</svg>

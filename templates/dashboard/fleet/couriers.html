@@ -1,0 +1,76 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/fleet.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-top">
+  <div>
+    <h1 data-i18n="fleet.couriers.heading">{{ page.t("fleet.couriers.heading") }}</h1>
+    <p data-i18n="fleet.couriers.intro">{{ page.t("fleet.couriers.intro") }}</p>
+  </div>
+  {{ controls::link("/dashboard/fleet", "fleet.board.heading", "home") }}
+</div>
+
+<section class="card fleet-section" aria-labelledby="fleet-proof-settings">
+  {{ controls::section_heading("fleet-proof-settings", "fleet.settings.proof_heading", "settings", "blue") }}
+  <form method="post" action="/dashboard/fleet/settings" class="fleet-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select class="dashboard-control" name="proof_mode" aria-label="{{ page.t("fleet.settings.proof_heading") }}" data-i18n-aria="fleet.settings.proof_heading">
+      <option value="none"{% if proof_mode == "none" %} selected{% endif %} data-i18n="fleet.proof_mode.none">{{ page.t("fleet.proof_mode.none") }}</option>
+      <option value="code"{% if proof_mode == "code" %} selected{% endif %} data-i18n="fleet.proof_mode.code">{{ page.t("fleet.proof_mode.code") }}</option>
+      <option value="photo"{% if proof_mode == "photo" %} selected{% endif %} data-i18n="fleet.proof_mode.photo">{{ page.t("fleet.proof_mode.photo") }}</option>
+      <option value="any"{% if proof_mode == "any" %} selected{% endif %} data-i18n="fleet.proof_mode.any">{{ page.t("fleet.proof_mode.any") }}</option>
+    </select>
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+  </form>
+</section>
+
+<section class="card fleet-section" aria-labelledby="fleet-new-courier">
+  {{ controls::section_heading("fleet-new-courier", "fleet.couriers.add_heading", "users", "pink") }}
+  <form method="post" action="/dashboard/fleet/couriers" class="fleet-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input class="dashboard-control" name="display_name" maxlength="60" required placeholder="{{ page.t("fleet.placeholder.courier_name") }}" data-i18n-placeholder="fleet.placeholder.courier_name">
+    <input class="dashboard-control" name="phone" maxlength="30" placeholder="{{ page.t("fleet.placeholder.courier_phone") }}" data-i18n-placeholder="fleet.placeholder.courier_phone">
+    <input class="dashboard-control" name="email" type="email" placeholder="{{ page.t("fleet.placeholder.courier_email") }}" data-i18n-placeholder="fleet.placeholder.courier_email">
+    <select class="dashboard-control" name="vehicle_kind" aria-label="{{ page.t("fleet.couriers.vehicle") }}" data-i18n-aria="fleet.couriers.vehicle">
+      <option value="motorcycle" data-i18n="fleet.vehicle.motorcycle">{{ page.t("fleet.vehicle.motorcycle") }}</option>
+      <option value="bicycle" data-i18n="fleet.vehicle.bicycle">{{ page.t("fleet.vehicle.bicycle") }}</option>
+      <option value="car" data-i18n="fleet.vehicle.car">{{ page.t("fleet.vehicle.car") }}</option>
+      <option value="on_foot" data-i18n="fleet.vehicle.on_foot">{{ page.t("fleet.vehicle.on_foot") }}</option>
+    </select>
+    <input class="dashboard-control" name="fee_per_delivery_centavos" type="number" min="0" value="800" aria-label="{{ page.t("fleet.couriers.fee_centavos") }}" data-i18n-aria="fleet.couriers.fee_centavos">
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.couriers.add_submit">{{ page.t("fleet.couriers.add_submit") }}</button>
+  </form>
+
+  {% if !couriers.is_empty() %}
+  <ul class="fleet-list">
+    {% for c in couriers %}
+    <li class="fleet-list-row">
+      <div class="inline-actions">
+        <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
+          <use href="/static/icons/fleet-scenes.svg#fleet-helmet"></use>
+        </svg>
+        <div>
+          <strong>{{ c.display_name }}</strong>
+          <span class="field-hint"> · <span data-i18n="fleet.vehicle.{{ c.vehicle_kind }}">{{ page.t_ns("fleet.vehicle", c.vehicle_kind) }}</span> · {{ c.fee_formatted }}</span>
+          <span class="badge {% if c.availability == "available" %}badge-success{% else if c.availability == "paused" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="fleet.availability.{{ c.availability }}">{{ page.t_ns("fleet.availability", c.availability) }}</span>
+        </div>
+      </div>
+      <form method="post" action="/dashboard/fleet/couriers/{{ c.id }}/availability" class="fleet-inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select class="dashboard-control" name="status" aria-label="{{ page.t("fleet.couriers.availability_label") }}" data-i18n-aria="fleet.couriers.availability_label">
+          <option value="available"{% if c.availability == "available" %} selected{% endif %} data-i18n="fleet.availability.available">{{ page.t("fleet.availability.available") }}</option>
+          <option value="paused"{% if c.availability == "paused" %} selected{% endif %} data-i18n="fleet.availability.paused">{{ page.t("fleet.availability.paused") }}</option>
+          <option value="offline"{% if c.availability == "offline" %} selected{% endif %} data-i18n="fleet.availability.offline">{{ page.t("fleet.availability.offline") }}</option>
+        </select>
+        <button class="btn btn-secondary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

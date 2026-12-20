@@ -8,15 +8,17 @@ pub enum MemberRole {
     Cashier,
     Waiter,
     KitchenOperator,
+    Courier,
 }
 
 impl MemberRole {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Owner,
         Self::Manager,
         Self::Cashier,
         Self::Waiter,
         Self::KitchenOperator,
+        Self::Courier,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -26,6 +28,7 @@ impl MemberRole {
             Self::Cashier => "cashier",
             Self::Waiter => "waiter",
             Self::KitchenOperator => "kitchen_operator",
+            Self::Courier => "courier",
         }
     }
 
@@ -42,12 +45,13 @@ pub enum ActorRole {
 }
 
 impl ActorRole {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Member(MemberRole::Owner),
         Self::Member(MemberRole::Manager),
         Self::Member(MemberRole::Cashier),
         Self::Member(MemberRole::Waiter),
         Self::Member(MemberRole::KitchenOperator),
+        Self::Member(MemberRole::Courier),
         Self::Consumer,
     ];
 
@@ -121,6 +125,10 @@ pub enum Operation {
     KitchenTicketProgress,
     KitchenTicketCreate,
     KitchenStationConfigure,
+    FleetDeliveryRegister,
+    FleetDeliveryAssign,
+    FleetDeliveryComplete,
+    FleetCourierManage,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -152,6 +160,11 @@ const KITCHEN_PROGRESS_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::KitchenOperator),
     ActorRole::Member(MemberRole::Waiter),
 ];
+const FLEET_COMPLETE_ACTORS: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::Courier),
+];
 const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Owner),
     ActorRole::Member(MemberRole::Manager),
@@ -161,7 +174,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 31] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -189,6 +202,10 @@ impl Operation {
         Self::KitchenTicketProgress,
         Self::KitchenTicketCreate,
         Self::KitchenStationConfigure,
+        Self::FleetDeliveryRegister,
+        Self::FleetDeliveryAssign,
+        Self::FleetDeliveryComplete,
+        Self::FleetCourierManage,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -220,6 +237,10 @@ impl Operation {
             Self::KitchenTicketProgress => "kitchen.ticket.progress",
             Self::KitchenTicketCreate => "kitchen.ticket.create",
             Self::KitchenStationConfigure => "kitchen.station.configure",
+            Self::FleetDeliveryRegister => "fleet.delivery.register",
+            Self::FleetDeliveryAssign => "fleet.delivery.assign",
+            Self::FleetDeliveryComplete => "fleet.delivery.complete",
+            Self::FleetCourierManage => "fleet.courier.manage",
         }
     }
 
@@ -237,7 +258,11 @@ impl Operation {
             | Self::DeliveryOrderRefund
             | Self::DeliverySettingsUpdate
             | Self::TablesSettingsManage
-            | Self::KitchenStationConfigure => OWNER_AND_MANAGER,
+            | Self::KitchenStationConfigure
+            | Self::FleetDeliveryRegister
+            | Self::FleetDeliveryAssign
+            | Self::FleetCourierManage => OWNER_AND_MANAGER,
+            Self::FleetDeliveryComplete => FLEET_COMPLETE_ACTORS,
             Self::KitchenTicketProgress => KITCHEN_PROGRESS_ACTORS,
             Self::KitchenTicketCreate => KITCHEN_CREATE_ACTORS,
             Self::DeliveryOrderProgress | Self::TablesBillClose | Self::TablesOrderProgress => {
@@ -270,6 +295,9 @@ impl Operation {
             Self::KitchenTicketProgress => Some(Capability::KitchenTicketManage),
             Self::KitchenTicketCreate => Some(Capability::KitchenTicketCreate),
             Self::KitchenStationConfigure => Some(Capability::KitchenStationManage),
+            Self::FleetDeliveryRegister => Some(Capability::FleetDeliveryCreate),
+            Self::FleetDeliveryAssign => Some(Capability::FleetDeliveryAssign),
+            Self::FleetCourierManage => Some(Capability::FleetDriverManage),
             _ => None,
         }
     }
@@ -281,7 +309,8 @@ impl Operation {
             | Self::TablesBillClose
             | Self::TablesOrderProgress
             | Self::TablesSessionManage
-            | Self::KitchenTicketProgress => AfterExpiry::CompleteExisting,
+            | Self::KitchenTicketProgress
+            | Self::FleetDeliveryAssign => AfterExpiry::CompleteExisting,
             _ if self.capability().is_some() => AfterExpiry::Deny,
             _ => AfterExpiry::Allow,
         }
