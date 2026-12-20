@@ -26,7 +26,7 @@ A new operational phase never starts while the previous phase has an open failur
 | 2 | QR Menu consolidation | Technical part **Implemented and tested**; first live Stripe purchase and live checks pending |
 | 3 | Commerce Core | **In progress** (capacity validated on the VPS candidate) |
 | 4 | QR Delivery | **Internal preview** |
-| 5 | QR Tables | **Planned** |
+| 5 | QR Tables | **Development** (implemented behind `development` lifecycle; advances to `internal_preview` after deploy) |
 | 6 | QR Kitchen | **Planned** |
 | 7 | QR Fleet | **Planned** |
 | 8 | QR Loyalty | **Planned** |

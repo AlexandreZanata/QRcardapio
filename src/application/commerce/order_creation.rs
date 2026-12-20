@@ -57,7 +57,7 @@ pub async fn create(
 }
 
 /// Persist the prepared order and its outbox event. The caller prices from a catalog read in `tx`.
-pub(super) async fn insert_priced_order(
+pub(crate) async fn insert_priced_order(
     tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,
     command: &NewOrder,

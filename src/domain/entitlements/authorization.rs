@@ -101,6 +101,14 @@ pub enum Operation {
     DeliveryOrderRefund,
     DeliverySettingsUpdate,
     DeliveryOrderCancel,
+    TablesSessionOpen,
+    TablesOrderPlace,
+    TablesWaiterCall,
+    TablesItemTransfer,
+    TablesBillClose,
+    TablesOrderProgress,
+    TablesSessionManage,
+    TablesSettingsManage,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -114,10 +122,21 @@ const DELIVERY_STAFF: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Cashier),
     ActorRole::Member(MemberRole::Waiter),
 ];
+const TABLES_SESSION_STAFF: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::Waiter),
+];
+const TABLES_ORDER_ACTORS: &[ActorRole] = &[
+    ActorRole::Consumer,
+    ActorRole::Member(MemberRole::Waiter),
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+];
 const CONSUMER_ONLY: &[ActorRole] = &[ActorRole::Consumer];
 
 impl Operation {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 24] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -134,6 +153,14 @@ impl Operation {
         Self::DeliveryOrderRefund,
         Self::DeliverySettingsUpdate,
         Self::DeliveryOrderCancel,
+        Self::TablesSessionOpen,
+        Self::TablesOrderPlace,
+        Self::TablesWaiterCall,
+        Self::TablesItemTransfer,
+        Self::TablesBillClose,
+        Self::TablesOrderProgress,
+        Self::TablesSessionManage,
+        Self::TablesSettingsManage,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -154,6 +181,14 @@ impl Operation {
             Self::DeliveryOrderRefund => "delivery.order.refund",
             Self::DeliverySettingsUpdate => "delivery.settings.update",
             Self::DeliveryOrderCancel => "delivery.order.cancel",
+            Self::TablesSessionOpen => "tables.session.open",
+            Self::TablesOrderPlace => "tables.order.place",
+            Self::TablesWaiterCall => "tables.waiter.call",
+            Self::TablesItemTransfer => "tables.item.transfer",
+            Self::TablesBillClose => "tables.bill.close",
+            Self::TablesOrderProgress => "tables.order.progress",
+            Self::TablesSessionManage => "tables.session.manage",
+            Self::TablesSettingsManage => "tables.settings.manage",
         }
     }
 
@@ -169,9 +204,18 @@ impl Operation {
             | Self::DeliveryStorefrontPublish
             | Self::DeliveryStorefrontUnpublish
             | Self::DeliveryOrderRefund
-            | Self::DeliverySettingsUpdate => OWNER_AND_MANAGER,
-            Self::DeliveryOrderProgress => DELIVERY_STAFF,
-            Self::DeliveryOrderPlace | Self::DeliveryOrderCancel => CONSUMER_ONLY,
+            | Self::DeliverySettingsUpdate
+            | Self::TablesSettingsManage => OWNER_AND_MANAGER,
+            Self::DeliveryOrderProgress | Self::TablesBillClose | Self::TablesOrderProgress => {
+                DELIVERY_STAFF
+            }
+            Self::TablesSessionOpen | Self::TablesItemTransfer | Self::TablesSessionManage => {
+                TABLES_SESSION_STAFF
+            }
+            Self::TablesOrderPlace => TABLES_ORDER_ACTORS,
+            Self::DeliveryOrderPlace | Self::DeliveryOrderCancel | Self::TablesWaiterCall => {
+                CONSUMER_ONLY
+            }
         }
     }
 
@@ -182,13 +226,24 @@ impl Operation {
             Self::DeliveryOrderPlace => Some(Capability::DeliveryOrderCreate),
             Self::DeliveryOrderProgress => Some(Capability::DeliveryOrderManage),
             Self::DeliverySettingsUpdate => Some(Capability::DeliverySettingsManage),
+            Self::TablesSessionOpen | Self::TablesWaiterCall | Self::TablesSessionManage => {
+                Some(Capability::TablesSessionManage)
+            }
+            Self::TablesOrderPlace => Some(Capability::TablesOrderCreate),
+            Self::TablesItemTransfer | Self::TablesBillClose | Self::TablesOrderProgress => {
+                Some(Capability::TablesBillManage)
+            }
             _ => None,
         }
     }
 
     pub const fn after_expiry(self) -> AfterExpiry {
         match self {
-            Self::DeliveryOrderProgress => AfterExpiry::CompleteExisting,
+            Self::DeliveryOrderProgress
+            | Self::TablesItemTransfer
+            | Self::TablesBillClose
+            | Self::TablesOrderProgress
+            | Self::TablesSessionManage => AfterExpiry::CompleteExisting,
             _ if self.capability().is_some() => AfterExpiry::Deny,
             _ => AfterExpiry::Allow,
         }

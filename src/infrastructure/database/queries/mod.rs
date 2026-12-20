@@ -56,6 +56,9 @@ pub mod product_variations;
 pub mod products;
 pub mod publications;
 pub mod sessions;
+pub mod table_sessions;
+pub mod table_tabs;
+pub mod tables;
 
 pub use accounts::*;
 pub use admin::*;

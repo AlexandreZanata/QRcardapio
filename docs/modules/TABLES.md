@@ -1,11 +1,11 @@
 # QR Tables
 
-> **Status: Planned — not implemented, not sellable.** Nothing in this document exists in the code. No route, table, operation or event listed here is available. With lifecycle `planned`, the catalog never sells or grants this module.
+> **Status: In development — implemented behind `development` lifecycle (not sellable yet).** Moves to `internal_preview` after deploy and then `beta`/`available` per [ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md). Implemented operations: `tables.session.open`, `tables.bill.close`, `tables.order.place`, `tables.waiter.call`, `tables.item.transfer`, `tables.order.progress`, `tables.session.manage`, `tables.settings.manage`.
 
 | Field | Value |
 |---|---|
 | Module code | `tables` |
-| Lifecycle | `planned` ([module lifecycle](../../contracts/commercial/module-lifecycle.json)) |
+| Lifecycle | `development` ([module lifecycle](../../contracts/commercial/module-lifecycle.json)) |
 | Phase | 5 (after Commerce Core in phase 3 and QR Delivery in phase 4) |
 | Monthly price | R$ 39,90 (`3990` centavos), catalog version 1, effective 2026-11-24. Prices of planned modules can still change until the version is first sold (ADR-007). |
 | Cycles (indicative) | Monthly; semiannual `500` bps (R$ 227,43); annual `1000` bps (R$ 430,92) |

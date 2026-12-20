@@ -49,6 +49,14 @@ pub async fn overview_page(
         tenant.role,
     )
     .await?;
+    let tables = crate::application::tables::access::staff_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+    )
+    .await?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = OverviewTemplate {
@@ -70,6 +78,7 @@ pub async fn overview_page(
         billing_enabled: state.billing.enabled(),
         can_publish,
         delivery,
+        tables,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }

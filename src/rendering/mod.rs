@@ -16,6 +16,7 @@ pub mod public_menu;
 pub mod qr;
 pub mod seo;
 pub mod storefront;
+pub mod tables;
 
 use askama::Template;
 use axum::http::StatusCode;

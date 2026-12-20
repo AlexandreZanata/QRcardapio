@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qrcardapio:event:TableSessionOpened:1",
+  "title": "TableSessionOpened v1 payload",
+  "description": "Staff opened a controlled table service session.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["session_id", "table_id"],
+  "properties": {
+    "session_id": { "type": "string" },
+    "table_id": { "type": "string" }
+  }
+}

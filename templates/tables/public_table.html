@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="{{ page.locale_code }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ establishment_name }} — {{ table_label }}</title>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/tables.css">
+</head>
+<body class="table-public-body">
+  <main class="table-public-main">
+    <header class="table-public-header">
+      <p class="table-public-brand">{{ establishment_name }}</p>
+      <h1>{{ table_label }}</h1>
+      {% if let Some(url) = menu_url %}
+      <a class="btn btn-secondary" href="{{ url }}" data-i18n="tables.public.view_menu">{{ page.t("tables.public.view_menu") }}</a>
+      {% endif %}
+    </header>
+
+    {% if !available %}
+    <section class="table-public-card">
+      <h2 data-i18n="tables.public.unavailable_title">{{ page.t("tables.public.unavailable_title") }}</h2>
+      <p data-i18n="tables.public.unavailable_desc">{{ page.t("tables.public.unavailable_desc") }}</p>
+    </section>
+    {% else if !admitted %}
+    <section class="table-public-card">
+      <h2 data-i18n="tables.public.join_title">{{ page.t("tables.public.join_title") }}</h2>
+      <p data-i18n="tables.public.join_hint">{{ page.t("tables.public.join_hint") }}</p>
+      <form method="post" action="/t/{{ table_token }}/join" class="tables-stack">
+        <input class="dashboard-control" name="join_code" maxlength="12" placeholder="ABC234" required autocomplete="one-time-code">
+        <input class="dashboard-control" name="display_label" maxlength="40" placeholder="Seu nome (opcional)">
+        <button class="btn btn-primary" type="submit" data-i18n="tables.public.join_submit">{{ page.t("tables.public.join_submit") }}</button>
+      </form>
+    </section>
+    {% else %}
+      {% if let (Some(sid), Some(tab_id)) = (session_id.as_deref(), default_tab_id.as_deref()) %}
+      <section class="table-public-card" data-table-session="{{ sid }}" data-table-tab="{{ tab_id }}"{% if let Some(ver) = catalog_version %} data-catalog-version="{{ ver }}"{% endif %}>
+        {% if let Some(total) = order_total %}
+        <p><span data-i18n="tables.session.total">{{ page.t("tables.session.total") }}</span>: <strong data-table-total>{{ total }}</strong></p>
+        {% endif %}
+        <div class="inline-actions">
+          <button class="btn btn-secondary" type="button" data-waiter-call="call" data-i18n="tables.calls.call">{{ page.t("tables.calls.call") }}</button>
+          <button class="btn btn-secondary" type="button" data-waiter-call="help" data-i18n="tables.calls.help">{{ page.t("tables.calls.help") }}</button>
+          <button class="btn btn-primary" type="button" data-waiter-call="bill" data-i18n="tables.calls.bill">{{ page.t("tables.calls.bill") }}</button>
+        </div>
+        <p role="status" data-table-feedback></p>
+      </section>
+
+      {% if !products.is_empty() %}
+      <section class="table-public-card">
+        <h2 data-i18n="tables.public.catalog_title">{{ page.t("tables.public.catalog_title") }}</h2>
+        <ul class="tables-list">
+          {% for p in products %}
+          <li class="tables-list-row">
+            <span><strong>{{ p.name }}</strong> — {{ p.price }}</span>
+            <button class="btn btn-primary" type="button" data-order-product="{{ p.id }}" data-i18n="tables.public.order_one">{{ page.t("tables.public.order_one") }}</button>
+          </li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+      <script type="module" src="/static/js/tables-consumer.js"></script>
+      {% endif %}
+    {% endif %}
+  </main>
+</body>
+</html>

@@ -169,24 +169,20 @@
     {
       "type": "TableSessionOpened",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "tables",
       "aggregate": "table_session",
-      "payload": {
-        "session_id": "string",
-        "table_id": "string"
-      }
+      "schema": "schemas/TableSessionOpened.v1.json",
+      "dedupe": "session id"
     },
     {
       "type": "TableBillClosed",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "tables",
       "aggregate": "table_session",
-      "payload": {
-        "session_id": "string",
-        "total_centavos": "integer"
-      }
+      "schema": "schemas/TableBillClosed.v1.json",
+      "dedupe": "session id"
     },
     {
       "type": "KitchenTicketCreated",

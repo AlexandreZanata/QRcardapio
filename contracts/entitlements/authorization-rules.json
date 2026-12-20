@@ -223,18 +223,23 @@
     },
     {
       "operation": "tables.session.open",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
         "waiter"
       ],
       "capability": "tables.session.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "tables.bill.close",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
@@ -242,7 +247,55 @@
         "cashier"
       ],
       "capability": "tables.bill.manage",
-      "after_expiry": "complete_existing"
+      "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "tables.order.progress",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager",
+        "waiter",
+        "cashier"
+      ],
+      "capability": "tables.bill.manage",
+      "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "tables.session.manage",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager",
+        "waiter"
+      ],
+      "capability": "tables.session.manage",
+      "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "tables.settings.manage",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "kitchen.ticket.progress",
@@ -406,7 +459,8 @@
     },
     {
       "operation": "tables.order.place",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "consumer",
         "waiter",
@@ -414,27 +468,39 @@
         "manager"
       ],
       "capability": "tables.order.create",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard",
+        "tables_api"
+      ]
     },
     {
       "operation": "tables.waiter.call",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "consumer"
       ],
       "capability": "tables.session.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "tables_api"
+      ]
     },
     {
       "operation": "tables.item.transfer",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "waiter",
         "owner",
         "manager"
       ],
       "capability": "tables.bill.manage",
-      "after_expiry": "complete_existing"
+      "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "kitchen.ticket.create",
