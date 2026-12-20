@@ -133,7 +133,7 @@
       <input type="hidden" name="env" value="{{ billing_env }}">
       <div class="dashboard-field">
         <label class="dashboard-field-label" for="payout-ref" data-i18n="admin_affiliates.payout_reference_label">{{ page.t("admin_affiliates.payout_reference_label") }}</label>
-        <input class="dashboard-control" id="payout-ref" name="reference" type="text" maxlength="120" placeholder="E2E / PIX">
+        <input class="dashboard-control" id="payout-ref" name="reference" type="text" maxlength="120" placeholder="{{ page.t("admin_affiliates.payout_ref_placeholder") }}" data-i18n-placeholder="admin_affiliates.payout_ref_placeholder">
       </div>
       <div class="dashboard-field">
         <label class="dashboard-field-label" for="payout-notes" data-i18n="admin_affiliates.notes_label">{{ page.t("admin_affiliates.notes_label") }}</label>

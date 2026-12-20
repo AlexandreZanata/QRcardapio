@@ -1,22 +1,33 @@
 {% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/tables.css">
 {% endblock %}
 
 {% block content %}
-<div class="page-top">
+<header class="tables-hero-banner">
   <div>
     <h1 data-i18n="tables.board.heading">{{ page.t("tables.board.heading") }}</h1>
     <p data-i18n="tables.board.intro">{{ page.t("tables.board.intro") }}</p>
+    <div class="inline-actions mt-4">
+      {% if can_manage_settings %}
+      {{ controls::link("/dashboard/tables/settings", "tables.settings.heading", "settings") }}
+      {% endif %}
+    </div>
   </div>
-  {% if can_manage_settings %}
-  <a class="btn btn-secondary" href="/dashboard/tables/settings" data-i18n="tables.settings.heading">{{ page.t("tables.settings.heading") }}</a>
-  {% endif %}
-</div>
+  <svg class="tables-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/kitchen-scenes.svg#tables-scene"></use>
+  </svg>
+</header>
 
 {% if tables.is_empty() %}
-<section class="card">
+<section class="tables-empty">
+  <img src="/static/images/state-empty.svg" alt="" width="140" height="120">
   <p data-i18n="tables.board.empty">{{ page.t("tables.board.empty") }}</p>
+  {% if can_manage_settings %}
+  {{ controls::link("/dashboard/tables/settings", "tables.settings.heading", "settings", primary=true) }}
+  {% endif %}
 </section>
 {% else %}
 <div class="tables-board-grid">
@@ -25,7 +36,7 @@
     <div class="table-card-head">
       <h2>{{ table.label }}</h2>
       {% if let Some(st) = table.session_state %}
-      <span class="badge badge-warn">{{ st }}</span>
+      <span class="badge badge-warn" data-i18n="tables.session_state.{{ st }}">{{ page.t_ns("tables.session_state", st) }}</span>
       {% else if !table.is_active %}
       <span class="badge badge-neutral" data-i18n="tables.state.inactive">{{ page.t("tables.state.inactive") }}</span>
       {% else %}
@@ -41,15 +52,15 @@
     <p class="table-join-code"><span data-i18n="tables.session.join_code">{{ page.t("tables.session.join_code") }}</span>: <code>{{ code }}</code></p>
     {% endif %}
     {% if table.open_calls > 0 %}
-    <p class="badge badge-danger">{{ table.open_calls }} <span data-i18n="tables.calls.pending">{{ page.t("tables.calls.pending") }}</span></p>
+    <p class="badge badge-danger table-call-pulse">{{ table.open_calls }} <span data-i18n="tables.calls.pending">{{ page.t("tables.calls.pending") }}</span></p>
     {% endif %}
     <div class="inline-actions">
       {% if let Some(sid) = table.session_id %}
-      <a class="btn btn-primary" href="/dashboard/tables/sessions/{{ sid }}" data-i18n="tables.board.open_session_view">{{ page.t("tables.board.open_session_view") }}</a>
+      <a class="btn panel-action panel-action-primary" href="/dashboard/tables/sessions/{{ sid }}" data-i18n="tables.board.open_session_view">{{ page.t("tables.board.open_session_view") }}</a>
       {% else if table.is_active %}
       <form method="post" action="/dashboard/tables/{{ table.id }}/sessions">
         <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button class="btn btn-primary" type="submit" data-i18n="tables.board.start_session">{{ page.t("tables.board.start_session") }}</button>
+        <button class="btn panel-action panel-action-primary" type="submit" data-i18n="tables.board.start_session">{{ page.t("tables.board.start_session") }}</button>
       </form>
       {% endif %}
       {% if can_manage_settings %}

@@ -173,3 +173,7 @@ The landing's demo card spans the content width immediately before the three-ste
 ## QR Delivery
 
 The storefront uses a dedicated responsive layout for product browsing, variation and add-on selection, checkout and tracking. Brand color comes from a generated theme stylesheet. The staff center and Delivery settings reuse the dashboard shell and Commerce form components. Translatable labels come from the three shared catalogs, and storefront and order-center scripts are external to respect the site CSP.
+
+## QR Tables & QR Kitchen
+
+Both modules share the cream/cobalt/yellow/pink bold-outline sticker language via `static/icons/kitchen-scenes.svg` (`kitchen-pass`, `kitchen-bell`, `kitchen-flame`, `kitchen-ticket`, `tables-scene`), `static/css/tables.css`, and `static/css/kitchen.css`. Animations (steam wisp drift, live indicator pulse, ticket entrance, ready bell wiggle, and critical-delay / pending-call pulses) are strictly gated behind `@media (prefers-reduced-motion: no-preference)`. The KDS display uses `static/js/kitchen-display.js` for client-side elapsed timers and conditional `ETag`/`304` polling (`< 2 s` refresh without SQLite read storms), and `static/js/tables-consumer.js` reads translated feedback strings from `data-msg-*` attributes. All strings exist in `pt-BR`, `en`, and `es`.

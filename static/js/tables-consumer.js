@@ -5,6 +5,10 @@ if (sessionBox) {
   const catalogVersionRaw = sessionBox.getAttribute("data-catalog-version");
   const catalogVersion = catalogVersionRaw ? Number(catalogVersionRaw) : undefined;
   const feedback = sessionBox.querySelector("[data-table-feedback]");
+  const msgCallOk = sessionBox.getAttribute("data-msg-call-ok") || "";
+  const msgCallErr = sessionBox.getAttribute("data-msg-call-err") || "";
+  const msgOrderOk = sessionBox.getAttribute("data-msg-order-ok") || "";
+  const msgOrderErr = sessionBox.getAttribute("data-msg-order-err") || "";
 
   const show = (msg) => {
     if (feedback) feedback.textContent = msg;
@@ -21,7 +25,7 @@ if (sessionBox) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind, tab_id: tabId }),
       });
-      show(resp.ok ? "Solicitação enviada!" : "Não foi possível enviar.");
+      show(resp.ok ? msgCallOk : msgCallErr);
     });
   });
 
@@ -42,10 +46,10 @@ if (sessionBox) {
       });
       if (resp.ok) {
         const data = await resp.json();
-        show(`Pedido #${data.order_number} enviado.`);
+        show(msgOrderOk.replace("{num}", String(data.order_number)));
         window.location.reload();
       } else {
-        show("Não foi possível enviar o pedido.");
+        show(msgOrderErr);
       }
     });
   });

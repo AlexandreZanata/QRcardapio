@@ -11,7 +11,7 @@ Prices are monthly list prices in integer centavos. Cycle discounts (`billing-cy
 | `menu` | QR Menu | 2990 | `available` | 1 | Yes | [MENU](../modules/MENU.md) |
 | `delivery` | QR Delivery | 6990 | `internal_preview` | 4 | No | [DELIVERY](../modules/DELIVERY.md) |
 | `tables` | QR Tables | 3990 | `internal_preview` | 5 | No | [TABLES](../modules/TABLES.md) |
-| `kitchen` | QR Kitchen | 2490 | `planned` | 6 | No | [KITCHEN](../modules/KITCHEN.md) |
+| `kitchen` | QR Kitchen | 2490 | `development` | 6 | No | [KITCHEN](../modules/KITCHEN.md) |
 | `fleet` | QR Fleet | 2990 | `planned` | 7 | No | [FLEET](../modules/FLEET.md) |
 | `loyalty` | QR Loyalty | 1990 | `planned` | 8 | No | [LOYALTY](../modules/LOYALTY.md) |
 | `analytics` | QR Analytics | 1990 | `planned` | 9 | No | [ANALYTICS](../modules/ANALYTICS.md) |

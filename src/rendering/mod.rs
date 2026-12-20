@@ -8,6 +8,7 @@ pub mod delivery;
 pub mod error_page;
 pub mod google;
 pub mod journey;
+pub mod kitchen;
 pub mod landing;
 pub mod mcp;
 pub mod menu_editor;
@@ -85,6 +86,11 @@ impl PageMeta {
 
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
         self.catalog.t(self.locale, key)
+    }
+
+    pub fn t_ns(&self, prefix: &str, value: &str) -> String {
+        let key = format!("{prefix}.{value}");
+        self.catalog.t(self.locale, &key).to_owned()
     }
 
     pub fn seo_title(&self) -> &str {

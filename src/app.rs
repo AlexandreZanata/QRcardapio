@@ -17,7 +17,8 @@ use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
     admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_changes,
     billing_links, billing_payer, billing_webhooks, categories, dashboard, delivery, google,
-    health, mcp, menu_editor, ocr, onboarding, products, public, qr, seo, settings, tables,
+    health, kitchen, mcp, menu_editor, ocr, onboarding, products, public, qr, seo, settings,
+    tables,
 };
 use crate::http::middleware::branded_errors::branded_errors;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
@@ -40,6 +41,7 @@ pub struct AppState {
     pub ocr: OcrService,
     pub rate_limiters: AppRateLimiters,
     pub publish_locks: PublishLocks,
+    pub kitchen_revisions: crate::application::kitchen::revisions::KitchenRevisions,
     pub billing: BillingGateways,
     pub commercial_catalog: Arc<CommercialCatalog>,
     pub google: Option<GoogleOidc>,
@@ -61,6 +63,7 @@ impl AppState {
             ocr: OcrService::new(),
             rate_limiters: AppRateLimiters::new(),
             publish_locks: PublishLocks::default(),
+            kitchen_revisions: crate::application::kitchen::revisions::KitchenRevisions::default(),
             billing,
             commercial_catalog: Arc::new(catalog().clone()),
             staff_push_public_key: None,
@@ -261,6 +264,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(crate::http::handlers::commerce::router())
         .merge(delivery::router())
         .merge(tables::router())
+        .merge(kitchen::router())
         .route(
             "/dashboard/categories/new",
             get(categories::new_category_page),

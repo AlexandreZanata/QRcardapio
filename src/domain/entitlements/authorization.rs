@@ -7,10 +7,17 @@ pub enum MemberRole {
     Manager,
     Cashier,
     Waiter,
+    KitchenOperator,
 }
 
 impl MemberRole {
-    pub const ALL: [Self; 4] = [Self::Owner, Self::Manager, Self::Cashier, Self::Waiter];
+    pub const ALL: [Self; 5] = [
+        Self::Owner,
+        Self::Manager,
+        Self::Cashier,
+        Self::Waiter,
+        Self::KitchenOperator,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -18,6 +25,7 @@ impl MemberRole {
             Self::Manager => "manager",
             Self::Cashier => "cashier",
             Self::Waiter => "waiter",
+            Self::KitchenOperator => "kitchen_operator",
         }
     }
 
@@ -34,11 +42,12 @@ pub enum ActorRole {
 }
 
 impl ActorRole {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Member(MemberRole::Owner),
         Self::Member(MemberRole::Manager),
         Self::Member(MemberRole::Cashier),
         Self::Member(MemberRole::Waiter),
+        Self::Member(MemberRole::KitchenOperator),
         Self::Consumer,
     ];
 
@@ -109,6 +118,9 @@ pub enum Operation {
     TablesOrderProgress,
     TablesSessionManage,
     TablesSettingsManage,
+    KitchenTicketProgress,
+    KitchenTicketCreate,
+    KitchenStationConfigure,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -134,9 +146,22 @@ const TABLES_ORDER_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Manager),
 ];
 const CONSUMER_ONLY: &[ActorRole] = &[ActorRole::Consumer];
+const KITCHEN_PROGRESS_ACTORS: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::KitchenOperator),
+    ActorRole::Member(MemberRole::Waiter),
+];
+const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::KitchenOperator),
+    ActorRole::Member(MemberRole::Waiter),
+    ActorRole::Member(MemberRole::Cashier),
+];
 
 impl Operation {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 27] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -161,6 +186,9 @@ impl Operation {
         Self::TablesOrderProgress,
         Self::TablesSessionManage,
         Self::TablesSettingsManage,
+        Self::KitchenTicketProgress,
+        Self::KitchenTicketCreate,
+        Self::KitchenStationConfigure,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -189,6 +217,9 @@ impl Operation {
             Self::TablesOrderProgress => "tables.order.progress",
             Self::TablesSessionManage => "tables.session.manage",
             Self::TablesSettingsManage => "tables.settings.manage",
+            Self::KitchenTicketProgress => "kitchen.ticket.progress",
+            Self::KitchenTicketCreate => "kitchen.ticket.create",
+            Self::KitchenStationConfigure => "kitchen.station.configure",
         }
     }
 
@@ -205,7 +236,10 @@ impl Operation {
             | Self::DeliveryStorefrontUnpublish
             | Self::DeliveryOrderRefund
             | Self::DeliverySettingsUpdate
-            | Self::TablesSettingsManage => OWNER_AND_MANAGER,
+            | Self::TablesSettingsManage
+            | Self::KitchenStationConfigure => OWNER_AND_MANAGER,
+            Self::KitchenTicketProgress => KITCHEN_PROGRESS_ACTORS,
+            Self::KitchenTicketCreate => KITCHEN_CREATE_ACTORS,
             Self::DeliveryOrderProgress | Self::TablesBillClose | Self::TablesOrderProgress => {
                 DELIVERY_STAFF
             }
@@ -233,6 +267,9 @@ impl Operation {
             Self::TablesItemTransfer | Self::TablesBillClose | Self::TablesOrderProgress => {
                 Some(Capability::TablesBillManage)
             }
+            Self::KitchenTicketProgress => Some(Capability::KitchenTicketManage),
+            Self::KitchenTicketCreate => Some(Capability::KitchenTicketCreate),
+            Self::KitchenStationConfigure => Some(Capability::KitchenStationManage),
             _ => None,
         }
     }
@@ -243,7 +280,8 @@ impl Operation {
             | Self::TablesItemTransfer
             | Self::TablesBillClose
             | Self::TablesOrderProgress
-            | Self::TablesSessionManage => AfterExpiry::CompleteExisting,
+            | Self::TablesSessionManage
+            | Self::KitchenTicketProgress => AfterExpiry::CompleteExisting,
             _ if self.capability().is_some() => AfterExpiry::Deny,
             _ => AfterExpiry::Allow,
         }

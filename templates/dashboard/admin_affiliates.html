@@ -82,11 +82,11 @@
       <div class="dashboard-field-pair">
         <div class="dashboard-field">
           <label class="dashboard-field-label" for="enroll-email" data-i18n="admin_affiliates.email_label">{{ page.t("admin_affiliates.email_label") }}</label>
-          <input class="dashboard-control" id="enroll-email" name="email" type="email" required placeholder="parceiro@dominio.com">
+          <input class="dashboard-control" id="enroll-email" name="email" type="email" required placeholder="{{ page.t("admin_affiliates.email_placeholder") }}" data-i18n-placeholder="admin_affiliates.email_placeholder">
         </div>
         <div class="dashboard-field">
           <label class="dashboard-field-label" for="enroll-code" data-i18n="affiliate.code_label">{{ page.t("affiliate.code_label") }}</label>
-          <input class="dashboard-control" id="enroll-code" name="code" type="text" maxlength="32" placeholder="codigo-opcional">
+          <input class="dashboard-control" id="enroll-code" name="code" type="text" maxlength="32" placeholder="{{ page.t("admin_affiliates.code_placeholder") }}" data-i18n-placeholder="admin_affiliates.code_placeholder">
         </div>
       </div>
       <div class="dashboard-field-pair">

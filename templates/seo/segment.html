@@ -111,7 +111,7 @@
     <ul class="segment-three" role="list">
       {% for rel in related_segments %}
       <li>
-        <a class="segment-card segment-related-card" href="{{ rel.href }}" aria-labelledby="related-segment-{{ loop.index }}" aria-describedby="related-description-{{ loop.index }}">
+        <a class="segment-card segment-related-card" href="{{ rel.href }}">
           <div class="segment-related-art">
             {{ icons::sticker(rel.sticker) }}
             {{ art::next() }}

@@ -1,0 +1,145 @@
+use askama::Template;
+
+use super::PageMeta;
+
+pub struct StationCardView {
+    pub id: String,
+    pub name: String,
+    pub sector_name: String,
+    pub is_default: bool,
+    pub delay_warn_minutes: i64,
+    pub delay_critical_minutes: i64,
+    pub queued: i64,
+    pub in_progress: i64,
+    pub ready: i64,
+}
+
+pub struct HistoryTicketView {
+    pub label: String,
+    pub source_key: &'static str,
+    pub status: String,
+    pub status_key: &'static str,
+    pub created_at: String,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/kitchen/board.html")]
+pub struct KitchenBoardTemplate {
+    pub page: PageMeta,
+    pub brand_name: String,
+    pub has_establishment: bool,
+    pub has_theme: bool,
+    pub is_admin: bool,
+    pub active_nav: &'static str,
+    pub csrf_token: String,
+    pub can_configure: bool,
+    pub can_create: bool,
+    pub stations: Vec<StationCardView>,
+    pub history: Vec<HistoryTicketView>,
+}
+
+pub struct SectorOptionView {
+    pub id: String,
+    pub name: String,
+    pub position: i64,
+}
+
+pub struct RoutingRuleView {
+    pub id: String,
+    pub station_name: String,
+    pub target_kind_key: &'static str,
+    pub target_name: String,
+}
+
+pub struct KitchenStaffView {
+    pub account_id: String,
+    pub email: String,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/kitchen/settings.html")]
+pub struct KitchenSettingsTemplate {
+    pub page: PageMeta,
+    pub brand_name: String,
+    pub has_establishment: bool,
+    pub has_theme: bool,
+    pub is_admin: bool,
+    pub active_nav: &'static str,
+    pub csrf_token: String,
+    pub sectors: Vec<SectorOptionView>,
+    pub stations: Vec<StationCardView>,
+    pub rules: Vec<RoutingRuleView>,
+    pub products: Vec<(String, String)>,
+    pub categories: Vec<(String, String)>,
+    pub staff: Vec<KitchenStaffView>,
+}
+
+pub struct DisplayItemView {
+    pub id: String,
+    pub item_name: String,
+    pub quantity: i64,
+    pub notes: String,
+    pub state: String,
+    pub state_key: &'static str,
+    pub version: i64,
+    pub can_start: bool,
+    pub can_ready: bool,
+    pub can_handoff: bool,
+    pub can_cancel: bool,
+}
+
+pub struct DisplayTicketView {
+    pub id: String,
+    pub label: String,
+    pub notes: String,
+    pub source_key: &'static str,
+    pub status: String,
+    pub status_key: &'static str,
+    pub priority: i64,
+    pub created_at: String,
+    pub elapsed_minutes: i64,
+    pub delay_kind: Option<String>,
+    pub delay_alert_id: Option<String>,
+    pub delay_acknowledged: bool,
+    pub items: Vec<DisplayItemView>,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/kitchen/display.html")]
+pub struct KitchenDisplayTemplate {
+    pub page: PageMeta,
+    pub brand_name: String,
+    pub has_establishment: bool,
+    pub has_theme: bool,
+    pub is_admin: bool,
+    pub active_nav: &'static str,
+    pub csrf_token: String,
+    pub station_id: String,
+    pub station_name: String,
+    pub sector_name: String,
+    pub revision: u64,
+    pub can_create: bool,
+    pub warn_minutes: i64,
+    pub critical_minutes: i64,
+    pub tickets: Vec<DisplayTicketView>,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/kitchen/display_board.html")]
+pub struct KitchenDisplayBoardTemplate {
+    pub page: PageMeta,
+    pub csrf_token: String,
+    pub station_id: String,
+    pub tickets: Vec<DisplayTicketView>,
+}
+
+pub fn status_i18n_key(status: &str) -> &'static str {
+    match status {
+        "queued" => "kitchen.status.queued",
+        "in_progress" => "kitchen.status.in_progress",
+        "ready" => "kitchen.status.ready",
+        "handed_off" => "kitchen.status.handed_off",
+        "cancelled" => "kitchen.status.cancelled",
+        _ => "kitchen.status.queued",
+    }
+}

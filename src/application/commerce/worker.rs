@@ -22,6 +22,36 @@ pub const CONSUMERS: &[Consumer] = &[
         event_types: &[EventType::OrderCreated],
         handle: |tx, event| Box::pin(notifications::enqueue_order(tx, event)),
     },
+    Consumer {
+        name: "kitchen.tickets.accepted",
+        event_types: &[EventType::OrderAccepted],
+        handle: |tx, event| {
+            Box::pin(crate::application::kitchen::tickets::handle_order_accepted(
+                tx, event,
+            ))
+        },
+    },
+    Consumer {
+        name: "kitchen.tickets.cancelled",
+        event_types: &[EventType::OrderCancelled],
+        handle: |tx, event| {
+            Box::pin(crate::application::kitchen::tickets::handle_order_cancelled(tx, event))
+        },
+    },
+    Consumer {
+        name: "commerce.kitchen_started",
+        event_types: &[EventType::KitchenTicketStarted],
+        handle: |tx, event| {
+            Box::pin(crate::application::kitchen::tickets::handle_kitchen_ticket_started(tx, event))
+        },
+    },
+    Consumer {
+        name: "commerce.kitchen_ready",
+        event_types: &[EventType::KitchenTicketReady],
+        handle: |tx, event| {
+            Box::pin(crate::application::kitchen::tickets::handle_kitchen_ticket_ready(tx, event))
+        },
+    },
 ];
 
 pub async fn run(pool: &SqlitePool, sender: Option<WebPushSender>) {

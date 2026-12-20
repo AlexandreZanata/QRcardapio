@@ -90,7 +90,7 @@
       <ul class="tool-related-list" role="list">
         {% for other in other_tools %}
         <li>
-          <a class="tool-related-card tool-palette" data-tool-theme="{{ other.art }}" href="{{ other.href }}" aria-labelledby="tool-related-{{ loop.index }}" aria-describedby="tool-related-desc-{{ loop.index }}">
+          <a class="tool-related-card tool-palette" data-tool-theme="{{ other.art }}" href="{{ other.href }}">
             <div class="tool-related-art">{{ tools::scene(other.art) }}</div>
             <div class="tool-related-copy">
               <h3 id="tool-related-{{ loop.index }}">{{ other.name }}</h3>

@@ -68,7 +68,7 @@
     {
       "code": "kitchen",
       "name": "QR Kitchen",
-      "lifecycle": "planned",
+      "lifecycle": "development",
       "phase": 6,
       "affiliate_eligible": true,
       "requires_modules": [],

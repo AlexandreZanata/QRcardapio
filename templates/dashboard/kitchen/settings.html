@@ -1,0 +1,149 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/kitchen.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-top">
+  <div>
+    <h1 data-i18n="kitchen.settings.heading">{{ page.t("kitchen.settings.heading") }}</h1>
+    <p data-i18n="kitchen.settings.intro">{{ page.t("kitchen.settings.intro") }}</p>
+  </div>
+  {{ controls::link("/dashboard/kitchen", "kitchen.board.heading", "home") }}
+</div>
+
+<div class="grid-2">
+  <section class="card kitchen-stack" aria-labelledby="kitchen-sectors-heading">
+    {{ controls::section_heading("kitchen-sectors-heading", "kitchen.settings.sectors_heading", "layers", "blue") }}
+    <form method="post" action="/dashboard/kitchen/sectors" class="kitchen-inline-form">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input class="dashboard-control" name="name" maxlength="60" required placeholder="{{ page.t("kitchen.settings.sector_placeholder") }}" data-i18n-placeholder="kitchen.settings.sector_placeholder">
+      <input class="dashboard-control" name="position" type="number" min="0" value="0" aria-label="{{ page.t("kitchen.settings.position") }}" data-i18n-aria="kitchen.settings.position">
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="kitchen.settings.add_sector">{{ page.t("kitchen.settings.add_sector") }}</button>
+    </form>
+    {% if !sectors.is_empty() %}
+    <ul class="kitchen-list">
+      {% for sec in sectors %}
+      <li class="kitchen-list-row">
+        <strong>{{ sec.name }}</strong>
+        <form method="post" action="/dashboard/kitchen/sectors/{{ sec.id }}/delete">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary" type="submit" data-i18n="common.remove">{{ page.t("common.remove") }}</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="card kitchen-stack" aria-labelledby="kitchen-staff-heading">
+    {{ controls::section_heading("kitchen-staff-heading", "kitchen.settings.staff_heading", "users", "pink") }}
+    <form method="post" action="/dashboard/kitchen/staff" class="kitchen-inline-form">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input class="dashboard-control" name="email" type="email" required placeholder="{{ page.t("kitchen.settings.staff_email_placeholder") }}" data-i18n-placeholder="kitchen.settings.staff_email_placeholder">
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="kitchen.settings.assign_operator">{{ page.t("kitchen.settings.assign_operator") }}</button>
+    </form>
+    {% if !staff.is_empty() %}
+    <ul class="kitchen-list">
+      {% for s in staff %}
+      <li class="kitchen-list-row">
+        <span><strong>{{ s.email }}</strong> · <span data-i18n="kitchen.role.operator">{{ page.t("kitchen.role.operator") }}</span></span>
+        <form method="post" action="/dashboard/kitchen/staff/{{ s.account_id }}/remove">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary" type="submit" data-i18n="common.remove">{{ page.t("common.remove") }}</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card kitchen-section" aria-labelledby="kitchen-stations-heading">
+  {{ controls::section_heading("kitchen-stations-heading", "kitchen.settings.stations_heading", "activity", "yellow") }}
+  <form method="post" action="/dashboard/kitchen/stations" class="kitchen-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input class="dashboard-control" name="name" maxlength="60" required placeholder="{{ page.t("kitchen.settings.station_placeholder") }}" data-i18n-placeholder="kitchen.settings.station_placeholder">
+    <select class="dashboard-control" name="sector_id" aria-label="{{ page.t("kitchen.settings.sectors_heading") }}" data-i18n-aria="kitchen.settings.sectors_heading">
+      <option value="" data-i18n="kitchen.settings.no_sector">{{ page.t("kitchen.settings.no_sector") }}</option>
+      {% for sec in sectors %}
+      <option value="{{ sec.id }}">{{ sec.name }}</option>
+      {% endfor %}
+    </select>
+    <input class="dashboard-control" name="delay_warn_minutes" type="number" min="1" max="240" value="15" aria-label="{{ page.t("kitchen.settings.warn_minutes") }}" data-i18n-aria="kitchen.settings.warn_minutes">
+    <input class="dashboard-control" name="delay_critical_minutes" type="number" min="2" max="360" value="25" aria-label="{{ page.t("kitchen.settings.critical_minutes") }}" data-i18n-aria="kitchen.settings.critical_minutes">
+    <label><input type="checkbox" name="is_default" value="1"> <span data-i18n="kitchen.settings.is_default">{{ page.t("kitchen.settings.is_default") }}</span></label>
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="kitchen.settings.add_station">{{ page.t("kitchen.settings.add_station") }}</button>
+  </form>
+
+  {% if !stations.is_empty() %}
+  <ul class="kitchen-list">
+    {% for st in stations %}
+    <li class="kitchen-list-row">
+      <div>
+        <strong>{{ st.name }}</strong>
+        {% if !st.sector_name.is_empty() %} · <span class="field-hint">{{ st.sector_name }}</span>{% endif %}
+        · <span class="field-hint">{{ st.delay_warn_minutes }} / {{ st.delay_critical_minutes }} min</span>
+        {% if st.is_default %}
+        <span class="badge badge-success" data-i18n="kitchen.settings.default_badge">{{ page.t("kitchen.settings.default_badge") }}</span>
+        {% endif %}
+      </div>
+      <div class="inline-actions">
+        <a class="btn btn-secondary" href="/dashboard/kitchen/display/{{ st.id }}" data-i18n="kitchen.board.open_display">{{ page.t("kitchen.board.open_display") }}</a>
+        {% if !st.is_default %}
+        <form method="post" action="/dashboard/kitchen/stations/{{ st.id }}/default">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary" type="submit" data-i18n="kitchen.settings.make_default">{{ page.t("kitchen.settings.make_default") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+{% if !stations.is_empty() %}
+<section class="card kitchen-section" aria-labelledby="kitchen-routing-heading">
+  {{ controls::section_heading("kitchen-routing-heading", "kitchen.settings.routing_heading", "link", "blue") }}
+  <p class="field-hint" data-i18n="kitchen.settings.routing_hint">{{ page.t("kitchen.settings.routing_hint") }}</p>
+  <form method="post" action="/dashboard/kitchen/routing" class="kitchen-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select class="dashboard-control" name="station_id" required aria-label="{{ page.t("kitchen.settings.station_label") }}" data-i18n-aria="kitchen.settings.station_label">
+      {% for st in stations %}
+      <option value="{{ st.id }}">{{ st.name }}</option>
+      {% endfor %}
+    </select>
+    <select class="dashboard-control" name="product_id" aria-label="{{ page.t("kitchen.routing.product") }}" data-i18n-aria="kitchen.routing.product">
+      <option value="" data-i18n="kitchen.routing.any_product">{{ page.t("kitchen.routing.any_product") }}</option>
+      {% for p in products %}
+      <option value="{{ p.0 }}">{{ p.1 }}</option>
+      {% endfor %}
+    </select>
+    <select class="dashboard-control" name="category_id" aria-label="{{ page.t("kitchen.routing.category") }}" data-i18n-aria="kitchen.routing.category">
+      <option value="" data-i18n="kitchen.routing.any_category">{{ page.t("kitchen.routing.any_category") }}</option>
+      {% for c in categories %}
+      <option value="{{ c.0 }}">{{ c.1 }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="kitchen.settings.add_rule">{{ page.t("kitchen.settings.add_rule") }}</button>
+  </form>
+
+  {% if !rules.is_empty() %}
+  <ul class="kitchen-list">
+    {% for r in rules %}
+    <li class="kitchen-list-row">
+      <span><strong data-i18n="{{ r.target_kind_key }}">{{ page.t(r.target_kind_key) }}</strong>: {{ r.target_name }} → <strong>{{ r.station_name }}</strong></span>
+      <form method="post" action="/dashboard/kitchen/routing/{{ r.id }}/delete">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button class="btn btn-secondary" type="submit" data-i18n="common.remove">{{ page.t("common.remove") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

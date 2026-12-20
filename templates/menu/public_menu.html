@@ -44,7 +44,7 @@
     <header class="catalog-hero">
       <div class="catalog-cover">
         {% if let Some(cover) = cover_url %}
-        <img class="catalog-cover-image" src="{{ cover }}" alt="" fetchpriority="high">
+        <img class="catalog-cover-image" src="{{ cover }}" alt="" fetchpriority="high"{% if cover_width > 0 && cover_height > 0 %} width="{{ cover_width }}" height="{{ cover_height }}"{% endif %}>
         {% endif %}
       </div>
 

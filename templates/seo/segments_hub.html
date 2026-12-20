@@ -28,9 +28,7 @@
   <ul class="solutions-gallery" role="list">
     {% for seg in nav.segments %}
     <li>
-      <a class="solutions-card segment-palette" data-segment="{{ seg.art }}" href="{{ seg.href }}"
-         aria-labelledby="solution-title-{{ loop.index }} solution-action-{{ loop.index }}"
-         aria-describedby="solution-description-{{ loop.index }}">
+      <a class="solutions-card segment-palette" data-segment="{{ seg.art }}" href="{{ seg.href }}">
         <div class="solutions-card-scene segment-scene" aria-hidden="true">{{ art::scene(seg.art) }}</div>
         <div class="solutions-card-body">
           <h2 id="solution-title-{{ loop.index }}">{{ seg.name }}</h2>

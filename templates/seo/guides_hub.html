@@ -28,9 +28,7 @@
   <ul class="guides-gallery" role="list">
     {% for guide in nav.guides %}
     <li>
-      <a class="guides-card guide-palette" data-guide-theme="{{ guide.art }}" href="{{ guide.href }}"
-         aria-labelledby="guide-title-{{ loop.index }} guide-action-{{ loop.index }}"
-         aria-describedby="guide-description-{{ loop.index }} guide-reading-time-{{ loop.index }}">
+      <a class="guides-card guide-palette" data-guide-theme="{{ guide.art }}" href="{{ guide.href }}">
         <div class="guides-card-scene">{{ art::scene(guide.art) }}</div>
         <div class="guides-card-body">
           <p class="guide-reading-time" id="guide-reading-time-{{ loop.index }}">{{ guide.read_minutes }} <span data-i18n="seo.read_time">{{ page.t("seo.read_time") }}</span></p>

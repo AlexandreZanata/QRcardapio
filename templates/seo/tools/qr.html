@@ -2,7 +2,7 @@
   <form class="seo-tool-form tool-form" method="get" action="{{ form_action }}">
     <label class="seo-field">
       <span data-i18n="seo.tool_qr_url_label">{{ page.t("seo.tool_qr_url_label") }}</span>
-      <input id="seo-qr-url" name="url" type="url" required maxlength="512" value="{{ qr_target_url }}" placeholder="https://qrcardapio.com.br/c/seu-negocio" aria-describedby="tool-qr-hint">
+      <input id="seo-qr-url" name="url" type="url" required maxlength="512" value="{{ qr_target_url }}" placeholder="{{ page.t("seo.tool_qr_placeholder") }}" data-i18n-placeholder="seo.tool_qr_placeholder" aria-describedby="tool-qr-hint">
     </label>
     <div class="seo-tool-actions">
       <button class="btn landing-button landing-button-blue" type="submit" data-i18n="seo.tool_qr_generate">{{ page.t("seo.tool_qr_generate") }}</button>

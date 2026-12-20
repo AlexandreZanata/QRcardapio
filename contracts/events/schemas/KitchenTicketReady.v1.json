@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KitchenTicketReady v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ticket_id", "order_id"],
+  "properties": {
+    "ticket_id": { "type": "string", "minLength": 1 },
+    "order_id": { "type": ["string", "null"] }
+  }
+}

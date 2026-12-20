@@ -41,6 +41,7 @@ pub struct OverviewTemplate {
     pub can_publish: bool,
     pub delivery: crate::application::delivery::access::StaffAccess,
     pub tables: crate::application::tables::access::TablesStaffAccess,
+    pub kitchen: crate::application::kitchen::access::KitchenStaffAccess,
 }
 
 #[derive(Template)]

@@ -187,36 +187,29 @@
     {
       "type": "KitchenTicketCreated",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "kitchen",
       "aggregate": "kitchen_ticket",
-      "payload": {
-        "ticket_id": "string",
-        "order_id": "string|null",
-        "station_id": "string"
-      }
+      "schema": "schemas/KitchenTicketCreated.v1.json",
+      "dedupe": "ticket id"
     },
     {
       "type": "KitchenTicketStarted",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "kitchen",
       "aggregate": "kitchen_ticket",
-      "payload": {
-        "ticket_id": "string",
-        "order_id": "string|null"
-      }
+      "schema": "schemas/KitchenTicketStarted.v1.json",
+      "dedupe": "ticket id"
     },
     {
       "type": "KitchenTicketReady",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "kitchen",
       "aggregate": "kitchen_ticket",
-      "payload": {
-        "ticket_id": "string",
-        "order_id": "string|null"
-      }
+      "schema": "schemas/KitchenTicketReady.v1.json",
+      "dedupe": "ticket id"
     },
     {
       "type": "DeliveryCreated",

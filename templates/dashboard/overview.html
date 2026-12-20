@@ -63,6 +63,16 @@
 </section>
 {% endif %}
 
+{% if kitchen.board || kitchen.configure %}
+<section class="card" aria-labelledby="panel-kitchen-title">
+  {{ controls::section_heading("panel-kitchen-title", "kitchen.board.heading", "activity", "pink") }}
+  <div class="inline-actions">
+    {% if kitchen.board %}{{ controls::link("/dashboard/kitchen", "kitchen.board.open_board", "activity") }}{% endif %}
+    {% if kitchen.configure %}{{ controls::link("/dashboard/kitchen/settings", "kitchen.settings.heading", "settings") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
 <div class="grid-2 dashboard-overview-grid">
   <section class="card panel-publication-card" aria-labelledby="panel-publication-title">
     {{ controls::section_heading("panel-publication-title", "dashboard.publication_title", "publish", "blue") }}

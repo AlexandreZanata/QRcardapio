@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="k-sparkle">
+      <path d="M17 1c1 9 6 14 15 16-9 1-14 6-15 15C15 23 10 18 1 17 10 15 15 10 17 1Z" fill="#ffdc38" stroke="#161721" stroke-width="2.4" stroke-linejoin="round"/>
+    </g>
+  </defs>
+
+  <!-- Hero Kitchen Pass Scene: cobalt pot, cream steam, yellow rail, pink ticket -->
+  <symbol id="kitchen-pass" viewBox="0 0 240 160">
+    <ellipse cx="120" cy="138" rx="92" ry="12" fill="#161721" opacity=".12"/>
+    <g stroke="#161721" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Ticket rail -->
+      <path d="M26 28h188" stroke-width="5"/>
+      <rect x="46" y="28" width="38" height="44" rx="5" fill="#fff9ee"/>
+      <path d="M54 41h22M54 51h16M54 61h20" stroke-width="2.8"/>
+      <rect x="98" y="28" width="42" height="50" rx="5" fill="#ffdc38"/>
+      <path d="M107 42h24M107 52h18M107 62h22" stroke-width="2.8"/>
+      <rect x="154" y="28" width="38" height="42" rx="5" fill="#ff8db4"/>
+      <path d="M162 41h22M162 51h14" stroke-width="2.8"/>
+      <!-- Steaming pot -->
+      <rect x="52" y="102" width="16" height="10" rx="5" fill="#ffdc38"/>
+      <rect x="172" y="102" width="16" height="10" rx="5" fill="#ffdc38"/>
+      <path d="M66 94h108v24c0 14-12 22-26 22H92c-14 0-26-8-26-22Z" fill="#263be8"/>
+      <path d="M78 104h84v10c0 6-6 10-14 10H92c-8 0-14-4-14-10Z" fill="#90a3ff" stroke="none"/>
+      <ellipse cx="120" cy="94" rx="54" ry="9" fill="#90a3ff"/>
+      <path d="M98 92c3-14 41-14 44 0Z" fill="#ffdc38"/>
+      <circle cx="120" cy="80" r="6" fill="#ff5596"/>
+    </g>
+    <path class="kds-steam-path" d="M100 72q-8-10 0-20t0-14M120 68q-8-10 0-20t0-14M140 72q-8-10 0-20t0-14" fill="none" stroke="#fff9ee" stroke-width="5" stroke-linecap="round"/>
+    <use href="#k-sparkle" transform="translate(194 82) scale(.62)"/>
+    <use href="#k-sparkle" transform="translate(22 86) scale(.48)"/>
+  </symbol>
+
+  <!-- Ready Service Bell -->
+  <symbol id="kitchen-bell" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="8" y="46" width="48" height="8" rx="4" fill="#263be8"/>
+      <path d="M14 46c0-14 8-24 18-24s18 10 18 24Z" fill="#ffdc38"/>
+      <path d="M22 36c2-5 6-8 10-9" fill="none" stroke="#fff9ee" stroke-width="3.2"/>
+      <rect x="28" y="16" width="8" height="6" rx="2" fill="#ff5596"/>
+      <path d="M32 10v6M18 18l-4-4M46 18l4-4" stroke="#161721" stroke-width="2.8"/>
+    </g>
+  </symbol>
+
+  <!-- Hot Flame Station -->
+  <symbol id="kitchen-flame" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 6c6 12 18 18 18 32a18 18 0 0 1-36 0c0-8 5-14 9-18 0 5 4 7 6 7-1-8 0-15 3-21Z" fill="#ff5596"/>
+      <path d="M32 24c4 7 10 11 10 19a10 10 0 0 1-20 0c0-5 3-9 6-12 0 3 2 4 3 4 0-4 0-8 1-11Z" fill="#ffdc38"/>
+    </g>
+  </symbol>
+
+  <!-- Dining Table with QR Placard -->
+  <symbol id="tables-scene" viewBox="0 0 240 160">
+    <ellipse cx="120" cy="138" rx="92" ry="12" fill="#161721" opacity=".12"/>
+    <g stroke="#161721" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Table legs -->
+      <path d="M72 86l-10 48M168 86l10 48M120 92v42" stroke-width="6"/>
+      <!-- Table top -->
+      <ellipse cx="120" cy="78" rx="84" ry="26" fill="#ff985e"/>
+      <ellipse cx="120" cy="72" rx="84" ry="22" fill="#fff9ee"/>
+      <!-- Two plates -->
+      <ellipse cx="76" cy="74" rx="22" ry="9" fill="#90a3ff"/>
+      <ellipse cx="76" cy="72" rx="14" ry="5" fill="#fff9ee" stroke-width="2.5"/>
+      <ellipse cx="164" cy="74" rx="22" ry="9" fill="#ff8db4"/>
+      <ellipse cx="164" cy="72" rx="14" ry="5" fill="#fff9ee" stroke-width="2.5"/>
+      <!-- Yellow QR placard center -->
+      <path d="M104 34h32l-4 38h-24Z" fill="#ffdc38"/>
+      <rect x="110" y="42" width="20" height="20" rx="2" fill="#fff9ee" stroke-width="2"/>
+      <path d="M113 45h5v5h-5zm9 0h5v5h-5zm-9 9h5v5h-5zm9 2h4v3h-4z" fill="#161721" stroke="none"/>
+    </g>
+    <use href="#k-sparkle" transform="translate(184 34) scale(.62)"/>
+    <use href="#k-sparkle" transform="translate(26 42) scale(.46)"/>
+  </symbol>
+
+  <!-- Order Ticket Slip -->
+  <symbol id="kitchen-ticket" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 10h36v46l-6-4-6 4-6-4-6 4-6-4-6 4Z" fill="#fff9ee"/>
+      <rect x="20" y="18" width="24" height="6" rx="2" fill="#263be8" stroke-width="2"/>
+      <path d="M21 31h22M21 39h16M21 47h19" stroke-width="2.6"/>
+    </g>
+  </symbol>
+</svg>

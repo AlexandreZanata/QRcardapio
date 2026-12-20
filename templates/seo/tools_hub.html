@@ -29,9 +29,7 @@
   <ul class="tools-gallery" role="list">
     {% for tool in nav.tools %}
     <li>
-      <a class="tools-card tool-palette" data-tool-theme="{{ tool.art }}" href="{{ tool.href }}"
-         aria-labelledby="tool-title-{{ loop.index }} tool-action-{{ loop.index }}"
-         aria-describedby="tool-description-{{ loop.index }}">
+      <a class="tools-card tool-palette" data-tool-theme="{{ tool.art }}" href="{{ tool.href }}">
         <div class="tools-card-scene">{{ art::scene(tool.art) }}</div>
         <div class="tools-card-body">
           <h2 id="tool-title-{{ loop.index }}">{{ tool.name }}</h2>

@@ -1,0 +1,117 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/kitchen.css">
+{% endblock %}
+
+{% block content %}
+<header class="kitchen-hero-banner">
+  <div>
+    <h1 data-i18n="kitchen.board.heading">{{ page.t("kitchen.board.heading") }}</h1>
+    <p data-i18n="kitchen.board.intro">{{ page.t("kitchen.board.intro") }}</p>
+    <div class="inline-actions mt-4">
+      {% if can_configure %}
+      {{ controls::link("/dashboard/kitchen/settings", "kitchen.settings.heading", "settings") }}
+      {% endif %}
+    </div>
+  </div>
+  <svg class="kitchen-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/kitchen-scenes.svg#kitchen-pass"></use>
+  </svg>
+</header>
+
+{% if stations.is_empty() %}
+<section class="kds-empty">
+  <img src="/static/images/state-empty.svg" alt="" width="140" height="120">
+  <p data-i18n="kitchen.board.empty">{{ page.t("kitchen.board.empty") }}</p>
+  {% if can_configure %}
+  {{ controls::link("/dashboard/kitchen/settings", "kitchen.settings.heading", "settings", primary=true) }}
+  {% endif %}
+</section>
+{% else %}
+<div class="kitchen-stations-grid">
+  {% for st in stations %}
+  <article class="card kitchen-station-card">
+    <div class="kitchen-station-head">
+      <div>
+        <h2>{{ st.name }}</h2>
+        {% if !st.sector_name.is_empty() %}
+        <span class="field-hint">{{ st.sector_name }}</span>
+        {% endif %}
+      </div>
+      <svg class="kitchen-station-icon" viewBox="0 0 64 64" aria-hidden="true">
+        <use href="/static/icons/kitchen-scenes.svg#{% if st.ready > 0 %}kitchen-bell{% else %}kitchen-flame{% endif %}"></use>
+      </svg>
+    </div>
+    {% if st.is_default %}
+    <span class="badge badge-neutral" data-i18n="kitchen.settings.default_badge">{{ page.t("kitchen.settings.default_badge") }}</span>
+    {% endif %}
+    <div class="kitchen-counters">
+      <div class="kitchen-counter kitchen-counter-queued">
+        <strong>{{ st.queued }}</strong>
+        <span data-i18n="kitchen.status.queued">{{ page.t("kitchen.status.queued") }}</span>
+      </div>
+      <div class="kitchen-counter kitchen-counter-progress">
+        <strong>{{ st.in_progress }}</strong>
+        <span data-i18n="kitchen.status.in_progress">{{ page.t("kitchen.status.in_progress") }}</span>
+      </div>
+      <div class="kitchen-counter kitchen-counter-ready">
+        <strong>{{ st.ready }}</strong>
+        <span data-i18n="kitchen.status.ready">{{ page.t("kitchen.status.ready") }}</span>
+      </div>
+    </div>
+    <a class="btn panel-action panel-action-primary" href="/dashboard/kitchen/display/{{ st.id }}" data-i18n="kitchen.board.open_display">{{ page.t("kitchen.board.open_display") }}</a>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if can_create && !stations.is_empty() %}
+<section class="card kitchen-section" aria-labelledby="manual-ticket-heading">
+  {{ controls::section_heading("manual-ticket-heading", "kitchen.ticket.new_manual", "edit", "yellow") }}
+  <form method="post" action="/dashboard/kitchen/tickets" class="kitchen-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select class="dashboard-control" name="station_id" required aria-label="{{ page.t("kitchen.settings.station_label") }}" data-i18n-aria="kitchen.settings.station_label">
+      {% for st in stations %}
+      <option value="{{ st.id }}">{{ st.name }}</option>
+      {% endfor %}
+    </select>
+    <input class="dashboard-control" name="label" maxlength="80" placeholder="{{ page.t("kitchen.ticket.label_placeholder") }}" data-i18n-placeholder="kitchen.ticket.label_placeholder">
+    <input class="dashboard-control" name="item_name" maxlength="120" required placeholder="{{ page.t("kitchen.ticket.item_placeholder") }}" data-i18n-placeholder="kitchen.ticket.item_placeholder">
+    <input class="dashboard-control" name="quantity" type="number" min="1" max="99" value="1" aria-label="{{ page.t("kitchen.ticket.quantity") }}" data-i18n-aria="kitchen.ticket.quantity">
+    <input class="dashboard-control" name="item_notes" maxlength="200" placeholder="{{ page.t("kitchen.ticket.notes_placeholder") }}" data-i18n-placeholder="kitchen.ticket.notes_placeholder">
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="kitchen.ticket.create">{{ page.t("kitchen.ticket.create") }}</button>
+  </form>
+</section>
+{% endif %}
+
+{% if !history.is_empty() %}
+<section class="card kitchen-section" aria-labelledby="kitchen-history-heading">
+  {{ controls::section_heading("kitchen-history-heading", "kitchen.history.heading", "history", "blue") }}
+  <div class="table-wrap">
+    <table class="mobile-table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="kitchen.history.col_ticket">{{ page.t("kitchen.history.col_ticket") }}</th>
+          <th scope="col" data-i18n="kitchen.history.col_source">{{ page.t("kitchen.history.col_source") }}</th>
+          <th scope="col" data-i18n="kitchen.history.col_status">{{ page.t("kitchen.history.col_status") }}</th>
+          <th scope="col" data-i18n="kitchen.history.col_time">{{ page.t("kitchen.history.col_time") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in history %}
+        <tr>
+          <td>{{ controls::mobile_cell_label("kitchen.history.col_ticket") }}<div class="mobile-table-value"><strong>{{ h.label }}</strong></div></td>
+          <td>{{ controls::mobile_cell_label("kitchen.history.col_source") }}<div class="mobile-table-value" data-i18n="{{ h.source_key }}">{{ page.t(h.source_key) }}</div></td>
+          <td>{{ controls::mobile_cell_label("kitchen.history.col_status") }}<div class="mobile-table-value"><span class="badge {% if h.status == "handed_off" %}badge-success{% else %}badge-neutral{% endif %}" data-i18n="{{ h.status_key }}">{{ page.t(h.status_key) }}</span></div></td>
+          <td>{{ controls::mobile_cell_label("kitchen.history.col_time") }}<div class="mobile-table-value"><time datetime="{{ h.created_at }}">{{ page.timestamp(h.created_at) }}</time></div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

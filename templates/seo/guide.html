@@ -129,7 +129,7 @@
     <h2 id="guide-related" data-i18n="seo.next_steps">{{ page.t("seo.next_steps") }}</h2>
     <ul class="guide-related-featured" role="list">
       <li>
-        <a class="guide-related-card" href="{{ related_segment.href }}" aria-labelledby="guide-related-segment" aria-describedby="guide-related-segment-desc">
+        <a class="guide-related-card" href="{{ related_segment.href }}">
           <div class="guide-related-art">{{ segments::scene(related_segment.art) }}</div>
           <div class="guide-related-copy">
             <h3 id="guide-related-segment">{{ related_segment.name }}</h3>
@@ -139,7 +139,7 @@
         </a>
       </li>
       <li>
-        <a class="guide-related-card" href="{{ related_tool.href }}" aria-labelledby="guide-related-tool" aria-describedby="guide-related-tool-desc">
+        <a class="guide-related-card" href="{{ related_tool.href }}">
           <div class="guide-related-art">{{ tools::scene(related_tool.art) }}</div>
           <div class="guide-related-copy">
             <h3 id="guide-related-tool">{{ related_tool.name }}</h3>
@@ -153,7 +153,7 @@
     <ul class="guide-related-articles" role="list">
       {% for g in other_guides %}
       <li>
-        <a class="guide-related-card guide-palette" data-guide-theme="{{ g.art }}" href="{{ g.href }}" aria-labelledby="guide-related-page-{{ loop.index }}" aria-describedby="guide-related-page-desc-{{ loop.index }}">
+        <a class="guide-related-card guide-palette" data-guide-theme="{{ g.art }}" href="{{ g.href }}">
           <div class="guide-related-art">{{ art::scene(g.art) }}</div>
           <div class="guide-related-copy">
             <h3 id="guide-related-page-{{ loop.index }}">{{ g.title }}</h3>

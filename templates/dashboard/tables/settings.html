@@ -44,8 +44,8 @@
   <h2 data-i18n="tables.settings.new_table">{{ page.t("tables.settings.new_table") }}</h2>
   <form method="post" action="/dashboard/tables" class="tables-inline-form">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    <input class="dashboard-control" name="label" placeholder="Mesa 1" maxlength="40" required>
-    <input class="dashboard-control" name="area" placeholder="Salão" maxlength="40">
+    <input class="dashboard-control" name="label" placeholder="{{ page.t("tables.placeholder.table_label") }}" data-i18n-placeholder="tables.placeholder.table_label" maxlength="40" required>
+    <input class="dashboard-control" name="area" placeholder="{{ page.t("tables.placeholder.table_area") }}" data-i18n-placeholder="tables.placeholder.table_area" maxlength="40">
     <input class="dashboard-control" name="capacity" type="number" min="1" max="60" value="4">
     <input class="dashboard-control" name="position" type="number" min="0" value="0">
     <button class="btn btn-primary" type="submit" data-i18n="tables.settings.add_table">{{ page.t("tables.settings.add_table") }}</button>
@@ -81,7 +81,7 @@
   <h2 data-i18n="tables.settings.staff_heading">{{ page.t("tables.settings.staff_heading") }}</h2>
   <form method="post" action="/dashboard/tables/staff" class="tables-inline-form">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    <input class="dashboard-control" name="email" type="email" placeholder="garcom@exemplo.com" required>
+    <input class="dashboard-control" name="email" type="email" placeholder="{{ page.t("tables.placeholder.staff_email") }}" data-i18n-placeholder="tables.placeholder.staff_email" required>
     <select class="dashboard-control" name="role">
       <option value="waiter" data-i18n="tables.role.waiter">{{ page.t("tables.role.waiter") }}</option>
       <option value="cashier" data-i18n="tables.role.cashier">{{ page.t("tables.role.cashier") }}</option>
@@ -92,7 +92,7 @@
   <ul class="tables-list">
     {% for s in staff %}
     <li class="tables-list-row">
-      <span><strong>{{ s.email }}</strong> · {{ s.member_role }}</span>
+      <span><strong>{{ s.email }}</strong> · <span data-i18n="tables.role.{{ s.member_role }}">{{ page.t_ns("tables.role", s.member_role) }}</span></span>
       <form method="post" action="/dashboard/tables/staff/{{ s.account_id }}/remove">
         <input type="hidden" name="_csrf" value="{{ csrf_token }}">
         <button class="btn btn-secondary" type="submit" data-i18n="common.remove">{{ page.t("common.remove") }}</button>
