@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="{{ page.locale_code }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ brand_name }} — {{ table_label }}</title>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/tables.css">
+</head>
+<body class="table-print-body">
+  <main class="table-print-sheet">
+    <p class="table-print-brand">{{ brand_name }}</p>
+    <h1>{{ table_label }}</h1>
+    <div class="table-print-qr">{{ qr_svg|safe }}</div>
+    <p class="table-print-hint" data-i18n="tables.print.scan_hint">{{ page.t("tables.print.scan_hint") }}</p>
+    <code class="table-print-url">{{ public_url }}</code>
+  </main>
+</body>
+</html>

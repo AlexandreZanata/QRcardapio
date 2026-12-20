@@ -21,10 +21,12 @@ pub enum EventType {
     OrderCancelled,
     PaymentConfirmed,
     PaymentRefunded,
+    TableSessionOpened,
+    TableBillClosed,
 }
 
 impl EventType {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::SubscriptionActivated,
         Self::SubscriptionChanged,
         Self::EntitlementGranted,
@@ -41,6 +43,8 @@ impl EventType {
         Self::OrderCancelled,
         Self::PaymentConfirmed,
         Self::PaymentRefunded,
+        Self::TableSessionOpened,
+        Self::TableBillClosed,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -61,6 +65,8 @@ impl EventType {
             Self::OrderCancelled => "OrderCancelled",
             Self::PaymentConfirmed => "PaymentConfirmed",
             Self::PaymentRefunded => "PaymentRefunded",
+            Self::TableSessionOpened => "TableSessionOpened",
+            Self::TableBillClosed => "TableBillClosed",
         }
     }
 
@@ -83,6 +89,7 @@ impl EventType {
             | Self::OrderCompleted
             | Self::OrderCancelled => "order",
             Self::PaymentConfirmed | Self::PaymentRefunded => "order_payment",
+            Self::TableSessionOpened | Self::TableBillClosed => "table_session",
         }
     }
 }

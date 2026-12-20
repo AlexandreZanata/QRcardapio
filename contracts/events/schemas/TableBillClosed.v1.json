@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qrcardapio:event:TableBillClosed:1",
+  "title": "TableBillClosed v1 payload",
+  "description": "Staff closed a table session bill.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["session_id", "total_centavos"],
+  "properties": {
+    "session_id": { "type": "string" },
+    "total_centavos": { "type": "integer", "minimum": 0 }
+  }
+}

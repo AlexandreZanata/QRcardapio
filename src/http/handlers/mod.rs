@@ -26,3 +26,4 @@ pub mod public;
 pub mod qr;
 pub mod seo;
 pub mod settings;
+pub mod tables;

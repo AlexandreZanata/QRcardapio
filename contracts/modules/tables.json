@@ -2,7 +2,7 @@
   "contract": "modules.tables",
   "contract_version": 1,
   "module": "tables",
-  "status": "planned",
+  "status": "development",
   "phase": 5,
   "standalone": true,
   "core_dependencies": [
@@ -37,7 +37,10 @@
     "tables.bill.close",
     "tables.order.place",
     "tables.waiter.call",
-    "tables.item.transfer"
+    "tables.item.transfer",
+    "tables.order.progress",
+    "tables.session.manage",
+    "tables.settings.manage"
   ],
   "entities": [
     "Table",
@@ -72,25 +75,25 @@
       "method": "GET",
       "path": "/t/{table_token}",
       "audience": "consumer",
-      "status": "planned"
+      "status": "development"
     },
     {
       "method": "POST",
       "path": "/api/tables/v1/sessions/{session_id}/orders",
       "audience": "consumer",
-      "status": "planned"
+      "status": "development"
     },
     {
       "method": "POST",
       "path": "/api/tables/v1/sessions/{session_id}/waiter-calls",
       "audience": "consumer",
-      "status": "planned"
+      "status": "development"
     },
     {
       "method": "GET",
       "path": "/dashboard/tables",
       "audience": "member",
-      "status": "planned"
+      "status": "development"
     }
   ],
   "after_expiry": "No new sessions or orders. Open sessions can be settled and closed; history stays available.",

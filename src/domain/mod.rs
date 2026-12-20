@@ -21,3 +21,4 @@ pub mod payer;
 pub mod payments;
 pub mod product;
 pub mod publication;
+pub mod tables;

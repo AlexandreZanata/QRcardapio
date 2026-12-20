@@ -1,0 +1,259 @@
+{% extends "layouts/dashboard.html" %}
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/tables.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-top">
+  <div>
+    <h1>{{ table_label }} · <span>{{ state }}</span></h1>
+    <p>
+      <span data-i18n="tables.session.total">{{ page.t("tables.session.total") }}</span>: <strong>{{ items_total }}</strong> ·
+      <span data-i18n="tables.session.paid">{{ page.t("tables.session.paid") }}</span>: <strong>{{ paid_total }}</strong> ·
+      <span data-i18n="tables.session.remaining">{{ page.t("tables.session.remaining") }}</span>: <strong>{{ remaining_total }}</strong>
+    </p>
+  </div>
+  <a class="btn btn-secondary" href="/dashboard/tables" data-i18n="tables.board.heading">{{ page.t("tables.board.heading") }}</a>
+</div>
+
+{% if is_open %}
+<div class="grid-2">
+  <section class="card tables-stack">
+    <h2 data-i18n="tables.session.join_code">{{ page.t("tables.session.join_code") }}</h2>
+    {% if let Some(code) = join_code %}
+    <p class="table-join-code-lg"><code>{{ code }}</code></p>
+    {% endif %}
+    <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/rotate-code">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn btn-secondary" type="submit" data-i18n="tables.session.rotate_code">{{ page.t("tables.session.rotate_code") }}</button>
+    </form>
+  </section>
+
+  {% if !free_tables.is_empty() %}
+  <section class="card tables-stack">
+    <h2 data-i18n="tables.session.move_party">{{ page.t("tables.session.move_party") }}</h2>
+    <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/move-table" class="tables-inline-form">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select class="dashboard-control" name="target_table_id">
+        {% for ft in free_tables %}
+        <option value="{{ ft.0 }}">{{ ft.1 }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-secondary" type="submit" data-i18n="tables.session.move_submit">{{ page.t("tables.session.move_submit") }}</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+
+<section class="card tables-section">
+  <h2 data-i18n="tables.tabs.heading">{{ page.t("tables.tabs.heading") }}</h2>
+  <ul class="tables-list">
+    {% for tab in tabs %}
+    <li class="tables-list-row">
+      <strong>{{ tab.label }}</strong>
+      <span>{{ tab.total }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if is_open %}
+  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/tabs" class="tables-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input class="dashboard-control" name="label" maxlength="40" placeholder="Comanda" required>
+    <button class="btn btn-secondary" type="submit" data-i18n="tables.tabs.add">{{ page.t("tables.tabs.add") }}</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if is_open && !products.is_empty() %}
+<section class="card tables-section">
+  <h2 data-i18n="tables.order.new">{{ page.t("tables.order.new") }}</h2>
+  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders" class="tables-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select class="dashboard-control" name="tab_id">
+      {% for tab in tabs %}
+      <option value="{{ tab.id }}">{{ tab.label }}</option>
+      {% endfor %}
+    </select>
+    <select class="dashboard-control" name="product_id">
+      {% for p in products %}
+      <option value="{{ p.0 }}">{{ p.1 }} — {{ p.2 }}</option>
+      {% endfor %}
+    </select>
+    <input class="dashboard-control" name="quantity" type="number" min="1" max="99" value="1">
+    <button class="btn btn-primary" type="submit" data-i18n="tables.order.submit">{{ page.t("tables.order.submit") }}</button>
+  </form>
+</section>
+{% endif %}
+
+{% if !orders.is_empty() %}
+<section class="card tables-section">
+  <h2 data-i18n="tables.orders.heading">{{ page.t("tables.orders.heading") }}</h2>
+  <ul class="tables-list">
+    {% for o in orders %}
+    <li class="tables-list-row">
+      <div>
+        <strong>#{{ o.order_number }}</strong> · {{ o.state }} · <strong>{{ o.total }}</strong>
+        {% if let Some(pst) = o.payment_state %}
+        <span class="badge badge-neutral">{{ pst }}</span>
+        {% endif %}
+      </div>
+      <div class="inline-actions">
+        {% if o.state == "placed" %}
+        <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders/{{ o.order_id }}/transition">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="expected_version" value="{{ o.version }}">
+          <input type="hidden" name="action" value="accept">
+          <button class="btn btn-secondary" type="submit" data-i18n="tables.order.accept">{{ page.t("tables.order.accept") }}</button>
+        </form>
+        {% else if o.state == "accepted" || o.state == "preparing" %}
+        <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders/{{ o.order_id }}/transition">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="expected_version" value="{{ o.version }}">
+          <input type="hidden" name="action" value="ready">
+          <button class="btn btn-secondary" type="submit" data-i18n="tables.order.ready">{{ page.t("tables.order.ready") }}</button>
+        </form>
+        {% else if o.state == "ready" %}
+        <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders/{{ o.order_id }}/transition">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="expected_version" value="{{ o.version }}">
+          <input type="hidden" name="action" value="complete">
+          <button class="btn btn-secondary" type="submit" data-i18n="tables.order.complete">{{ page.t("tables.order.complete") }}</button>
+        </form>
+        {% endif %}
+        {% if o.payment_state.as_deref() == Some("pending") %}
+          {% if let (Some(pid), Some(pver)) = (o.payment_id.as_deref(), o.payment_version) %}
+          <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders/{{ o.order_id }}/payments/{{ pid }}/confirm" class="tables-inline-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="expected_version" value="{{ pver }}">
+            <select class="dashboard-control" name="method">
+              <option value="cash" data-i18n="tables.payment.cash">{{ page.t("tables.payment.cash") }}</option>
+              <option value="card_on_delivery" data-i18n="tables.payment.card">{{ page.t("tables.payment.card") }}</option>
+              <option value="pix_on_delivery" data-i18n="tables.payment.pix">{{ page.t("tables.payment.pix") }}</option>
+            </select>
+            <button class="btn btn-primary" type="submit" data-i18n="tables.payment.confirm">{{ page.t("tables.payment.confirm") }}</button>
+          </form>
+          {% endif %}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if is_open && !items.is_empty() %}
+<section class="card tables-section">
+  <h2 data-i18n="tables.transfer.heading">{{ page.t("tables.transfer.heading") }}</h2>
+  <ul class="tables-list">
+    {% for it in items %}
+    <li class="tables-list-row">
+      <span><strong>{{ it.quantity }}× {{ it.item_name }}</strong> ({{ it.tab_label }}) — {{ it.total }}</span>
+      <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/transfers" class="tables-inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="order_item_id" value="{{ it.order_item_id }}">
+        <input type="hidden" name="from_tab_id" value="{{ it.tab_id }}">
+        <input class="dashboard-control" name="quantity" type="number" min="1" max="{{ it.quantity }}" value="{{ it.quantity }}">
+        <select class="dashboard-control" name="target">
+          {% for tgt in transfer_targets %}
+          <option value="{{ tgt.0 }}|{{ tgt.1 }}">{{ tgt.2 }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-secondary" type="submit" data-i18n="tables.transfer.submit">{{ page.t("tables.transfer.submit") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card tables-section">
+  <h2 data-i18n="tables.split.heading">{{ page.t("tables.split.heading") }}</h2>
+  {% if is_open %}
+  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/splits" class="tables-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select class="dashboard-control" name="mode">
+      <option value="equal" data-i18n="tables.split.equal">{{ page.t("tables.split.equal") }}</option>
+      <option value="by_tab" data-i18n="tables.split.by_tab">{{ page.t("tables.split.by_tab") }}</option>
+      <option value="by_item" data-i18n="tables.split.by_item">{{ page.t("tables.split.by_item") }}</option>
+      <option value="custom" data-i18n="tables.split.custom">{{ page.t("tables.split.custom") }}</option>
+    </select>
+    <input class="dashboard-control" name="parts" type="number" min="1" max="100" value="2">
+    <input class="dashboard-control" name="custom_amounts" placeholder="10,00; 20,00">
+    <button class="btn btn-secondary" type="submit" data-i18n="tables.split.submit">{{ page.t("tables.split.submit") }}</button>
+  </form>
+  {% endif %}
+  {% if !splits.is_empty() %}
+  <ul class="tables-list">
+    {% for s in splits %}
+    <li class="tables-list-row">
+      <span><strong>{{ s.split_mode }}</strong> · {{ s.total }}</span>
+      <code>{{ s.parts_json }}</code>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+{% if !calls.is_empty() %}
+<section class="card tables-section">
+  <h2 data-i18n="tables.calls.heading">{{ page.t("tables.calls.heading") }}</h2>
+  <ul class="tables-list">
+    {% for c in calls %}
+    <li class="tables-list-row">
+      <span><strong>{{ c.kind }}</strong> · {{ c.status }}</span>
+      <div class="inline-actions">
+        {% if c.status == "open" %}
+        <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/calls/{{ c.id }}/status">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="status" value="acknowledged">
+          <button class="btn btn-secondary" type="submit" data-i18n="tables.calls.ack">{{ page.t("tables.calls.ack") }}</button>
+        </form>
+        {% endif %}
+        {% if c.status != "resolved" %}
+        <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/calls/{{ c.id }}/status">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="status" value="resolved">
+          <button class="btn btn-secondary" type="submit" data-i18n="tables.calls.resolve">{{ page.t("tables.calls.resolve") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if is_open %}
+<section class="card tables-section tables-stack">
+  <h2 data-i18n="tables.session.close_heading">{{ page.t("tables.session.close_heading") }}</h2>
+  <div class="inline-actions">
+    {% if state == "open" %}
+    <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/request-bill">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn btn-secondary" type="submit" data-i18n="tables.session.request_bill">{{ page.t("tables.session.request_bill") }}</button>
+    </form>
+    {% else %}
+    <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/reopen-bill">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn btn-secondary" type="submit" data-i18n="tables.session.reopen">{{ page.t("tables.session.reopen") }}</button>
+    </form>
+    {% endif %}
+    {% if state == "open" %}
+    <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/void">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn btn-secondary" type="submit" data-i18n="tables.session.void">{{ page.t("tables.session.void") }}</button>
+    </form>
+    {% endif %}
+  </div>
+  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/close" class="tables-stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    {% if has_unsettled_balance && can_override_close %}
+    <label><input type="checkbox" name="override_pending" value="1"> <span data-i18n="tables.session.override_pending">{{ page.t("tables.session.override_pending") }}</span></label>
+    <input class="dashboard-control" name="override_reason" placeholder="Motivo" maxlength="200">
+    {% endif %}
+    <button class="btn btn-primary" type="submit" data-i18n="tables.session.close_bill">{{ page.t("tables.session.close_bill") }}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

@@ -45,7 +45,7 @@
     {
       "code": "tables",
       "name": "QR Tables",
-      "lifecycle": "planned",
+      "lifecycle": "development",
       "phase": 5,
       "affiliate_eligible": true,
       "requires_modules": [],

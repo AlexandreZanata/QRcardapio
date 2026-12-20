@@ -40,6 +40,7 @@ pub struct OverviewTemplate {
     pub billing_enabled: bool,
     pub can_publish: bool,
     pub delivery: crate::application::delivery::access::StaffAccess,
+    pub tables: crate::application::tables::access::TablesStaffAccess,
 }
 
 #[derive(Template)]

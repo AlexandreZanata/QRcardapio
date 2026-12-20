@@ -23,3 +23,4 @@ pub mod outbox;
 pub mod payments;
 pub mod publishing;
 pub mod seed;
+pub mod tables;

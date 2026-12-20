@@ -17,7 +17,7 @@ use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
     admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_changes,
     billing_links, billing_payer, billing_webhooks, categories, dashboard, delivery, google,
-    health, mcp, menu_editor, ocr, onboarding, products, public, qr, seo, settings,
+    health, mcp, menu_editor, ocr, onboarding, products, public, qr, seo, settings, tables,
 };
 use crate::http::middleware::branded_errors::branded_errors;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
@@ -260,6 +260,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/dashboard/menu", get(menu_editor::menu_editor_page))
         .merge(crate::http::handlers::commerce::router())
         .merge(delivery::router())
+        .merge(tables::router())
         .route(
             "/dashboard/categories/new",
             get(categories::new_category_page),

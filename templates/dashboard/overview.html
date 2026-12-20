@@ -53,6 +53,16 @@
 </section>
 {% endif %}
 
+{% if tables.board || tables.settings %}
+<section class="card" aria-labelledby="panel-tables-title">
+  {{ controls::section_heading("panel-tables-title", "tables.board.heading", "qr", "blue") }}
+  <div class="inline-actions">
+    {% if tables.board %}{{ controls::link("/dashboard/tables", "tables.board.open_board", "activity") }}{% endif %}
+    {% if tables.settings %}{{ controls::link("/dashboard/tables/settings", "tables.settings.heading", "settings") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
 <div class="grid-2 dashboard-overview-grid">
   <section class="card panel-publication-card" aria-labelledby="panel-publication-title">
     {{ controls::section_heading("panel-publication-title", "dashboard.publication_title", "publish", "blue") }}
