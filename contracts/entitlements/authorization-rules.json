@@ -347,24 +347,32 @@
     },
     {
       "operation": "loyalty.points.credit",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
         "cashier"
       ],
       "capability": "loyalty.points.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "loyalty.points.reverse",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": null,
-      "after_expiry": "allow"
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "analytics.report.advanced",
@@ -580,35 +588,47 @@
     },
     {
       "operation": "loyalty.points.debit",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
         "cashier"
       ],
       "capability": "loyalty.points.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "loyalty.reward.configure",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "loyalty.reward.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "loyalty.reward.redeem",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
         "cashier"
       ],
       "capability": "loyalty.reward.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "analytics.import.run",

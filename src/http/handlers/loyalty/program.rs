@@ -1,0 +1,362 @@
+use axum::Form;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum_extra::extract::CookieJar;
+use serde::Deserialize;
+
+use crate::app::AppState;
+use crate::application::entitlements::authorize_with_catalog;
+use crate::application::loyalty::access::staff_access;
+use crate::application::loyalty::programs::{
+    self, CreateCampaignInput, CreateRewardInput, SaveProgramInput,
+};
+use crate::domain::account::AccountRole;
+use crate::domain::billing::billing_now;
+use crate::domain::entitlements::Operation;
+use crate::domain::loyalty::{DEFAULT_DAILY_MANUAL_CAP, DEFAULT_EXPIRATION_DAYS};
+use crate::error::{AppError, AppResult};
+use crate::http::middleware::auth::{TenantContext, verify_csrf};
+use crate::http::middleware::locale::RequestLocale;
+use crate::http::responses::{take_flash, with_flash_redirect};
+use crate::infrastructure::database::queries::loyalty_programs;
+use crate::rendering::loyalty::{CampaignView, LoyaltyProgramTemplate, RewardView};
+use crate::rendering::{PageMeta, render_html};
+
+#[derive(Deserialize)]
+pub struct ProgramForm {
+    _csrf: String,
+    points_per_real: i64,
+    min_eligible_centavos: i64,
+    expiration_days: i64,
+    daily_manual_cap_points: i64,
+    status: String,
+}
+
+#[derive(Deserialize)]
+pub struct RewardForm {
+    _csrf: String,
+    kind: String,
+    name: String,
+    #[serde(default)]
+    name_en: String,
+    #[serde(default)]
+    name_es: String,
+    cost_points: i64,
+    #[serde(default)]
+    coupon_valid_days: i64,
+}
+
+#[derive(Deserialize)]
+pub struct CampaignForm {
+    _csrf: String,
+    name: String,
+    kind: String,
+    #[serde(default)]
+    multiplier_bps: Option<i64>,
+    #[serde(default)]
+    bonus_points: Option<i64>,
+    starts_on: String,
+    ends_on: String,
+}
+
+#[derive(Deserialize)]
+pub struct ToggleForm {
+    _csrf: String,
+}
+
+pub async fn program_page(
+    State(state): State<AppState>,
+    RequestLocale(locale): RequestLocale,
+    tenant: TenantContext,
+    jar: CookieJar,
+) -> AppResult<Response> {
+    let est = &tenant.establishment;
+    let access = staff_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+    )
+    .await?;
+    if !access.configure {
+        return Err(AppError::Forbidden("error.permission_denied"));
+    }
+    let program = loyalty_programs::get_program(&state.pool, &est.id).await?;
+    let rewards_db = loyalty_programs::list_rewards(&state.pool, &est.id).await?;
+    let campaigns_db = loyalty_programs::list_campaigns(&state.pool, &est.id).await?;
+    let (jar, flash) = take_flash(jar);
+
+    let tpl = LoyaltyProgramTemplate {
+        page: PageMeta::new(locale, "loyalty.program.heading", flash),
+        brand_name: est.name.clone(),
+        has_establishment: true,
+        has_theme: true,
+        is_admin: tenant.auth.account.role == AccountRole::Admin,
+        active_nav: "loyalty",
+        csrf_token: tenant.auth.csrf_token,
+        can_configure: access.configure,
+        rule_version: program.as_ref().map_or(0, |p| p.rule_version),
+        points_per_real: program.as_ref().map_or(1, |p| p.points_per_real),
+        min_eligible_centavos: program.as_ref().map_or(0, |p| p.min_eligible_centavos),
+        expiration_days: program
+            .as_ref()
+            .map_or(DEFAULT_EXPIRATION_DAYS, |p| p.expiration_days),
+        daily_manual_cap_points: program
+            .as_ref()
+            .map_or(DEFAULT_DAILY_MANUAL_CAP, |p| p.daily_manual_cap_points),
+        status: program
+            .as_ref()
+            .map_or_else(|| "active".into(), |p| p.status.clone()),
+        rewards: rewards_db
+            .into_iter()
+            .map(|r| RewardView {
+                id: r.id,
+                kind: r.kind,
+                name: r.name,
+                cost_points: r.cost_points,
+                coupon_valid_days: r.coupon_valid_days,
+                is_active: r.is_active == 1,
+            })
+            .collect(),
+        campaigns: campaigns_db
+            .into_iter()
+            .map(|c| {
+                let benefit_label = match c.kind.as_str() {
+                    "multiplier" => format!("{}%", c.multiplier_bps.unwrap_or(10_000) / 100),
+                    _ => format!("+{} pts", c.bonus_points.unwrap_or(0)),
+                };
+                CampaignView {
+                    id: c.id,
+                    name: c.name,
+                    kind: c.kind,
+                    benefit_label,
+                    starts_on: c.starts_on,
+                    ends_on: c.ends_on,
+                    is_active: c.is_active == 1,
+                }
+            })
+            .collect(),
+    };
+    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+}
+
+pub async fn save_program_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    jar: CookieJar,
+    Form(form): Form<ProgramForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        Operation::LoyaltyRewardConfigure,
+        billing_now().date_naive(),
+    )
+    .await?
+    .map_err(|d| d.into_error())?;
+
+    match programs::save_program(
+        &state.pool,
+        SaveProgramInput {
+            establishment_id: &tenant.establishment.id,
+            points_per_real: form.points_per_real,
+            min_eligible_centavos: form.min_eligible_centavos,
+            expiration_days: form.expiration_days,
+            daily_manual_cap_points: form.daily_manual_cap_points,
+            status: &form.status,
+            actor_account_id: Some(&tenant.auth.account.id),
+        },
+    )
+    .await
+    {
+        Ok(_) => Ok(with_flash_redirect(
+            jar,
+            "/dashboard/loyalty/program",
+            false,
+            "loyalty.flash.program_saved",
+            state.config.cookie_secure,
+        )),
+        Err(AppError::Validation(key)) => Ok(with_flash_redirect(
+            jar,
+            "/dashboard/loyalty/program",
+            true,
+            key,
+            state.config.cookie_secure,
+        )),
+        Err(err) => Err(err),
+    }
+}
+
+pub async fn create_reward_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    jar: CookieJar,
+    Form(form): Form<RewardForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        Operation::LoyaltyRewardConfigure,
+        billing_now().date_naive(),
+    )
+    .await?
+    .map_err(|d| d.into_error())?;
+
+    let valid_days = if form.coupon_valid_days <= 0 {
+        30
+    } else {
+        form.coupon_valid_days
+    };
+    match programs::create_reward(
+        &state.pool,
+        CreateRewardInput {
+            establishment_id: &tenant.establishment.id,
+            kind: &form.kind,
+            name: &form.name,
+            name_en: &form.name_en,
+            name_es: &form.name_es,
+            cost_points: form.cost_points,
+            product_id: None,
+            coupon_value_centavos: None,
+            coupon_value_bps: None,
+            coupon_valid_days: valid_days,
+        },
+    )
+    .await
+    {
+        Ok(_) => Ok(with_flash_redirect(
+            jar,
+            "/dashboard/loyalty/program",
+            false,
+            "loyalty.flash.reward_saved",
+            state.config.cookie_secure,
+        )),
+        Err(AppError::Validation(key)) => Ok(with_flash_redirect(
+            jar,
+            "/dashboard/loyalty/program",
+            true,
+            key,
+            state.config.cookie_secure,
+        )),
+        Err(err) => Err(err),
+    }
+}
+
+pub async fn toggle_reward_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    Path(reward_id): Path<String>,
+    jar: CookieJar,
+    Form(form): Form<ToggleForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        Operation::LoyaltyRewardConfigure,
+        billing_now().date_naive(),
+    )
+    .await?
+    .map_err(|d| d.into_error())?;
+    programs::toggle_reward(&state.pool, &tenant.establishment.id, &reward_id).await?;
+    Ok(with_flash_redirect(
+        jar,
+        "/dashboard/loyalty/program",
+        false,
+        "loyalty.flash.reward_updated",
+        state.config.cookie_secure,
+    ))
+}
+
+pub async fn create_campaign_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    jar: CookieJar,
+    Form(form): Form<CampaignForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        Operation::LoyaltyRewardConfigure,
+        billing_now().date_naive(),
+    )
+    .await?
+    .map_err(|d| d.into_error())?;
+    match programs::create_campaign(
+        &state.pool,
+        CreateCampaignInput {
+            establishment_id: &tenant.establishment.id,
+            name: &form.name,
+            kind: &form.kind,
+            multiplier_bps: form.multiplier_bps,
+            bonus_points: form.bonus_points,
+            starts_on: &form.starts_on,
+            ends_on: &form.ends_on,
+            weekdays_mask: 127,
+        },
+    )
+    .await
+    {
+        Ok(_) => Ok(with_flash_redirect(
+            jar,
+            "/dashboard/loyalty/program",
+            false,
+            "loyalty.flash.campaign_saved",
+            state.config.cookie_secure,
+        )),
+        Err(AppError::Validation(key)) => Ok(with_flash_redirect(
+            jar,
+            "/dashboard/loyalty/program",
+            true,
+            key,
+            state.config.cookie_secure,
+        )),
+        Err(err) => Err(err),
+    }
+}
+
+pub async fn toggle_campaign_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    Path(campaign_id): Path<String>,
+    jar: CookieJar,
+    Form(form): Form<ToggleForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        Operation::LoyaltyRewardConfigure,
+        billing_now().date_naive(),
+    )
+    .await?
+    .map_err(|d| d.into_error())?;
+    programs::toggle_campaign(&state.pool, &tenant.establishment.id, &campaign_id).await?;
+    Ok(with_flash_redirect(
+        jar,
+        "/dashboard/loyalty/program",
+        false,
+        "loyalty.flash.campaign_updated",
+        state.config.cookie_secure,
+    ))
+}

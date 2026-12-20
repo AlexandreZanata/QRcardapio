@@ -17,6 +17,7 @@ pub mod establishments;
 pub mod fleet;
 pub mod google;
 pub mod kitchen;
+pub mod loyalty;
 pub mod mcp;
 pub mod menus;
 pub mod ocr;

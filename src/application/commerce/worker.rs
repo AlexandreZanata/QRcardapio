@@ -75,6 +75,34 @@ pub const CONSUMERS: &[Consumer] = &[
             Box::pin(crate::application::fleet::deliveries::handle_delivery_completed(tx, event))
         },
     },
+    Consumer {
+        name: "loyalty.order_completed",
+        event_types: &[EventType::OrderCompleted],
+        handle: |tx, event| {
+            Box::pin(crate::application::loyalty::consumers::handle_order_completed(tx, event))
+        },
+    },
+    Consumer {
+        name: "loyalty.payment_confirmed",
+        event_types: &[EventType::PaymentConfirmed],
+        handle: |tx, event| {
+            Box::pin(crate::application::loyalty::consumers::handle_payment_confirmed(tx, event))
+        },
+    },
+    Consumer {
+        name: "loyalty.payment_refunded",
+        event_types: &[EventType::PaymentRefunded],
+        handle: |tx, event| {
+            Box::pin(crate::application::loyalty::consumers::handle_payment_refunded(tx, event))
+        },
+    },
+    Consumer {
+        name: "loyalty.order_cancelled",
+        event_types: &[EventType::OrderCancelled],
+        handle: |tx, event| {
+            Box::pin(crate::application::loyalty::consumers::handle_order_cancelled(tx, event))
+        },
+    },
 ];
 
 pub async fn run(pool: &SqlitePool, sender: Option<WebPushSender>) {
@@ -89,7 +117,13 @@ async fn process_events(pool: &SqlitePool) {
     let mut dispatch = interval(Duration::from_millis(250));
     let mut deadlines = interval(Duration::from_secs(1));
     let mut cleanup = interval(Duration::from_secs(15));
-    for timer in [&mut dispatch, &mut deadlines, &mut cleanup] {
+    let mut loyalty_expiry = interval(Duration::from_secs(3600));
+    for timer in [
+        &mut dispatch,
+        &mut deadlines,
+        &mut cleanup,
+        &mut loyalty_expiry,
+    ] {
         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
     }
     loop {
@@ -142,6 +176,13 @@ async fn process_events(pool: &SqlitePool) {
                 }
                 if let Err(error) = commerce_notifications::prune(pool, cutoff).await {
                     tracing::warn!(%error, "Commerce notification cleanup failed");
+                }
+            }
+            _ = loyalty_expiry.tick() => {
+                match crate::application::loyalty::ledger::expire_due_lots(pool, Utc::now()).await {
+                    Ok(0) => (),
+                    Ok(count) => tracing::info!(expired_lots = count, "QR Loyalty expiration sweep completed"),
+                    Err(error) => tracing::warn!(%error, "QR Loyalty expiration sweep failed"),
                 }
             }
         }

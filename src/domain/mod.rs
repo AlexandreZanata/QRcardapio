@@ -14,6 +14,7 @@ pub mod events;
 pub mod fleet;
 pub mod google_maps;
 pub mod kitchen;
+pub mod loyalty;
 pub mod mcp;
 pub mod mcp_account;
 pub mod mcp_menu;

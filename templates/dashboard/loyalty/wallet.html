@@ -1,0 +1,186 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/loyalty.css">
+{% endblock %}
+
+{% block content %}
+<header class="loyalty-hero">
+  <div>
+    <h1>{{ wallet.customer_name }}</h1>
+    <p>{{ wallet.customer_phone }}</p>
+    <div class="loyalty-badge-row">
+      <span class="loyalty-pill loyalty-pill-cobalt">{{ wallet.balance_points }} pts</span>
+      {% if wallet.is_closed %}
+      <span class="loyalty-pill loyalty-pill-paused" data-i18n="loyalty.wallet.closed">{{ page.t("loyalty.wallet.closed") }}</span>
+      {% endif %}
+      <a class="btn btn-secondary btn-sm" href="/dashboard/loyalty" data-i18n="common.back">{{ page.t("common.back") }}</a>
+    </div>
+  </div>
+  <svg class="loyalty-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/loyalty-scenes.svg#loyalty-card"></use>
+  </svg>
+</header>
+
+{% if let Some(code) = one_time_code %}
+<aside class="loyalty-code-banner" role="status">
+  <div data-i18n="loyalty.redemption.code_once">{{ page.t("loyalty.redemption.code_once") }}</div>
+  <code class="loyalty-code-value">{{ code }}</code>
+</aside>
+{% endif %}
+
+{% if can_redeem && !wallet.is_closed && !rewards.is_empty() %}
+<section class="loyalty-card mb-4" aria-labelledby="loyalty-redeem-heading">
+  <div class="loyalty-card-head">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+    <h2 id="loyalty-redeem-heading" data-i18n="loyalty.redeem.heading">{{ page.t("loyalty.redeem.heading") }}</h2>
+  </div>
+  <div class="loyalty-reward-grid">
+    {% for r in rewards %}
+    <div class="loyalty-reward-tile">
+      <div>
+        <strong>{{ r.name }}</strong>
+        <div class="field-hint">{{ r.cost_points }} pts</div>
+      </div>
+      <form method="post" action="/dashboard/loyalty/redemptions">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="wallet_id" value="{{ wallet.id }}">
+        <input type="hidden" name="reward_id" value="{{ r.id }}">
+        <button class="btn panel-action panel-action-primary btn-sm" type="submit" data-i18n="loyalty.redeem.submit">{{ page.t("loyalty.redeem.submit") }}</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<div class="loyalty-grid">
+  {% if can_credit || can_debit %}
+  <section class="loyalty-card" aria-labelledby="wallet-entry-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
+      <h2 id="wallet-entry-heading" data-i18n="loyalty.entry.heading">{{ page.t("loyalty.entry.heading") }}</h2>
+    </div>
+    <form class="form-stack" method="post" action="/dashboard/loyalty/entries" data-loyalty-entry-form>
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="wallet_id" value="{{ wallet.id }}">
+      <input type="hidden" name="return_to" value="wallet">
+      <input type="hidden" name="idempotency_key" value="">
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="w-kind" data-i18n="loyalty.entry.kind_label">{{ page.t("loyalty.entry.kind_label") }}</label>
+          <select class="dashboard-control" id="w-kind" name="kind">
+            {% if can_credit %}<option value="credit" data-i18n="loyalty.kind.manual_credit">{{ page.t("loyalty.kind.manual_credit") }}</option>{% endif %}
+            {% if can_debit %}<option value="debit" data-i18n="loyalty.kind.manual_debit">{{ page.t("loyalty.kind.manual_debit") }}</option>{% endif %}
+          </select>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="w-pts" data-i18n="loyalty.entry.points_label">{{ page.t("loyalty.entry.points_label") }}</label>
+          <input class="dashboard-control" id="w-pts" name="points" type="number" min="1" max="10000" required>
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="w-reason" data-i18n="loyalty.entry.reason_label">{{ page.t("loyalty.entry.reason_label") }}</label>
+        <input class="dashboard-control" id="w-reason" name="reason" type="text" maxlength="140" required>
+      </div>
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="loyalty.entry.submit">{{ page.t("loyalty.entry.submit") }}</button>
+    </form>
+  </section>
+  {% endif %}
+
+  <section class="loyalty-card" aria-labelledby="wallet-redemptions-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-trophy"></use></svg>
+      <h2 id="wallet-redemptions-heading" data-i18n="loyalty.redemptions.heading">{{ page.t("loyalty.redemptions.heading") }}</h2>
+    </div>
+    {% if redemptions.is_empty() %}
+    <p class="field-hint" data-i18n="loyalty.redemptions.empty">{{ page.t("loyalty.redemptions.empty") }}</p>
+    {% else %}
+    <div class="loyalty-wallet-list">
+      {% for r in redemptions %}
+      <div class="loyalty-wallet-item">
+        <div>
+          <strong>{{ r.reward_name }}</strong>
+          <div class="field-hint">{{ r.cost_points }} pts · {{ r.status }}</div>
+        </div>
+        {% if r.status == "pending" %}
+        <div class="inline-actions">
+          {% if can_redeem %}
+          <form method="post" action="/dashboard/loyalty/redemptions/{{ r.id }}/fulfill">
+            <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="wallet_id" value="{{ wallet.id }}">
+            <button class="btn btn-secondary btn-sm" type="submit" data-i18n="loyalty.redemption.fulfill">{{ page.t("loyalty.redemption.fulfill") }}</button>
+          </form>
+          {% endif %}
+          {% if can_reverse %}
+          <form method="post" action="/dashboard/loyalty/redemptions/{{ r.id }}/void">
+            <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="wallet_id" value="{{ wallet.id }}">
+            <button class="btn btn-secondary btn-sm" type="submit" data-i18n="loyalty.redemption.void">{{ page.t("loyalty.redemption.void") }}</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<section class="loyalty-card" aria-labelledby="wallet-ledger-heading">
+  <div class="loyalty-card-head">
+    {{ icons::panel("history") }}
+    <h2 id="wallet-ledger-heading" data-i18n="loyalty.ledger.heading">{{ page.t("loyalty.ledger.heading") }}</h2>
+  </div>
+  {% if entries.is_empty() %}
+  <p class="field-hint" data-i18n="loyalty.ledger.empty">{{ page.t("loyalty.ledger.empty") }}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th data-i18n="loyalty.col.seq">{{ page.t("loyalty.col.seq") }}</th>
+          <th data-i18n="loyalty.col.kind">{{ page.t("loyalty.col.kind") }}</th>
+          <th data-i18n="loyalty.col.points">{{ page.t("loyalty.col.points") }}</th>
+          <th data-i18n="loyalty.col.reason">{{ page.t("loyalty.col.reason") }}</th>
+          <th data-i18n="loyalty.col.expires">{{ page.t("loyalty.col.expires") }}</th>
+          {% if can_reverse %}<th data-i18n="loyalty.col.actions">{{ page.t("loyalty.col.actions") }}</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td>#{{ e.seq }}</td>
+          <td data-i18n="{{ e.kind_key }}">{{ page.t(e.kind_key) }}</td>
+          <td class="{% if e.is_positive %}loyalty-points-positive{% else %}loyalty-points-negative{% endif %}">{{ e.points_display }}</td>
+          <td>{{ e.reason }}</td>
+          <td>{% if let Some(exp) = e.expires_on %}{{ exp }}{% else %}—{% endif %}</td>
+          {% if can_reverse %}
+          <td>
+            {% if e.reversible %}
+            <form class="inline-actions" method="post" action="/dashboard/loyalty/entries" data-loyalty-entry-form>
+              <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+              <input type="hidden" name="wallet_id" value="{{ wallet.id }}">
+              <input type="hidden" name="return_to" value="wallet">
+              <input type="hidden" name="kind" value="reverse">
+              <input type="hidden" name="reverses_entry_id" value="{{ e.id }}">
+              <input type="hidden" name="points" value="{{ e.abs_points }}">
+              <input type="hidden" name="reason" value="manual_reversal">
+              <input type="hidden" name="idempotency_key" value="">
+              <button class="btn btn-secondary btn-sm" type="submit" data-i18n="loyalty.action.reverse">{{ page.t("loyalty.action.reverse") }}</button>
+            </form>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<script type="module" src="/static/js/loyalty.js"></script>
+{% endblock %}

@@ -84,6 +84,16 @@
 </section>
 {% endif %}
 
+{% if loyalty.board %}
+<section class="card" aria-labelledby="panel-loyalty-title">
+  {{ controls::section_heading("panel-loyalty-title", "loyalty.board.heading", "check", "pink") }}
+  <div class="inline-actions">
+    {{ controls::link("/dashboard/loyalty", "loyalty.board.open_board", "activity") }}
+    {% if loyalty.configure %}{{ controls::link("/dashboard/loyalty/program", "loyalty.program.open", "settings") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
 <div class="grid-2 dashboard-overview-grid">
   <section class="card panel-publication-card" aria-labelledby="panel-publication-title">
     {{ controls::section_heading("panel-publication-title", "dashboard.publication_title", "publish", "blue") }}

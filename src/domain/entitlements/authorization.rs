@@ -129,6 +129,11 @@ pub enum Operation {
     FleetDeliveryAssign,
     FleetDeliveryComplete,
     FleetCourierManage,
+    LoyaltyPointsCredit,
+    LoyaltyPointsReverse,
+    LoyaltyPointsDebit,
+    LoyaltyRewardConfigure,
+    LoyaltyRewardRedeem,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -165,6 +170,11 @@ const FLEET_COMPLETE_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Manager),
     ActorRole::Member(MemberRole::Courier),
 ];
+const LOYALTY_COUNTER_ACTORS: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::Cashier),
+];
 const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Owner),
     ActorRole::Member(MemberRole::Manager),
@@ -174,7 +184,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 36] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -206,6 +216,11 @@ impl Operation {
         Self::FleetDeliveryAssign,
         Self::FleetDeliveryComplete,
         Self::FleetCourierManage,
+        Self::LoyaltyPointsCredit,
+        Self::LoyaltyPointsReverse,
+        Self::LoyaltyPointsDebit,
+        Self::LoyaltyRewardConfigure,
+        Self::LoyaltyRewardRedeem,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -241,6 +256,11 @@ impl Operation {
             Self::FleetDeliveryAssign => "fleet.delivery.assign",
             Self::FleetDeliveryComplete => "fleet.delivery.complete",
             Self::FleetCourierManage => "fleet.courier.manage",
+            Self::LoyaltyPointsCredit => "loyalty.points.credit",
+            Self::LoyaltyPointsReverse => "loyalty.points.reverse",
+            Self::LoyaltyPointsDebit => "loyalty.points.debit",
+            Self::LoyaltyRewardConfigure => "loyalty.reward.configure",
+            Self::LoyaltyRewardRedeem => "loyalty.reward.redeem",
         }
     }
 
@@ -261,7 +281,12 @@ impl Operation {
             | Self::KitchenStationConfigure
             | Self::FleetDeliveryRegister
             | Self::FleetDeliveryAssign
-            | Self::FleetCourierManage => OWNER_AND_MANAGER,
+            | Self::FleetCourierManage
+            | Self::LoyaltyPointsReverse
+            | Self::LoyaltyRewardConfigure => OWNER_AND_MANAGER,
+            Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit | Self::LoyaltyRewardRedeem => {
+                LOYALTY_COUNTER_ACTORS
+            }
             Self::FleetDeliveryComplete => FLEET_COMPLETE_ACTORS,
             Self::KitchenTicketProgress => KITCHEN_PROGRESS_ACTORS,
             Self::KitchenTicketCreate => KITCHEN_CREATE_ACTORS,
@@ -298,6 +323,12 @@ impl Operation {
             Self::FleetDeliveryRegister => Some(Capability::FleetDeliveryCreate),
             Self::FleetDeliveryAssign => Some(Capability::FleetDeliveryAssign),
             Self::FleetCourierManage => Some(Capability::FleetDriverManage),
+            Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit => {
+                Some(Capability::LoyaltyPointsManage)
+            }
+            Self::LoyaltyRewardConfigure | Self::LoyaltyRewardRedeem => {
+                Some(Capability::LoyaltyRewardManage)
+            }
             _ => None,
         }
     }

@@ -250,66 +250,47 @@
     {
       "type": "LoyaltyPointsGranted",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "loyalty",
       "aggregate": "loyalty_wallet",
-      "payload": {
-        "wallet_id": "string",
-        "entry_id": "string",
-        "points": "integer",
-        "source_event_id": "string|null"
-      }
+      "schema": "schemas/LoyaltyPointsGranted.v1.json",
+      "dedupe": "source event id or manual idempotency key"
     },
     {
       "type": "LoyaltyPointsReversed",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "loyalty",
       "aggregate": "loyalty_wallet",
-      "payload": {
-        "wallet_id": "string",
-        "entry_id": "string",
-        "reverses_entry_id": "string",
-        "points": "integer"
-      }
+      "schema": "schemas/LoyaltyPointsReversed.v1.json",
+      "dedupe": "source event id or manual idempotency key"
     },
     {
       "type": "LoyaltyPointsRedeemed",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "loyalty",
       "aggregate": "loyalty_wallet",
-      "payload": {
-        "wallet_id": "string",
-        "entry_id": "string",
-        "reward_id": "string",
-        "points": "integer"
-      }
+      "schema": "schemas/LoyaltyPointsRedeemed.v1.json",
+      "dedupe": "redemption id"
     },
     {
       "type": "LoyaltyPointsDebited",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "loyalty",
       "aggregate": "loyalty_wallet",
-      "payload": {
-        "wallet_id": "string",
-        "entry_id": "string",
-        "points": "integer"
-      }
+      "schema": "schemas/LoyaltyPointsDebited.v1.json",
+      "dedupe": "manual idempotency key"
     },
     {
       "type": "LoyaltyPointsExpired",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "loyalty",
       "aggregate": "loyalty_wallet",
-      "payload": {
-        "wallet_id": "string",
-        "entry_id": "string",
-        "points": "integer",
-        "expired_on": "date"
-      }
+      "schema": "schemas/LoyaltyPointsExpired.v1.json",
+      "dedupe": "credit entry id"
     },
     {
       "type": "PosSaleRegistered",

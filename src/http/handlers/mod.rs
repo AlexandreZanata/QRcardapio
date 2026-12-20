@@ -17,6 +17,7 @@ pub mod fleet;
 pub mod google;
 pub mod health;
 pub mod kitchen;
+pub mod loyalty;
 pub mod mcp;
 pub mod menu_editor;
 pub mod ocr;

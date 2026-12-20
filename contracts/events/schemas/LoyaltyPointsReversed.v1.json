@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LoyaltyPointsReversed v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["wallet_id", "entry_id", "reverses_entry_id", "points"],
+  "properties": {
+    "wallet_id": { "type": "string", "minLength": 1 },
+    "entry_id": { "type": "string", "minLength": 1 },
+    "reverses_entry_id": { "type": "string", "minLength": 1 },
+    "points": { "type": "integer", "minimum": 1 }
+  }
+}

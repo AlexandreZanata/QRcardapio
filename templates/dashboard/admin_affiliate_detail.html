@@ -6,10 +6,11 @@
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/affiliates.css">
+<link rel="stylesheet" href="/static/css/fleet.css">
 {% endblock %}
 
 {% block content %}
-<div class="page-top dashboard-overview-top">
+<header class="admin-hero-banner">
   <div>
     <h1>{{ account_email }}</h1>
     <div class="affiliate-meta-list">
@@ -19,15 +20,18 @@
         <strong>{{ quota_display }}</strong>
         <span data-i18n="{{ quota_unit_key }}">{{ page.t(quota_unit_key) }}</span>
       </span>
-      <span class="badge badge-neutral">{{ billing_env }}</span>
+      <span class="badge badge-neutral" data-i18n="admin_affiliates.env_{{ billing_env }}">{{ billing_env }}</span>
+    </div>
+    <div class="affiliate-env-bar mt-4">
+      <a class="btn btn-sm {% if billing_env == "production" %}panel-action-primary{% else %}btn-secondary{% endif %}" href="/admin/affiliates/{{ affiliate_id }}?env=production" data-i18n="admin_affiliates.env_production">{{ page.t("admin_affiliates.env_production") }}</a>
+      <a class="btn btn-sm {% if billing_env == "sandbox" %}panel-action-primary{% else %}btn-secondary{% endif %}" href="/admin/affiliates/{{ affiliate_id }}?env=sandbox" data-i18n="admin_affiliates.env_sandbox">{{ page.t("admin_affiliates.env_sandbox") }}</a>
+      <a class="btn btn-secondary" href="/admin/affiliates?env={{ billing_env }}" data-i18n="common.back">{{ page.t("common.back") }}</a>
     </div>
   </div>
-  <div class="affiliate-env-bar">
-    <a class="btn btn-sm {% if billing_env == "production" %}panel-action-primary{% else %}btn-secondary{% endif %}" href="/admin/affiliates/{{ affiliate_id }}?env=production">Production</a>
-    <a class="btn btn-sm {% if billing_env == "sandbox" %}panel-action-primary{% else %}btn-secondary{% endif %}" href="/admin/affiliates/{{ affiliate_id }}?env=sandbox">Sandbox</a>
-    <a class="btn btn-secondary" href="/admin/affiliates?env={{ billing_env }}" data-i18n="common.back">{{ page.t("common.back") }}</a>
-  </div>
-</div>
+  <svg class="admin-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/fleet-scenes.svg#admin-console"></use>
+  </svg>
+</header>
 
 <div class="stats-grid">
   {{ metrics::metric("link", "violet", "affiliate.stat_clicks", click_count) }}

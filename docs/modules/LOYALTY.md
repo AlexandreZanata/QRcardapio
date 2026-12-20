@@ -1,13 +1,13 @@
 # QR Loyalty
 
-> **Status: Planned — not implemented, not sellable.** Nothing in this document is available in production. Every endpoint, table and event below is a design contract.
+> **Status: In development — not sellable.** First implementation ships behind the `development` lifecycle gate before advancing to `internal_preview`.
 
 | Field | Value |
 |---|---|
 | Module code | `loyalty` |
 | Commercial name | QR Loyalty |
 | Phase | 8 |
-| Lifecycle | `planned` (sale: never; grants: never — see `contracts/commercial/module-lifecycle.json`) |
+| Lifecycle | `development` (sale: never; grants: never — see `contracts/commercial/module-lifecycle.json`) |
 | Monthly price (catalog version 1) | R$ 19,90 (`monthly_price_centavos: 1990`), effective 2026-11-24, editable until first sale (ADR-007) |
 | Standalone | Yes (`standalone: true`, `requires_modules: []`) |
 | Machine-readable contract | [`contracts/modules/loyalty.json`](../../contracts/modules/loyalty.json) (`contract_version: 1`) |

@@ -30,10 +30,15 @@ pub enum EventType {
     DeliveryAssigned,
     DeliveryCompleted,
     DeliveryFailed,
+    LoyaltyPointsGranted,
+    LoyaltyPointsReversed,
+    LoyaltyPointsRedeemed,
+    LoyaltyPointsDebited,
+    LoyaltyPointsExpired,
 }
 
 impl EventType {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 30] = [
         Self::SubscriptionActivated,
         Self::SubscriptionChanged,
         Self::EntitlementGranted,
@@ -59,6 +64,11 @@ impl EventType {
         Self::DeliveryAssigned,
         Self::DeliveryCompleted,
         Self::DeliveryFailed,
+        Self::LoyaltyPointsGranted,
+        Self::LoyaltyPointsReversed,
+        Self::LoyaltyPointsRedeemed,
+        Self::LoyaltyPointsDebited,
+        Self::LoyaltyPointsExpired,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -88,6 +98,11 @@ impl EventType {
             Self::DeliveryAssigned => "DeliveryAssigned",
             Self::DeliveryCompleted => "DeliveryCompleted",
             Self::DeliveryFailed => "DeliveryFailed",
+            Self::LoyaltyPointsGranted => "LoyaltyPointsGranted",
+            Self::LoyaltyPointsReversed => "LoyaltyPointsReversed",
+            Self::LoyaltyPointsRedeemed => "LoyaltyPointsRedeemed",
+            Self::LoyaltyPointsDebited => "LoyaltyPointsDebited",
+            Self::LoyaltyPointsExpired => "LoyaltyPointsExpired",
         }
     }
 
@@ -118,6 +133,11 @@ impl EventType {
             | Self::DeliveryAssigned
             | Self::DeliveryCompleted
             | Self::DeliveryFailed => "delivery",
+            Self::LoyaltyPointsGranted
+            | Self::LoyaltyPointsReversed
+            | Self::LoyaltyPointsRedeemed
+            | Self::LoyaltyPointsDebited
+            | Self::LoyaltyPointsExpired => "loyalty_wallet",
         }
     }
 }
