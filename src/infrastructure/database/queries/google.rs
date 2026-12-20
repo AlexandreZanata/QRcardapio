@@ -16,6 +16,9 @@ pub struct PendingGoogleFlow {
     pub plan_key: Option<String>,
     pub mcp_flow_id: Option<String>,
     pub local_session_id: Option<String>,
+    /// Normalized code typed on /register, kept in `google_oauth_flow_referrals`.
+    #[sqlx(default)]
+    pub referral_code: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -28,11 +31,22 @@ pub async fn save_flow(
     redirect: &str,
     expiry: i64,
 ) -> AppResult<()> {
+    let mut tx = begin_immediate(pool).await?;
     sqlx::query(
         "INSERT INTO google_oauth_flows (state_hash, browser_hash, nonce_hash, code_verifier, purpose, plan_key, mcp_flow_id,
             local_session_id, client_id, redirect_uri, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(state_hash).bind(browser_hash).bind(&flow.nonce_hash).bind(&flow.code_verifier).bind(&flow.purpose)
-        .bind(&flow.plan_key).bind(&flow.mcp_flow_id).bind(&flow.local_session_id).bind(client_id).bind(redirect).bind(expiry).execute(pool).await?;
+        .bind(&flow.plan_key).bind(&flow.mcp_flow_id).bind(&flow.local_session_id).bind(client_id).bind(redirect).bind(expiry).execute(&mut *tx).await?;
+    if let Some(code) = &flow.referral_code {
+        sqlx::query(
+            "INSERT INTO google_oauth_flow_referrals (state_hash, referral_code) VALUES (?, ?)",
+        )
+        .bind(state_hash)
+        .bind(code)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -44,10 +58,23 @@ pub async fn take_flow(
     redirect: &str,
     now: i64,
 ) -> AppResult<Option<PendingGoogleFlow>> {
-    Ok(sqlx::query_as(
+    // The referral row cascades with the flow, so read it first in the same write transaction.
+    let mut tx = begin_immediate(pool).await?;
+    let referral_code: Option<String> = sqlx::query_scalar(
+        "SELECT referral_code FROM google_oauth_flow_referrals WHERE state_hash = ?",
+    )
+    .bind(state_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let flow: Option<PendingGoogleFlow> = sqlx::query_as(
         "DELETE FROM google_oauth_flows WHERE state_hash = ? AND browser_hash = ? AND client_id = ? AND redirect_uri = ? AND expires_at > ?
          RETURNING nonce_hash, code_verifier, purpose, plan_key, mcp_flow_id, local_session_id",
-    ).bind(state_hash).bind(browser_hash).bind(client_id).bind(redirect).bind(now).fetch_optional(pool).await?)
+    ).bind(state_hash).bind(browser_hash).bind(client_id).bind(redirect).bind(now).fetch_optional(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(flow.map(|flow| PendingGoogleFlow {
+        referral_code,
+        ..flow
+    }))
 }
 
 pub async fn prune_flows(pool: &SqlitePool, now: i64) -> AppResult<()> {
