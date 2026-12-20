@@ -224,7 +224,7 @@
     {
       "operation": "tables.session.open",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -239,7 +239,7 @@
     {
       "operation": "tables.bill.close",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -255,7 +255,7 @@
     {
       "operation": "tables.order.progress",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -271,7 +271,7 @@
     {
       "operation": "tables.session.manage",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -286,7 +286,7 @@
     {
       "operation": "tables.settings.manage",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -371,7 +371,9 @@
       ],
       "capability": null,
       "after_expiry": "allow",
-      "surfaces": ["dashboard"],
+      "surfaces": [
+        "dashboard"
+      ],
       "notes": "QR Core operation (LGPD export). Never tied to a module lifecycle."
     },
     {
@@ -460,7 +462,7 @@
     {
       "operation": "tables.order.place",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "consumer",
         "waiter",
@@ -477,7 +479,7 @@
     {
       "operation": "tables.waiter.call",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "consumer"
       ],
@@ -490,7 +492,7 @@
     {
       "operation": "tables.item.transfer",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "waiter",
         "owner",
@@ -535,7 +537,7 @@
       ],
       "capability": "fleet.delivery.create",
       "after_expiry": "deny",
-      "notes": "Includes deliveries originating outside QR Cardápio."
+      "notes": "Includes deliveries originating outside QR Card\u00e1pio."
     },
     {
       "operation": "fleet.courier.manage",
