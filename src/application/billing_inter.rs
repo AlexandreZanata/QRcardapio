@@ -157,6 +157,16 @@ pub async fn run_cycle(pool: &SqlitePool, client: &InterClient) -> AppResult<(us
                         cycle_index
                     )
                 );
+                let sub_id = format!("inter:{}", candidate.reference);
+                let renewal_centavos =
+                    crate::infrastructure::database::queries::commercial_changes::current_contract_for_subscription(
+                        pool,
+                        env,
+                        &candidate.establishment_id,
+                        &sub_id,
+                    )
+                    .await?
+                    .map_or(candidate.price_centavos, |row| row.total_centavos);
                 match issue_cycle(
                     pool,
                     client,
@@ -164,7 +174,7 @@ pub async fn run_cycle(pool: &SqlitePool, client: &InterClient) -> AppResult<(us
                     &candidate.establishment_id,
                     cycle_index,
                     due_date,
-                    candidate.price_centavos,
+                    renewal_centavos,
                 )
                 .await
                 {

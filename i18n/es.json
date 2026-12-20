@@ -110,7 +110,6 @@
   "lang.pt_br": "PT",
   "lang.en": "EN",
   "lang.es": "ES",
-
   "common.save": "Guardar",
   "common.cancel": "Cancelar",
   "common.edit": "Editar",
@@ -128,7 +127,6 @@
   "common.optional": "Opcional",
   "common.required": "Obligatorio",
   "common.skip_to_content": "Ir al contenido",
-
   "nav.features": "Cómo funciona",
   "nav.benefits": "Ventajas",
   "nav.login": "Iniciar sesión",
@@ -148,16 +146,13 @@
   "nav.workspace": "Tu establecimiento",
   "nav.platform": "Plataforma",
   "nav.setup": "Configurar establecimiento",
-
   "landing.page_title": "Menú Digital con Código QR Permanente — QR Cardápio",
   "landing.meta_description": "Crea tu menú digital con código QR permanente para restaurantes, cafés y bares. Actualiza precios sin reimprimir y gana más reseñas en Google Maps.",
   "landing.hero_title": "Tu menú.",
   "landing.hero_subtitle": "Crea un menú digital con el estilo de tu negocio. Compártelo por código QR o enlace y actualiza fotos, precios y platos cuando quieras.",
   "landing.hero_cta_primary": "Empezar gratis",
   "landing.hero_cta_secondary": "Ver cómo funciona",
-
   "landing.demo_badge": "Pantallas del panel y del menú con datos de demostración.",
-
   "landing.how_title": "Del registro a la mesa en tres pasos",
   "landing.how_subtitle": "Crea, revisa y publica todo desde el panel.",
   "landing.step1_title": "Registra tu negocio",
@@ -166,7 +161,6 @@
   "landing.step2_body": "Organiza tu menú con fotos, descripciones breves y precios claros.",
   "landing.step3_title": "Publica e imprime",
   "landing.step3_body": "Descarga un código QR listo para imprimir y comparte el enlace de tu menú donde quieras.",
-
   "landing.benefit1_title": "Creación rápida",
   "landing.benefit1_body": "Configúralo desde el móvil o la computadora.",
   "landing.benefit2_title": "Dale tu estilo",
@@ -175,7 +169,6 @@
   "landing.benefit3_body": "Revisa el borrador antes de publicar.",
   "landing.benefit4_title": "QR listo para la mesa",
   "landing.benefit4_body": "Imprímelo una vez y conserva el mismo código.",
-
   "landing.cta_title": "Tu próximo menú empieza aquí.",
   "landing.cta_subtitle": "Crea una cuenta y arma tu primer menú digital.",
   "landing.footer_copy": "Menús digitales para negocios de gastronomía.",
@@ -228,7 +221,6 @@
   "landing.demo_qr": "Ver el ejemplo",
   "landing.dashboard_alt": "Panel en portugués con navegación lateral, totales de productos y categorías y acciones de publicación.",
   "landing.phone_alt": "Menú móvil en portugués de un bistró ficticio con foto de portada, categorías y precios.",
-
   "auth.login_title": "Iniciar sesión — QR Cardápio",
   "auth.login_heading": "Accede a tu panel",
   "auth.login_subtitle": "Ingresa para editar productos, actualizar precios o descargar tu código QR.",
@@ -259,7 +251,6 @@
   "auth.sign_in_here": "Inicia sesión aquí",
   "auth.forgot_password": "¿Olvidaste tu contraseña?",
   "auth.forgot_help": "Durante la fase piloto, solicita un código de recuperación al administrador y entra a /reset-password.",
-
   "onboarding.page_title": "Configurar establecimiento — QR Cardápio",
   "onboarding.heading": "Configuremos tu establecimiento",
   "onboarding.subtitle": "Elige cómo se verá tu negocio en la parte superior del menú y en tu enlace QR permanente.",
@@ -292,7 +283,6 @@
   "journey.ready_heading": "Todo listo para pagar",
   "journey.ready_lead": "Abre la página de pago segura para terminar. Después de pagar, vuelve aquí: tu plan se activa en instantes.",
   "journey.confirming_heading": "Confirmando tu pago",
-
   "dashboard.page_title": "Panel — QR Cardápio",
   "dashboard.heading": "Vista general del menú",
   "dashboard.status_published": "Publicado",
@@ -322,7 +312,6 @@
   "dashboard.never_published": "Nunca publicado",
   "dashboard.empty_hint": "Agrega categorías y productos para empezar tu menú.",
   "dashboard.subtitle": "Gestiona tu menú y consulta lo que está publicado.",
-
   "menu_editor.page_title": "Editar Menú — QR Cardápio",
   "menu_editor.heading": "Tu Menú",
   "menu_editor.subtitle": "Organiza categorías, agrega productos y marca lo disponible hoy.",
@@ -355,7 +344,6 @@
   "menu_editor.confirm_delete_category": "Al eliminar esta categoría también se borrarán todos sus productos. ¿Deseas continuar?",
   "menu_editor.confirm_delete_product": "¿Deseas eliminar este producto del menú?",
   "menu_editor.publish_banner": "Publica para actualizar el menú que ven tus clientes al escanear el código QR.",
-
   "category_form.new_heading": "Nueva categoría",
   "category_form.edit_heading": "Editar categoría",
   "category_form.details_heading": "Datos de la categoría",
@@ -373,7 +361,6 @@
   "category_form.name_es_label": "Nombre en español",
   "category_form.description_en_label": "Descripción en inglés",
   "category_form.description_es_label": "Descripción en español",
-
   "product_form.new_title": "Nuevo producto — QR Cardápio",
   "product_form.edit_title": "Editar producto — QR Cardápio",
   "product_form.new_intro": "Agrega un artículo al borrador de tu menú.",
@@ -396,7 +383,6 @@
   "product_form.name_es_label": "Nombre en español",
   "product_form.description_en_label": "Descripción en inglés",
   "product_form.description_es_label": "Descripción en español",
-
   "settings.page_title": "Configuración — QR Cardápio",
   "settings.heading": "Identidad del establecimiento",
   "settings.subtitle": "Personaliza el nombre, la descripción, el color principal y el logotipo de tu menú.",
@@ -408,7 +394,6 @@
   "settings.translations_toggle": "Traducciones opcionales de la descripción (Inglés y Español)",
   "settings.description_en_label": "Descripción en inglés",
   "settings.description_es_label": "Descripción en español",
-
   "qr.page_title": "Código QR — QR Cardápio",
   "qr.heading": "Tu código QR permanente",
   "qr.subtitle": "Imprímelo una sola vez. Cualquier cambio de precio o plato publicado aparece automáticamente en este mismo código QR.",
@@ -420,12 +405,10 @@
   "qr.tip_1": "Imprime al menos de 3 cm × 3 cm para mesas y mostradores.",
   "qr.tip_2": "Mantén libre el margen blanco alrededor del código sin recortes.",
   "qr.tip_3": "Pruébalo con la cámara de tu móvil antes de plastificar.",
-
   "print.page_title": "Imprimir Código QR — QR Cardápio",
   "print.button": "Imprimir ahora",
   "print.scan_cta": "Apunta con la cámara de tu móvil para ver el menú",
   "print.helper": "Para mejores resultados, usa cartulina firme (180 g o más) y respeta el borde blanco.",
-
   "public_menu.preview_banner": "Modo vista previa — cambios sin publicar. Solo tú ves esta página.",
   "public_menu.search_placeholder": "Buscar en el menú...",
   "public_menu.categories_label": "Categorías del menú",
@@ -437,7 +420,6 @@
   "public_menu.not_found_title": "Menú no encontrado",
   "public_menu.not_found_body": "Esta dirección no existe o el establecimiento aún no publicó su menú.",
   "public_menu.back_home": "Conocer QR Cardápio",
-
   "admin.page_title": "Operación — QR Cardápio",
   "admin.heading": "Panel de operaciones",
   "admin.subtitle": "Consulta establecimientos, menús publicados e historial de publicación.",
@@ -461,7 +443,6 @@
   "admin.status_failed": "Falló",
   "admin.no_establishments": "Aún no hay establecimientos registrados.",
   "admin.no_publications": "Aún no hay publicaciones registradas.",
-
   "admin_outbox.title": "Reprocesamiento de eventos",
   "admin_outbox.description": "Resuelve la causa del fallo antes de solicitar otro intento.",
   "admin_outbox.dead_letters": "Eventos que agotaron sus intentos",
@@ -474,7 +455,6 @@
   "admin_outbox.replay": "Reprocesar",
   "admin_outbox.replay_scheduled": "Reprocesamiento programado.",
   "admin_outbox.replay_conflict": "El estado del evento cambió. Actualiza la lista antes de volver a intentarlo.",
-
   "flash.registered": "¡Cuenta creada con éxito! Configuremos tu establecimiento.",
   "flash.logged_in": "¡Bienvenido de nuevo!",
   "flash.logged_out": "Has cerrado sesión.",
@@ -495,7 +475,6 @@
   "flash.ocr_extracted": "¡Lectura completada! Revisa los productos detectados antes de confirmar el pre-registro.",
   "flash.ocr_applied": "¡Pre-registro completado! Los productos se agregaron al borrador de tu menú.",
   "flash.ocr_discarded": "Borrador de importación descartado.",
-
   "ocr.page_title": "Importar menú — QR Cardápio",
   "ocr.heading": "Importar menú",
   "ocr.subtitle": "Sube el menú que ya tienes y revisa las categorías, los productos y los precios identificados.",
@@ -566,7 +545,6 @@
   "ocr.warn_scanned_pdf": "Este PDF contenía páginas como imagen y se leyó por OCR. Revisa acentos y precios con atención.",
   "ocr.warn_low_text": "Se encontró poco texto legible en esta imagen. Verifica la iluminación y nitidez.",
   "ocr.warn_limited_langs": "El paquete de idioma portugués de Tesseract no está instalado en este servidor; revisa los acentos antes de confirmar.",
-
   "error.invalid_credentials": "Correo o contraseña inválidos.",
   "error.email_exists": "Este correo ya está registrado.",
   "error.invalid_email": "Ingresa un correo electrónico válido.",
@@ -600,7 +578,6 @@
   "error.ocr_too_many_items": "El límite por importación es de 400 productos a la vez.",
   "error.ocr_already_applied": "Esta importación ya fue aplicada a tu menú.",
   "error.internal": "Ocurrió un error inesperado. Inténtalo de nuevo.",
-
   "status.missing_title": "Página no encontrada",
   "status.missing_body": "Comprueba la dirección o vuelve al inicio.",
   "status.forbidden_title": "Acceso restringido",
@@ -962,7 +939,6 @@
   "admin_affiliates.col_payment": "Pago en el proveedor",
   "admin_affiliates.col_rate": "Cuota aplicada",
   "admin_affiliates.col_paid_by": "Registrado por",
-
   "commercial.modules_heading": "Módulos de la plataforma",
   "commercial.modules_intro": "Contrate solo lo que use. Los módulos en desarrollo aparecen aquí sin cobro ni botón de contratación hasta su lanzamiento.",
   "commercial.status_contracted": "Contratado",
@@ -990,7 +966,6 @@
   "error.operator_reason_invalid": "Indique un motivo de entre 3 y 400 caracteres.",
   "error.operator_period_invalid": "Período de concesión no válido para este tipo.",
   "error.operator_trial_used": "Este establecimiento ya usó el período de prueba de este módulo.",
-
   "billing.method_heading": "Forma de pago",
   "billing.method_card": "Tarjeta de crédito (renovación automática)",
   "billing.method_pix_boleto": "Pix o boleto (cobro en cada ciclo)",
@@ -1322,5 +1297,32 @@
   "storefront.pix_key_select": "Selecciona la clave Pix para copiarla.",
   "storefront.retry_mismatch": "Los datos cambiaron después de un envío. Revisa tus pedidos o consulta con el comercio antes de preparar un nuevo envío.",
   "storefront.prepare_new_attempt": "Preparar un nuevo envío",
-  "storefront.unconfirmed_send": "No se pudo confirmar el envío. Consulta tus pedidos antes de reintentar con los mismos datos."
+  "storefront.unconfirmed_send": "No se pudo confirmar el envío. Consulta tus pedidos antes de reintentar con los mismos datos.",
+  "billing.modular_heading": "Arma tu plan modular",
+  "billing.modular_intro": "Elige solo los módulos que usa tu negocio. Puedes agregar o quitar módulos después en una sola suscripción consolidada.",
+  "billing.modular_select_label": "Módulos disponibles",
+  "billing.modular_cycle_label": "Ciclo de cobro",
+  "billing.modular_mode_label": "Cuándo aplicar",
+  "billing.modular_mode_next_renewal": "En la próxima renovación (sin cobro hoy)",
+  "billing.modular_mode_immediate": "Ahora (ajuste proporcional al período restante)",
+  "billing.modular_total_label": "Total consolidado",
+  "billing.modular_checkout": "Suscribir módulos seleccionados",
+  "billing.modular_apply": "Actualizar suscripción",
+  "billing.modular_api_required": "Para cambiar módulos desde el panel, activa el modo API de Stripe (STRIPE_SECRET_KEY) en este entorno.",
+  "billing.change_kind_add": "Agregar módulos",
+  "billing.change_kind_remove": "Quitar módulos",
+  "billing.change_kind_replace": "Cambio de módulos",
+  "billing.change_kind_cycle": "Cambio de ciclo",
+  "billing.change_status_scheduled": "Programado para renovación",
+  "billing.change_status_pending_payment": "Esperando confirmación del ajuste",
+  "billing.change_prorated_label": "Ajuste proporcional",
+  "billing.change_cancel": "Cancelar cambio programado",
+  "billing.change_scheduled": "Cambio programado para la próxima renovación.",
+  "billing.change_requested_immediate": "Ajuste proporcional enviado. Los nuevos módulos se habilitarán tras confirmar el pago.",
+  "billing.change_cancelled": "Cambio programado cancelado.",
+  "error.billing_change_empty": "No se hicieron cambios en los módulos ni en el ciclo.",
+  "error.billing_change_immediate_upgrade_only": "La activación inmediata solo aplica al agregar módulos en el mismo ciclo.",
+  "error.billing_change_already_pending": "Ya existe un cambio pendiente en esta suscripción. Cancélalo o espera la confirmación antes de pedir otro.",
+  "error.billing_change_not_cancellable": "Este cambio ya no se puede cancelar.",
+  "error.billing_change_next_renewal_only": "Este proveedor aplica cambios solo en la próxima renovación."
 }

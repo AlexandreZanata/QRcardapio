@@ -77,16 +77,11 @@
     {
       "type": "SubscriptionChanged",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "commercial",
       "aggregate": "commercial_contract",
-      "payload": {
-        "contract_id": "string",
-        "supersedes_contract_id": "string",
-        "effective_on": "date",
-        "total_centavos": "integer",
-        "cycle": "string"
-      }
+      "schema": "schemas/SubscriptionChanged.v1.json",
+      "dedupe": "contract id"
     },
     {
       "type": "SubscriptionExpired",

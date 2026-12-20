@@ -110,7 +110,6 @@
   "lang.pt_br": "PT",
   "lang.en": "EN",
   "lang.es": "ES",
-
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.edit": "Edit",
@@ -128,7 +127,6 @@
   "common.optional": "Optional",
   "common.required": "Required",
   "common.skip_to_content": "Skip to content",
-
   "nav.features": "How it works",
   "nav.benefits": "Benefits",
   "nav.login": "Sign in",
@@ -148,16 +146,13 @@
   "nav.workspace": "Your business",
   "nav.platform": "Platform",
   "nav.setup": "Set up your business",
-
   "landing.page_title": "QR Cardápio — Digital Menu with Permanent QR Code for Restaurants",
   "landing.meta_description": "Create a beautiful digital menu with a permanent QR Code for restaurants, cafés, and bars. Update prices anytime without reprinting and earn Google reviews.",
   "landing.hero_title": "Your menu.",
   "landing.hero_subtitle": "Build a digital menu that looks like your business. Share it by QR code or link and update photos, prices, and items anytime.",
   "landing.hero_cta_primary": "Start for free",
   "landing.hero_cta_secondary": "See how it works",
-
   "landing.demo_badge": "Dashboard and menu screens with sample data.",
-
   "landing.how_title": "From sign-up to table in three steps",
   "landing.how_subtitle": "Set up, review, and publish everything from your dashboard.",
   "landing.step1_title": "Set up your business",
@@ -166,7 +161,6 @@
   "landing.step2_body": "Organize your menu with photos, concise descriptions, and clear prices.",
   "landing.step3_title": "Publish and print",
   "landing.step3_body": "Download a print-ready QR code and share your menu link anywhere.",
-
   "landing.benefit1_title": "Quick setup",
   "landing.benefit1_body": "Set up from your phone or computer.",
   "landing.benefit2_title": "Make it yours",
@@ -175,7 +169,6 @@
   "landing.benefit3_body": "Review changes in a draft before publishing.",
   "landing.benefit4_title": "Table-ready QR code",
   "landing.benefit4_body": "Print once and keep the same code.",
-
   "landing.cta_title": "Your next menu starts here.",
   "landing.cta_subtitle": "Create an account and build your first digital menu.",
   "landing.footer_copy": "Digital menus for food businesses.",
@@ -228,7 +221,6 @@
   "landing.demo_qr": "See the demo",
   "landing.dashboard_alt": "Portuguese dashboard with sidebar navigation, product and category totals, and publishing actions.",
   "landing.phone_alt": "Portuguese mobile menu for a fictional bistro with a cover photo, categories, and prices.",
-
   "auth.login_title": "Sign in — QR Cardápio",
   "auth.login_heading": "Sign in to your dashboard",
   "auth.login_subtitle": "Manage menu items, update prices, or download your QR Code.",
@@ -259,7 +251,6 @@
   "auth.sign_in_here": "Sign in here",
   "auth.forgot_password": "Forgot your password?",
   "auth.forgot_help": "During the pilot phase, request a recovery token from an administrator and open /reset-password.",
-
   "onboarding.page_title": "Set up establishment — QR Cardápio",
   "onboarding.heading": "Let's set up your establishment",
   "onboarding.subtitle": "Choose how your business appears at the top of the menu and in your permanent QR link.",
@@ -292,7 +283,6 @@
   "journey.ready_heading": "All set to pay",
   "journey.ready_lead": "Open the secure payment page to finish. After paying, come back here: your plan activates within moments.",
   "journey.confirming_heading": "Confirming your payment",
-
   "dashboard.page_title": "Dashboard — QR Cardápio",
   "dashboard.heading": "Menu overview",
   "dashboard.status_published": "Live",
@@ -322,7 +312,6 @@
   "dashboard.never_published": "Never published",
   "dashboard.empty_hint": "Add categories and items to start building your menu.",
   "dashboard.subtitle": "Manage your menu and see what’s live.",
-
   "menu_editor.page_title": "Menu Editor — QR Cardápio",
   "menu_editor.heading": "Your Menu",
   "menu_editor.subtitle": "Organize categories, add items, and toggle what is available today.",
@@ -355,7 +344,6 @@
   "menu_editor.confirm_delete_category": "Deleting this category will also remove all items inside it. Continue?",
   "menu_editor.confirm_delete_product": "Delete this item from your menu?",
   "menu_editor.publish_banner": "Publish to update the menu customers see when they scan your QR code.",
-
   "category_form.new_heading": "New category",
   "category_form.edit_heading": "Edit category",
   "category_form.details_heading": "Category details",
@@ -373,7 +361,6 @@
   "category_form.name_es_label": "Name in Spanish",
   "category_form.description_en_label": "Description in English",
   "category_form.description_es_label": "Description in Spanish",
-
   "product_form.new_title": "New item — QR Cardápio",
   "product_form.edit_title": "Edit item — QR Cardápio",
   "product_form.new_intro": "Add an item to your menu draft.",
@@ -396,7 +383,6 @@
   "product_form.name_es_label": "Name in Spanish",
   "product_form.description_en_label": "Description in English",
   "product_form.description_es_label": "Description in Spanish",
-
   "settings.page_title": "Settings — QR Cardápio",
   "settings.heading": "Establishment identity",
   "settings.subtitle": "Customize the name, description, accent color, and logo shown on your menu.",
@@ -408,7 +394,6 @@
   "settings.translations_toggle": "Optional description translations (English & Spanish)",
   "settings.description_en_label": "Description in English",
   "settings.description_es_label": "Description in Spanish",
-
   "qr.page_title": "QR Code — QR Cardápio",
   "qr.heading": "Your permanent QR Code",
   "qr.subtitle": "Print it once. Every price or item update you publish automatically appears at this exact QR Code.",
@@ -420,12 +405,10 @@
   "qr.tip_1": "Print at least 3 cm × 3 cm (1.2 in) on tables or counters.",
   "qr.tip_2": "Keep the white margin around the code clear and uncropped.",
   "qr.tip_3": "Test scanning with your own smartphone camera before laminating.",
-
   "print.page_title": "Print QR Code — QR Cardápio",
   "print.button": "Print now",
   "print.scan_cta": "Point your phone camera to view our menu",
   "print.helper": "For best results, print on sturdy cardstock (180gsm+) and avoid cropping the white border.",
-
   "public_menu.preview_banner": "Preview mode — unpublished edits. Only visible to you.",
   "public_menu.search_placeholder": "Search the menu...",
   "public_menu.categories_label": "Menu categories",
@@ -437,7 +420,6 @@
   "public_menu.not_found_title": "Menu not found",
   "public_menu.not_found_body": "This address does not exist or the establishment has not published its menu yet.",
   "public_menu.back_home": "Discover QR Cardápio",
-
   "admin.page_title": "Operations — QR Cardápio",
   "admin.heading": "Operations dashboard",
   "admin.subtitle": "Track businesses, live menus, and publishing history.",
@@ -461,7 +443,6 @@
   "admin.status_failed": "Failed",
   "admin.no_establishments": "No businesses have registered yet.",
   "admin.no_publications": "No publications recorded yet.",
-
   "admin_outbox.title": "Event replay",
   "admin_outbox.description": "Resolve the cause of the failure before requesting another attempt.",
   "admin_outbox.dead_letters": "Events that exhausted their retries",
@@ -474,7 +455,6 @@
   "admin_outbox.replay": "Replay",
   "admin_outbox.replay_scheduled": "Event replay scheduled.",
   "admin_outbox.replay_conflict": "The event status changed. Refresh the list before trying again.",
-
   "flash.registered": "Account created! Let's configure your establishment.",
   "flash.logged_in": "Welcome back!",
   "flash.logged_out": "You have signed out.",
@@ -495,7 +475,6 @@
   "flash.ocr_extracted": "Extraction complete! Review detected items before confirming pre-registration.",
   "flash.ocr_applied": "Pre-registration complete! Items were added to your draft menu.",
   "flash.ocr_discarded": "OCR draft discarded.",
-
   "ocr.page_title": "Import menu — QR Cardápio",
   "ocr.heading": "Import menu",
   "ocr.subtitle": "Upload your existing menu and review the categories, items, and prices it identifies.",
@@ -566,7 +545,6 @@
   "ocr.warn_scanned_pdf": "This PDF contained image-only pages and was read using OCR. Double-check accents and prices.",
   "ocr.warn_low_text": "Very little readable text was found in this image. Check lighting and sharpness.",
   "ocr.warn_limited_langs": "Portuguese Tesseract language data is not installed on this server; please verify accents before confirming.",
-
   "error.invalid_credentials": "Invalid email or password.",
   "error.email_exists": "This email is already registered.",
   "error.invalid_email": "Please enter a valid email address.",
@@ -600,7 +578,6 @@
   "error.ocr_too_many_items": "Maximum of 400 items per import batch.",
   "error.ocr_already_applied": "This import has already been applied to your menu.",
   "error.internal": "An unexpected error occurred. Please try again.",
-
   "status.missing_title": "Page not found",
   "status.missing_body": "Check the address or return to the home page.",
   "status.forbidden_title": "Access restricted",
@@ -962,7 +939,6 @@
   "admin_affiliates.col_payment": "Provider payment",
   "admin_affiliates.col_rate": "Applied quota",
   "admin_affiliates.col_paid_by": "Recorded by",
-
   "commercial.modules_heading": "Platform modules",
   "commercial.modules_intro": "Subscribe only to what you use. Modules in development are listed here without charges or subscribe buttons until launch.",
   "commercial.status_contracted": "Subscribed",
@@ -990,7 +966,6 @@
   "error.operator_reason_invalid": "Enter a reason between 3 and 400 characters.",
   "error.operator_period_invalid": "Invalid grant period for this kind.",
   "error.operator_trial_used": "This establishment has already used the trial for this module.",
-
   "billing.method_heading": "Payment method",
   "billing.method_card": "Credit card (automatic renewal)",
   "billing.method_pix_boleto": "Pix or boleto (charged every cycle)",
@@ -1322,5 +1297,32 @@
   "storefront.pix_key_select": "Select the Pix key to copy it.",
   "storefront.retry_mismatch": "The details changed after a submission. Check your orders or contact the store before preparing a new submission.",
   "storefront.prepare_new_attempt": "Prepare a new submission",
-  "storefront.unconfirmed_send": "The submission could not be confirmed. Check your orders before retrying with the same details."
+  "storefront.unconfirmed_send": "The submission could not be confirmed. Check your orders before retrying with the same details.",
+  "billing.modular_heading": "Build your modular plan",
+  "billing.modular_intro": "Choose only the modules your business needs. You can add or remove modules later under one consolidated subscription.",
+  "billing.modular_select_label": "Available modules",
+  "billing.modular_cycle_label": "Billing cycle",
+  "billing.modular_mode_label": "When to apply",
+  "billing.modular_mode_next_renewal": "At next renewal (no charge today)",
+  "billing.modular_mode_immediate": "Now (prorated for the remaining period)",
+  "billing.modular_total_label": "Consolidated total",
+  "billing.modular_checkout": "Subscribe to selected modules",
+  "billing.modular_apply": "Update subscription",
+  "billing.modular_api_required": "To change modules directly from the dashboard, enable Stripe API mode (STRIPE_SECRET_KEY) in this environment.",
+  "billing.change_kind_add": "Add modules",
+  "billing.change_kind_remove": "Remove modules",
+  "billing.change_kind_replace": "Change modules",
+  "billing.change_kind_cycle": "Change cycle",
+  "billing.change_status_scheduled": "Scheduled for renewal",
+  "billing.change_status_pending_payment": "Awaiting proration confirmation",
+  "billing.change_prorated_label": "Prorated adjustment",
+  "billing.change_cancel": "Cancel scheduled change",
+  "billing.change_scheduled": "Change scheduled for the next renewal.",
+  "billing.change_requested_immediate": "Prorated adjustment sent. New modules unlock after payment confirmation.",
+  "billing.change_cancelled": "Scheduled change cancelled.",
+  "error.billing_change_empty": "No changes were made to the modules or cycle.",
+  "error.billing_change_immediate_upgrade_only": "Immediate activation is available only when adding modules on the same cycle.",
+  "error.billing_change_already_pending": "There is already a pending change on this subscription. Cancel it or wait for confirmation first.",
+  "error.billing_change_not_cancellable": "This change can no longer be cancelled.",
+  "error.billing_change_next_renewal_only": "This provider applies changes only at the next renewal."
 }

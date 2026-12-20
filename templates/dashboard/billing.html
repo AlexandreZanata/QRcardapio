@@ -121,6 +121,8 @@
 </section>
 {% endif %}
 
+{% include "dashboard/billing_modular.html" %}
+
 <section class="module-catalog" aria-labelledby="module-catalog-title">
   <h2 id="module-catalog-title" data-i18n="commercial.modules_heading">{{ page.t("commercial.modules_heading") }}</h2>
   <p class="field-hint" data-i18n="commercial.modules_intro">{{ page.t("commercial.modules_intro") }}</p>
@@ -147,4 +149,5 @@
     {% endfor %}
   </ul>
 </section>
+<script type="module" src="/static/js/billing-modular.js"></script>
 {% endblock %}

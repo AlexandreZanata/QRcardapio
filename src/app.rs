@@ -15,9 +15,9 @@ use crate::application::publishing::PublishLocks;
 use crate::config::Config;
 use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
-    admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_links, billing_payer,
-    billing_webhooks, categories, dashboard, delivery, google, health, mcp, menu_editor, ocr,
-    onboarding, products, public, qr, seo, settings,
+    admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_changes,
+    billing_links, billing_payer, billing_webhooks, categories, dashboard, delivery, google,
+    health, mcp, menu_editor, ocr, onboarding, products, public, qr, seo, settings,
 };
 use crate::http::middleware::branded_errors::branded_errors;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
@@ -223,7 +223,16 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/dashboard", get(dashboard::overview_page))
         .route("/dashboard/billing", get(billing::page))
+        .route("/dashboard/billing/quote", get(billing_changes::quote))
         .route("/dashboard/billing/checkout", post(billing::checkout))
+        .route(
+            "/dashboard/billing/subscription/change",
+            post(billing_changes::submit_change),
+        )
+        .route(
+            "/dashboard/billing/subscription/change/{id}/cancel",
+            post(billing_changes::cancel_change),
+        )
         .route("/dashboard/billing/cancel", post(billing::cancel))
         .route(
             "/dashboard/billing/checkout/discard",

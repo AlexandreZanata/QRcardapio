@@ -196,6 +196,116 @@ impl StripeClient {
         }
     }
 
+    /// Updates a consolidated recurring subscription's item to the backend quote total.
+    /// Uses `proration_behavior=none` so Stripe never invents rounding differences: when
+    /// `immediate_delta_centavos` is `Some(delta)`, creates a matching exact-centavo invoice
+    /// item and finalizes an automatic invoice, returning its id (`in_…`).
+    pub async fn update_subscription_amount(
+        &self,
+        subscription_id: &str,
+        change_id: &str,
+        quote: &Quote,
+        immediate_delta_centavos: Option<i64>,
+    ) -> Result<Option<String>, GatewayError> {
+        self.require_key()?;
+        if !valid_id(subscription_id, "sub_") {
+            return Err(GatewayError::Response);
+        }
+        #[derive(Deserialize)]
+        struct SubDetails {
+            customer: String,
+            items: SubItems,
+        }
+        #[derive(Deserialize)]
+        struct SubItems {
+            data: Vec<SubItem>,
+        }
+        #[derive(Deserialize)]
+        struct SubItem {
+            id: String,
+            price: SubPrice,
+        }
+        #[derive(Deserialize)]
+        struct SubPrice {
+            product: String,
+        }
+        let sub: SubDetails =
+            Self::send(self.request(Method::GET, &format!("/v1/subscriptions/{subscription_id}")))
+                .await?;
+        let item = sub.items.data.first().ok_or(GatewayError::Response)?;
+        let form = vec![
+            ("items[0][id]".to_owned(), item.id.clone()),
+            (
+                "items[0][price_data][currency]".to_owned(),
+                quote.currency.to_ascii_lowercase(),
+            ),
+            (
+                "items[0][price_data][product]".to_owned(),
+                item.price.product.clone(),
+            ),
+            (
+                "items[0][price_data][unit_amount]".to_owned(),
+                quote.total_centavos.to_string(),
+            ),
+            (
+                "items[0][price_data][recurring][interval]".to_owned(),
+                "month".to_owned(),
+            ),
+            (
+                "items[0][price_data][recurring][interval_count]".to_owned(),
+                quote.cycle.months().to_string(),
+            ),
+            ("items[0][quantity]".to_owned(), "1".to_owned()),
+            ("proration_behavior".to_owned(), "none".to_owned()),
+        ];
+        let _: serde_json::Value = Self::send(
+            self.request(
+                Method::POST,
+                &format!("/v1/subscriptions/{subscription_id}"),
+            )
+            .header("Idempotency-Key", format!("sub-change-{change_id}"))
+            .form(&form),
+        )
+        .await?;
+
+        let Some(delta) = immediate_delta_centavos.filter(|&d| d > 0) else {
+            return Ok(None);
+        };
+        let description = format!("QR Cardápio (ajuste proporcional): {}", quote.offer_names());
+        let _: serde_json::Value = Self::send(
+            self.request(Method::POST, "/v1/invoiceitems")
+                .header("Idempotency-Key", format!("ii-change-{change_id}"))
+                .form(&[
+                    ("customer", sub.customer.as_str()),
+                    ("subscription", subscription_id),
+                    ("currency", "brl"),
+                    ("amount", &delta.to_string()),
+                    ("description", description.as_str()),
+                ]),
+        )
+        .await?;
+        #[derive(Deserialize)]
+        struct CreatedInvoice {
+            id: String,
+        }
+        let invoice: CreatedInvoice = Self::send(
+            self.request(Method::POST, "/v1/invoices")
+                .header("Idempotency-Key", format!("inv-change-{change_id}"))
+                .form(&[
+                    ("customer", sub.customer.as_str()),
+                    ("subscription", subscription_id),
+                    ("collection_method", "charge_automatically"),
+                    ("pending_invoice_items_behavior", "include"),
+                    ("auto_advance", "true"),
+                ]),
+        )
+        .await?;
+        if !valid_id(&invoice.id, "in_") {
+            return Err(GatewayError::Response);
+        }
+        Ok(Some(invoice.id))
+    }
+
     /// Invoice paid by a payment intent (refunds and disputes no longer carry the invoice since
     /// API 2025-03-31.basil).
     pub async fn invoice_for_payment_intent(

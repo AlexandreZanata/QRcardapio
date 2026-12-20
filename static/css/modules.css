@@ -52,3 +52,39 @@
   gap: var(--space-3);
   align-items: end;
 }
+
+.billing-modular { margin-top: var(--space-6); display: grid; gap: var(--space-3); }
+.billing-modular-form { display: grid; gap: var(--space-4); }
+.billing-modular-modules {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+.billing-modular-option {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.billing-modular-option-body { display: grid; gap: 2px; }
+.billing-modular-option-price { font-weight: 700; white-space: nowrap; }
+.billing-modular-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+.billing-modular-summary { margin: 0; font-size: 1.05rem; }
+.billing-pending-change {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--qr-blue, var(--border-subtle));
+  border-radius: var(--radius-md);
+}

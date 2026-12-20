@@ -96,16 +96,16 @@ QR Menu specifics (**Implemented and tested**): a lapsed customer's published me
 
 ## 8. Subscription changes
 
-None of these flows exists today. QR Menu is the only sellable module and updating a provider subscription value has not been validated. This section defines the contracts that the implementation must follow.
+Modular subscription changes are implemented and tested against loopback Stripe API mocks (`tests/modular_billing.rs`), preserving immutable contract snapshots via `commercial_contract_changes`, `commercial_contract_supersessions` and `billing_payment_contracts` (migration `20261220000026_modular_subscriptions.sql`). Live Stripe API-key mode (`STRIPE_SECRET_KEY`) is required to apply automated subscription updates; Payment Links mode keeps single-offer QR Menu checkout active.
 
 | Change | Effective | Money | Status |
 |---|---|---|---|
-| Add a module or add-on | Next renewal (first release); immediate with proration only after full financial homologation | Scheduled: new total at renewal. Immediate: prorated charge (section 9) | **Planned** |
-| Remove a module or add-on | Next renewal | No refund; paid access kept until period end | **Planned** |
-| Change bundle (up) | Same as add | Prorated difference if immediate | **Planned** |
-| Change bundle (down) | Next renewal | No refund | **Planned** |
-| Bundle ↔ custom selection | Up if the new total is higher, otherwise down | As above | **Planned** |
-| Change cycle | Next renewal only | New cycle discount applies from that renewal | **Planned** |
+| Add a module or add-on | Next renewal (default) or immediate upgrade with exact integer proration | Scheduled: new total at renewal. Immediate: exact `i128` round-half-up invoice item | **Implemented and tested** (Stripe API mock; live API-key homologation pending) |
+| Remove a module or add-on | Next renewal | No refund; paid access kept until period end | **Implemented and tested** (Stripe API mock) |
+| Change bundle (up) | Same as add | Prorated difference if immediate | **Implemented and tested** (domain quote & contract path) |
+| Change bundle (down) | Next renewal | No refund | **Implemented and tested** (domain quote & contract path) |
+| Bundle ↔ custom selection | Up if the new total is higher, otherwise down | As above | **Implemented and tested** (domain quote & contract path) |
+| Change cycle | Next renewal only | New cycle discount applies from that renewal | **Implemented and tested** |
 | Reactivate after cancellation | New checkout and new contract at the current catalog version | Full cycle price | **Implemented, not homologated**: the normal checkout accepts a new reservation once no live subscription or paid coverage exists; the refusal while a cancelled period is still covered is tested in `tests/billing.rs` |
 | Cancel renewal | Immediate stop of renewal | Paid period kept | **Implemented and tested** |
 | Credits | Applied to the next renewal of the same establishment and environment | Never paid out in cash; expire with the subscription | **Planned** |
