@@ -13,6 +13,7 @@ pub mod categories;
 pub mod commerce;
 pub mod dashboard;
 pub mod delivery;
+pub mod fleet;
 pub mod google;
 pub mod health;
 pub mod kitchen;

@@ -2,14 +2,23 @@
 {% import "components/panel_empty.html" as empty %}
 {% import "components/panel_controls.html" as controls %}
 
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/fleet.css">
+{% endblock %}
+
 {% block content %}
-<div class="page-top dashboard-overview-top">
+<header class="admin-hero-banner">
   <div>
     <h1 data-i18n="admin_outbox.title">{{ page.t("admin_outbox.title") }}</h1>
     <p data-i18n="admin_outbox.description">{{ page.t("admin_outbox.description") }}</p>
+    <div class="inline-actions mt-4">
+      {{ controls::link("/admin", "common.back", "back") }}
+    </div>
   </div>
-  {{ controls::link("/admin", "common.back", "back") }}
-</div>
+  <svg class="admin-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/fleet-scenes.svg#admin-console"></use>
+  </svg>
+</header>
 
 <section class="card dashboard-table-card" aria-labelledby="dead-letters-heading">
   <h2 class="dashboard-card-heading" id="dead-letters-heading" data-i18n="admin_outbox.dead_letters">

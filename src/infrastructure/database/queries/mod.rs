@@ -35,6 +35,8 @@ pub mod event_consumers;
 pub mod event_dispatch_status;
 pub mod event_publications;
 pub(crate) mod event_replays;
+pub mod fleet_couriers;
+pub mod fleet_deliveries;
 pub mod google;
 pub mod kitchen_stations;
 pub mod kitchen_tickets;

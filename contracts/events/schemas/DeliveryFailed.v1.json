@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeliveryFailed v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["delivery_id", "order_id", "reason_code"],
+  "properties": {
+    "delivery_id": { "type": "string", "minLength": 1 },
+    "order_id": { "type": ["string", "null"] },
+    "reason_code": { "type": "string", "minLength": 1 }
+  }
+}

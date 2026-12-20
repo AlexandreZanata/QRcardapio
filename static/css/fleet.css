@@ -1,0 +1,169 @@
+/* QR Fleet & Admin Console — cream/cobalt/yellow/pink bold-outline design system */
+
+.fleet-hero-banner,
+.admin-hero-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+  background: #fff9ee;
+  border: 2.5px solid #161721;
+  border-radius: 1.25rem;
+  box-shadow: 5px 5px 0 #161721;
+}
+
+.fleet-hero-banner h1,
+.admin-hero-banner h1 { margin: 0 0 0.25rem; color: #161721; }
+.fleet-hero-banner p,
+.admin-hero-banner p { margin: 0; color: #3d3e4a; }
+.fleet-hero-art,
+.admin-hero-art { width: 12rem; height: 8rem; flex-shrink: 0; }
+
+.fleet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.fleet-card {
+  display: grid;
+  gap: 0.65rem;
+  background: #fff9ee;
+  border: 2px solid #161721;
+  border-radius: 1rem;
+  box-shadow: 4px 4px 0 #161721;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.fleet-card:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #161721;
+}
+
+.fleet-card-pending { border-top: 7px solid #263be8; }
+.fleet-card-assigned { border-top: 7px solid #ffdc38; }
+.fleet-card-picked_up { border-top: 7px solid #059669; }
+.fleet-card-failed { border-top: 7px solid #ff5596; background: #ffeaf2; }
+
+.fleet-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.fleet-card-head h2 { margin: 0; font-size: 1.1rem; color: #161721; }
+
+.fleet-icon { width: 2.25rem; height: 2.25rem; flex-shrink: 0; }
+.fleet-section { margin-top: 1.25rem; display: grid; gap: 0.75rem; }
+.fleet-stack { display: grid; gap: 0.5rem; }
+.fleet-inline-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.fleet-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.fleet-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border-subtle, #e7e0d5);
+}
+
+.fleet-code-banner {
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 1rem;
+  background: #ffdc38;
+  color: #161721;
+  border: 2px solid #161721;
+  border-radius: 0.85rem;
+  font-weight: 600;
+}
+.fleet-code-banner code {
+  font-family: var(--font-mono, monospace);
+  font-size: 1.25rem;
+  letter-spacing: 0.16em;
+  padding: 0.1rem 0.45rem;
+  background: #fff9ee;
+  border: 1.5px solid #161721;
+  border-radius: 0.4rem;
+}
+
+.fleet-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+  background: #fff9ee;
+  border: 2px dashed #161721;
+  border-radius: 1rem;
+}
+.fleet-empty img { max-width: 140px; height: auto; }
+
+/* Mobile-first Courier PWA */
+.courier-body {
+  margin: 0;
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  background: #fff9ee;
+  color: #161721;
+}
+.courier-main {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1rem;
+  display: grid;
+  gap: 1rem;
+}
+.courier-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  background: #161721;
+  color: #fff9ee;
+  border-radius: 1rem;
+}
+.courier-header h1 { margin: 0; font-size: 1.25rem; color: #fff9ee; }
+.courier-header p { margin: 0.15rem 0 0; opacity: 0.85; font-size: 0.85rem; }
+.courier-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.courier-actions .btn { min-height: 44px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fleet-ride {
+    animation: fleet-scooter-bob 2.2s ease-in-out infinite;
+  }
+  .fleet-speed-lines {
+    animation: fleet-speed-dash 1.4s ease-in-out infinite;
+  }
+  .fleet-card {
+    animation: fleet-card-in 0.22s ease-out both;
+  }
+  .fleet-card-failed {
+    animation: fleet-alert-pulse 2s ease-in-out infinite;
+  }
+}
+
+@keyframes fleet-scooter-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+@keyframes fleet-speed-dash {
+  0%, 100% { opacity: 0.9; transform: translateX(0); }
+  50% { opacity: 0.35; transform: translateX(-5px); }
+}
+
+@keyframes fleet-card-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fleet-alert-pulse {
+  0%, 100% { box-shadow: 4px 4px 0 #161721; }
+  50% { box-shadow: 4px 4px 0 #ff5596; }
+}

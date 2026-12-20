@@ -214,49 +214,38 @@
     {
       "type": "DeliveryCreated",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "fleet",
       "aggregate": "delivery",
-      "payload": {
-        "delivery_id": "string",
-        "order_id": "string|null",
-        "source": "string"
-      }
+      "schema": "schemas/DeliveryCreated.v1.json",
+      "dedupe": "delivery id"
     },
     {
       "type": "DeliveryAssigned",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "fleet",
       "aggregate": "delivery",
-      "payload": {
-        "delivery_id": "string",
-        "courier_id": "string"
-      }
+      "schema": "schemas/DeliveryAssigned.v1.json",
+      "dedupe": "delivery id + assignment number"
     },
     {
       "type": "DeliveryCompleted",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "fleet",
       "aggregate": "delivery",
-      "payload": {
-        "delivery_id": "string",
-        "order_id": "string|null",
-        "completed_at": "datetime"
-      }
+      "schema": "schemas/DeliveryCompleted.v1.json",
+      "dedupe": "delivery id"
     },
     {
       "type": "DeliveryFailed",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "fleet",
       "aggregate": "delivery",
-      "payload": {
-        "delivery_id": "string",
-        "order_id": "string|null",
-        "reason_code": "string"
-      }
+      "schema": "schemas/DeliveryFailed.v1.json",
+      "dedupe": "delivery id + failure attempt number"
     },
     {
       "type": "LoyaltyPointsGranted",

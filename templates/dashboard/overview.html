@@ -73,6 +73,17 @@
 </section>
 {% endif %}
 
+{% if fleet.board || fleet.courier_pwa %}
+<section class="card" aria-labelledby="panel-fleet-title">
+  {{ controls::section_heading("panel-fleet-title", "fleet.board.heading", "store", "yellow") }}
+  <div class="inline-actions">
+    {% if fleet.board %}{{ controls::link("/dashboard/fleet", "fleet.board.open_board", "activity") }}{% endif %}
+    {% if fleet.manage_couriers %}{{ controls::link("/dashboard/fleet/couriers", "fleet.couriers.heading", "users") }}{% endif %}
+    {% if fleet.courier_pwa %}{{ controls::link("/courier", "fleet.courier.open_pwa", "link") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
 <div class="grid-2 dashboard-overview-grid">
   <section class="card panel-publication-card" aria-labelledby="panel-publication-title">
     {{ controls::section_heading("panel-publication-title", "dashboard.publication_title", "publish", "blue") }}

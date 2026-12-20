@@ -1,0 +1,162 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/fleet.css">
+{% endblock %}
+
+{% block content %}
+<header class="fleet-hero-banner">
+  <div>
+    <h1 data-i18n="fleet.board.heading">{{ page.t("fleet.board.heading") }}</h1>
+    <p data-i18n="fleet.board.intro">{{ page.t("fleet.board.intro") }}</p>
+    <div class="inline-actions mt-4">
+      {% if can_manage_couriers %}
+      {{ controls::link("/dashboard/fleet/couriers", "fleet.couriers.heading", "users") }}
+      {% endif %}
+      {{ controls::link("/dashboard/fleet/payouts", "fleet.payouts.heading", "history") }}
+    </div>
+  </div>
+  <svg class="fleet-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/fleet-scenes.svg#fleet-scooter"></use>
+  </svg>
+</header>
+
+{% if let Some(code) = last_proof_code %}
+<div class="fleet-code-banner" role="status">
+  <span data-i18n="fleet.proof.share_code">{{ page.t("fleet.proof.share_code") }}</span>: <code>{{ code }}</code>
+</div>
+{% endif %}
+
+{% if can_register %}
+<section class="card fleet-section" aria-labelledby="fleet-register-heading">
+  {{ controls::section_heading("fleet-register-heading", "fleet.register.heading", "add", "yellow") }}
+  <form method="post" action="/dashboard/fleet/deliveries" class="fleet-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select class="dashboard-control" name="source" aria-label="{{ page.t("fleet.register.source") }}" data-i18n-aria="fleet.register.source">
+      <option value="manual" data-i18n="fleet.source.manual">{{ page.t("fleet.source.manual") }}</option>
+      <option value="external" data-i18n="fleet.source.external">{{ page.t("fleet.source.external") }}</option>
+    </select>
+    <input class="dashboard-control" name="external_reference" maxlength="40" placeholder="{{ page.t("fleet.placeholder.external_ref") }}" data-i18n-placeholder="fleet.placeholder.external_ref">
+    <input class="dashboard-control" name="recipient_label" maxlength="40" placeholder="{{ page.t("fleet.placeholder.recipient") }}" data-i18n-placeholder="fleet.placeholder.recipient">
+    <input class="dashboard-control" name="dropoff_address" maxlength="240" required placeholder="{{ page.t("fleet.placeholder.address") }}" data-i18n-placeholder="fleet.placeholder.address">
+    <input class="dashboard-control" name="collect_centavos" type="number" min="0" value="0" aria-label="{{ page.t("fleet.register.collect_centavos") }}" data-i18n-aria="fleet.register.collect_centavos">
+    <input class="dashboard-control" name="notes" maxlength="240" placeholder="{{ page.t("fleet.placeholder.notes") }}" data-i18n-placeholder="fleet.placeholder.notes">
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.register.submit">{{ page.t("fleet.register.submit") }}</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="fleet-section" aria-labelledby="fleet-active-heading">
+  <h2 id="fleet-active-heading" data-i18n="fleet.board.active_heading">{{ page.t("fleet.board.active_heading") }}</h2>
+  {% if active_deliveries.is_empty() %}
+  <div class="fleet-empty">
+    <img src="/static/images/state-empty.svg" alt="" width="140" height="120">
+    <p data-i18n="fleet.board.empty">{{ page.t("fleet.board.empty") }}</p>
+  </div>
+  {% else %}
+  <div class="fleet-grid">
+    {% for d in active_deliveries %}
+    <article class="card fleet-card fleet-card-{{ d.state }}">
+      <div class="fleet-card-head">
+        <div>
+          <h2>{% if !d.external_reference.is_empty() %}{{ d.external_reference }}{% else if !d.recipient_label.is_empty() %}{{ d.recipient_label }}{% else %}<span data-i18n="fleet.source.{{ d.source }}">{{ page.t_ns("fleet.source", d.source) }}</span>{% endif %}</h2>
+          <span class="badge badge-neutral" data-i18n="fleet.source.{{ d.source }}">{{ page.t_ns("fleet.source", d.source) }}</span>
+          <span class="badge {% if d.state == "failed" %}badge-danger{% else if d.state == "picked_up" %}badge-success{% else if d.state == "assigned" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="fleet.state.{{ d.state }}">{{ page.t_ns("fleet.state", d.state) }}</span>
+        </div>
+        <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
+          <use href="/static/icons/fleet-scenes.svg#fleet-pin"></use>
+        </svg>
+      </div>
+      <p>{{ d.dropoff_address }}</p>
+      {% if !d.notes.is_empty() %}<p class="field-hint">{{ d.notes }}</p>{% endif %}
+      <p class="field-hint">
+        <span data-i18n="fleet.label.collect">{{ page.t("fleet.label.collect") }}</span>: <strong>{{ d.collect_formatted }}</strong>
+        {% if !d.courier_name.is_empty() %} · <strong>{{ d.courier_name }}</strong> ({{ d.courier_fee_formatted }}){% endif %}
+      </p>
+
+      {% if can_assign && (d.state == "pending" || d.state == "failed") && !couriers.is_empty() %}
+      <form method="post" action="/dashboard/fleet/deliveries/{{ d.id }}/transition" class="fleet-inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="version" value="{{ d.version }}">
+        <input type="hidden" name="to" value="assigned">
+        <select class="dashboard-control" name="courier_id" required aria-label="{{ page.t("fleet.action.select_courier") }}" data-i18n-aria="fleet.action.select_courier">
+          {% for c in couriers %}
+          <option value="{{ c.id }}">{{ c.display_name }} ({{ page.t_ns("fleet.availability", c.availability) }})</option>
+          {% endfor %}
+        </select>
+        <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.action.assign">{{ page.t("fleet.action.assign") }}</button>
+      </form>
+      {% endif %}
+
+      <div class="inline-actions">
+        {% if can_assign && d.state == "assigned" %}
+        <form method="post" action="/dashboard/fleet/deliveries/{{ d.id }}/transition">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="pending">
+          <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.unassign">{{ page.t("fleet.action.unassign") }}</button>
+        </form>
+        {% endif %}
+        {% if d.state == "picked_up" %}
+        <form method="post" action="/dashboard/fleet/deliveries/{{ d.id }}/transition" class="fleet-inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="delivered">
+          {% if d.proof_required %}
+          <input class="dashboard-control" name="proof_code" maxlength="8" placeholder="{{ page.t("fleet.placeholder.proof_code") }}" data-i18n-placeholder="fleet.placeholder.proof_code">
+          {% endif %}
+          <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.action.deliver">{{ page.t("fleet.action.deliver") }}</button>
+        </form>
+        {% endif %}
+        {% if d.state == "failed" %}
+        <form method="post" action="/dashboard/fleet/deliveries/{{ d.id }}/transition">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="returned">
+          <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.return">{{ page.t("fleet.action.return") }}</button>
+        </form>
+        {% endif %}
+        {% if d.state == "pending" || d.state == "assigned" %}
+        <form method="post" action="/dashboard/fleet/deliveries/{{ d.id }}/transition">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="cancelled">
+          <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.cancel">{{ page.t("fleet.action.cancel") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+{% if !history.is_empty() %}
+<section class="card fleet-section" aria-labelledby="fleet-history-heading">
+  {{ controls::section_heading("fleet-history-heading", "fleet.history.heading", "history", "blue") }}
+  <div class="table-wrap">
+    <table class="mobile-table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="fleet.history.col_address">{{ page.t("fleet.history.col_address") }}</th>
+          <th scope="col" data-i18n="fleet.history.col_courier">{{ page.t("fleet.history.col_courier") }}</th>
+          <th scope="col" data-i18n="fleet.history.col_state">{{ page.t("fleet.history.col_state") }}</th>
+          <th scope="col" data-i18n="fleet.history.col_fee">{{ page.t("fleet.history.col_fee") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in history %}
+        <tr>
+          <td>{{ controls::mobile_cell_label("fleet.history.col_address") }}<div class="mobile-table-value">{{ h.dropoff_address }}</div></td>
+          <td>{{ controls::mobile_cell_label("fleet.history.col_courier") }}<div class="mobile-table-value">{% if h.courier_name.is_empty() %}—{% else %}{{ h.courier_name }}{% endif %}</div></td>
+          <td>{{ controls::mobile_cell_label("fleet.history.col_state") }}<div class="mobile-table-value"><span class="badge {% if h.state == "delivered" %}badge-success{% else %}badge-neutral{% endif %}" data-i18n="fleet.state.{{ h.state }}">{{ page.t_ns("fleet.state", h.state) }}</span></div></td>
+          <td>{{ controls::mobile_cell_label("fleet.history.col_fee") }}<div class="mobile-table-value">{{ h.courier_fee_formatted }}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

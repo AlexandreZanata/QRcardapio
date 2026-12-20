@@ -6,19 +6,23 @@
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/affiliates.css">
+<link rel="stylesheet" href="/static/css/fleet.css">
 {% endblock %}
 
 {% block content %}
-<div class="page-top dashboard-overview-top">
+<header class="admin-hero-banner">
   <div>
     <h1 data-i18n="admin_affiliates.heading">{{ page.t("admin_affiliates.heading") }}</h1>
     <p data-i18n="admin_affiliates.subtitle">{{ page.t("admin_affiliates.subtitle") }}</p>
+    <div class="affiliate-env-bar mt-4">
+      <a class="btn btn-sm {% if billing_env == "production" %}panel-action-primary{% else %}btn-secondary{% endif %}" href="/admin/affiliates?env=production" data-i18n="admin_affiliates.env_production">{{ page.t("admin_affiliates.env_production") }}</a>
+      <a class="btn btn-sm {% if billing_env == "sandbox" %}panel-action-primary{% else %}btn-secondary{% endif %}" href="/admin/affiliates?env=sandbox" data-i18n="admin_affiliates.env_sandbox">{{ page.t("admin_affiliates.env_sandbox") }}</a>
+    </div>
   </div>
-  <div class="affiliate-env-bar">
-    <a class="btn btn-sm {% if billing_env == "production" %}panel-action-primary{% else %}btn-secondary{% endif %}" href="/admin/affiliates?env=production">Production</a>
-    <a class="btn btn-sm {% if billing_env == "sandbox" %}panel-action-primary{% else %}btn-secondary{% endif %}" href="/admin/affiliates?env=sandbox">Sandbox</a>
-  </div>
-</div>
+  <svg class="admin-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/fleet-scenes.svg#admin-console"></use>
+  </svg>
+</header>
 
 <div class="stats-grid">
   {{ metrics::metric("users", "violet", "admin_affiliates.stat_affiliates", total_affiliates) }}

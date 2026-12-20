@@ -43,7 +43,7 @@
     {
       "role": "courier",
       "scope": "establishment",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "role": "consumer",
@@ -316,17 +316,22 @@
     },
     {
       "operation": "fleet.delivery.assign",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "fleet.delivery.assign",
-      "after_expiry": "complete_existing"
+      "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "fleet.delivery.complete",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "courier",
         "owner",
@@ -334,6 +339,10 @@
       ],
       "capability": null,
       "after_expiry": "allow",
+      "surfaces": [
+        "dashboard",
+        "courier_pwa"
+      ],
       "notes": "Couriers record their own deliveries; owners and managers may record on their behalf."
     },
     {
@@ -542,24 +551,32 @@
     },
     {
       "operation": "fleet.delivery.register",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "fleet.delivery.create",
       "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ],
       "notes": "Includes deliveries originating outside QR Card\u00e1pio."
     },
     {
       "operation": "fleet.courier.manage",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "fleet.driver.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "loyalty.points.debit",

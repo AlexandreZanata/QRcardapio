@@ -14,6 +14,7 @@ pub mod delivery;
 pub mod demo_menu;
 pub mod entitlements;
 pub mod establishments;
+pub mod fleet;
 pub mod google;
 pub mod kitchen;
 pub mod mcp;

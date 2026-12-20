@@ -1,0 +1,81 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/fleet.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-top">
+  <div>
+    <h1 data-i18n="fleet.payouts.heading">{{ page.t("fleet.payouts.heading") }}</h1>
+    <p data-i18n="fleet.payouts.intro">{{ page.t("fleet.payouts.intro") }}</p>
+  </div>
+  {{ controls::link("/dashboard/fleet", "fleet.board.heading", "home") }}
+</div>
+
+{% if !balances.is_empty() %}
+<div class="fleet-grid">
+  {% for b in balances %}
+  <article class="card fleet-card fleet-card-assigned">
+    <div class="fleet-card-head">
+      <h2>{{ b.display_name }}</h2>
+      <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
+        <use href="/static/icons/fleet-scenes.svg#fleet-coin"></use>
+      </svg>
+    </div>
+    <strong>{{ b.balance_formatted }}</strong>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if !couriers.is_empty() %}
+<section class="card fleet-section" aria-labelledby="fleet-payout-form-heading">
+  {{ controls::section_heading("fleet-payout-form-heading", "fleet.payouts.record_heading", "edit", "yellow") }}
+  <form method="post" action="/dashboard/fleet/payouts" class="fleet-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select class="dashboard-control" name="courier_id" required aria-label="{{ page.t("fleet.action.select_courier") }}" data-i18n-aria="fleet.action.select_courier">
+      {% for c in couriers %}
+      <option value="{{ c.id }}">{{ c.display_name }}</option>
+      {% endfor %}
+    </select>
+    <select class="dashboard-control" name="kind" aria-label="{{ page.t("fleet.payouts.kind_label") }}" data-i18n-aria="fleet.payouts.kind_label">
+      <option value="settlement" data-i18n="fleet.payout_kind.settlement">{{ page.t("fleet.payout_kind.settlement") }}</option>
+      <option value="adjustment" data-i18n="fleet.payout_kind.adjustment">{{ page.t("fleet.payout_kind.adjustment") }}</option>
+    </select>
+    <input class="dashboard-control" name="amount_centavos" type="number" required placeholder="{{ page.t("fleet.placeholder.amount_centavos") }}" data-i18n-placeholder="fleet.placeholder.amount_centavos">
+    <input class="dashboard-control" name="note" maxlength="200" placeholder="{{ page.t("fleet.placeholder.payout_note") }}" data-i18n-placeholder="fleet.placeholder.payout_note">
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+  </form>
+</section>
+{% endif %}
+
+{% if !entries.is_empty() %}
+<section class="card fleet-section" aria-labelledby="fleet-payout-history">
+  {{ controls::section_heading("fleet-payout-history", "fleet.payouts.ledger_heading", "history", "blue") }}
+  <div class="table-wrap">
+    <table class="mobile-table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="fleet.history.col_courier">{{ page.t("fleet.history.col_courier") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.kind_label">{{ page.t("fleet.payouts.kind_label") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.amount_label">{{ page.t("fleet.payouts.amount_label") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.note_label">{{ page.t("fleet.payouts.note_label") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td>{{ controls::mobile_cell_label("fleet.history.col_courier") }}<div class="mobile-table-value"><strong>{{ e.courier_name }}</strong></div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.kind_label") }}<div class="mobile-table-value" data-i18n="fleet.payout_kind.{{ e.kind }}">{{ page.t_ns("fleet.payout_kind", e.kind) }}</div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.amount_label") }}<div class="mobile-table-value"><strong>{{ e.amount_formatted }}</strong></div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.note_label") }}<div class="mobile-table-value">{{ e.note }}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

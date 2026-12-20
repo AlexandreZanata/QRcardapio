@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeliveryAssigned v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["delivery_id", "courier_id"],
+  "properties": {
+    "delivery_id": { "type": "string", "minLength": 1 },
+    "courier_id": { "type": "string", "minLength": 1 }
+  }
+}

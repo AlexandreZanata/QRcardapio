@@ -72,19 +72,19 @@
     {
       "id": "fleet.delivery.create",
       "offer": "fleet",
-      "status": "planned",
+      "status": "development",
       "summary": "Register deliveries, including ones originating outside QR Card\u00e1pio."
     },
     {
       "id": "fleet.delivery.assign",
       "offer": "fleet",
-      "status": "planned",
+      "status": "development",
       "summary": "Assign deliveries to couriers and track their progress."
     },
     {
       "id": "fleet.driver.manage",
       "offer": "fleet",
-      "status": "planned",
+      "status": "development",
       "summary": "Manage couriers, availability and operational payouts."
     },
     {

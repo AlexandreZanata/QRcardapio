@@ -89,7 +89,7 @@
     {
       "code": "fleet",
       "name": "QR Fleet",
-      "lifecycle": "planned",
+      "lifecycle": "development",
       "phase": 7,
       "affiliate_eligible": true,
       "requires_modules": [],

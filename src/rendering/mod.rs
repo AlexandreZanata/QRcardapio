@@ -6,6 +6,7 @@ pub mod billing;
 pub mod dashboard;
 pub mod delivery;
 pub mod error_page;
+pub mod fleet;
 pub mod google;
 pub mod journey;
 pub mod kitchen;

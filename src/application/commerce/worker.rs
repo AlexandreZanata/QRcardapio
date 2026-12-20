@@ -52,6 +52,29 @@ pub const CONSUMERS: &[Consumer] = &[
             Box::pin(crate::application::kitchen::tickets::handle_kitchen_ticket_ready(tx, event))
         },
     },
+    Consumer {
+        name: "fleet.deliveries.ready",
+        event_types: &[EventType::OrderReady],
+        handle: |tx, event| {
+            Box::pin(crate::application::fleet::deliveries::handle_order_ready(
+                tx, event,
+            ))
+        },
+    },
+    Consumer {
+        name: "fleet.deliveries.cancelled",
+        event_types: &[EventType::OrderCancelled],
+        handle: |tx, event| {
+            Box::pin(crate::application::fleet::deliveries::handle_order_cancelled(tx, event))
+        },
+    },
+    Consumer {
+        name: "commerce.fleet_completed",
+        event_types: &[EventType::DeliveryCompleted],
+        handle: |tx, event| {
+            Box::pin(crate::application::fleet::deliveries::handle_delivery_completed(tx, event))
+        },
+    },
 ];
 
 pub async fn run(pool: &SqlitePool, sender: Option<WebPushSender>) {

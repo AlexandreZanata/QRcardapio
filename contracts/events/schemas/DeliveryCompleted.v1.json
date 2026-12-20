@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeliveryCompleted v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["delivery_id", "order_id", "completed_at"],
+  "properties": {
+    "delivery_id": { "type": "string", "minLength": 1 },
+    "order_id": { "type": ["string", "null"] },
+    "completed_at": { "type": "string", "minLength": 1 }
+  }
+}

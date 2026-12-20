@@ -26,10 +26,14 @@ pub enum EventType {
     KitchenTicketCreated,
     KitchenTicketStarted,
     KitchenTicketReady,
+    DeliveryCreated,
+    DeliveryAssigned,
+    DeliveryCompleted,
+    DeliveryFailed,
 }
 
 impl EventType {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 25] = [
         Self::SubscriptionActivated,
         Self::SubscriptionChanged,
         Self::EntitlementGranted,
@@ -51,6 +55,10 @@ impl EventType {
         Self::KitchenTicketCreated,
         Self::KitchenTicketStarted,
         Self::KitchenTicketReady,
+        Self::DeliveryCreated,
+        Self::DeliveryAssigned,
+        Self::DeliveryCompleted,
+        Self::DeliveryFailed,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -76,6 +84,10 @@ impl EventType {
             Self::KitchenTicketCreated => "KitchenTicketCreated",
             Self::KitchenTicketStarted => "KitchenTicketStarted",
             Self::KitchenTicketReady => "KitchenTicketReady",
+            Self::DeliveryCreated => "DeliveryCreated",
+            Self::DeliveryAssigned => "DeliveryAssigned",
+            Self::DeliveryCompleted => "DeliveryCompleted",
+            Self::DeliveryFailed => "DeliveryFailed",
         }
     }
 
@@ -102,6 +114,10 @@ impl EventType {
             Self::KitchenTicketCreated | Self::KitchenTicketStarted | Self::KitchenTicketReady => {
                 "kitchen_ticket"
             }
+            Self::DeliveryCreated
+            | Self::DeliveryAssigned
+            | Self::DeliveryCompleted
+            | Self::DeliveryFailed => "delivery",
         }
     }
 }
