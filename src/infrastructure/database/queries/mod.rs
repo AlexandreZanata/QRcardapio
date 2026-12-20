@@ -36,6 +36,8 @@ pub mod event_dispatch_status;
 pub mod event_publications;
 pub(crate) mod event_replays;
 pub mod google;
+pub mod kitchen_stations;
+pub mod kitchen_tickets;
 pub(crate) mod mappers;
 pub mod mcp_account;
 pub mod mcp_menu;

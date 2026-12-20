@@ -28,13 +28,20 @@
       <p data-i18n="tables.public.join_hint">{{ page.t("tables.public.join_hint") }}</p>
       <form method="post" action="/t/{{ table_token }}/join" class="tables-stack">
         <input class="dashboard-control" name="join_code" maxlength="12" placeholder="ABC234" required autocomplete="one-time-code">
-        <input class="dashboard-control" name="display_label" maxlength="40" placeholder="Seu nome (opcional)">
+        <input class="dashboard-control" name="display_label" maxlength="40" placeholder="{{ page.t("tables.placeholder.guest_name") }}" data-i18n-placeholder="tables.placeholder.guest_name">
         <button class="btn btn-primary" type="submit" data-i18n="tables.public.join_submit">{{ page.t("tables.public.join_submit") }}</button>
       </form>
     </section>
     {% else %}
       {% if let (Some(sid), Some(tab_id)) = (session_id.as_deref(), default_tab_id.as_deref()) %}
-      <section class="table-public-card" data-table-session="{{ sid }}" data-table-tab="{{ tab_id }}"{% if let Some(ver) = catalog_version %} data-catalog-version="{{ ver }}"{% endif %}>
+      <section class="table-public-card"
+               data-table-session="{{ sid }}"
+               data-table-tab="{{ tab_id }}"
+               data-msg-call-ok="{{ page.t("tables.public.msg_call_ok") }}"
+               data-msg-call-err="{{ page.t("tables.public.msg_call_err") }}"
+               data-msg-order-ok="{{ page.t("tables.public.msg_order_ok") }}"
+               data-msg-order-err="{{ page.t("tables.public.msg_order_err") }}"
+               {% if let Some(ver) = catalog_version %} data-catalog-version="{{ ver }}"{% endif %}>
         {% if let Some(total) = order_total %}
         <p><span data-i18n="tables.session.total">{{ page.t("tables.session.total") }}</span>: <strong data-table-total>{{ total }}</strong></p>
         {% endif %}

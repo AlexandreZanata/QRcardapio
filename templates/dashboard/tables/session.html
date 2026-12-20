@@ -6,7 +6,7 @@
 {% block content %}
 <div class="page-top">
   <div>
-    <h1>{{ table_label }} · <span>{{ state }}</span></h1>
+    <h1>{{ table_label }} · <span data-i18n="tables.session_state.{{ state }}">{{ page.t_ns("tables.session_state", state) }}</span></h1>
     <p>
       <span data-i18n="tables.session.total">{{ page.t("tables.session.total") }}</span>: <strong>{{ items_total }}</strong> ·
       <span data-i18n="tables.session.paid">{{ page.t("tables.session.paid") }}</span>: <strong>{{ paid_total }}</strong> ·
@@ -59,7 +59,7 @@
   {% if is_open %}
   <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/tabs" class="tables-inline-form">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    <input class="dashboard-control" name="label" maxlength="40" placeholder="Comanda" required>
+    <input class="dashboard-control" name="label" maxlength="40" placeholder="{{ page.t("tables.placeholder.tab_label") }}" data-i18n-placeholder="tables.placeholder.tab_label" required>
     <button class="btn btn-secondary" type="submit" data-i18n="tables.tabs.add">{{ page.t("tables.tabs.add") }}</button>
   </form>
   {% endif %}
@@ -93,9 +93,9 @@
     {% for o in orders %}
     <li class="tables-list-row">
       <div>
-        <strong>#{{ o.order_number }}</strong> · {{ o.state }} · <strong>{{ o.total }}</strong>
+        <strong>#{{ o.order_number }}</strong> · <span data-i18n="tables.order_state.{{ o.state }}">{{ page.t_ns("tables.order_state", o.state) }}</span> · <strong>{{ o.total }}</strong>
         {% if let Some(pst) = o.payment_state %}
-        <span class="badge badge-neutral">{{ pst }}</span>
+        <span class="badge badge-neutral" data-i18n="tables.payment_state.{{ pst }}">{{ page.t_ns("tables.payment_state", pst) }}</span>
         {% endif %}
       </div>
       <div class="inline-actions">
@@ -187,7 +187,7 @@
   <ul class="tables-list">
     {% for s in splits %}
     <li class="tables-list-row">
-      <span><strong>{{ s.split_mode }}</strong> · {{ s.total }}</span>
+      <span><strong data-i18n="tables.split.{{ s.split_mode }}">{{ page.t_ns("tables.split", s.split_mode) }}</strong> · {{ s.total }}</span>
       <code>{{ s.parts_json }}</code>
     </li>
     {% endfor %}
@@ -201,7 +201,7 @@
   <ul class="tables-list">
     {% for c in calls %}
     <li class="tables-list-row">
-      <span><strong>{{ c.kind }}</strong> · {{ c.status }}</span>
+      <span><strong data-i18n="tables.calls.{{ c.kind }}">{{ page.t_ns("tables.calls", c.kind) }}</strong> · <span data-i18n="tables.call_status.{{ c.status }}">{{ page.t_ns("tables.call_status", c.status) }}</span></span>
       <div class="inline-actions">
         {% if c.status == "open" %}
         <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/calls/{{ c.id }}/status">
@@ -250,7 +250,7 @@
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     {% if has_unsettled_balance && can_override_close %}
     <label><input type="checkbox" name="override_pending" value="1"> <span data-i18n="tables.session.override_pending">{{ page.t("tables.session.override_pending") }}</span></label>
-    <input class="dashboard-control" name="override_reason" placeholder="Motivo" maxlength="200">
+    <input class="dashboard-control" name="override_reason" placeholder="{{ page.t("tables.placeholder.override_reason") }}" data-i18n-placeholder="tables.placeholder.override_reason" maxlength="200">
     {% endif %}
     <button class="btn btn-primary" type="submit" data-i18n="tables.session.close_bill">{{ page.t("tables.session.close_bill") }}</button>
   </form>

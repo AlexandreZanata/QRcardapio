@@ -38,7 +38,7 @@
     {
       "role": "kitchen_operator",
       "scope": "establishment",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "role": "courier",
@@ -299,16 +299,20 @@
     },
     {
       "operation": "kitchen.ticket.progress",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
         "kitchen_operator",
-        "waiter",
-        "courier"
+        "waiter"
       ],
       "capability": "kitchen.ticket.manage",
-      "after_expiry": "complete_existing"
+      "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ],
+      "notes": "Courier hand-off is added with QR Fleet (phase 7)."
     },
     {
       "operation": "fleet.delivery.assign",
@@ -506,7 +510,8 @@
     },
     {
       "operation": "kitchen.ticket.create",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
@@ -516,17 +521,24 @@
       ],
       "capability": "kitchen.ticket.create",
       "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ],
       "notes": "Manual tickets; tickets created from orders are produced by the system role."
     },
     {
       "operation": "kitchen.station.configure",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "kitchen.station.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "fleet.delivery.register",

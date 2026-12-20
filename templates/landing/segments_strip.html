@@ -11,7 +11,7 @@
   <ul class="landing-segments-grid" role="list">
     {% for seg in segments %}
     <li>
-      <a class="landing-segment-card" href="{{ seg.href }}" aria-labelledby="landing-segment-title-{{ loop.index }}" aria-describedby="landing-segment-desc-{{ loop.index }}">
+      <a class="landing-segment-card" href="{{ seg.href }}">
         <div class="landing-segment-art">
           {{ icons::sticker(seg.sticker) }}
           <span class="landing-segment-arrow">{{ icons::sticker("segment-arrow") }}</span>

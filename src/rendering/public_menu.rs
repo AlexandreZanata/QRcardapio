@@ -54,6 +54,8 @@ pub struct PublicMenuTemplate {
     pub establishment_display_description: String,
     pub logo_url: Option<String>,
     pub cover_url: Option<String>,
+    pub cover_width: i64,
+    pub cover_height: i64,
     pub google_review_target: Option<String>,
     pub google_review_heading: String,
     pub google_review_body: String,
@@ -115,9 +117,10 @@ pub fn render_public_menu_html(
         .logo
         .as_ref()
         .map(|l| format!("{media_base_url}/{}", l.filename_thumb));
-    let cover_url = snapshot
-        .cover_image()
-        .map(|cover| format!("{media_base_url}/{}", cover.filename_large));
+    let cover_asset = snapshot.cover_image();
+    let cover_url = cover_asset.map(|cover| format!("{media_base_url}/{}", cover.filename_large));
+    let cover_width = cover_asset.map_or(0, |cover| cover.width);
+    let cover_height = cover_asset.map_or(0, |cover| cover.height);
 
     let base = normalized_base_url(public_base_url);
     let canonical_url = if is_preview {
@@ -212,6 +215,8 @@ pub fn render_public_menu_html(
         establishment_display_description: est.effective_description(locale).to_string(),
         logo_url,
         cover_url,
+        cover_width,
+        cover_height,
         google_review_target: est
             .google_review_url
             .clone()

@@ -1,0 +1,40 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/kitchen.css">
+{% endblock %}
+
+{% block content %}
+<div data-kds-board data-station-id="{{ station_id }}" data-revision="{{ revision }}" data-warn-minutes="{{ warn_minutes }}" data-critical-minutes="{{ critical_minutes }}">
+  <header class="kds-topbar">
+    <div>
+      <h1>{{ station_name }}{% if !sector_name.is_empty() %} · {{ sector_name }}{% endif %}</h1>
+    </div>
+    <div class="kds-topbar-meta">
+      <span><span class="kds-live-dot" aria-hidden="true"></span> <span data-i18n="kitchen.display.live_label">{{ page.t("kitchen.display.live_label") }}</span></span>
+      <a class="btn btn-secondary" href="/dashboard/kitchen" data-i18n="kitchen.board.heading">{{ page.t("kitchen.board.heading") }}</a>
+    </div>
+  </header>
+
+  <div data-kds-tickets-region aria-live="polite">
+    {% include "dashboard/kitchen/display_board.html" %}
+  </div>
+
+  {% if can_create %}
+  <section class="card kitchen-section" aria-labelledby="kds-quick-ticket">
+    {{ controls::section_heading("kds-quick-ticket", "kitchen.ticket.new_manual", "edit", "yellow") }}
+    <form method="post" action="/dashboard/kitchen/tickets" class="kitchen-inline-form">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="station_id" value="{{ station_id }}">
+      <input class="dashboard-control" name="label" maxlength="80" placeholder="{{ page.t("kitchen.ticket.label_placeholder") }}" data-i18n-placeholder="kitchen.ticket.label_placeholder">
+      <input class="dashboard-control" name="item_name" maxlength="120" required placeholder="{{ page.t("kitchen.ticket.item_placeholder") }}" data-i18n-placeholder="kitchen.ticket.item_placeholder">
+      <input class="dashboard-control" name="quantity" type="number" min="1" max="99" value="1" aria-label="{{ page.t("kitchen.ticket.quantity") }}" data-i18n-aria="kitchen.ticket.quantity">
+      <input class="dashboard-control" name="item_notes" maxlength="200" placeholder="{{ page.t("kitchen.ticket.notes_placeholder") }}" data-i18n-placeholder="kitchen.ticket.notes_placeholder">
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="kitchen.ticket.create">{{ page.t("kitchen.ticket.create") }}</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+<script type="module" src="/static/js/kitchen-display.js"></script>
+{% endblock %}

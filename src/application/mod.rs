@@ -15,6 +15,7 @@ pub mod demo_menu;
 pub mod entitlements;
 pub mod establishments;
 pub mod google;
+pub mod kitchen;
 pub mod mcp;
 pub mod menus;
 pub mod ocr;

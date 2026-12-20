@@ -96,14 +96,21 @@ async fn record_offer(
             )));
         }
         Some(previous) if previous != offer.lifecycle => {
-            if offer.lifecycle.can_transition_to(previous) {
+            if previous.can_transition_to(offer.lifecycle) {
+                tracing::info!(
+                    offer = %offer.code,
+                    from = previous.as_str(),
+                    to = offer.lifecycle.as_str(),
+                    "commercial catalog offer lifecycle updated"
+                );
+            } else if offer.lifecycle.can_transition_to(previous) {
                 tracing::warn!(
                     offer = %offer.code,
                     from = previous.as_str(),
                     to = offer.lifecycle.as_str(),
                     "lifecycle reverted to its previous state (rollback)"
                 );
-            } else if !previous.can_transition_to(offer.lifecycle) {
+            } else {
                 return Err(registry_error(format!(
                     "{kind}/{} cannot move from {} to {}",
                     offer.code,

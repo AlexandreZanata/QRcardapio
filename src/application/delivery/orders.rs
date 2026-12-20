@@ -295,6 +295,7 @@ fn member_to_actor(role: MemberRole) -> Actor {
         MemberRole::Manager => Actor::Manager,
         MemberRole::Cashier => Actor::Cashier,
         MemberRole::Waiter => Actor::Waiter,
+        MemberRole::KitchenOperator => Actor::KitchenOperator,
     }
 }
 

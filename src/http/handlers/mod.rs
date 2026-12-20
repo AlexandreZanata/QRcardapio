@@ -15,6 +15,7 @@ pub mod dashboard;
 pub mod delivery;
 pub mod google;
 pub mod health;
+pub mod kitchen;
 pub mod mcp;
 pub mod menu_editor;
 pub mod ocr;

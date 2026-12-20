@@ -12,6 +12,7 @@ pub mod establishment;
 pub mod establishment_slug;
 pub mod events;
 pub mod google_maps;
+pub mod kitchen;
 pub mod mcp;
 pub mod mcp_account;
 pub mod mcp_menu;
