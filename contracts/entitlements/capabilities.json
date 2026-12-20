@@ -54,19 +54,19 @@
     {
       "id": "kitchen.ticket.create",
       "offer": "kitchen",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Create production tickets manually or from orders."
     },
     {
       "id": "kitchen.ticket.manage",
       "offer": "kitchen",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Progress production tickets and item states on the kitchen display."
     },
     {
       "id": "kitchen.station.manage",
       "offer": "kitchen",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Configure kitchen sectors, stations and routing rules."
     },
     {
