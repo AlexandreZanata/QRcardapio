@@ -36,19 +36,19 @@
     {
       "id": "tables.session.manage",
       "offer": "tables",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Open table sessions and handle waiter calls; transfers and closing use tables.bill.manage."
     },
     {
       "id": "tables.order.create",
       "offer": "tables",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Create in-venue orders from a controlled table session."
     },
     {
       "id": "tables.bill.manage",
       "offer": "tables",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Close, split and settle table bills."
     },
     {
@@ -73,7 +73,7 @@
       "id": "fleet.delivery.create",
       "offer": "fleet",
       "status": "planned",
-      "summary": "Register deliveries, including ones originating outside QR Cardápio."
+      "summary": "Register deliveries, including ones originating outside QR Card\u00e1pio."
     },
     {
       "id": "fleet.delivery.assign",

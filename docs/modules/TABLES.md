@@ -1,11 +1,11 @@
 # QR Tables
 
-> **Status: In development — implemented behind `development` lifecycle (not sellable yet).** Moves to `internal_preview` after deploy and then `beta`/`available` per [ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md). Implemented operations: `tables.session.open`, `tables.bill.close`, `tables.order.place`, `tables.waiter.call`, `tables.item.transfer`, `tables.order.progress`, `tables.session.manage`, `tables.settings.manage`.
+> **Status: Internal preview — implemented behind `internal_preview` lifecycle (explicit operator grant only; sales disabled). and then `beta`/`available` per [ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md). Implemented operations: `tables.session.open`, `tables.bill.close`, `tables.order.place`, `tables.waiter.call`, `tables.item.transfer`, `tables.order.progress`, `tables.session.manage`, `tables.settings.manage`.
 
 | Field | Value |
 |---|---|
 | Module code | `tables` |
-| Lifecycle | `development` ([module lifecycle](../../contracts/commercial/module-lifecycle.json)) |
+| Lifecycle | `internal_preview` ([module lifecycle](../../contracts/commercial/module-lifecycle.json)) |
 | Phase | 5 (after Commerce Core in phase 3 and QR Delivery in phase 4) |
 | Monthly price | R$ 39,90 (`3990` centavos), catalog version 1, effective 2026-11-24. Prices of planned modules can still change until the version is first sold (ADR-007). |
 | Cycles (indicative) | Monthly; semiannual `500` bps (R$ 227,43); annual `1000` bps (R$ 430,92) |

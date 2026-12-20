@@ -39,7 +39,7 @@ fn catalog_prices_match_the_commercial_proposal() {
     let expected = [
         ("menu", 2990, Lifecycle::Available),
         ("delivery", 6990, Lifecycle::InternalPreview),
-        ("tables", 3990, Lifecycle::Development),
+        ("tables", 3990, Lifecycle::InternalPreview),
         ("kitchen", 2490, Lifecycle::Planned),
         ("fleet", 2990, Lifecycle::Planned),
         ("loyalty", 1990, Lifecycle::Planned),
