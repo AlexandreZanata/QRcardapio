@@ -159,6 +159,10 @@ pub fn build_router(state: AppState) -> Router {
             post(admin_affiliates::settle_payout_submit),
         )
         .route(
+            "/admin/affiliates/{id}/referrals/attach",
+            post(admin_affiliates::attach_referral_submit),
+        )
+        .route(
             "/admin/affiliates/{id}/referrals/{referral_id}/disqualify",
             post(admin_affiliates::disqualify_referral_submit),
         )

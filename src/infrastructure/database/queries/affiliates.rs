@@ -230,7 +230,9 @@ pub async fn list_affiliates_summary(
     today: NaiveDate,
 ) -> AppResult<Vec<AffiliateSummaryRow>> {
     let today_str = today.to_string();
-    let rows = sqlx::query(
+    // `referrals_active` counts referrals paying today (see `referral_covered!`), not the
+    // historical `status = 'active'`, which survives refunds and cancellations.
+    let rows = sqlx::query(concat!(
         "SELECT a.*, acc.email AS account_email,
                 COALESCE(ref_stats.referrals_total, 0) AS referrals_total,
                 COALESCE(ref_stats.referrals_active, 0) AS referrals_active,
@@ -240,11 +242,13 @@ pub async fn list_affiliates_summary(
          FROM affiliates a
          INNER JOIN accounts acc ON acc.id = a.account_id
          LEFT JOIN (
-             SELECT affiliate_id,
+             SELECT r.affiliate_id,
                     COUNT(*) AS referrals_total,
-                    SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS referrals_active
-             FROM affiliate_referrals
-             GROUP BY affiliate_id
+                    SUM(CASE WHEN r.status <> 'disqualified' AND ",
+        super::affiliate_referrals::referral_covered!(),
+        " THEN 1 ELSE 0 END) AS referrals_active
+             FROM affiliate_referrals r
+             GROUP BY r.affiliate_id
          ) ref_stats ON ref_stats.affiliate_id = a.id
          LEFT JOIN (
              SELECT affiliate_id,
@@ -255,8 +259,11 @@ pub async fn list_affiliates_summary(
              WHERE environment = ?
              GROUP BY affiliate_id
          ) led ON led.affiliate_id = a.id
-         ORDER BY a.created_at DESC",
-    )
+         ORDER BY a.created_at DESC"
+    ))
+    .bind(env)
+    .bind(today)
+    .bind(today)
     .bind(&today_str)
     .bind(&today_str)
     .bind(env)

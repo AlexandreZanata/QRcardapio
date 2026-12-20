@@ -1,10 +1,9 @@
 use chrono::{NaiveDate, Utc};
 use sqlx::SqlitePool;
-use uuid::Uuid;
 
 use crate::domain::affiliate::{
     Affiliate, AffiliateCode, AffiliateProgramSettings, MAX_NOTES_LEN, MAX_PAYOUT_REF_LEN,
-    canonical_email_identity, validate_optional_text,
+    validate_optional_text,
 };
 use crate::domain::billing::billing_now;
 use crate::error::{AppError, AppResult};
@@ -52,44 +51,6 @@ pub async fn record_referral_click(
     }
     let settings = queries::get_program_settings(pool).await?;
     Ok(Some((aff.code, settings.cookie_ttl_days)))
-}
-
-/// Attributes a newly created account to an active affiliate (once, immutably).
-/// Enforces anti-self-referral checks (same account ID or canonical email identity).
-pub async fn attribute_new_account(
-    pool: &SqlitePool,
-    raw_code: Option<&str>,
-    new_account_id: &str,
-    new_account_email: &str,
-) -> AppResult<bool> {
-    let Some(raw_code) = raw_code else {
-        return Ok(false);
-    };
-    let Ok(code) = AffiliateCode::parse(raw_code) else {
-        return Ok(false);
-    };
-    let Some((aff, aff_email)) =
-        queries::find_affiliate_with_email_by_code(pool, code.as_str()).await?
-    else {
-        return Ok(false);
-    };
-    if !aff.status.accepts_new_referrals() {
-        return Ok(false);
-    }
-    if aff.account_id == new_account_id
-        || canonical_email_identity(&aff_email) == canonical_email_identity(new_account_email)
-    {
-        return Ok(false);
-    }
-    let now = Utc::now().to_rfc3339();
-    queries::insert_referral(
-        pool,
-        &Uuid::now_v7().to_string(),
-        &aff.id,
-        new_account_id,
-        &now,
-    )
-    .await
 }
 
 pub async fn bind_establishment_referral(
@@ -168,7 +129,7 @@ pub async fn load_affiliate_portal(
 
     let (balances, referrals, commissions, payouts) = tokio::try_join!(
         affiliate_ledger::affiliate_balances(pool, &aff.id, env, today),
-        queries::list_referrals_for_affiliate(pool, &aff.id, 100),
+        queries::list_referrals_for_affiliate(pool, &aff.id, env, today, 100),
         affiliate_ledger::list_commissions_for_affiliate(pool, &aff.id, env, today, 100),
         affiliate_ledger::list_payouts_for_affiliate(pool, &aff.id, env, 50),
     )?;
@@ -212,7 +173,7 @@ pub async fn load_admin_affiliate_detail(
     };
     let (balances, referrals, commissions, payouts) = tokio::try_join!(
         affiliate_ledger::affiliate_balances(pool, &affiliate.id, env, today),
-        queries::list_referrals_for_affiliate(pool, &affiliate.id, 200),
+        queries::list_referrals_for_affiliate(pool, &affiliate.id, env, today, 200),
         affiliate_ledger::list_commissions_for_affiliate(pool, &affiliate.id, env, today, 200),
         affiliate_ledger::list_payouts_for_affiliate(pool, &affiliate.id, env, 100),
     )?;

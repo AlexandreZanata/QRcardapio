@@ -50,7 +50,7 @@ pub(super) async fn link(
     if google::has_identity(&state.pool, &auth.account.id).await? {
         return Err(AppError::Conflict("google.link_conflict"));
     }
-    let (jar, url) = begin(&state, ip, jar, Intent::Link(&auth.session_id)).await?;
+    let (jar, url) = begin(&state, ip, jar, Intent::Link(&auth.session_id), None).await?;
     let view = GoogleContinueTemplate {
         page: PageMeta::new(locale, "google.link", None),
         url: url.as_str(),

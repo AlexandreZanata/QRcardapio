@@ -61,7 +61,7 @@ A migração `20261123000005_mcp_oauth.sql` mantém solicitações de autorizaç
 
 ## Identidade Google
 
-A migração `20261123000007_google_oidc.sql` cria `google_identities` e `google_oauth_flows`. A primeira tabela tem um `sub` único do Google por conta local. Cadastro e vínculo são transacionais. A segunda tabela registra o estado temporário por hash e o consome com `DELETE … RETURNING`, atrelado ao navegador, cliente e URI de retorno. A limpeza expira esses registros e as referências encerram fluxos ligados a sessões ou autorizações MCP excluídas.
+A migração `20261123000007_google_oidc.sql` cria `google_identities` e `google_oauth_flows`. A primeira tabela tem um `sub` único do Google por conta local. Cadastro e vínculo são transacionais. A segunda tabela registra o estado temporário por hash e o consome com `DELETE … RETURNING`, atrelado ao navegador, cliente e URI de retorno. A limpeza expira esses registros e as referências encerram fluxos ligados a sessões ou autorizações MCP excluídas. A migração `20261219000025_google_flow_referrals.sql` cria a tabela lateral `google_oauth_flow_referrals` (código de indicação digitado antes do Google, chave `state_hash`, `ON DELETE CASCADE`); o consumo lê o código e apaga o fluxo na mesma transação `BEGIN IMMEDIATE`.
 
 Uma conta criada via Google tem senha local vazia até cadastrar uma pelo processo de recuperação. O login por senha faz a verificação Argon2 de referência para essas contas. Tokens Google de identidade, acesso e renovação são descartados após o callback.
 
@@ -74,6 +74,8 @@ A migração `20261124000008_affiliate_program.sql` adiciona seis tabelas com in
 - `affiliate_commissions`: razão financeiro imutável isolado por `environment` (`sandbox`|`production`), com `UNIQUE(environment, payment_id, installment_index, entry_kind)` cobrindo parcelas mensais (`1..=12`) e estornos negativos (`clawback`), snapshot da cota aplicada e data determinística `available_on`.
 - `affiliate_payouts`: registro de repasses manuais via PIX com `pix_key_snapshot`, comprovante (`reference`), `entries_count`, `paid_by_account_id` e liquidação atômica em `BEGIN IMMEDIATE`.
 - `affiliate_evaluated_payments`: registro idempotente de pagamentos já avaliados na primeira confirmação válida para impedir concessão retroativa em eventos `PAYMENT_RECEIVED` tardios. Veja [Programa de Afiliados](AFFILIATES.md).
+
+A migração `20261219000024_affiliate_referral_attributions.sql` (expand, idempotente, sem `ALTER TABLE`) cria `affiliate_referral_attributions` (`referral_id` → origem `link`|`code`|`admin`, `attributed_by_account_id` do administrador e `created_at`). Indicações anteriores não têm linha e contam como `link`. Veja [Atribuição além do cookie](AFFILIATES.md#10-atribuição-além-do-cookie).
 
 ## Commercial Engine e Entitlement Engine
 

@@ -21,7 +21,7 @@ use crate::i18n::format_price;
 use crate::infrastructure::database::queries::find_establishment_for_account;
 use crate::rendering::affiliates::{
     AdminAffiliateDetailTemplate, ReferralView, affiliate_status_meta, commission_unit_key,
-    map_commission_view, map_payout_view, referral_status_meta,
+    map_commission_view, map_payout_view, referral_source_key, referral_status_meta,
 };
 use crate::rendering::{PageMeta, render_html};
 
@@ -42,17 +42,13 @@ pub async fn admin_affiliate_detail_page(
 
     let (status_key, status_badge) = affiliate_status_meta(detail.affiliate.status);
     let referrals_total = detail.referrals.len() as i64;
-    let referrals_active = detail
-        .referrals
-        .iter()
-        .filter(|r| r.status == ReferralStatus::Active)
-        .count() as i64;
+    let referrals_active = detail.referrals.iter().filter(|r| r.is_paying()).count() as i64;
 
     let referrals = detail
         .referrals
         .into_iter()
         .map(|r| {
-            let (sk, sb) = referral_status_meta(r.status);
+            let (sk, sb) = referral_status_meta(r.status, r.covered_today);
             ReferralView {
                 id: r.id,
                 account_label: r.referred_email,
@@ -65,6 +61,8 @@ pub async fn admin_affiliate_detail_page(
                 disqualified_reason: r.disqualified_reason.unwrap_or_default(),
                 attributed_at: r.attributed_at,
                 first_paid_at: r.first_paid_at,
+                source_key: referral_source_key(r.source),
+                attributed_by: r.attributed_by_email.unwrap_or_default(),
             }
         })
         .collect();
@@ -118,6 +116,7 @@ pub async fn admin_affiliate_detail_page(
         paid_formatted: format_price(detail.balances.paid_centavos, locale),
         voided_formatted: format_price(detail.balances.voided_centavos, locale),
         can_settle_payout: detail.balances.available_centavos > 0,
+        can_attach_referral: detail.affiliate.status.accepts_new_referrals(),
         referrals,
         commissions,
         payouts,
@@ -163,23 +162,7 @@ pub async fn update_affiliate_submit(
         },
     )
     .await;
-    match res {
-        Ok(()) => Ok(with_flash_redirect(
-            jar,
-            &detail_path,
-            false,
-            "flash.affiliate_updated",
-            state.config.cookie_secure,
-        )),
-        Err(err) if err.status_code().is_client_error() => Ok(with_flash_redirect(
-            jar,
-            &detail_path,
-            true,
-            err.i18n_key(),
-            state.config.cookie_secure,
-        )),
-        Err(err) => Err(err),
-    }
+    flash_outcome(&state, jar, &detail_path, res, "flash.affiliate_updated")
 }
 
 #[derive(Deserialize)]
@@ -223,23 +206,13 @@ pub async fn settle_payout_submit(
         billing_now().date_naive(),
     )
     .await;
-    match res {
-        Ok(_) => Ok(with_flash_redirect(
-            jar,
-            &detail_path,
-            false,
-            "flash.affiliate_payout_recorded",
-            state.config.cookie_secure,
-        )),
-        Err(err) if err.status_code().is_client_error() => Ok(with_flash_redirect(
-            jar,
-            &detail_path,
-            true,
-            err.i18n_key(),
-            state.config.cookie_secure,
-        )),
-        Err(err) => Err(err),
-    }
+    flash_outcome(
+        &state,
+        jar,
+        &detail_path,
+        res,
+        "flash.affiliate_payout_recorded",
+    )
 }
 
 #[derive(Deserialize)]
@@ -258,19 +231,81 @@ pub async fn disqualify_referral_submit(
 ) -> AppResult<Response> {
     verify_csrf(&admin.auth, &form._csrf)?;
     let detail_path = format!("{ADMIN_AFFILIATES_PATH}/{affiliate_id}");
-    match service::admin_disqualify_referral(&state.pool, &affiliate_id, &referral_id, &form.reason)
-        .await
-    {
-        Ok(()) => Ok(with_flash_redirect(
+    let res =
+        service::admin_disqualify_referral(&state.pool, &affiliate_id, &referral_id, &form.reason)
+            .await;
+    flash_outcome(
+        &state,
+        jar,
+        &detail_path,
+        res,
+        "flash.affiliate_referral_disqualified",
+    )
+}
+
+#[derive(Deserialize)]
+pub struct AttachReferralForm {
+    pub _csrf: String,
+    #[serde(default)]
+    pub email: String,
+    pub confirm: Option<String>,
+}
+
+/// Attaches an existing account that signed up without the referral link (lost cookie, another
+/// device, field sale) to this affiliate. Only for accounts never referred and never paid.
+pub async fn attach_referral_submit(
+    State(state): State<AppState>,
+    admin: AdminContext,
+    jar: CookieJar,
+    Path(affiliate_id): Path<String>,
+    Form(form): Form<AttachReferralForm>,
+) -> AppResult<Response> {
+    verify_csrf(&admin.auth, &form._csrf)?;
+    let detail_path = format!("{ADMIN_AFFILIATES_PATH}/{affiliate_id}");
+    if form.confirm.as_deref() != Some("yes") {
+        return Ok(with_flash_redirect(
             jar,
             &detail_path,
+            true,
+            "error.affiliate_attach_confirm",
+            state.config.cookie_secure,
+        ));
+    }
+    let res = service::admin_attach_referral(
+        &state.pool,
+        &affiliate_id,
+        &form.email,
+        &admin.auth.account.id,
+    )
+    .await;
+    flash_outcome(
+        &state,
+        jar,
+        &detail_path,
+        res,
+        "flash.affiliate_referral_attached",
+    )
+}
+
+/// Redirects back with a success flash, or with the error's i18n key for client errors.
+fn flash_outcome<T>(
+    state: &AppState,
+    jar: CookieJar,
+    path: &str,
+    res: AppResult<T>,
+    ok_key: &'static str,
+) -> AppResult<Response> {
+    match res {
+        Ok(_) => Ok(with_flash_redirect(
+            jar,
+            path,
             false,
-            "flash.affiliate_referral_disqualified",
+            ok_key,
             state.config.cookie_secure,
         )),
         Err(err) if err.status_code().is_client_error() => Ok(with_flash_redirect(
             jar,
-            &detail_path,
+            path,
             true,
             err.i18n_key(),
             state.config.cookie_secure,

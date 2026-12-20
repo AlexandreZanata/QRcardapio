@@ -12,6 +12,7 @@ use crate::domain::affiliate::{
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::{affiliates as queries, find_account_by_email};
 
+pub use super::affiliate_attribution::*;
 pub use super::affiliate_operations::*;
 
 pub struct UpdateProgramSettingsInput<'a> {

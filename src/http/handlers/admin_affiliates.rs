@@ -6,8 +6,8 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
 pub use super::admin_affiliate_detail::{
-    admin_affiliate_detail_page, disqualify_referral_submit, settle_payout_submit,
-    update_affiliate_submit,
+    admin_affiliate_detail_page, attach_referral_submit, disqualify_referral_submit,
+    settle_payout_submit, update_affiliate_submit,
 };
 use super::affiliates::active_billing_env;
 use crate::app::AppState;

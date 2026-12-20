@@ -19,7 +19,7 @@ use super::affiliates::{build_clear_referral_cookie, referral_cookie_value};
 use super::onboarding::PlanIntent;
 use crate::app::AppState;
 use crate::application::{
-    affiliates::attribute_new_account,
+    affiliates::attribute_signup,
     auth::issue_session,
     google::{self, Intent},
 };
@@ -54,12 +54,21 @@ pub fn routes(enabled: bool) -> Router<AppState> {
         .layer(middleware::from_fn(no_store))
 }
 
+#[derive(Deserialize)]
+struct StartQuery {
+    #[serde(flatten)]
+    plan: PlanIntent,
+    /// Code typed on /register, appended by `static/js/referral-google.js`.
+    #[serde(rename = "ref")]
+    referral: Option<String>,
+}
+
 async fn start(
     State(state): State<AppState>,
     OptionalAuth(auth): OptionalAuth,
     ClientIp(ip): ClientIp,
     jar: CookieJar,
-    Query(plan): Query<PlanIntent>,
+    Query(StartQuery { plan, referral }): Query<StartQuery>,
 ) -> AppResult<Response> {
     let suffix = plan.suffix(&state);
     if auth.is_some() {
@@ -74,7 +83,7 @@ async fn start(
         .selected()
         .filter(|_| state.billing.enabled())
         .map_or(Intent::SignIn, Intent::Plan);
-    start_redirect(&state, ip, jar, intent).await
+    redirect(&state, ip, jar, intent, referral.as_deref()).await
 }
 
 pub async fn start_redirect(
@@ -83,7 +92,17 @@ pub async fn start_redirect(
     jar: CookieJar,
     intent: Intent<'_>,
 ) -> AppResult<Response> {
-    let (jar, url) = begin(state, ip, jar, intent).await?;
+    redirect(state, ip, jar, intent, None).await
+}
+
+async fn redirect(
+    state: &AppState,
+    ip: std::net::IpAddr,
+    jar: CookieJar,
+    intent: Intent<'_>,
+    typed_referral: Option<&str>,
+) -> AppResult<Response> {
+    let (jar, url) = begin(state, ip, jar, intent, typed_referral).await?;
     Ok((jar, Redirect::to(url.as_str())).into_response())
 }
 
@@ -92,6 +111,7 @@ async fn begin(
     ip: std::net::IpAddr,
     jar: CookieJar,
     intent: Intent<'_>,
+    typed_referral: Option<&str>,
 ) -> AppResult<(CookieJar, Url)> {
     let provider = state
         .google
@@ -103,7 +123,7 @@ async fn begin(
     let browser = browser_token(&jar)
         .map(str::to_owned)
         .map_or_else(generate_token_32, Ok)?;
-    let url = google::begin(&state.pool, provider, &browser, intent).await?;
+    let url = google::begin(&state.pool, provider, &browser, intent, typed_referral).await?;
     let cookie = Cookie::build((BROWSER_COOKIE, browser))
         .path("/")
         .http_only(true)
@@ -216,10 +236,13 @@ async fn callback(
     } else {
         None
     };
+    // Same precedence as /register: the link cookie wins (last click); the code typed before
+    // "Continue with Google" covers a lost cookie. Unknown codes are ignored silently.
     if created
-        && let Err(err) = attribute_new_account(
+        && let Err(err) = attribute_signup(
             &state.pool,
             ref_code.as_deref(),
+            flow.referral_code.as_deref(),
             &account.id,
             &account.email,
         )
