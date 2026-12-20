@@ -14,7 +14,7 @@
 This document describes behavior that exists in the code. Each statement carries one of these tags:
 
 - **[Tested]**: implemented and covered by the automated test suite.
-- **[Not homologated]**: implemented and tested locally with simulated Asaas webhooks. Homologation in the Asaas sandbox account is still pending.
+- **[Not homologated]**: implemented and tested with simulated or sandbox provider webhooks, but not yet confirmed by a live payment. Stripe sandbox events pass, and the first live Stripe purchase is pending. Asaas homologation is not required ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 - **[Planned]**: a design contract only. It is not implemented and cannot be sold.
 
 The JSON contracts are authoritative. If this document disagrees with them, the contracts win and this document must be fixed. See also the [module catalog](../business/MODULE_CATALOG.md) and the [event contracts](../architecture/EVENT_CONTRACTS.md).
@@ -59,7 +59,7 @@ The JSON contracts are authoritative. If this document disagrees with them, the 
 | MCP connector with six tools, including `publish_menu` and `unpublish_menu` | [Tested] | `contracts/mcp/tools.json` |
 | SEO for published menus: `FoodEstablishment` and `Menu` JSON-LD, sitemap inclusion while published | [Tested] | `docs/architecture/SEO.md` |
 | Publication gate through `authorize(Operation::PublishMenu)` and the `menu.publish` capability | [Tested] | Commercial foundation (`src/application/entitlements.rs`, ADR-008) |
-| Paid coverage through Asaas recurring checkout (monthly, semiannual, annual) | [Not homologated] | `docs/architecture/BILLING.md` |
+| Paid coverage through Stripe Payment Links in production, or the optional Asaas and Inter adapters (monthly, semiannual, annual) | [Not homologated] | `docs/architecture/BILLING.md` |
 | Backfill of "Plano Essencial" subscribers as QR Menu v1 contracts | Implemented; release gate pending | Migration `20261124000009_commercial_foundation.sql` |
 | `CatalogPublished` v1 outbox event | [Tested] | Written by `core.publishing` to `domain_events`. No consumer exists yet. |
 | Deploy-time `republish-all` that skips establishments with unpublished draft changes | Implemented; regression test required | `src/application/publishing.rs` (`republish_all`) |
@@ -134,7 +134,7 @@ QR Menu does not own these things:
 7. MCP writes only touch the draft. Each edit carries the exact `updated_at` and an idempotent `operation_key` that is kept for 7 days. MCP publication also requires an active owner grant with the `menu.write` scope.
 8. Cover photo: the first visible, available product with a photo, in menu order. Without one, the cover is illustrated in the brand color.
 9. Review invitation: the direct review link takes precedence over the Maps profile link. If both are removed, the invitation disappears at the next publication.
-10. Coverage requires a confirmed Asaas payment of exactly the contracted price. The period starts on the original due date and ends after 1, 6 or 12 months. The end date is exclusive and the calendar is UTC−03:00. Grace is `payment_grace_days: 0`.
+10. Coverage requires a confirmed provider payment of exactly the contracted price. The period starts on the original due date and ends after 1, 6 or 12 months. The end date is exclusive and the calendar is UTC−03:00. Grace is `payment_grace_days: 0`.
 11. Contract items copy the catalog version, monthly price, discount and final price. A later catalog change never changes an existing contract (ADR-007).
 12. Existing "Plano Essencial" subscribers are migrated as QR Menu v1 contracts. The migration keeps price, cycle, Asaas identifiers and paid periods, and issues no new charge.
 13. Canceling the renewal keeps the paid period. A full refund or a chargeback cancels coverage for the affected charge only.
@@ -364,7 +364,7 @@ Open items:
 The release gates in `menu.json`:
 
 1. **Entitlement parity with legacy coverage**: for every establishment, the result of `authorize(menu.publish)` matches the previous `publication_allowed` on production data before cutover.
-2. **Asaas sandbox homologation**: checkout, all three cycles, renewal, cancellation, refund and chargeback validated in the sandbox account. Status: pending.
+2. **Stripe sandbox evidence (Payment Links mode)**: purchase, refund, dispute won, failed card and cancellation, replayed as signed webhooks. Status: passed on 2026-12-18. The first live purchase by the account owner is pending. Asaas sandbox homologation is no longer required ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 3. **`republish-all` after deploy**: runs cleanly and skips establishments with pending drafts (fixed, regression test required). Remaining follow-ups, tracked in section 24: re-rendering from a persisted per-publication snapshot so pending-draft menus still receive template upgrades, and keeping the previous immutable assets while cached HTML may still reference them.
 
 Additional conditions:

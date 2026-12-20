@@ -22,8 +22,8 @@ A new operational phase never starts while the previous phase has an open failur
 | Phase | Name | Status |
 |---|---|---|
 | 0 | Audit and contracts | **Implemented and tested** (module specs under reconciliation) |
-| 1 | Commercial foundation | **Implemented and tested**; Asaas side **Implemented, not homologated** |
-| 2 | QR Menu consolidation | Technical part **Implemented and tested**; homologation **Blocked**; live checks pending |
+| 1 | Commercial foundation | **Implemented and tested**; Stripe Payment Links sell in production |
+| 2 | QR Menu consolidation | Technical part **Implemented and tested**; first live Stripe purchase and live checks pending |
 | 3 | Commerce Core | **In progress** (capacity validated on the VPS candidate) |
 | 4 | QR Delivery | **Internal preview** |
 | 5 | QR Tables | **Planned** |
@@ -87,18 +87,18 @@ Phases 4 to 11 run one at a time. Each module reaches `available` and is consoli
 | Permissions: owner and manager roles separated from capabilities; billing management owner-only | **Implemented and tested** |
 | i18n parity of all new keys in `pt-BR`, `en`, `es` | **Implemented and tested** (`tests/i18n.rs`) |
 | Documentation (ADRs, business, roadmap, module specs) | **Implemented** (module specs under reconciliation) |
-| Asaas Sandbox homologation of checkout, renewal, refund, chargeback, cancellation and reconciliation | **Blocked**: no Asaas Sandbox credentials in this environment |
+| Asaas Sandbox homologation | **Not required** since 2026-12-19, because Stripe is the production provider ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)). The Asaas adapter is optional and needs its own homologation only before it is enabled |
 | Stripe sale of QR Menu by Payment Links (checkout, coverage, refund, dispute, cancellation, foreign events of the shared account) | **Implemented and tested** with real sandbox events on 2026-12-18; production uses it; first live purchase pending ([Stripe](../architecture/payments/STRIPE.md#payment-links-mode-no-api-key)) |
 | Live smoke test of this release on a running instance (deploy, migration, registry start-up, `republish-all`, billing page, rollback procedure) | **Planned**: not executed in this mission |
 | Benchmarks on production hardware (1 vCPU / 1 GB VPS) after the commercial foundation | **Planned**: only local benchmarks exist ([PERFORMANCE.md](../performance/PERFORMANCE.md)) |
 
-**Completion criteria.** All rows above green; the Asaas enablement and homologation steps of the runbook ("Habilitação do Asaas") executed against a Sandbox account with evidence; one production renewal of a migrated legacy subscription observed activating its QR Menu v1 contract at the contracted price; benchmark results on production hardware recorded and within the "Target Production Hardware Budget" of PERFORMANCE.md.
+**Completion criteria.** All rows above green; the first live Stripe purchase observed activating a QR Menu v1 contract at the exact contracted price, followed by one production renewal; benchmark results on production hardware recorded and within the "Target Production Hardware Budget" of PERFORMANCE.md.
 
-**Decision rule.** Phase 3 production code does not start until phase 2 is complete, unless the product owner explicitly accepts the open homologation item in writing. In every case, no module other than QR Menu may reach `beta` or `available` before Asaas homologation passes.
+**Decision rule.** Phase 3 production code does not start until phase 2 is complete, unless the product owner explicitly accepts the open homologation item in writing. In every case, no module other than QR Menu may reach `beta` or `available` until the first live Stripe purchase is confirmed and the module's offer has Stripe sandbox evidence ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 
 ## Phase 3 — Commerce Core
 
-**Status.** In progress. Increment 1 delivers the internal foundation for catalog options and snapshots, pricing and orders with outbox append. Increment 2 adds dashboard option management, service hours and settings, and customer records with address and privacy operations. Increment 3 implements internal checkout, offline payments, the dispatcher, acceptance expiry and staff Web Push. The consolidation candidate combines the VPS capacity work, audited dead-letter replay, outbox OpenAPI contract, checkout and deadline hardening, and opt-in display of variations and add-ons on static product pages. The product owner accepted pending Asaas Sandbox homologation in writing on 2026-11-25. See [Project State](../agents/PROJECT_STATE.md#commerce-core--phase-3-2026-11-25) and [VPS evidence](../performance/PERFORMANCE.md#vps-capacity-validation).
+**Status.** In progress. Increment 1 delivers the internal foundation for catalog options and snapshots, pricing and orders with outbox append. Increment 2 adds dashboard option management, service hours and settings, and customer records with address and privacy operations. Increment 3 implements internal checkout, offline payments, the dispatcher, acceptance expiry and staff Web Push. The consolidation candidate combines the VPS capacity work, audited dead-letter replay, outbox OpenAPI contract, checkout and deadline hardening, and opt-in display of variations and add-ons on static product pages. The product owner accepted pending Asaas Sandbox homologation in writing on 2026-11-25 and removed the Asaas requirement on 2026-12-19 ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)). See [Project State](../agents/PROJECT_STATE.md#commerce-core--phase-3-2026-11-25) and [VPS evidence](../performance/PERFORMANCE.md#vps-capacity-validation).
 
 **Objective.** Build the shared, free order engine that every selling module uses ([COMMERCE_CORE.md](../architecture/COMMERCE_CORE.md)).
 
@@ -140,7 +140,7 @@ QR Business becomes sellable only after phase 9 (its last module, Analytics) is 
 
 **Scope.** Online consumer payments with per-establishment financial accounts (dynamic Pix, card, reconciliation); exclusive native apps; custom domains at scale; courier GPS; logistics integrations; fiscal issuance; franchises and multi-unit management; horizontal scaling beyond one VPS.
 
-**Entry criteria.** Each item gets its own ADR, contract and release gates before code. Online payments require legal review of the money flow and must keep the central Asaas account out of establishments' sales.
+**Entry criteria.** Each item gets its own ADR, contract and release gates before code. Online payments require legal review of the money flow and must keep the platform's SaaS billing accounts (Stripe, and Asaas or Inter if enabled) out of establishments' sales.
 
 ## Cross-phase rules
 

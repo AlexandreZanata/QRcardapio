@@ -38,7 +38,7 @@ Evidence: `tests/commercial_engine.rs::sold_catalog_versions_and_lifecycles_cann
 | G3 i18n parity | Every new UI string exists in `i18n/pt-BR.json`, `en.json`, `es.json` and is tagged `data-i18n` | `cargo test --locked --test i18n` |
 | G4 Tenant isolation | Every new table and endpoint scoped by `establishment_id`; foreign keys cross-checked to the same establishment; cross-tenant read and write tests | Module integration tests in the style of `tests/auth_and_isolation.rs` |
 | G5 Authorization | Every implemented operation exists in `domain::entitlements::Operation` with roles, capability and `after_expiry`; deny, allow and complete-existing paths tested, including suspension | `tests/entitlements.rs` style tests plus G1 parity |
-| G6 Financial | Integer centavos only; totals reconcile to the centavo; idempotency on retries and redelivery; refunds and reversals; quote = snapshot = gateway amount for sellable offers | Unit and integration tests; Asaas Sandbox evidence for anything sold |
+| G6 Financial | Integer centavos only; totals reconcile to the centavo; idempotency on retries and redelivery; refunds and reversals; quote = snapshot = gateway amount for sellable offers | Unit and integration tests; Stripe sandbox evidence for anything sold, or sandbox evidence from any other provider enabled to sell it |
 | G7 Security review | CSRF on every authenticated POST, strict CSP (no inline script or style), rate limits, input bounds, no secrets or PII in logs or events; `cargo audit` when dependencies change | Review notes in the PR; [SECURITY.md](../security/SECURITY.md) updated |
 | G8 Performance | Load test of the module's write paths (orders, tickets, sessions) on the 1 vCPU / 1 GB target; public paths stay static and database-free | `scripts/bench_run.sh` or a module script; results in [PERFORMANCE.md](../performance/PERFORMANCE.md) |
 | G9 Documentation | Module spec with the 27 required headings naming every contract identifier; [MODULE_CATALOG.md](../business/MODULE_CATALOG.md) row matches the contract; `docs/agents/PROJECT_STATE.md` updated | `module_documentation_matches_module_contracts`, `module_catalog_document_matches_prices` |
@@ -54,7 +54,7 @@ Always required: `cargo fmt --check`, `cargo clippy --all-targets --all-features
 |---|---|---|
 | `planned → development` | G1 (draft), G9 (spec), G12 | Roadmap phase has started; previous phase complete |
 | `development → internal_preview` | G1, G3, G4, G5, G9, G11 | Code merged behind the lifecycle; access only through `internal_preview` grants issued by an operator |
-| `internal_preview → beta` | G1 to G11, G12 | Asaas Sandbox homologation passed for the platform; price version final, because it is frozen once `beta` is recorded; most per-module gates closed |
+| `internal_preview → beta` | G1 to G11, G12 | First live Stripe purchase confirmed for the platform and Stripe sandbox evidence for the module's offer ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)); price version final, because it is frozen once `beta` is recorded; most per-module gates closed |
 | `beta → available` | All gates, all per-module gates | At least one renewal cycle of beta customers processed without financial discrepancy; landing and pricing pages updated; bundles containing the module re-evaluated |
 | `available → deprecated` | G1, G9, G10, G12 | Successor or end-of-sale notice published; existing customers keep access and renewals |
 | `deprecated → retired` | G1, G9, G10, G11, G12 | No contract or grant covers the module beyond the retirement date; renewals already stopped or migrated; data export offered; retirement revokes access, so it never cuts a paid period |
@@ -71,7 +71,6 @@ From the `release_gates` field of each `contracts/modules/<code>.json`, in addit
 | Module | Launch gates | Status |
 |---|---|---|
 | `menu` | Entitlement parity with legacy coverage | **Implemented and tested** (`tests/commercial_migration.rs`, `tests/entitlements.rs`) |
-| | Asaas sandbox homologation | **Blocked** (no Sandbox credentials) |
 | | Stripe sandbox evidence (Payment Links mode) | **Passed** on 2026-12-18: real sandbox purchase, refund, dispute won, failed card and cancellation events replayed as signed webhooks (`tests/stripe_payment_links*.rs`). The first live purchase by the account owner is pending |
 | | `republish-all` after deploy | Implemented in the deploy agent; not yet observed for the commercial foundation release |
 | `delivery` | Commerce Core order engine with idempotent checkout, price and availability revalidation against the published snapshot, per-establishment service worker and cart isolation, load test of concurrent order writes, and LGPD export and erasure for customers | **Internal preview**. The synthetic [HTTP and restore smoke](../operations/RUNBOOK.md#qr-delivery-http-and-restore-qualification) covers the candidate binary and both proxy topologies. The [Chromium smoke](../operations/RUNBOOK.md#qr-delivery-browser-qualification) exercises offline storefront isolation and the order flow. The [target VPS qualification](../performance/PERFORMANCE.md#target-vps-qualification-on-2026-12-14) passed every sustained capacity gate at 51.90 orders/s, along with the host Caddy smoke and a binary rollback drill. Latency through TLS and the CDN and the physical-device checks remain open. |
@@ -83,7 +82,7 @@ From the `release_gates` field of each `contracts/modules/<code>.json`, in addit
 | `pos` | Receipts labeled non-fiscal; cash session totals reconcile to the centavo; fiscal issuance stays a separate future domain | **Planned** |
 | `connect` | Credentials hashed at rest and revocable; per-credential rate limits; OpenAPI published only for implemented endpoints; existing MCP grants unaffected | **Planned** |
 
-QR Menu is `available` because it is the existing product carried over from the Plano Essencial. Its open gates do not block menu publishing for deployments with no configured SaaS billing gateway. Each provider’s paid flows require its own Sandbox homologation.
+QR Menu is `available` because it is the existing product carried over from the Plano Essencial. Its open gates do not block menu publishing for deployments with no configured SaaS billing gateway. Stripe is the production provider. Asaas and Inter are optional adapters, and each needs its own Sandbox homologation before it is enabled in production ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 
 ## 5. Procedure to move a module one lifecycle step
 

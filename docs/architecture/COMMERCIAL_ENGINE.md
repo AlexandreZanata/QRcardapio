@@ -1,6 +1,6 @@
 # Commercial Engine
 
-Status: **Implemented and tested** (phase 1). Asaas sandbox homologation of the new contract path is **pending** (no credentials in this environment). Decision record: [ADR-007](../decisions/ADR-007-versioned-commercial-catalog.md).
+Status: **Implemented and tested** (phase 1). Stripe Payment Links sell the contract path in production; the first live purchase is pending. Asaas homologation is not required ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)). Decision record: [ADR-007](../decisions/ADR-007-versioned-commercial-catalog.md).
 
 The Commercial Engine turns a list of offer codes and a billing cycle into a priced, versioned, immutable contract. It is decoupled from operational modules: no module code reads prices, and no access check reads plan names.
 
@@ -63,6 +63,6 @@ Migration `20261124000009_commercial_foundation.sql` creates one `legacy_plan` c
 
 ## Not implemented (by design in this phase)
 
-- Subscription changes (add/remove modules, bundle swaps, cycle changes, reactivation with new terms, credits, proration): no second sellable module exists and Asaas subscription updates are not homologated. Contracts and formulas: [SUBSCRIPTION_RULES](../business/SUBSCRIPTION_RULES.md). Planned shape: a new contract row that supersedes the current one from the next renewal date.
+- Subscription changes (add/remove modules, bundle swaps, cycle changes, reactivation with new terms, credits, proration): no second sellable module exists and provider subscription updates are not validated. Contracts and formulas: [SUBSCRIPTION_RULES](../business/SUBSCRIPTION_RULES.md). Planned shape: a new contract row that supersedes the current one from the next renewal date.
 - Invoices and invoice items beyond Asaas charges; credits and financial adjustments; usage metering.
 - Beta sales (`SaleChannel::BetaEnablement` exists in the domain but no HTTP surface uses it).

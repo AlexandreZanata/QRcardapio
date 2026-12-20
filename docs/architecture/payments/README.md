@@ -1,6 +1,6 @@
 # SaaS Billing Providers
 
-Status: Asaas, Stripe and Banco Inter adapters are **implemented and tested against simulated webhooks and loopback API mocks**. **None is homologated** in its provider sandbox yet (no credentials in the development environment). Decision record: [ADR-011](../../decisions/ADR-011-multi-provider-saas-billing.md).
+Status: Asaas, Stripe and Banco Inter adapters are **implemented and tested against simulated webhooks and loopback API mocks**. Stripe Payment Links is the production mode, tested with real Stripe sandbox events; the first live purchase is pending. Asaas and Inter are optional and not homologated. Each needs its own homologation only before it is enabled in production ([ADR-014](../../decisions/ADR-014-stripe-replaces-asaas-gate.md)). Decision record: [ADR-011](../../decisions/ADR-011-multi-provider-saas-billing.md).
 
 This covers SaaS billing only (the platform charging establishments). Commerce Payments (consumers paying establishments) are a separate, planned domain ([COMMERCE_CORE](../COMMERCE_CORE.md#9-saas-billing-vs-commerce-payments)).
 
