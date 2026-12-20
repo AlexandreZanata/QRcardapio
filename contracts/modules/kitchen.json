@@ -2,7 +2,7 @@
   "contract": "modules.kitchen",
   "contract_version": 1,
   "module": "kitchen",
-  "status": "development",
+  "status": "internal_preview",
   "phase": 6,
   "standalone": true,
   "core_dependencies": [
@@ -61,43 +61,43 @@
       "method": "GET",
       "path": "/dashboard/kitchen",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/kitchen/settings",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/kitchen/display/{station_id}",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/kitchen/display/{station_id}/board",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/kitchen/tickets",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/kitchen/items/{id}/transition",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/kitchen/alerts/{id}/acknowledge",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new tickets. Tickets already queued can be finished or cancelled.",

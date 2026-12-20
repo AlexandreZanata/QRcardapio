@@ -300,7 +300,7 @@
     {
       "operation": "kitchen.ticket.progress",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -511,7 +511,7 @@
     {
       "operation": "kitchen.ticket.create",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -529,7 +529,7 @@
     {
       "operation": "kitchen.station.configure",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
