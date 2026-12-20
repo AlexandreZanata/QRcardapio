@@ -2,7 +2,7 @@
   "contract": "modules.fleet",
   "contract_version": 1,
   "module": "fleet",
-  "status": "development",
+  "status": "internal_preview",
   "phase": 7,
   "standalone": true,
   "core_dependencies": [
@@ -63,43 +63,43 @@
       "method": "GET",
       "path": "/dashboard/fleet",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/fleet/deliveries",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/fleet/deliveries/{id}/transition",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/fleet/couriers",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/fleet/payouts",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/courier",
       "audience": "courier",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/courier/deliveries/{id}/transition",
       "audience": "courier",
-      "status": "development"
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new deliveries or assignments. Assigned deliveries can be completed; payout records stay available.",

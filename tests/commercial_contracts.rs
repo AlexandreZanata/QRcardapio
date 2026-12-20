@@ -41,7 +41,7 @@ fn catalog_prices_match_the_commercial_proposal() {
         ("delivery", 6990, Lifecycle::InternalPreview),
         ("tables", 3990, Lifecycle::InternalPreview),
         ("kitchen", 2490, Lifecycle::InternalPreview),
-        ("fleet", 2990, Lifecycle::Development),
+        ("fleet", 2990, Lifecycle::InternalPreview),
         ("loyalty", 1990, Lifecycle::Planned),
         ("analytics", 1990, Lifecycle::Planned),
         ("pos", 6990, Lifecycle::Planned),
