@@ -22,7 +22,7 @@ use crate::i18n::{Locale, format_price};
 use crate::infrastructure::database::queries::find_establishment_for_account;
 use crate::rendering::affiliates::{
     AffiliatePortalTemplate, ReferralView, affiliate_status_meta, commission_unit_key,
-    map_commission_view, map_payout_view, referral_status_meta,
+    map_commission_view, map_payout_view, referral_source_key, referral_status_meta,
 };
 use crate::rendering::{PageMeta, render_html};
 
@@ -209,17 +209,13 @@ pub async fn portal_page(
     };
 
     let referrals_total = data.referrals.len() as i64;
-    let referrals_active = data
-        .referrals
-        .iter()
-        .filter(|r| r.status == crate::domain::affiliate::ReferralStatus::Active)
-        .count() as i64;
+    let referrals_active = data.referrals.iter().filter(|r| r.is_paying()).count() as i64;
 
     let referrals = data
         .referrals
         .into_iter()
         .map(|r| {
-            let (sk, sb) = referral_status_meta(r.status);
+            let (sk, sb) = referral_status_meta(r.status, r.covered_today);
             ReferralView {
                 id: r.id,
                 account_label: mask_email_for_partner(&r.referred_email),
@@ -232,6 +228,8 @@ pub async fn portal_page(
                 disqualified_reason: r.disqualified_reason.unwrap_or_default(),
                 attributed_at: r.attributed_at,
                 first_paid_at: r.first_paid_at,
+                source_key: referral_source_key(r.source),
+                attributed_by: String::new(),
             }
         })
         .collect();

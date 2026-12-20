@@ -1601,9 +1601,15 @@ async fn admin_http_payout_confirmation_disqualification_and_dispute_reversal() 
         900
     );
 
-    let refs = aff_queries::list_referrals_for_affiliate(&pool, &aff.id, 10)
-        .await
-        .unwrap();
+    let refs = aff_queries::list_referrals_for_affiliate(
+        &pool,
+        &aff.id,
+        "sandbox",
+        billing_now().date_naive(),
+        10,
+    )
+    .await
+    .unwrap();
     let fraud_ref = refs
         .iter()
         .find(|r| r.referred_email == "fraud2@example.test")

@@ -19,6 +19,8 @@ pub struct LoginTemplate {
 pub struct RegisterTemplate {
     pub page: PageMeta,
     pub email_value: String,
+    /// Prefilled from the `qr_ref` cookie, or the value typed before a form error.
+    pub referral_code_value: String,
     pub plan_suffix: String,
     pub plan_choice: Option<JourneyPlan>,
     pub google_enabled: bool,

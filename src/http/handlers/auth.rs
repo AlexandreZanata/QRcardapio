@@ -10,7 +10,7 @@ use super::affiliates::{
 };
 use super::onboarding::PlanIntent;
 use crate::app::AppState;
-use crate::application::affiliates::attribute_new_account;
+use crate::application::affiliates::attribute_signup;
 use crate::application::auth::{login, logout, redeem_password_reset, register_owner};
 use crate::error::AppResult;
 use crate::http::middleware::auth::{
@@ -19,8 +19,9 @@ use crate::http::middleware::auth::{
 };
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
+use crate::i18n::Locale;
 use crate::rendering::auth::{LoginTemplate, RegisterTemplate, ResetPasswordTemplate};
-use crate::rendering::{PageMeta, render_html};
+use crate::rendering::{FlashMessage, PageMeta, render_html};
 use crate::seo::SeoMeta;
 
 #[derive(Deserialize)]
@@ -36,6 +37,9 @@ pub struct RegisterForm {
     pub password_confirm: String,
     #[serde(default)]
     pub website: String,
+    /// Optional "Código de indicação" for visitors who lost the referral link cookie.
+    #[serde(default)]
+    pub referral_code: String,
 }
 
 #[derive(Deserialize)]
@@ -174,20 +178,40 @@ pub async fn register_page(
         return capture_referral_redirect(&state, ip, jar, code, &target, false).await;
     }
     let (jar, flash) = take_flash(jar);
-    let tpl = RegisterTemplate {
+    let referral_code = referral_cookie_value(&jar).unwrap_or_default().to_owned();
+    let tpl = register_template(
+        &state,
+        locale,
+        &query.plan,
+        flash,
+        String::new(),
+        referral_code,
+    );
+    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+}
+
+fn register_template(
+    state: &AppState,
+    locale: Locale,
+    plan: &PlanIntent,
+    flash: Option<FlashMessage>,
+    email_value: String,
+    referral_code_value: String,
+) -> RegisterTemplate {
+    RegisterTemplate {
         page: PageMeta::with_seo(
             locale,
             "auth.register_title",
             flash,
             SeoMeta::noindex("auth.register_subtitle"),
         ),
-        plan_suffix,
-        plan_choice: query.plan.journey(&state),
+        plan_suffix: plan.suffix(state),
+        plan_choice: plan.journey(state),
         google_enabled: state.google.is_some(),
-        email_value: String::new(),
+        email_value,
+        referral_code_value,
         error_key: None,
-    };
-    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+    }
 }
 
 pub async fn register_submit(
@@ -205,19 +229,9 @@ pub async fn register_submit(
     }
 
     if state.rate_limiters.register_ip.check_key(&ip).is_err() {
-        let tpl = RegisterTemplate {
-            page: PageMeta::with_seo(
-                locale,
-                "auth.register_title",
-                None,
-                SeoMeta::noindex("auth.register_subtitle"),
-            ),
-            plan_suffix,
-            plan_choice: plan.journey(&state),
-            google_enabled: state.google.is_some(),
-            email_value: form.email,
-            error_key: Some("error.rate_limited".to_string()),
-        };
+        let mut tpl =
+            register_template(&state, locale, &plan, None, form.email, form.referral_code);
+        tpl.error_key = Some("error.rate_limited".to_string());
         return render_html(&tpl, StatusCode::TOO_MANY_REQUESTS);
     }
 
@@ -233,9 +247,12 @@ pub async fn register_submit(
     {
         Ok(success) => {
             let ref_code = referral_cookie_value(&jar).map(str::to_owned);
-            if let Err(err) = attribute_new_account(
+            // Cookie first (last click); the typed code covers lost cookies (in-app browsers,
+            // another device). Unknown codes are ignored silently: never reveal if one exists.
+            if let Err(err) = attribute_signup(
                 &state.pool,
                 ref_code.as_deref(),
+                Some(form.referral_code.as_str()),
                 &success.account.id,
                 &success.account.email,
             )
@@ -259,21 +276,10 @@ pub async fn register_submit(
             ))
         }
         Err(err) => {
-            let status = err.status_code();
-            let tpl = RegisterTemplate {
-                page: PageMeta::with_seo(
-                    locale,
-                    "auth.register_title",
-                    None,
-                    SeoMeta::noindex("auth.register_subtitle"),
-                ),
-                plan_suffix,
-                plan_choice: plan.journey(&state),
-                google_enabled: state.google.is_some(),
-                email_value: form.email,
-                error_key: Some(err.i18n_key().to_string()),
-            };
-            render_html(&tpl, status)
+            let mut tpl =
+                register_template(&state, locale, &plan, None, form.email, form.referral_code);
+            tpl.error_key = Some(err.i18n_key().to_string());
+            render_html(&tpl, err.status_code())
         }
     }
 }

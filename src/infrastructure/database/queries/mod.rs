@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod addon_groups;
 pub mod addon_options;
 pub mod admin;
+pub mod affiliate_attributions;
 pub mod affiliate_ledger;
 pub mod affiliate_payouts;
 pub mod affiliate_referrals;

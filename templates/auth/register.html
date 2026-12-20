@@ -49,6 +49,14 @@
           <input id="password_confirm" name="password_confirm" type="password" required minlength="8" autocomplete="new-password">
         </div>
 
+        <div class="field">
+          <label for="referral_code" data-i18n="auth.referral_code_label">{{ page.t("auth.referral_code_label") }}</label>
+          <input id="referral_code" name="referral_code" type="text" value="{{ referral_code_value }}" maxlength="200"
+                 autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="referral_code_hint"
+                 placeholder="{{ page.t("auth.referral_code_placeholder") }}" data-i18n-placeholder="auth.referral_code_placeholder">
+          <p class="field-hint" id="referral_code_hint" data-i18n="auth.referral_code_hint">{{ page.t("auth.referral_code_hint") }}</p>
+        </div>
+
         {% if plan_choice.is_some() %}
         <button class="btn landing-button landing-button-blue journey-submit" type="submit" data-i18n="auth.submit_register_plan">{{ page.t("auth.submit_register_plan") }}</button>
         {% else %}
