@@ -40,7 +40,7 @@ Order creation and every applied order transition append exactly one order event
 
 ## Planned events
 
-Later subscription lifecycle (`SubscriptionChanged`, `SubscriptionExpired`), tables, kitchen, fleet, loyalty and POS events are listed in the registry with their payloads.
+`SubscriptionChanged` v1 is implemented (`contracts/events/schemas/SubscriptionChanged.v1.json`) and emitted atomically when a modular subscription change is scheduled or initiated. Later subscription expiry (`SubscriptionExpired`), tables, kitchen, fleet, loyalty and POS events are listed in the registry with their payloads.
 
 ## Dispatcher
 

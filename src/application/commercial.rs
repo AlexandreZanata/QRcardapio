@@ -13,11 +13,20 @@ use crate::error::{AppError, AppResult};
 
 /// Prices a self-service checkout. The browser only sends offer codes and a cycle.
 pub fn quote_checkout(offers: &[OfferRef], cycle: BillingCycle) -> AppResult<Quote> {
+    quote_checkout_with_catalog(catalog(), offers, cycle)
+}
+
+/// Prices a self-service checkout against a caller-supplied catalog (tests use custom catalogs).
+pub fn quote_checkout_with_catalog(
+    commercial_catalog: &crate::domain::commercial::CommercialCatalog,
+    offers: &[OfferRef],
+    cycle: BillingCycle,
+) -> AppResult<Quote> {
     let request = QuoteRequest {
         offers: offers.to_vec(),
         cycle,
     };
-    catalog()
+    commercial_catalog
         .quote(&request, SaleChannel::Standard)
         .map_err(|error| AppError::Validation(error.i18n_key()))
 }
@@ -91,13 +100,38 @@ pub async fn module_overview(
     suspended: bool,
     today: NaiveDate,
 ) -> AppResult<Vec<ModuleOverview>> {
+    module_overview_with_catalog(
+        pool,
+        catalog(),
+        enforcement,
+        establishment_id,
+        suspended,
+        today,
+    )
+    .await
+}
+
+pub async fn module_overview_with_catalog(
+    pool: &SqlitePool,
+    commercial_catalog: &crate::domain::commercial::CommercialCatalog,
+    enforcement: Enforcement,
+    establishment_id: &str,
+    suspended: bool,
+    today: NaiveDate,
+) -> AppResult<Vec<ModuleOverview>> {
     let coverage = match enforcement {
-        Enforcement::Enforced { environment } => {
-            Some(EstablishmentCoverage::load(pool, Some(environment), establishment_id).await?)
-        }
+        Enforcement::Enforced { environment } => Some(
+            EstablishmentCoverage::load_with_catalog(
+                pool,
+                commercial_catalog,
+                Some(environment),
+                establishment_id,
+            )
+            .await?,
+        ),
         Enforcement::NotEnforced => None,
     };
-    let mut modules: Vec<_> = catalog().modules.iter().collect();
+    let mut modules: Vec<_> = commercial_catalog.modules.iter().collect();
     modules.sort_by_key(|module| (module.phase, module.code.as_str()));
     Ok(modules
         .into_iter()
@@ -107,9 +141,11 @@ pub async fn module_overview(
             // Every capability of a module comes from the same contract line or grant, so the
             // first one represents the module.
             let decision = match (&coverage, visible) {
-                (Some(coverage), true) => {
-                    Some(coverage.decide(module.current().capabilities[0], today))
-                }
+                (Some(coverage), true) => Some(coverage.decide_with_catalog(
+                    commercial_catalog,
+                    module.current().capabilities[0],
+                    today,
+                )),
                 _ => None,
             };
             let status = decision.as_ref().map(|d| d.status);

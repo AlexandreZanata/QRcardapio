@@ -6,13 +6,16 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::app::AppState;
-use crate::application::{billing, commercial};
+use crate::application::{billing, billing_changes, commercial};
 use crate::domain::account::AccountRole;
 use crate::domain::billing::{BillingPlan, billing_now};
 use crate::domain::commercial::ENTRY_OFFER;
 use crate::domain::entitlements::{Operation, OperationalStatus};
 use crate::domain::payments::{PaymentMethod, PaymentProvider};
 use crate::error::{AppError, AppResult};
+use crate::http::handlers::billing_changes::{
+    extract_offers_from_pairs, first_value, parse_form_pairs,
+};
 use crate::http::handlers::dashboard::CsrfForm;
 use crate::http::handlers::onboarding::PlanIntent;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
@@ -21,9 +24,11 @@ use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::{Locale, format_price};
 use crate::infrastructure::asaas::BILLING_PATH;
 use crate::infrastructure::database::queries::{
-    billing as queries, billing_inter, billing_payers, entitlements,
+    billing as queries, billing_inter, billing_payers, commercial_changes, entitlements,
 };
-use crate::rendering::billing::{BillingTemplate, ChargeView, MethodOffer, ModuleCard, PlanOffer};
+use crate::rendering::billing::{
+    BillingTemplate, ChargeView, MethodOffer, ModuleCard, PendingChangeView, PlanOffer,
+};
 use crate::rendering::{PageMeta, render_html};
 
 #[derive(Deserialize)]
@@ -47,24 +52,28 @@ pub async fn page(
     let today = billing_now().date_naive();
     let status = entitlements::operational_status(&state.pool, est).await?;
     let suspended = OperationalStatus::parse(&status) != Some(OperationalStatus::Active);
-    let (current, coverage, modules) = tokio::try_join!(
+    let (current, effective_coverage, modules, active_summary, pending_row) = tokio::try_join!(
         queries::current_checkout(&state.pool, env, est),
-        queries::paid_coverage(&state.pool, env, est, today),
-        commercial::module_overview(
+        commercial_changes::effective_paid_coverage(&state.pool, env, est, today),
+        commercial::module_overview_with_catalog(
             &state.pool,
+            &state.commercial_catalog,
             state.billing.enforcement(),
             est,
             suspended,
             today,
         ),
+        billing_changes::current_summary(&state.pool, &state.billing, env, est, today),
+        commercial_changes::pending_change(&state.pool, env, est),
     )?;
-    let paid_through = coverage.as_ref().map(|row| row.paid_through);
+    let paid_through = effective_coverage.map(|row| row.0);
     let selected = query.plan.selected().unwrap_or_default();
-    let (plan, price) = current
+    let (plan, price) = active_summary
         .as_ref()
-        .map(|row| (row.plan_months, row.price_centavos))
+        .map(|s| (s.terms.cycle.months(), s.terms.total_centavos))
+        .or_else(|| effective_coverage.map(|row| (row.1, row.2)))
         .or_else(|| {
-            coverage
+            current
                 .as_ref()
                 .map(|row| (row.plan_months, row.price_centavos))
         })
@@ -118,6 +127,30 @@ pub async fn page(
         .filter(|row| row.checkout_status == "open")
         .and_then(|row| hosted_checkout_url(&state, row));
     let (jar, flash) = take_flash(jar);
+    let active_offer_codes: Vec<String> = active_summary
+        .as_ref()
+        .map(|s| {
+            s.terms
+                .offer_codes
+                .iter()
+                .map(|raw| {
+                    raw.split_once(':')
+                        .map_or(raw.as_str(), |(_, c)| c)
+                        .to_owned()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let has_active_subscription = active_summary.is_some();
+    let can_modify_online = active_summary.as_ref().is_some_and(|s| s.can_modify_online);
+    let sellable_count = modules
+        .iter()
+        .filter(|m| m.monthly_price_centavos.is_some())
+        .count();
+    let module_cards: Vec<ModuleCard> = modules
+        .into_iter()
+        .map(|m| ModuleCard::from_overview_selected(m, &active_offer_codes))
+        .collect();
     let tpl = BillingTemplate {
         page: PageMeta::new(locale, "billing.heading", flash),
         brand_name: tenant.establishment.name,
@@ -145,7 +178,7 @@ pub async fn page(
         stripe_portal_url,
         can_discard: is_owner && stripe_no_key && link_unpaid,
         stripe_return_notice: query.stripe == "success",
-        modules: modules.into_iter().map(ModuleCard::from_overview).collect(),
+        modules: module_cards,
         show_payer_form: is_owner && start_checkout && methods.contains(&PaymentMethod::PixBoleto),
         methods: methods
             .into_iter()
@@ -153,37 +186,38 @@ pub async fn page(
             .collect(),
         inter_charge,
         payer_summary: payer.map(|p| format!("{} ({})", p.legal_name, p.masked_document())),
+        active_offer_codes,
+        has_active_subscription,
+        can_modify_online,
+        pending_change: pending_row.map(|row| PendingChangeView::from_row(row, locale)),
+        sellable_count,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
-}
-
-#[derive(Deserialize)]
-pub struct CheckoutForm {
-    _csrf: String,
-    plan: Option<String>,
-    offer: Option<String>,
-    method: Option<String>,
 }
 
 pub async fn checkout(
     State(state): State<AppState>,
     tenant: TenantContext,
-    Form(form): Form<CheckoutForm>,
+    axum::extract::RawForm(bytes): axum::extract::RawForm,
 ) -> AppResult<Redirect> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
+    let pairs = parse_form_pairs(&bytes);
+    let csrf = first_value(&pairs, "_csrf").unwrap_or_default();
+    verify_csrf(&tenant.auth, &csrf)?;
     billing_environment(&state)?;
     authorize_mutation(&state, &tenant).await?;
-    let method = PaymentMethod::parse(form.method.as_deref().unwrap_or("card"))
+    let method_raw = first_value(&pairs, "method");
+    let method = PaymentMethod::parse(method_raw.as_deref().unwrap_or("card"))
         .ok_or(AppError::Validation("error.payment_method_unavailable"))?;
-    let plan = match form.plan.as_deref() {
+    let plan = match first_value(&pairs, "plan").as_deref() {
         None => BillingPlan::Monthly,
         Some(key) => {
             BillingPlan::from_key(key).ok_or(AppError::Validation("error.billing_plan_invalid"))?
         }
     };
     // Amounts are never accepted from the browser: only offer codes and a cycle.
-    let offer = commercial::parse_offer(form.offer.as_deref().unwrap_or(ENTRY_OFFER))?;
-    let quote = commercial::quote_checkout(&[offer], plan)?;
+    let offers = extract_offers_from_pairs(&pairs)
+        .or_else(|_| commercial::parse_offer(ENTRY_OFFER).map(|entry| vec![entry]))?;
+    let quote = commercial::quote_checkout_with_catalog(&state.commercial_catalog, &offers, plan)?;
     billing::start_checkout(
         &state.pool,
         &state.billing,

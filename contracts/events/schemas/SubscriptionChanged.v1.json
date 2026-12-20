@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qrcardapio:event:SubscriptionChanged:1",
+  "title": "SubscriptionChanged v1 payload",
+  "description": "A consolidated subscription was scheduled or updated to a new immutable contract snapshot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_id", "supersedes_contract_id", "effective_on", "total_centavos", "cycle"],
+  "properties": {
+    "contract_id": { "type": "string" },
+    "supersedes_contract_id": { "type": "string" },
+    "effective_on": { "type": "string", "format": "date" },
+    "total_centavos": { "type": "integer", "minimum": 1 },
+    "cycle": { "enum": ["monthly", "semiannual", "annual"] }
+  }
+}

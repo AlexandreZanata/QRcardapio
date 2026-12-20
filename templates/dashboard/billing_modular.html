@@ -1,0 +1,85 @@
+{% if is_owner && (has_active_subscription || sellable_count > 1) %}
+<section class="card billing-modular" aria-labelledby="billing-modular-title">
+  <h2 id="billing-modular-title" data-i18n="billing.modular_heading">{{ page.t("billing.modular_heading") }}</h2>
+  <p class="field-hint" data-i18n="billing.modular_intro">{{ page.t("billing.modular_intro") }}</p>
+
+  {% if let Some(pending) = pending_change %}
+  <div class="billing-pending-change" role="status">
+    <p>
+      <strong data-i18n="{{ pending.kind_key }}">{{ page.t(pending.kind_key) }}</strong> ·
+      <span data-i18n="{{ pending.status_key }}">{{ page.t(pending.status_key) }}</span> ·
+      <span>{{ pending.new_total }}</span> ·
+      <time datetime="{{ pending.effective_on }}">{{ pending.effective_on.format("%d/%m/%Y") }}</time>
+    </p>
+    {% if let Some(delta) = pending.prorated_delta %}
+    <p class="field-hint">
+      <span data-i18n="billing.change_prorated_label">{{ page.t("billing.change_prorated_label") }}</span>:
+      <strong>{{ delta }}</strong>
+    </p>
+    {% endif %}
+    {% if pending.can_cancel %}
+    <form method="post" action="/dashboard/billing/subscription/change/{{ pending.id }}/cancel">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn btn-secondary" type="submit" data-i18n="billing.change_cancel">{{ page.t("billing.change_cancel") }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if pending_change.is_none() %}
+  <form method="post" action="{% if has_active_subscription %}/dashboard/billing/subscription/change{% else %}/dashboard/billing/checkout{% endif %}" class="billing-modular-form" data-modular-form>
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    {% if !has_active_subscription %}
+    <input type="hidden" name="method" value="card">
+    {% endif %}
+    <fieldset class="billing-modular-modules">
+      <legend data-i18n="billing.modular_select_label">{{ page.t("billing.modular_select_label") }}</legend>
+      {% for module in modules %}
+      {% if module.is_sellable %}
+      <label class="billing-modular-option">
+        <input type="checkbox" name="offer" value="{{ module.code }}"{% if module.is_selected %} checked{% endif %} data-modular-offer>
+        <span class="billing-modular-option-body">
+          <strong>{{ module.name }}</strong>
+          <span class="field-hint" data-i18n="{{ module.description_key }}">{{ page.t(module.description_key) }}</span>
+        </span>
+        {% if let Some(price) = module.price %}
+        <span class="billing-modular-option-price">{{ price }}</span>
+        {% endif %}
+      </label>
+      {% endif %}
+      {% endfor %}
+    </fieldset>
+
+    <div class="billing-modular-controls">
+      <label class="dashboard-field-label" for="modular-plan-cycle" data-i18n="billing.modular_cycle_label">{{ page.t("billing.modular_cycle_label") }}</label>
+      <select class="dashboard-control" id="modular-plan-cycle" name="plan" data-modular-cycle>
+        {% for item in plans %}
+        <option value="{{ item.key }}"{% if item.key == plan.key %} selected{% endif %}>{{ page.t(item.name_key) }}</option>
+        {% endfor %}
+      </select>
+      {% if has_active_subscription && can_modify_online %}
+      <label class="dashboard-field-label" for="modular-change-mode" data-i18n="billing.modular_mode_label">{{ page.t("billing.modular_mode_label") }}</label>
+      <select class="dashboard-control" id="modular-change-mode" name="mode" data-modular-mode>
+        <option value="next_renewal" data-i18n="billing.modular_mode_next_renewal">{{ page.t("billing.modular_mode_next_renewal") }}</option>
+        <option value="immediate" data-i18n="billing.modular_mode_immediate">{{ page.t("billing.modular_mode_immediate") }}</option>
+      </select>
+      {% endif %}
+    </div>
+
+    <p class="billing-modular-summary" role="status" data-modular-summary>
+      <span data-i18n="billing.modular_total_label">{{ page.t("billing.modular_total_label") }}</span>:
+      <strong data-modular-total>{{ plan.price }}</strong>
+      <span class="field-hint" data-modular-delta hidden></span>
+    </p>
+
+    {% if has_active_subscription && !can_modify_online %}
+    <p class="field-hint" data-i18n="billing.modular_api_required">{{ page.t("billing.modular_api_required") }}</p>
+    {% else %}
+    <button class="btn btn-primary" type="submit" data-i18n="{% if has_active_subscription %}billing.modular_apply{% else %}billing.modular_checkout{% endif %}">
+      {% if has_active_subscription %}{{ page.t("billing.modular_apply") }}{% else %}{{ page.t("billing.modular_checkout") }}{% endif %}
+    </button>
+    {% endif %}
+  </form>
+  {% endif %}
+</section>
+{% endif %}

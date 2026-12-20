@@ -29,7 +29,7 @@ pub async fn coverage_rows<'e>(
     Ok(sqlx::query_as(
         "SELECT 'contract' AS source, contract_id AS source_id, NULL AS grant_kind, offer_code,
                 capability, starts_on, ends_on, renewing
-         FROM commercial_entitlement_periods
+         FROM commercial_effective_entitlement_periods
          WHERE environment = ? AND establishment_id = ?
          UNION ALL
          SELECT 'grant', id, grant_kind, offer_code, NULL, starts_on, ends_on, 0

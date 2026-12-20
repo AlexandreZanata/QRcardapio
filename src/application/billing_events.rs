@@ -13,7 +13,7 @@ use crate::error::{AppError, AppResult};
 use crate::infrastructure::asaas::Webhook;
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::{
-    affiliate_ledger, billing as queries, billing_stripe, commercial_contracts,
+    affiliate_ledger, billing as queries, billing_stripe, commercial_changes, commercial_contracts,
 };
 use crate::infrastructure::stripe::StripeClient;
 use crate::infrastructure::stripe::webhook::{Event as StripeEvent, Parsed as StripeParsed};
@@ -257,6 +257,17 @@ async fn apply_one(
                 priority,
             };
             queries::record_payment(tx, env, payment).await?;
+            if let Some(confirmed) = confirmed_centavos {
+                commercial_changes::bind_payment_in_tx(
+                    tx,
+                    env,
+                    &subscription_id,
+                    &id,
+                    due_date,
+                    confirmed,
+                )
+                .await?;
+            }
             if confirmed_centavos.is_some()
                 && let Some(change) = queries::take_payment_change(tx, env, &id).await?
             {

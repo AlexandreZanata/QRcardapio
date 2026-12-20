@@ -17,6 +17,37 @@ pub async fn insert_contract(
     billing_reference: &str,
     quote: &Quote,
 ) -> AppResult<()> {
+    insert_contract_inner(
+        tx,
+        id,
+        env,
+        establishment_id,
+        Some(billing_reference),
+        quote,
+    )
+    .await
+}
+
+/// Persists a replacement contract snapshot created by a modular subscription change
+/// (not tied to a new `billing_checkouts` row; linked via `commercial_contract_supersessions`).
+pub async fn insert_detached_contract(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    env: &str,
+    establishment_id: &str,
+    quote: &Quote,
+) -> AppResult<()> {
+    insert_contract_inner(tx, id, env, establishment_id, None, quote).await
+}
+
+async fn insert_contract_inner(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    env: &str,
+    establishment_id: &str,
+    billing_reference: Option<&str>,
+    quote: &Quote,
+) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO commercial_contracts (
             id, environment, establishment_id, billing_reference, origin, cycle_code, cycle_months,

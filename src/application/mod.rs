@@ -5,6 +5,7 @@ pub mod affiliates;
 pub mod auth;
 pub mod bench_gen;
 pub mod billing;
+pub mod billing_changes;
 pub mod billing_events;
 pub mod billing_inter;
 pub mod commerce;

@@ -18,6 +18,7 @@ pub mod categories;
 pub mod checkout_attempts;
 pub mod commerce_notifications;
 pub mod commercial_catalog;
+pub mod commercial_changes;
 pub mod commercial_contracts;
 pub mod customer_addresses;
 pub mod customer_privacy;

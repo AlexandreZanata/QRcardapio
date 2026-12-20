@@ -162,6 +162,11 @@ fn parse_invoice(object: &Value, at: String) -> Result<Parsed, &'static str> {
             lines
                 .iter()
                 .find(|line| text(line, &["parent", "type"]) == Some("subscription_item_details"))
+                .or_else(|| {
+                    lines.iter().find(|line| {
+                        text(line, &["parent", "type"]) == Some("invoice_item_details")
+                    })
+                })
         })
         .and_then(|line| line.get("period")?.get("start")?.as_i64())
         .ok_or("invoice without subscription period")?;

@@ -7,6 +7,7 @@ use crate::domain::billing::BillingPlan;
 use crate::domain::commercial::{ENTRY_OFFER, catalog};
 use crate::domain::payments::PaymentMethod;
 use crate::i18n::{Locale, format_price};
+use crate::infrastructure::database::queries::commercial_changes::ContractChangeRow;
 
 #[derive(Template)]
 #[template(path = "dashboard/billing.html")]
@@ -36,6 +37,47 @@ pub struct BillingTemplate {
     /// Payment Links mode: the unpaid link can be discarded to choose another cycle.
     pub can_discard: bool,
     pub stripe_return_notice: bool,
+    pub active_offer_codes: Vec<String>,
+    pub has_active_subscription: bool,
+    pub can_modify_online: bool,
+    pub pending_change: Option<PendingChangeView>,
+    pub sellable_count: usize,
+}
+
+pub struct PendingChangeView {
+    pub id: String,
+    pub kind_key: &'static str,
+    pub status_key: &'static str,
+    pub effective_on: NaiveDate,
+    pub new_total: String,
+    pub prorated_delta: Option<String>,
+    pub can_cancel: bool,
+}
+
+impl PendingChangeView {
+    pub fn from_row(row: ContractChangeRow, locale: Locale) -> Self {
+        let kind_key = match row.change_kind.as_str() {
+            "add_modules" => "billing.change_kind_add",
+            "remove_modules" => "billing.change_kind_remove",
+            "change_cycle" => "billing.change_kind_cycle",
+            _ => "billing.change_kind_replace",
+        };
+        let status_key = match row.status.as_str() {
+            "pending_payment" => "billing.change_status_pending_payment",
+            _ => "billing.change_status_scheduled",
+        };
+        let prorated_delta = (row.prorated_delta_centavos > 0)
+            .then(|| format_price(row.prorated_delta_centavos, locale));
+        Self {
+            can_cancel: row.status == "scheduled",
+            id: row.id,
+            kind_key,
+            status_key,
+            effective_on: row.effective_on,
+            new_total: format_price(row.new_total_centavos, locale),
+            prorated_delta,
+        }
+    }
 }
 
 /// A payment method the owner can choose. `blocked_key` explains why it cannot start yet.
@@ -81,6 +123,7 @@ pub struct ChargeView {
 
 /// One catalog module on the subscription page. Planned modules have no price or action.
 pub struct ModuleCard {
+    pub code: String,
     pub name: String,
     pub description_key: String,
     pub status_key: &'static str,
@@ -88,10 +131,16 @@ pub struct ModuleCard {
     pub price: Option<String>,
     pub active_until: Option<NaiveDate>,
     pub is_entry: bool,
+    pub is_sellable: bool,
+    pub is_selected: bool,
 }
 
 impl ModuleCard {
     pub fn from_overview(module: ModuleOverview) -> Self {
+        Self::from_overview_selected(module, &[])
+    }
+
+    pub fn from_overview_selected(module: ModuleOverview, active_codes: &[String]) -> Self {
         let badge = match module.standing {
             ModuleStanding::Contracted => "badge-success",
             ModuleStanding::Expired => "badge-warn",
@@ -102,9 +151,16 @@ impl ModuleCard {
             ModuleStanding::Contracted => module.decision.as_ref().and_then(|d| d.ends_on),
             _ => None,
         };
+        let is_entry = module.code == ENTRY_OFFER;
+        let is_sellable = module.monthly_price_centavos.is_some();
+        let is_selected = active_codes.iter().any(|code| code == &module.code)
+            || (active_codes.is_empty() && is_entry);
         Self {
             description_key: format!("module.{}.description", module.code),
-            is_entry: module.code == ENTRY_OFFER,
+            is_entry,
+            is_sellable,
+            is_selected,
+            code: module.code,
             name: module.name,
             status_key: module.standing.i18n_key(),
             badge,
