@@ -1,13 +1,13 @@
 # QR Fleet
 
-> **Status: In development — not sellable.** First implementation ships behind the `development` lifecycle gate before advancing to `internal_preview`.
+> **Status: Internal preview — not sellable.** Available behind the `internal_preview` lifecycle gate via explicit operator grants only.
 
 | Field | Value |
 |---|---|
 | Module code | `fleet` |
 | Commercial name | QR Fleet |
 | Phase | 7 |
-| Lifecycle | `development` (sale: never; grants: never — see `contracts/commercial/module-lifecycle.json`) |
+| Lifecycle | `internal_preview` (sale: never; grants: explicit grant only — see `contracts/commercial/module-lifecycle.json`) |
 | Monthly price (catalog version 1) | R$ 29,90 (`monthly_price_centavos: 2990`), effective 2026-11-24, editable until first sale (ADR-007) |
 | Standalone | Yes (`standalone: true`, `requires_modules: []`) |
 | Machine-readable contract | [`contracts/modules/fleet.json`](../../contracts/modules/fleet.json) (`contract_version: 1`) |

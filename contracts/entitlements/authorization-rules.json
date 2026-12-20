@@ -317,7 +317,7 @@
     {
       "operation": "fleet.delivery.assign",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -331,7 +331,7 @@
     {
       "operation": "fleet.delivery.complete",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "courier",
         "owner",
@@ -552,7 +552,7 @@
     {
       "operation": "fleet.delivery.register",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -567,7 +567,7 @@
     {
       "operation": "fleet.courier.manage",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
