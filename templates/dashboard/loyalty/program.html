@@ -1,0 +1,184 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/loyalty.css">
+{% endblock %}
+
+{% block content %}
+<header class="loyalty-hero">
+  <div>
+    <h1 data-i18n="loyalty.program.heading">{{ page.t("loyalty.program.heading") }}</h1>
+    <p data-i18n="loyalty.program.subtitle">{{ page.t("loyalty.program.subtitle") }}</p>
+    <div class="loyalty-badge-row">
+      <span class="loyalty-pill loyalty-pill-cobalt">v{{ rule_version }}</span>
+      <a class="btn btn-secondary btn-sm" href="/dashboard/loyalty" data-i18n="common.back">{{ page.t("common.back") }}</a>
+    </div>
+  </div>
+  <svg class="loyalty-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/loyalty-scenes.svg#loyalty-card"></use>
+  </svg>
+</header>
+
+<section class="loyalty-card mb-4" aria-labelledby="loyalty-rules-heading">
+  <div class="loyalty-card-head">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
+    <h2 id="loyalty-rules-heading" data-i18n="loyalty.program.rules_heading">{{ page.t("loyalty.program.rules_heading") }}</h2>
+  </div>
+  <form class="form-stack" method="post" action="/dashboard/loyalty/program">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="dashboard-field-pair">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="p-rate" data-i18n="loyalty.program.rate_label">{{ page.t("loyalty.program.rate_label") }}</label>
+        <input class="dashboard-control" id="p-rate" name="points_per_real" type="number" min="0" max="1000" value="{{ points_per_real }}" data-loyalty-rate required>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="p-min" data-i18n="loyalty.program.min_label">{{ page.t("loyalty.program.min_label") }}</label>
+        <input class="dashboard-control" id="p-min" name="min_eligible_centavos" type="number" min="0" max="10000000" value="{{ min_eligible_centavos }}" data-loyalty-min required>
+      </div>
+    </div>
+    <div class="dashboard-field-pair">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="p-exp" data-i18n="loyalty.program.exp_label">{{ page.t("loyalty.program.exp_label") }}</label>
+        <input class="dashboard-control" id="p-exp" name="expiration_days" type="number" min="1" max="3650" value="{{ expiration_days }}" required>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="p-cap" data-i18n="loyalty.program.cap_label">{{ page.t("loyalty.program.cap_label") }}</label>
+        <input class="dashboard-control" id="p-cap" name="daily_manual_cap_points" type="number" min="1" max="100000" value="{{ daily_manual_cap_points }}" required>
+      </div>
+    </div>
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="p-status" data-i18n="loyalty.program.status_label">{{ page.t("loyalty.program.status_label") }}</label>
+      <select class="dashboard-control" id="p-status" name="status">
+        <option value="active"{% if status == "active" %} selected{% endif %} data-i18n="loyalty.status.active">{{ page.t("loyalty.status.active") }}</option>
+        <option value="paused"{% if status == "paused" %} selected{% endif %} data-i18n="loyalty.status.paused">{{ page.t("loyalty.status.paused") }}</option>
+      </select>
+    </div>
+    <div class="loyalty-preview-box">
+      <span data-i18n="loyalty.program.preview_prefix">{{ page.t("loyalty.program.preview_prefix") }}</span>
+      <span data-loyalty-preview>{{ points_per_real * 50 }}</span> pts
+    </div>
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+  </form>
+</section>
+
+<div class="loyalty-grid">
+  <section class="loyalty-card" aria-labelledby="loyalty-rewards-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+      <h2 id="loyalty-rewards-heading" data-i18n="loyalty.rewards.heading">{{ page.t("loyalty.rewards.heading") }}</h2>
+    </div>
+    <form class="form-stack mb-4" method="post" action="/dashboard/loyalty/rewards">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-kind" data-i18n="loyalty.reward.kind_label">{{ page.t("loyalty.reward.kind_label") }}</label>
+          <select class="dashboard-control" id="rw-kind" name="kind">
+            <option value="custom" data-i18n="loyalty.reward.kind_custom">{{ page.t("loyalty.reward.kind_custom") }}</option>
+            <option value="product" data-i18n="loyalty.reward.kind_product">{{ page.t("loyalty.reward.kind_product") }}</option>
+            <option value="coupon" data-i18n="loyalty.reward.kind_coupon">{{ page.t("loyalty.reward.kind_coupon") }}</option>
+          </select>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-cost" data-i18n="loyalty.reward.cost_label">{{ page.t("loyalty.reward.cost_label") }}</label>
+          <input class="dashboard-control" id="rw-cost" name="cost_points" type="number" min="1" max="1000000" required>
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="rw-name" data-i18n="loyalty.reward.name_label">{{ page.t("loyalty.reward.name_label") }}</label>
+        <input class="dashboard-control" id="rw-name" name="name" type="text" maxlength="80" required>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-en">EN</label>
+          <input class="dashboard-control" id="rw-en" name="name_en" type="text" maxlength="80">
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-es">ES</label>
+          <input class="dashboard-control" id="rw-es" name="name_es" type="text" maxlength="80">
+        </div>
+      </div>
+      <input type="hidden" name="coupon_valid_days" value="30">
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="loyalty.reward.create">{{ page.t("loyalty.reward.create") }}</button>
+    </form>
+    <div class="loyalty-wallet-list">
+      {% for r in rewards %}
+      <div class="loyalty-wallet-item">
+        <div>
+          <strong>{{ r.name }}</strong>
+          <div class="field-hint">{{ r.kind }} · {{ r.cost_points }} pts</div>
+        </div>
+        <form method="post" action="/dashboard/loyalty/rewards/{{ r.id }}/toggle">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary btn-sm" type="submit">
+            {% if r.is_active %}<span data-i18n="loyalty.action.pause">{{ page.t("loyalty.action.pause") }}</span>{% else %}<span data-i18n="loyalty.action.activate">{{ page.t("loyalty.action.activate") }}</span>{% endif %}
+          </button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="loyalty-card" aria-labelledby="loyalty-campaigns-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-trophy"></use></svg>
+      <h2 id="loyalty-campaigns-heading" data-i18n="loyalty.campaigns.heading">{{ page.t("loyalty.campaigns.heading") }}</h2>
+    </div>
+    <form class="form-stack mb-4" method="post" action="/dashboard/loyalty/campaigns">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="cp-name" data-i18n="loyalty.campaign.name_label">{{ page.t("loyalty.campaign.name_label") }}</label>
+        <input class="dashboard-control" id="cp-name" name="name" type="text" maxlength="80" required>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="cp-kind" data-i18n="loyalty.campaign.kind_label">{{ page.t("loyalty.campaign.kind_label") }}</label>
+          <select class="dashboard-control" id="cp-kind" name="kind">
+            <option value="multiplier" data-i18n="loyalty.campaign.kind_multiplier">{{ page.t("loyalty.campaign.kind_multiplier") }}</option>
+            <option value="fixed_bonus" data-i18n="loyalty.campaign.kind_bonus">{{ page.t("loyalty.campaign.kind_bonus") }}</option>
+          </select>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="cp-mult" data-i18n="loyalty.campaign.mult_label">{{ page.t("loyalty.campaign.mult_label") }}</label>
+          <input class="dashboard-control" id="cp-mult" name="multiplier_bps" type="number" min="10000" max="100000" value="15000">
+        </div>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="cp-bonus" data-i18n="loyalty.campaign.bonus_label">{{ page.t("loyalty.campaign.bonus_label") }}</label>
+          <input class="dashboard-control" id="cp-bonus" name="bonus_points" type="number" min="1" max="10000">
+        </div>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="cp-start" data-i18n="loyalty.campaign.starts_label">{{ page.t("loyalty.campaign.starts_label") }}</label>
+          <input class="dashboard-control" id="cp-start" name="starts_on" type="date" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="cp-end" data-i18n="loyalty.campaign.ends_label">{{ page.t("loyalty.campaign.ends_label") }}</label>
+          <input class="dashboard-control" id="cp-end" name="ends_on" type="date" required>
+        </div>
+      </div>
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="loyalty.campaign.create">{{ page.t("loyalty.campaign.create") }}</button>
+    </form>
+    <div class="loyalty-wallet-list">
+      {% for c in campaigns %}
+      <div class="loyalty-wallet-item">
+        <div>
+          <strong>{{ c.name }}</strong>
+          <div class="field-hint">{{ c.benefit_label }} · {{ c.starts_on }} → {{ c.ends_on }}</div>
+        </div>
+        <form method="post" action="/dashboard/loyalty/campaigns/{{ c.id }}/toggle">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary btn-sm" type="submit">
+            {% if c.is_active %}<span data-i18n="loyalty.action.pause">{{ page.t("loyalty.action.pause") }}</span>{% else %}<span data-i18n="loyalty.action.activate">{{ page.t("loyalty.action.activate") }}</span>{% endif %}
+          </button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+<script type="module" src="/static/js/loyalty.js"></script>
+{% endblock %}

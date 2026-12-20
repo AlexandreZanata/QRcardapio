@@ -110,7 +110,7 @@
     {
       "code": "loyalty",
       "name": "QR Loyalty",
-      "lifecycle": "planned",
+      "lifecycle": "development",
       "phase": 8,
       "affiliate_eligible": true,
       "requires_modules": [],

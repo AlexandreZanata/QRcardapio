@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="l-sparkle">
+      <path d="M17 1c1 9 6 14 15 16-9 1-14 6-15 15C15 23 10 18 1 17 10 15 15 10 17 1Z" fill="#ffdc38" stroke="#161721" stroke-width="2.4" stroke-linejoin="round"/>
+    </g>
+  </defs>
+
+  <!-- Hero Loyalty Scene: cobalt punch card + yellow stamps + pink reward ribbon -->
+  <symbol id="loyalty-card" viewBox="0 0 240 160">
+    <ellipse cx="122" cy="140" rx="92" ry="10" fill="#161721" opacity=".12"/>
+    <g class="loyalty-card-float" stroke="#161721" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Back tilted card -->
+      <rect x="40" y="34" width="144" height="88" rx="14" transform="rotate(-7 112 78)" fill="#ff5596"/>
+      <!-- Front punch card -->
+      <rect x="48" y="38" width="148" height="90" rx="14" fill="#263be8"/>
+      <rect x="60" y="50" width="124" height="66" rx="9" fill="#fff9ee" stroke-width="2.8"/>
+      <!-- Stamp row -->
+      <circle cx="84" cy="72" r="11" fill="#ffdc38" stroke-width="2.6"/>
+      <path d="M79 72l3.5 3.5L90 68" fill="none" stroke="#161721" stroke-width="2.8"/>
+      <circle cx="114" cy="72" r="11" fill="#ffdc38" stroke-width="2.6"/>
+      <path d="M109 72l3.5 3.5L120 68" fill="none" stroke="#161721" stroke-width="2.8"/>
+      <circle cx="144" cy="72" r="11" fill="#ffdc38" stroke-width="2.6"/>
+      <path d="M139 72l3.5 3.5L150 68" fill="none" stroke="#161721" stroke-width="2.8"/>
+      <circle cx="170" cy="72" r="9" fill="#ff8db4" stroke-width="2.4"/>
+      <!-- Progress bar -->
+      <rect x="72" y="96" width="100" height="10" rx="5" fill="#e7e0d5" stroke-width="2.2"/>
+      <rect x="72" y="96" width="76" height="10" rx="5" fill="#ff5596" stroke-width="2.2"/>
+    </g>
+    <!-- Reward star badge -->
+    <g class="loyalty-star-twinkle">
+      <use href="#l-sparkle" transform="translate(188 22) scale(.72)"/>
+    </g>
+    <g class="loyalty-star-twinkle-delay">
+      <use href="#l-sparkle" transform="translate(18 48) scale(.52)"/>
+    </g>
+  </symbol>
+
+  <!-- Gift Reward Badge -->
+  <symbol id="loyalty-gift" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="12" y="28" width="40" height="26" rx="5" fill="#ff5596"/>
+      <rect x="8" y="20" width="48" height="11" rx="4" fill="#ffdc38"/>
+      <path d="M32 20v34" fill="none" stroke-width="4"/>
+      <path d="M32 20c-6-10-16-8-14-1s12 2 14 1Zm0 0c6-10 16-8 14-1s-12 2-14 1Z" fill="#fff9ee"/>
+    </g>
+  </symbol>
+
+  <!-- Star Points Coin -->
+  <symbol id="loyalty-star" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="32" cy="32" r="23" fill="#ffdc38"/>
+      <path d="M32 16l4.9 10 11 1.6-8 7.8 1.9 11L32 41.2l-9.8 5.2 1.9-11-8-7.8 11-1.6Z" fill="#fff9ee"/>
+    </g>
+  </symbol>
+
+  <!-- Campaign Megaphone / Boost -->
+  <symbol id="loyalty-trophy" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 14h28v16c0 9-6 15-14 15s-14-6-14-15Z" fill="#263be8"/>
+      <path d="M18 20H10c0 9 4 13 8 13M46 20h8c0 9-4 13-8 13" fill="none"/>
+      <rect x="27" y="44" width="10" height="6" fill="#ffdc38"/>
+      <rect x="20" y="50" width="24" height="6" rx="2" fill="#ff5596"/>
+      <path d="M32 22l2.4 5 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4-3.9-3.8 5.4-.8Z" fill="#ffdc38" stroke-width="2.2"/>
+    </g>
+  </symbol>
+</svg>

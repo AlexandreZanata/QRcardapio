@@ -129,6 +129,7 @@ pub async fn erase(
         .bind(establishment)
         .execute(&mut *tx)
         .await?;
+    super::loyalty_ledger::forfeit_on_erasure_in(&mut tx, establishment, customer, now).await?;
     tx.commit().await?;
     Ok(())
 }

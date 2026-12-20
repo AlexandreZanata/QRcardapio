@@ -73,6 +73,14 @@ pub async fn overview_page(
         tenant.role,
     )
     .await?;
+    let loyalty = crate::application::loyalty::access::staff_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+    )
+    .await?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = OverviewTemplate {
@@ -97,6 +105,7 @@ pub async fn overview_page(
         tables,
         kitchen,
         fleet,
+        loyalty,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }

@@ -1,0 +1,172 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+{% import "components/dashboard_metric.html" as metrics %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/loyalty.css">
+{% endblock %}
+
+{% block content %}
+<header class="loyalty-hero">
+  <div>
+    <h1 data-i18n="loyalty.board.heading">{{ page.t("loyalty.board.heading") }}</h1>
+    <p data-i18n="loyalty.board.subtitle">{{ page.t("loyalty.board.subtitle") }}</p>
+    <div class="loyalty-badge-row">
+      {% if program_active %}
+      <span class="loyalty-pill" data-i18n="loyalty.status.active">{{ page.t("loyalty.status.active") }}</span>
+      {% else %}
+      <span class="loyalty-pill loyalty-pill-paused" data-i18n="loyalty.status.paused">{{ page.t("loyalty.status.paused") }}</span>
+      {% endif %}
+      <span class="loyalty-pill loyalty-pill-cobalt">{{ points_per_real }} pts / R$ 1</span>
+      {% if can_configure %}
+      {{ controls::link("/dashboard/loyalty/program", "loyalty.program.open", "settings") }}
+      {% endif %}
+      {% if can_export %}
+      <a class="btn btn-secondary btn-sm" href="/dashboard/loyalty/export" data-i18n="loyalty.action.export">{{ page.t("loyalty.action.export") }}</a>
+      {% endif %}
+    </div>
+  </div>
+  <svg class="loyalty-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/loyalty-scenes.svg#loyalty-card"></use>
+  </svg>
+</header>
+
+<div class="stats-grid">
+  {{ metrics::metric("users", "violet", "loyalty.stat.wallets", wallet_count) }}
+  {{ metrics::metric("check", "yellow", "loyalty.stat.total_points", total_balance_points) }}
+  {{ metrics::metric("store", "pink", "loyalty.stat.rewards", reward_count) }}
+  {{ metrics::metric("history", "green", "loyalty.stat.expiration_days", expiration_days) }}
+</div>
+
+<div class="loyalty-grid">
+  {% if can_credit %}
+  <section class="loyalty-card" aria-labelledby="loyalty-enroll-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
+      <h2 id="loyalty-enroll-heading" data-i18n="loyalty.enroll.heading">{{ page.t("loyalty.enroll.heading") }}</h2>
+    </div>
+    <form class="form-stack" method="post" action="/dashboard/loyalty/wallets">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="loyalty-customer" data-i18n="loyalty.enroll.customer_label">{{ page.t("loyalty.enroll.customer_label") }}</label>
+        <select class="dashboard-control" id="loyalty-customer" name="customer_id" required>
+          {% for c in customers %}
+          <option value="{{ c.id }}">{{ c.name }} — {{ c.phone }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" name="consent" value="1" required>
+        <span data-i18n="loyalty.enroll.consent_label">{{ page.t("loyalty.enroll.consent_label") }}</span>
+      </label>
+      <button class="btn panel-action panel-action-primary" type="submit">
+        <span data-i18n="loyalty.enroll.submit">{{ page.t("loyalty.enroll.submit") }}</span>
+      </button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if can_credit || can_debit %}
+  <section class="loyalty-card" aria-labelledby="loyalty-entry-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+      <h2 id="loyalty-entry-heading" data-i18n="loyalty.entry.heading">{{ page.t("loyalty.entry.heading") }}</h2>
+    </div>
+    <form class="form-stack" method="post" action="/dashboard/loyalty/entries" data-loyalty-entry-form>
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="idempotency_key" value="">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="entry-wallet" data-i18n="loyalty.entry.wallet_label">{{ page.t("loyalty.entry.wallet_label") }}</label>
+        <select class="dashboard-control" id="entry-wallet" name="wallet_id" required>
+          {% for w in wallets %}
+          <option value="{{ w.id }}">{{ w.customer_name }} ({{ w.balance_points }} pts)</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="entry-kind" data-i18n="loyalty.entry.kind_label">{{ page.t("loyalty.entry.kind_label") }}</label>
+          <select class="dashboard-control" id="entry-kind" name="kind">
+            {% if can_credit %}<option value="credit" data-i18n="loyalty.kind.manual_credit">{{ page.t("loyalty.kind.manual_credit") }}</option>{% endif %}
+            {% if can_debit %}<option value="debit" data-i18n="loyalty.kind.manual_debit">{{ page.t("loyalty.kind.manual_debit") }}</option>{% endif %}
+          </select>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="entry-points" data-i18n="loyalty.entry.points_label">{{ page.t("loyalty.entry.points_label") }}</label>
+          <input class="dashboard-control" id="entry-points" name="points" type="number" min="1" max="10000" required>
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="entry-reason" data-i18n="loyalty.entry.reason_label">{{ page.t("loyalty.entry.reason_label") }}</label>
+        <input class="dashboard-control" id="entry-reason" name="reason" type="text" maxlength="140" required>
+      </div>
+      <button class="btn panel-action panel-action-primary" type="submit">
+        <span data-i18n="loyalty.entry.submit">{{ page.t("loyalty.entry.submit") }}</span>
+      </button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+
+<section class="loyalty-card mb-4" aria-labelledby="loyalty-wallets-heading">
+  <div class="loyalty-card-head">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-trophy"></use></svg>
+    <h2 id="loyalty-wallets-heading" data-i18n="loyalty.wallets.heading">{{ page.t("loyalty.wallets.heading") }}</h2>
+  </div>
+  <form class="inline-actions mb-4" method="get" action="/dashboard/loyalty">
+    <input class="dashboard-control" type="search" name="q" value="{{ search_query }}" aria-label="{{ page.t("loyalty.wallets.search_label") }}">
+    <button class="btn btn-secondary" type="submit" data-i18n="loyalty.wallets.search_button">{{ page.t("loyalty.wallets.search_button") }}</button>
+  </form>
+  {% if wallets.is_empty() %}
+  <p class="field-hint" data-i18n="loyalty.wallets.empty">{{ page.t("loyalty.wallets.empty") }}</p>
+  {% else %}
+  <div class="loyalty-wallet-list">
+    {% for w in wallets %}
+    <a class="loyalty-wallet-item" href="/dashboard/loyalty/wallets/{{ w.id }}">
+      <div>
+        <strong>{{ w.customer_name }}</strong>
+        <div class="field-hint">{{ w.customer_phone }}</div>
+      </div>
+      <span class="loyalty-pill">{{ w.balance_points }} pts</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="loyalty-card" aria-labelledby="loyalty-recent-heading">
+  <div class="loyalty-card-head">
+    {{ icons::panel("history") }}
+    <h2 id="loyalty-recent-heading" data-i18n="loyalty.ledger.recent_heading">{{ page.t("loyalty.ledger.recent_heading") }}</h2>
+  </div>
+  {% if recent_entries.is_empty() %}
+  <p class="field-hint" data-i18n="loyalty.ledger.empty">{{ page.t("loyalty.ledger.empty") }}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th data-i18n="loyalty.col.kind">{{ page.t("loyalty.col.kind") }}</th>
+          <th data-i18n="loyalty.col.points">{{ page.t("loyalty.col.points") }}</th>
+          <th data-i18n="loyalty.col.reason">{{ page.t("loyalty.col.reason") }}</th>
+          <th data-i18n="loyalty.col.date">{{ page.t("loyalty.col.date") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in recent_entries %}
+        <tr>
+          <td data-i18n="{{ e.kind_key }}">{{ page.t(e.kind_key) }}</td>
+          <td class="{% if e.is_positive %}loyalty-points-positive{% else %}loyalty-points-negative{% endif %}">{{ e.points_display }}</td>
+          <td>{{ e.reason }}</td>
+          <td>{{ e.occurred_at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<script type="module" src="/static/js/loyalty.js"></script>
+{% endblock %}
