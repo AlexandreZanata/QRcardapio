@@ -336,7 +336,7 @@ async fn sold_catalog_versions_and_lifecycles_cannot_change_silently() {
         error.to_string().contains("changed after it was sold"),
         "{error}"
     );
-    let launched_early = catalog_with(|m| m["modules"][6]["lifecycle"] = "available".into());
+    let launched_early = catalog_with(|m| m["modules"][7]["lifecycle"] = "available".into());
     let error = commercial_catalog::sync_registry(&h.pool, &launched_early)
         .await
         .unwrap_err();

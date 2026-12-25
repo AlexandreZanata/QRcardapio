@@ -106,6 +106,11 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
+        name: crate::application::analytics::consumer::NAME,
+        event_types: crate::application::analytics::consumer::EVENT_TYPES,
+        handle: |tx, event| Box::pin(crate::application::analytics::consumer::handle(tx, event)),
+    },
+    Consumer {
         name: connect::NAME,
         event_types: &crate::domain::connect::WEBHOOK_EVENTS,
         // Replaced by `consumers` when this deployment does not bill in production.

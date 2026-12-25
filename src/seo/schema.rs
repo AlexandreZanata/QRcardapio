@@ -410,8 +410,19 @@ pub fn public_menu_json_ld(
     logo_url_rel: Option<&str>,
 ) -> String {
     let base = normalized_base_url(base_url);
+    let menu_url = format!("{base}/c/{}", snapshot.establishment.slug);
+    public_menu_json_ld_at(base_url, &menu_url, snapshot, cover_url_rel, logo_url_rel)
+}
+
+pub fn public_menu_json_ld_at(
+    base_url: &str,
+    menu_url: &str,
+    snapshot: &MenuSnapshot,
+    cover_url_rel: Option<&str>,
+    logo_url_rel: Option<&str>,
+) -> String {
+    let base = normalized_base_url(base_url);
     let est = &snapshot.establishment;
-    let menu_url = format!("{base}/c/{}", est.slug);
 
     let sections: Vec<Value> = snapshot
         .categories

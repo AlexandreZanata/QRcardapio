@@ -137,6 +137,9 @@ pub enum Operation {
     LoyaltyPointsDebit,
     LoyaltyRewardConfigure,
     LoyaltyRewardRedeem,
+    AnalyticsReportAdvanced,
+    AnalyticsImportRun,
+    ConfigureCustomDomain,
     ConnectApiCall,
     ConnectIntegrationsView,
     ConnectCredentialIssue,
@@ -194,7 +197,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 45] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -231,6 +234,9 @@ impl Operation {
         Self::LoyaltyPointsDebit,
         Self::LoyaltyRewardConfigure,
         Self::LoyaltyRewardRedeem,
+        Self::AnalyticsReportAdvanced,
+        Self::AnalyticsImportRun,
+        Self::ConfigureCustomDomain,
         Self::ConnectApiCall,
         Self::ConnectIntegrationsView,
         Self::ConnectCredentialIssue,
@@ -277,6 +283,9 @@ impl Operation {
             Self::LoyaltyPointsDebit => "loyalty.points.debit",
             Self::LoyaltyRewardConfigure => "loyalty.reward.configure",
             Self::LoyaltyRewardRedeem => "loyalty.reward.redeem",
+            Self::AnalyticsReportAdvanced => "analytics.report.advanced",
+            Self::AnalyticsImportRun => "analytics.import.run",
+            Self::ConfigureCustomDomain => "branding.custom_domain.configure",
             Self::ConnectApiCall => "connect.api.call",
             Self::ConnectIntegrationsView => "connect.integrations.view",
             Self::ConnectCredentialIssue => "connect.credential.issue",
@@ -291,6 +300,7 @@ impl Operation {
             Self::ManageBilling
             | Self::ExportData
             | Self::EraseCustomer
+            | Self::ConfigureCustomDomain
             | Self::ConnectCredentialIssue
             | Self::ConnectCredentialRevoke
             | Self::ConnectWebhookConfigure
@@ -312,7 +322,9 @@ impl Operation {
             | Self::FleetCourierManage
             | Self::LoyaltyPointsReverse
             | Self::LoyaltyRewardConfigure
-            | Self::ConnectIntegrationsView => OWNER_AND_MANAGER,
+            | Self::ConnectIntegrationsView
+            | Self::AnalyticsReportAdvanced
+            | Self::AnalyticsImportRun => OWNER_AND_MANAGER,
             Self::ConnectApiCall => INTEGRATION_CREDENTIAL_ONLY,
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit | Self::LoyaltyRewardRedeem => {
                 LOYALTY_COUNTER_ACTORS
@@ -359,6 +371,9 @@ impl Operation {
             Self::LoyaltyRewardConfigure | Self::LoyaltyRewardRedeem => {
                 Some(Capability::LoyaltyRewardManage)
             }
+            Self::AnalyticsReportAdvanced => Some(Capability::AnalyticsReportsAdvanced),
+            Self::AnalyticsImportRun => Some(Capability::AnalyticsImport),
+            Self::ConfigureCustomDomain => Some(Capability::BrandingCustomDomain),
             Self::ConnectApiCall | Self::ConnectCredentialIssue => Some(Capability::ConnectApiUse),
             Self::ConnectWebhookConfigure => Some(Capability::ConnectWebhookManage),
             _ => None,

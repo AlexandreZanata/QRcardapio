@@ -18,6 +18,7 @@ pub async fn branded_errors(
         && !path.starts_with("/api/v1/")
         && !path.starts_with("/webhooks/")
         && !path.starts_with("/.well-known/")
+        && !path.starts_with("/internal/")
         && !matches!(path, "/mcp" | "/mcp/oauth/token")
         && !matches!(path, "/healthz" | "/readyz");
     let response = next.run(request).await;

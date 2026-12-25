@@ -1,0 +1,29 @@
+use askama::Template;
+
+use super::PageMeta;
+
+pub struct CustomDomainView {
+    pub id: String,
+    pub hostname: String,
+    pub verification_token: String,
+    pub verification_url: String,
+    pub status: String,
+    pub last_check_error: Option<String>,
+    pub verified_at: Option<String>,
+    /// No visit has reached the platform through this hostname yet.
+    pub awaiting_traffic: bool,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/domains.html")]
+pub struct DomainsTemplate {
+    pub page: PageMeta,
+    pub brand_name: String,
+    pub has_establishment: bool,
+    pub has_theme: bool,
+    pub is_admin: bool,
+    pub active_nav: &'static str,
+    pub csrf_token: String,
+    pub well_known_path: &'static str,
+    pub domains: Vec<CustomDomainView>,
+}

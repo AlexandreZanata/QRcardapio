@@ -12,7 +12,7 @@ use qrcardapio::application::admin::bootstrap_admin;
 use qrcardapio::application::auth::{cleanup_expired_sessions, create_password_reset_token};
 use qrcardapio::application::bench_gen::generate_benchmark_dataset;
 use qrcardapio::application::demo_menu::seed_public_demo;
-use qrcardapio::application::publishing::{PublishLocks, republish_all};
+use qrcardapio::application::publishing::{PublishLocks, republish_all_with_domains};
 use qrcardapio::application::seed::seed_demo_establishment;
 use qrcardapio::config::{Config, LogFormat};
 use qrcardapio::infrastructure::database::{backup_sqlite_into, init_pool, restore_sqlite_from};
@@ -56,6 +56,11 @@ enum Commands {
         #[command(subcommand)]
         action: billing_cli::BillingCommands,
     },
+    /// QR Analytics maintenance
+    Analytics {
+        #[command(subcommand)]
+        action: AnalyticsCommands,
+    },
     /// Audited platform-operator commands: entitlement grants and suspension
     Operator {
         #[command(subcommand)]
@@ -86,6 +91,12 @@ enum DbCommands {
         #[arg(long)]
         input: PathBuf,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum AnalyticsCommands {
+    /// Rebuild the live aggregates of every establishment from the event outbox
+    Rebuild,
 }
 
 #[derive(Debug, Subcommand)]
@@ -163,7 +174,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::RepublishAll => {
             let pool = init_pool(&config).await?;
             let locks = PublishLocks::default();
-            let count = republish_all(&pool, &config, &locks).await?;
+            let count = republish_all_with_domains(
+                &pool,
+                &config,
+                &locks,
+                qrcardapio::domain::commercial::catalog(),
+                qrcardapio::application::payments::BillingGateways::from_config(&config)?
+                    .enforcement(),
+            )
+            .await?;
             let storefront_count = qrcardapio::application::delivery::publishing::republish_all(
                 &pool,
                 &config,
@@ -174,6 +193,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool.close().await;
             println!("Republished {count} menu snapshots and {storefront_count} storefronts.");
         }
+        Commands::Analytics { action } => match action {
+            AnalyticsCommands::Rebuild => {
+                let pool = init_pool(&config).await?;
+                qrcardapio::application::analytics::jobs::rebuild(&pool).await?;
+                pool.close().await;
+                println!("Live aggregates cleared. The running server replays the outbox.");
+            }
+        },
         Commands::Operator { action } => operator_cli::run(&config, action).await?,
         Commands::Billing { action } => billing_cli::run(&config, action).await?,
         Commands::BenchGen {
@@ -222,6 +249,8 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let google_enabled = state.google.is_some();
     let maint_limiters = state.rate_limiters.clone();
     let maint_inter = state.billing.inter.clone();
+    qrcardapio::jobs::refresh_custom_domains(&state).await;
+    let minute_jobs = tokio::spawn(qrcardapio::jobs::run_every_minute(state.clone()));
     let maintenance = tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
         loop {
@@ -259,6 +288,14 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let analytics_stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    let analytics = tokio::spawn(qrcardapio::application::analytics::jobs::run(
+        pool.clone(),
+        state.config.clone(),
+        state.menu_views.clone(),
+        analytics_stop.clone(),
+    ));
+
     let router = build_router(state.clone());
     let listener = TcpListener::bind(bind_addr).await?;
     let commerce_pool = pool.clone();
@@ -294,9 +331,14 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     .await?;
 
     maintenance.abort();
+    minute_jobs.abort();
     commerce.abort();
     connect_maintenance.abort();
     let _ = commerce.await;
+    analytics_stop.notify_one();
+    if let Err(error) = analytics.await {
+        tracing::warn!(%error, "Analytics job stopped unexpectedly");
+    }
     let _ = connect_maintenance.await;
     if let Some(sender) = connect_sender {
         sender.abort();

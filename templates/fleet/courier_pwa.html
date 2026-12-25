@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/css/tokens.css">
   <link rel="stylesheet" href="/static/css/fleet.css">
 </head>
-<body class="courier-body" data-courier-app data-establishment-id="{{ establishment_id }}">
+<body class="courier-body" data-courier-app data-establishment-id="{{ establishment_id }}"{% if shares_location %} data-location-csrf="{{ csrf_token }}"{% endif %}>
   <main class="courier-main">
     <header class="courier-header">
       <div>
@@ -27,6 +27,32 @@
         <button class="btn btn-secondary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
       </form>
     </header>
+
+    <section class="card fleet-card" aria-labelledby="courier-location-heading">
+      <div class="fleet-card-head">
+        <div>
+          <h2 id="courier-location-heading" data-i18n="courier_location.heading">{{ page.t("courier_location.heading") }}</h2>
+          <p class="field-hint" data-i18n="courier_location.notice">{{ page.t("courier_location.notice") }}</p>
+        </div>
+        <span class="badge {% if location_opted_in %}badge-success{% else %}badge-neutral{% endif %}" data-i18n="{% if location_opted_in %}courier_location.status_on{% else %}courier_location.status_off{% endif %}">
+          {% if location_opted_in %}{{ page.t("courier_location.status_on") }}{% else %}{{ page.t("courier_location.status_off") }}{% endif %}
+        </span>
+      </div>
+      {% if shares_location %}
+      <p role="alert" data-location-message="blocked" data-i18n="courier_location.blocked" hidden>{{ page.t("courier_location.blocked") }}</p>
+      <p role="alert" data-location-message="stopped" data-i18n="courier_location.stopped" hidden>{{ page.t("courier_location.stopped") }}</p>
+      {% endif %}
+      <form method="post" action="/courier/location/consent" class="fleet-inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        {% if location_opted_in %}
+        <input type="hidden" name="enabled" value="0">
+        <button class="btn btn-secondary" type="submit" data-i18n="courier_location.disable">{{ page.t("courier_location.disable") }}</button>
+        {% else %}
+        <input type="hidden" name="enabled" value="1">
+        <button class="btn panel-action panel-action-primary" type="submit" data-i18n="courier_location.enable">{{ page.t("courier_location.enable") }}</button>
+        {% endif %}
+      </form>
+    </section>
 
     {% if deliveries.is_empty() %}
     <section class="fleet-empty">

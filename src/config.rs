@@ -151,6 +151,11 @@ impl Config {
         self.published_dir().join(".tmp")
     }
 
+    /// Private CSV exports of the advanced report, one directory per establishment.
+    pub fn analytics_exports_dir(&self) -> PathBuf {
+        self.data_dir.join("analytics-exports")
+    }
+
     pub fn storefronts_dir(&self) -> PathBuf {
         self.data_dir.join("storefronts")
     }

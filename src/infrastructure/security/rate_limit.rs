@@ -21,6 +21,7 @@ pub struct AppRateLimiters {
     pub register_ip: Arc<KeyedLimiter<IpAddr>>,
     pub reset_ip: Arc<KeyedLimiter<IpAddr>>,
     pub upload_account: Arc<KeyedLimiter<String>>,
+    pub analytics_account: Arc<KeyedLimiter<String>>,
     pub ocr_account: Arc<KeyedLimiter<String>>,
     pub billing_establishment: Arc<KeyedLimiter<String>>,
     pub tool_qr_ip: Arc<KeyedLimiter<IpAddr>>,
@@ -30,6 +31,11 @@ pub struct AppRateLimiters {
     pub delivery_order_phone: Arc<KeyedLimiter<String>>,
     pub delivery_track_ip: Arc<KeyedLimiter<IpAddr>>,
     pub delivery_cancel_ip: Arc<KeyedLimiter<IpAddr>>,
+    /// Keyed by verified hostname; every other name shares the empty key.
+    pub custom_domain_ask_host: Arc<KeyedLimiter<String>>,
+    pub custom_domain_verify_est: Arc<KeyedLimiter<String>>,
+    pub courier_location_account: Arc<KeyedLimiter<String>>,
+    pub unit_changes_account: Arc<KeyedLimiter<String>>,
     pub connect_auth_failure_ip: Arc<FailureLimiter>,
     pub connect_credential: Arc<KeyedLimiter<String>>,
     pub connect_establishment: Arc<KeyedLimiter<String>>,
@@ -70,6 +76,9 @@ impl AppRateLimiters {
             upload_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(20).expect("non-zero"),
             ))),
+            analytics_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(10).expect("non-zero"),
+            ))),
             ocr_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(10).expect("non-zero"),
             ))),
@@ -94,6 +103,18 @@ impl AppRateLimiters {
             ))),
             delivery_cancel_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(5).expect("non-zero"),
+            ))),
+            custom_domain_ask_host: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(60).expect("non-zero"),
+            ))),
+            custom_domain_verify_est: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(10).expect("non-zero"),
+            ))),
+            courier_location_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(30).expect("non-zero"),
+            ))),
+            unit_changes_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(10).expect("non-zero"),
             ))),
             connect_auth_failure_ip: Arc::new(FailureLimiter::new(30, Duration::from_secs(60))),
             connect_credential: Arc::new(RateLimiter::dashmap(Quota::per_minute(
@@ -124,6 +145,8 @@ impl AppRateLimiters {
         self.reset_ip.shrink_to_fit();
         self.upload_account.retain_recent();
         self.upload_account.shrink_to_fit();
+        self.analytics_account.retain_recent();
+        self.analytics_account.shrink_to_fit();
         self.ocr_account.retain_recent();
         self.ocr_account.shrink_to_fit();
         self.billing_establishment.retain_recent();
@@ -142,6 +165,14 @@ impl AppRateLimiters {
         self.delivery_track_ip.shrink_to_fit();
         self.delivery_cancel_ip.retain_recent();
         self.delivery_cancel_ip.shrink_to_fit();
+        self.custom_domain_ask_host.retain_recent();
+        self.custom_domain_ask_host.shrink_to_fit();
+        self.custom_domain_verify_est.retain_recent();
+        self.custom_domain_verify_est.shrink_to_fit();
+        self.courier_location_account.retain_recent();
+        self.courier_location_account.shrink_to_fit();
+        self.unit_changes_account.retain_recent();
+        self.unit_changes_account.shrink_to_fit();
         self.connect_auth_failure_ip.prune_stale();
         self.connect_credential.retain_recent();
         self.connect_credential.shrink_to_fit();

@@ -1,9 +1,11 @@
 pub mod admin;
 pub mod affiliates;
+pub mod analytics;
 pub mod assets;
 pub mod auth;
 pub mod billing;
 pub mod connect;
+pub mod custom_domains;
 pub mod dashboard;
 pub mod delivery;
 pub mod error_page;
@@ -21,6 +23,7 @@ pub mod qr;
 pub mod seo;
 pub mod storefront;
 pub mod tables;
+pub mod units;
 
 use askama::Template;
 use axum::http::StatusCode;

@@ -51,7 +51,7 @@ Give establishments with their own couriers a simple dispatch board, a courier w
 
 ## 5. Future scope
 
-- Live GPS tracking of couriers and consumer-facing tracking links.
+- Live GPS tracking of couriers (optional ephemeral last-position sharing is implemented behind per-courier opt-in; see [ADR-020](../decisions/ADR-020-courier-location.md)) and consumer-facing tracking links.
 - Route optimization, batching several deliveries per trip and ETA prediction.
 - Delivery-fee calculation by distance (requires maps with external costs, billed through the `external_usage` add-on).
 - Automatic assignment rules and courier acceptance timeouts.
@@ -203,6 +203,8 @@ Contract endpoints (all **planned**, none available):
 | `POST` | `/dashboard/fleet/deliveries` | member | `fleet.delivery.register` | Register a manual or external delivery |
 | `GET` | `/courier` | courier | membership (courier) | Courier PWA shell and assigned deliveries |
 
+**Implemented internal-preview location routes (ADR-020)**: `POST /courier/location/consent` (opt-in/out toggle, CSRF), `POST /courier/location` (integer microdegrees `latitude_e6`, `longitude_e6`, `accuracy_m`, foreground-only, opted-in courier with an assigned delivery; stored for every delivery the courier holds, `404` without one), and `GET /dashboard/fleet/locations` (owner and manager only, `no-store`).
+
 **Open decision** (endpoints not in the contract yet): `POST /dashboard/fleet/deliveries/{id}/transition` (assign and unassign under `fleet.delivery.assign`; cancel, return and on-behalf completion), `GET`/`POST /dashboard/fleet/couriers` and `/dashboard/fleet/couriers/{id}` (`fleet.courier.manage`), `GET`/`POST /dashboard/fleet/payouts` (entries per courier), `POST /courier/deliveries/{id}/transition` and `POST /courier/deliveries/{id}/proof` (multipart; 5 MiB photo and 6 MiB multipart body, matching the QR Core product-photo caps), `POST /courier/availability`, `GET /courier/manifest.webmanifest` and `GET /courier/sw.js`.
 
 Rules: `TenantContext` on dashboard routes and a courier-scoped context on `/courier` routes; ids resolved with `AND establishment_id = ?` (and `AND courier_id = ?` for courier routes), foreign ids return `404`; `_csrf` on every `POST`; courier transitions carry a client-generated idempotency key so offline replays apply once; stale `version` returns `409`.
@@ -221,6 +223,7 @@ Rules: `TenantContext` on dashboard routes and a courier-scoped context on `/cou
 |---|---|
 | `fleet_couriers` | `UNIQUE (establishment_id, account_id)` when `account_id` is set; index `(establishment_id, is_active)` |
 | `fleet_courier_availability` | Append-only intervals; index `(establishment_id, courier_id, started_at DESC)` |
+| `fleet_courier_location_consents` | Per-courier opt-in flag only (`STRICT`, composite FK to `fleet_couriers`, `ON DELETE CASCADE`). Coordinates are never stored in SQLite; only the last position lives in the bounded in-memory `CourierLocationStore` (300 s TTL). |
 | `fleet_deliveries` | Partial unique `(establishment_id, order_id) WHERE order_id IS NOT NULL AND state NOT IN ('cancelled', 'returned')`; index `(establishment_id, state, created_at)` and `(establishment_id, courier_id, state)` |
 | `fleet_delivery_transitions` | Append-only history (`from_state`, `to_state`, `actor_member_id`, `idempotency_key` unique per delivery, `at`) |
 | `fleet_delivery_proofs` | `code_hash`, `media_asset_id` in the same establishment |
@@ -240,7 +243,7 @@ Ids are `TEXT`; writes use `BEGIN IMMEDIATE`; migrations are expand-only (ADR-01
 
 ## 20. Privacy requirements
 
-- Couriers: collect display name and optionally a phone; no CPF, documents or bank data in the MVP. No location data is collected.
+- Couriers: collect display name and optionally a phone; no CPF, documents or bank data in the MVP. Location sharing is strictly optional (opt-in per courier, off by default), foreground-only (`visibilityState === "visible"`), accepted only while a delivery is in `assigned` or `picked_up` state for that courier, keeps only the last position as integer microdegrees, and is deleted immediately on delivery end, unassignment, opt-out, or after 300 s expiry. The page stops reading the position as soon as the server answers that nothing is assigned. Coordinates live solely in memory (`CourierLocationStore`) and never enter SQLite, WAL files, backups, exports, outbox events, or logs. The application permits `geolocation=(self)` exclusively on `/courier`; the shipped Caddy files still block it everywhere (open gate, [runbook](../operations/RUNBOOK.md)). Visibility is limited to `owner` and `manager` of the same establishment — never consumers ([ADR-020](../decisions/ADR-020-courier-location.md)).
 - Consumers: addresses come from the `addresses` component or a manual snapshot; recipient labels are limited to a first name or label. Couriers lose access two hours after the final state.
 - Manual address snapshots of finished deliveries are reduced to neighborhood and city after 90 days; history keeps timestamps, states and amounts.
 - Events and payout entries carry only identifiers and centavos.
@@ -302,6 +305,7 @@ Fully usable with QR Core only: register manual or external deliveries with an a
 | Manager records `picked_up → delivered` on behalf of a courier | integration |
 | `DeliveryCreated`/`DeliveryCompleted`/`DeliveryFailed` payloads: `order_id` set for `source = order`, null for manual and external | contract |
 | i18n key parity for every `fleet.*` key | contract |
+| Courier location opt-in, microdegree bounds, active-delivery guard, deletion on end/opt-out/expiry, `permissions-policy` scope, owner/manager visibility, and zero DB/event/backup persistence | integration (`tests/courier_location.rs`) |
 | PWA shell size and transition latency on 1 vCPU | benchmark |
 
 ## 27. Commercial launch requirements

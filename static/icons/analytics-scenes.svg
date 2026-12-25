@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Hero: report board with rising columns, a trend line and a coin -->
+  <symbol id="analytics-hero" viewBox="0 0 240 160">
+    <ellipse cx="120" cy="146" rx="92" ry="8" fill="#161721" opacity=".12"/>
+    <g stroke="#161721" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M78 122 66 146M162 122l12 24" fill="none"/>
+      <rect x="40" y="22" width="152" height="102" rx="14" fill="#ff5596" transform="rotate(-3 116 73)"/>
+      <rect x="44" y="20" width="152" height="102" rx="14" fill="#fff9ee"/>
+      <path d="M60 104h120" fill="none"/>
+      <g class="analytics-rise"><path d="M68 104V84a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v20Z" fill="#ffdc38"/></g>
+      <g class="analytics-rise analytics-rise-2"><path d="M104 104V68a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v36Z" fill="#8fa0ff"/></g>
+      <g class="analytics-rise analytics-rise-3"><path d="M140 104V48a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v56Z" fill="#263be8"/></g>
+      <path d="M66 62c18 2 22-14 40-14s20-14 38-16" fill="none" stroke="#ff5596" stroke-width="4.4"/>
+      <circle cx="198" cy="112" r="21" fill="#ffdc38"/>
+      <path d="M204 104c-3-4-13-4-13 2 0 7 14 4 14 11 0 6-11 6-14 1M198 99v26" fill="none" stroke-width="3"/>
+    </g>
+  </symbol>
+
+  <!-- Import: spreadsheet sliding into a tray -->
+  <symbol id="analytics-import" viewBox="0 0 240 160">
+    <ellipse cx="120" cy="146" rx="88" ry="8" fill="#161721" opacity=".12"/>
+    <g stroke="#161721" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M48 92h144v38a14 14 0 0 1-14 14H62a14 14 0 0 1-14-14Z" fill="#263be8"/>
+      <path d="M78 14h66l22 22v78H78Z" fill="#fff9ee"/>
+      <path d="M144 14v22h22" fill="#ffdc38"/>
+      <path d="M92 50h60M92 66h60M92 82h60M112 50v46M134 50v46" fill="none" stroke-width="2.6"/>
+      <rect x="92" y="50" width="20" height="16" fill="#ff8db4" stroke-width="2.6"/>
+      <path d="M48 104h42l8 12h44l8-12h42v26a14 14 0 0 1-14 14H62a14 14 0 0 1-14-14Z" fill="#8fa0ff"/>
+      <path d="M198 34v34M186 56l12 13 12-13" fill="none" stroke="#ff5596" stroke-width="5"/>
+    </g>
+  </symbol>
+
+  <symbol id="analytics-coins" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 42v8c0 4 7 7 16 7s16-3 16-7v-8" fill="#ff5596"/>
+      <ellipse cx="24" cy="42" rx="16" ry="7" fill="#ff8db4"/>
+      <circle cx="40" cy="22" r="15" fill="#ffdc38"/>
+      <path d="M44 17c-2-3-9-3-9 1 0 5 10 3 10 8 0 4-8 4-10 1M40 13v18" fill="none" stroke-width="2.4"/>
+    </g>
+  </symbol>
+
+  <symbol id="analytics-receipt" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 6h36v52l-6-5-6 5-6-5-6 5-6-5-6 5Z" fill="#fff"/>
+      <path d="M22 18h20M22 28h20" fill="none"/>
+      <path d="M22 40h9" fill="none" stroke="#263be8" stroke-width="5"/>
+    </g>
+  </symbol>
+
+  <symbol id="analytics-clock" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="32" cy="34" r="23" fill="#8fa0ff"/>
+      <circle cx="32" cy="34" r="15" fill="#fff9ee"/>
+      <path d="M32 25v9l7 5" fill="none"/>
+      <path d="M24 5h16" fill="none" stroke-width="5"/>
+    </g>
+  </symbol>
+
+  <symbol id="analytics-trophy" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 14H8c0 11 4 16 12 17M46 14h10c0 11-4 16-12 17" fill="none"/>
+      <path d="M18 8h28v14c0 10-6 16-14 16s-14-6-14-16Z" fill="#ffdc38"/>
+      <path d="M32 38v10" fill="none"/>
+      <path d="M20 56v-3a5 5 0 0 1 5-5h14a5 5 0 0 1 5 5v3Z" fill="#ff5596"/>
+    </g>
+  </symbol>
+
+  <symbol id="analytics-star" viewBox="0 0 64 64">
+    <path d="m32 6 8 17 18 2-14 13 4 19-16-10-16 10 4-19L6 25l18-2Z" fill="#ff8db4" stroke="#161721" stroke-width="3" stroke-linejoin="round"/>
+  </symbol>
+
+  <symbol id="analytics-qr" viewBox="0 0 64 64">
+    <g stroke="#161721" stroke-width="3" stroke-linejoin="round">
+      <rect x="16" y="4" width="32" height="56" rx="7" fill="#263be8"/>
+      <rect x="21" y="12" width="22" height="34" rx="2" fill="#fff9ee"/>
+      <path d="M25 17h5v5h-5zM34 17h5v5h-5zM25 26h5v5h-5z" fill="#161721" stroke="none"/>
+      <path d="M34 26h5v3h-3v8h-5v-4h3zM25 35h4v5h-4zM36 38h3v3h-3z" fill="#161721" stroke="none"/>
+      <path d="M29 53h6" fill="none" stroke="#fff9ee" stroke-linecap="round"/>
+    </g>
+  </symbol>
+</svg>

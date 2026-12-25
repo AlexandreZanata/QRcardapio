@@ -6,7 +6,7 @@ use crate::domain::establishment::{AccentColor, PUBLIC_DEMO_SLUG};
 use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
 use crate::i18n::{Catalog, Locale, format_price};
-use crate::seo::schema::public_menu_json_ld;
+use crate::seo::schema::public_menu_json_ld_at;
 use crate::seo::{absolute_url, normalized_base_url, og_image_url};
 
 mod catalog_options;
@@ -61,6 +61,7 @@ pub struct PublicMenuTemplate {
     pub google_review_body: String,
     pub google_review_action: String,
     pub theme_css_href: String,
+    pub platform_url: String,
     pub is_preview: bool,
     pub skip_label: String,
     pub switcher_label: String,
@@ -109,6 +110,29 @@ pub fn render_public_menu_html(
     public_base_url: &str,
     product_urls: &HashMap<&str, String>,
 ) -> AppResult<String> {
+    render_public_menu_html_with_canonical(
+        snapshot,
+        locale,
+        is_preview,
+        media_base_url,
+        theme_css_href,
+        public_base_url,
+        None,
+        product_urls,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_public_menu_html_with_canonical(
+    snapshot: &MenuSnapshot,
+    locale: Locale,
+    is_preview: bool,
+    media_base_url: &str,
+    theme_css_href: &str,
+    public_base_url: &str,
+    canonical_origin: Option<&str>,
+    product_urls: &HashMap<&str, String>,
+) -> AppResult<String> {
     let cat = Catalog::global();
     let est = &snapshot.establishment;
     let is_demo = est.slug == PUBLIC_DEMO_SLUG;
@@ -125,6 +149,8 @@ pub fn render_public_menu_html(
     let base = normalized_base_url(public_base_url);
     let canonical_url = if is_preview {
         String::new()
+    } else if let Some(origin) = canonical_origin {
+        format!("{}/", origin.trim_end_matches('/'))
     } else {
         format!("{base}/c/{}", est.slug)
     };
@@ -148,7 +174,13 @@ pub fn render_public_menu_html(
     let json_ld = if is_preview || is_demo {
         String::new()
     } else {
-        public_menu_json_ld(base, snapshot, cover_url.as_deref(), logo_url.as_deref())
+        public_menu_json_ld_at(
+            base,
+            &canonical_url,
+            snapshot,
+            cover_url.as_deref(),
+            logo_url.as_deref(),
+        )
     };
 
     let categories = snapshot
@@ -229,6 +261,7 @@ pub fn render_public_menu_html(
             .t(locale, "public_menu.google_review_action")
             .to_string(),
         theme_css_href: theme_css_href.to_string(),
+        platform_url: base.to_string(),
         is_preview,
         skip_label: cat.t(locale, "common.skip_to_content").to_string(),
         switcher_label: cat.t(locale, "lang.switcher_label").to_string(),

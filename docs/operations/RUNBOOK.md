@@ -326,6 +326,92 @@ Use a staging HTTPS deployment with Web Push configured, two granted test establ
 3. Inside the installed order center, select **Notifications on this device** and grant permission. Put the order center in the background, place a test pickup order from a separate browser and wait for its alert before the acceptance deadline. Check the alert displays the order number and omits the customer’s details. Tap it and verify that it opens the authenticated order center. WebKit supports this push flow from a Home Screen web app and requires a direct user action to request permission. [WebKit Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 4. Disable the device’s notifications from the installed order center and submit another test order. Verify that the alert stops, reconnect a fresh order-center page after a network interruption, and confirm that it loads the current authenticated orders. On a shared device, disable the subscription before handing it to another member.
 
+## QR Analytics operations (internal preview)
+
+QR Analytics is in `internal_preview` (sales disabled; access only through an explicit operator grant). Its outbox consumer (`analytics`) runs continuously inside the server process for every establishment ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
+
+- **Rebuild live aggregates:** clears `source = 'live'` rows from `analytics_{daily,hourly,channel,product}_aggregates`, clears `analytics_publications`, and deletes `analytics` rows from `event_consumer_receipts`, `event_consumer_failures` and `event_consumer_checkpoints`. The running server then replays `domain_events` and rebuilds live aggregates using the current `commercial_settings.time_zone`, so an establishment that changed its zone gets its whole live history in the new one. Imported history (`source = 'import'`, `analytics_import_jobs`, `analytics_import_rows`) and `analytics_menu_views` are kept.
+
+  ```bash
+  qrcardapio analytics rebuild
+  ```
+
+- **Check the consumer:** inspect `/admin/outbox` (or `/readyz` warnings) for lag or dead letters on consumer `analytics`, or query SQLite read-only:
+
+  ```bash
+  sqlite3 /data/db/qrcardapio.sqlite "SELECT last_seq FROM event_consumer_checkpoints WHERE consumer = 'analytics';"
+  sqlite3 /data/db/qrcardapio.sqlite "SELECT event_seq, status, attempts, error_key, next_attempt_at FROM event_consumer_failures WHERE consumer = 'analytics' ORDER BY event_seq;"
+  ```
+
+  `the event refers to a missing order` (or `payment`, `ledger entry`) means the record does not exist for that establishment. Inspect the dead letter via `/admin/outbox/recovery`.
+
+- **Exports directory:** CSV exports are stored outside `static/` and `published/` in `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` (staging in `DATA_DIR/analytics-exports/.tmp/`). Ensure the service user can write to `DATA_DIR/analytics-exports`. An hourly job deletes expired `analytics_export_jobs` rows (7-day TTL) and removes orphan files older than 1 hour.
+- **Retention and cleanup:** the same hourly job prunes unfinished `staging` import jobs older than 1 hour and unapplied `preview` imports older than 7 days.
+- **Menu views:** `MenuViews` flushes every 60 seconds and on graceful shutdown (`SIGTERM`/`SIGINT`). An ungraceful kill loses at most 60 seconds of counts. The VPS Caddy config already proxies `/c/*` to the app; the Docker Compose `Caddyfile` proxies `/c/*` HTML to `app:8080`, serves `media/*` and `theme-*.css` from disk, and falls back to `/srv/published` with `200` on `5xx` errors when the app is down.
+
+## Phase 12 — Custom domains, multi-unit, and courier location
+
+### Custom domains (`development`, ADR-018)
+
+The add-on `custom_domain` is in `development` and gated by `authorize_with_catalog`. Do not enable on-demand TLS in production until the release gates in ADR-018 pass. `deploy/vps/qrcardapio.caddy.example` and `Caddyfile` are unchanged for existing hosts.
+
+**A hostname without its own web server cannot be verified** until DNS TXT lookup exists. The token is read from `/.well-known/qrcardapio-domain-verification` on the server that currently answers for the hostname; the platform does not serve it. The owner verifies first and only then points DNS to the platform. This gate is open and blocks `internal_preview`.
+
+A hostname held by the wrong establishment is recovered by its real owner: they add it, publish their token and verify, which revokes the previous row.
+
+Documented Caddy `on_demand_tls` example (documentation only — block `/internal/*` on the public platform block):
+
+```caddyfile
+{
+	on_demand_tls {
+		ask http://127.0.0.1:8090/internal/tls/ask
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	respond /internal/* 404
+	reverse_proxy 127.0.0.1:8090 {
+		# Never set this on the platform site: it turns every unverified name into 404.
+		header_up X-QR-Custom-Site 1
+	}
+}
+```
+
+Operational notes:
+- `/internal/tls/ask` rejects forwarding headers (`X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`) and non-loopback/non-private socket peers.
+- The in-memory `CustomDomainHostMap` refreshes on verification/removal and every 60 seconds; expired or suspended domains stop serving the menu and only redirect to `/c/{slug}`.
+- A menu keeps the platform canonical URL until the first request for the domain reaches the application. Then, and after removal, takeover, suspension or expiry, the live menu is re-rendered within about a minute (log: `canonical URLs of live menus updated`). Menus with a pending draft change at the owner's next publication.
+- To disable immediately for an abusive host, suspend the establishment (`qrcardapio operator suspend --kind security ...`); renewal stops immediately and routing evicts on the next refresh cycle (≤ 60 s).
+
+### Multi-unit management (ADR-019)
+
+- Active unit state lives in `session_active_units` and expires/cascades with `sessions` and `establishments`. No operator intervention is required on membership revocation: the member's next request goes to `/dashboard/units` and nothing runs on another unit.
+- Limits: 20 owned units per account, 5 000 menu rows in the target of a copy, 10 creations or copies per minute per account. The limits are constants (`MAX_OWNED_UNITS`, `MAX_MENU_ROWS_AFTER_COPY`).
+- Each unit maintains its own subscription and entitlements; no cross-unit billing consolidation exists.
+
+### Ephemeral courier location (ADR-020)
+
+**Required proxy change (open gate).** The site-level `header` block in `Caddyfile` and `deploy/vps/qrcardapio.caddy.example` sets `Permissions-Policy` with `geolocation=()`. That block also deletes a header (`-Server`), so Caddy applies it when the response is written and replaces the value the application sends for `/courier`. The files are unchanged in this phase, and the deploy agent does not touch Caddy. Before offering courier location, remove the `Permissions-Policy` line from the shared block and add:
+
+```caddyfile
+	# /courier sends its own policy, which allows geolocation there only.
+	@not_courier not path /courier
+	header @not_courier Permissions-Policy "camera=(), microphone=(), geolocation=()"
+```
+
+Validate with `caddy validate`, reload, then check both values:
+
+```bash
+curl -sI https://qrcardapio.com.br/ | grep -i permissions-policy        # geolocation=()
+curl -sI -b "qr_session=<courier session>" https://qrcardapio.com.br/courier | grep -i permissions-policy  # geolocation=(self)
+```
+
+- Consent flags live in `fleet_courier_location_consents`. Coordinates live solely in RAM (`CourierLocationStore`, 300 s TTL) and are never included in `scripts/backup.sh`, exports, events, or logs.
+- Restarting the service clears all cached positions immediately; couriers continue sharing only while opted in with `/courier` visible and an active assigned delivery.
+
 ## QR Connect (Development)
 
 QR Connect stays disabled behind lifecycle `development` (`GrantPolicy::Never`) until promoted to `internal_preview`.

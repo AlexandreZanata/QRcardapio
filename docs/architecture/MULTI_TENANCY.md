@@ -9,9 +9,9 @@ Status: tenant isolation, owner/manager roles, platform admin and operational su
 - New commercial tables carry `establishment_id` and, where a parent exists, a tenant-consistent composite foreign key: `commercial_contracts (billing_reference, environment, establishment_id) → billing_checkouts (reference, environment, establishment_id)`.
 - MCP grants reference `(establishment_id, account_id)` in `establishment_members`; writes require an owner.
 
-### Multiple establishments per account (planned)
+### Multiple establishments per account (implemented, ADR-019)
 
-Today an account sees its first membership. The evolution keeps the server-side rule: the active establishment is stored in the **server session** (`sessions.active_establishment_id`, validated against `establishment_members` on every request); switching is a CSRF-protected POST that only accepts establishments where the account is a member. URL or form parameters never select a tenant. Every cache key, outbox event and audit record keeps `establishment_id`.
+The active establishment is stored server-side in `session_active_units (session_id, establishment_id, updated_at)` and validated against `establishment_members` and `establishment_member_roles` on every request via `application::units::active_unit`. If unset, the first membership is used and recorded, so single-unit accounts work identically. If membership was revoked, the request is not executed and the browser goes to `/dashboard/units`. Every change of the active unit rotates the session CSRF token, so a page rendered for another unit cannot submit. Switching is a CSRF-protected `POST /dashboard/units/switch` that only accepts establishments where the account is a member. Creating additional units (`POST /dashboard/units`) and copying menus (`POST /dashboard/units/copy-menu`) require explicit owner checks on the affected establishments inside `BEGIN IMMEDIATE` and are capped and rate limited; copied products clear `image_asset_id`. URL or form parameters never select a tenant without server verification. Billing stays per establishment.
 
 ## Roles
 

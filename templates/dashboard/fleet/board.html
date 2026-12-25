@@ -74,6 +74,11 @@
         <span data-i18n="fleet.label.collect">{{ page.t("fleet.label.collect") }}</span>: <strong>{{ d.collect_formatted }}</strong>
         {% if !d.courier_name.is_empty() %} · <strong>{{ d.courier_name }}</strong> ({{ d.courier_fee_formatted }}){% endif %}
       </p>
+      {% if let Some(loc) = d.location_text %}
+      <p class="field-hint">
+        <span data-i18n="courier_location.last_position">{{ page.t("courier_location.last_position") }}</span>: <code>{{ loc }}</code>
+      </p>
+      {% endif %}
 
       {% if can_assign && (d.state == "pending" || d.state == "failed") && !couriers.is_empty() %}
       <form method="post" action="/dashboard/fleet/deliveries/{{ d.id }}/transition" class="fleet-inline-form">
