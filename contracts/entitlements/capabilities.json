@@ -102,13 +102,13 @@
     {
       "id": "analytics.reports.advanced",
       "offer": "analytics",
-      "status": "planned",
+      "status": "development",
       "summary": "Advanced cross-channel reports and period comparisons."
     },
     {
       "id": "analytics.import",
       "offer": "analytics",
-      "status": "planned",
+      "status": "development",
       "summary": "Import historical sales from CSV."
     },
     {

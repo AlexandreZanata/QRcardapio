@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod affiliates;
+pub mod analytics;
 pub mod assets;
 pub mod auth;
 pub mod billing;

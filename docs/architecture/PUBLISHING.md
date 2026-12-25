@@ -8,6 +8,10 @@ Scanning a restaurant table QR Code is an overwhelmingly read-heavy event. Gener
 - **Predictable sub-millisecond TTFB** from Caddy or Axum disk delivery.
 - **Resilience**: Even if the database or app restarts briefly, Caddy continues serving already-published menus.
 
+## Approximate Menu Views (`MenuViews`)
+
+When `GET /c/{slug}` or `GET /c/{slug}/index.html` hits Axum, `src/http/handlers/public.rs` increments `MenuViews` in memory per UTC hour and published slug (`src/application/analytics/menu_views.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)). The request runs zero SQLite queries and stores no cookie, IP or user agent. `HEAD` requests, missing or empty user agents, prefetch requests (`Purpose`/`Sec-Purpose: prefetch`) and automated/preview user-agent substrings are skipped. A background task flushes counts to `analytics_menu_views` every 60 seconds and on graceful shutdown, losing at most 60 seconds on an ungraceful kill. Browser and proxy caches (`public, max-age=60, stale-while-revalidate=300`) make counts approximate. The VPS Caddy configuration already proxies `/c/*` to the app; the Docker Compose `Caddyfile` proxies `/c/*` HTML to `app:8080`, serves `media/*` and `theme-*.css` directly from disk, and falls back to `/srv/published` with `200` on `5xx` errors while the app is down.
+
 ## Directory Layout (`DATA_DIR/published`)
 
 ```text

@@ -10,9 +10,10 @@ QR Core (free, never sold)
   publishing · commercial (catalog, quotes, contracts) · entitlements · SaaS billing · outbox events
         ▲                ▲                 ▲
 Commercial modules (sold independently, each standalone)
-  QR Menu (available) · Delivery · Tables · Kitchen · Fleet · Loyalty · Analytics · POS · Connect (planned)
+  QR Menu (available) · Delivery · Tables · Kitchen · Fleet · Loyalty (internal_preview)
+  QR Analytics (development) · POS · Connect (planned)
         ▲
-Commerce Core (phase 3, planned): one Order aggregate for every channel + independent state machines
+Commerce Core (phase 3, consolidated): one Order aggregate for every channel + independent state machines
 ```
 
 - A module depends only on QR Core components (`contracts/core/components.json`), never on another commercial module (`requires_modules` must be empty; the validator rejects anything else). Optional integrations happen through outbox events.

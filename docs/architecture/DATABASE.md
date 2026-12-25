@@ -140,3 +140,14 @@ A migração `20261218000023_stripe_invoice_payments.sql` (expand) cria `billing
 Migration `20261126000022_delivery_foundation.sql` adds storefront state and presentation data, publication history, delivery zones, coupons and redemptions, customer phone blocks, order metadata and item notes. Commerce Core remains the source for orders, line items and the offline payment ledger. Order creation, coupon redemption, metadata, notes and outbox append commit together. Rejection and cancellation release a redemption in the same transaction, including automatic expiry.
 
 Disclosure of order and item notes is limited to the staff center and customer LGPD export. Erasure clears these notes, detaches the customer's identity and removes any phone block for the same normalized number within the establishment. Amounts and state history are preserved. All reads and mutations in these tables are scoped to the establishment.
+
+## QR Analytics
+
+Migration `20261225000031_qr_analytics_foundation.sql` (expand-only, ADR-010, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)) adds derived, non-personal reporting tables with no `ALTER TABLE` statements:
+
+- `analytics_daily_aggregates` (`PK (establishment_id, local_date, source)`), `analytics_hourly_aggregates` (`PK (establishment_id, local_date, hour, source)`), `analytics_channel_aggregates` (`PK (establishment_id, local_date, channel, payment_method, source)`) and `analytics_product_aggregates` (`PK (establishment_id, local_date, product_key, source)`), all `STRICT, WITHOUT ROWID`. `source` separates `'live'` and `'import'`. Order counters use `payment_method = 'none'`; imported rows without a channel use `'unknown'`.
+- `analytics_publications` (`PK (establishment_id, channel, publication_version)`, indexed on `(establishment_id, local_date)`) and `analytics_menu_views` (`PK (establishment_id, local_date, hour)`), both `STRICT, WITHOUT ROWID`. Menu views are written only by the flush job, never by public requests.
+- `analytics_import_jobs` (`STRICT`, partial unique index `uq_analytics_import_live_file` on `(establishment_id, file_sha256) WHERE status IN ('preview', 'applied')`) and `analytics_import_rows` (`STRICT, WITHOUT ROWID`, `PK (import_id, row_no)` with `establishment_id`). Staged rows are deleted on revert; unapplied `staging` jobs older than 1 hour and `preview` jobs older than 7 days are pruned hourly.
+- `analytics_export_jobs` (`STRICT`, indexed on `(establishment_id, created_at DESC, id)` and `expires_at`). CSV files live outside SQLite under `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` and expire after 7 days.
+
+Applied events are tracked by the shared dispatcher table `event_consumer_receipts` under consumer `analytics`. Queries live under `src/infrastructure/database/queries/analytics_{aggregates,exports,imports,menu_views,reports}.rs`.

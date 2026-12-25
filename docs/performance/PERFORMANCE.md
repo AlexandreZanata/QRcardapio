@@ -246,3 +246,14 @@ The 600-second run passed every gate:
 The run reconciled 31,230 orders (15,615 deliveries and 15,615 pickups), 3,520 idempotent replays, 31,230 pending offline payments and 93,690 staff transitions, with no duplicate orders or monetary discrepancies. All 124,920 order events were published, and 31,230 notification consumer receipts were reconciled. Staff processing p95 was 37.017 ms per order, and queue wait p95 was 3.85 s. Completions ranged from 2,697 to 3,545 per minute. At the end of the run, host-wide pressure (`some avg60`) was 21.86% for CPU and 11.72% for I/O.
 
 This run qualifies the application and storage path on the target host. Latency through TLS and the CDN, physical devices and the pilot remain open.
+
+## QR Analytics (not yet benchmarked)
+
+No measurements exist yet for QR Analytics (in `development`). Before moving past `internal_preview`, measure on the 1 vCPU / 1 GB reference VPS:
+
+- `GET /dashboard/analytics` p95 latency for a 366-day range with comparison enabled (target: under 150 ms).
+- `analytics` outbox consumer throughput and commit latency under steady order/payment writes, plus `qrcardapio analytics rebuild` replay time over a realistic `domain_events` backlog.
+- 50,000-row CSV upload parsing memory/duration (`Semaphore(1)`, staged in 5,000-row transactions), apply/revert duration and concurrent checkout latency during import staging.
+- Export generation time and disk usage for a 50,000-row `products` export.
+- Public `/c/{slug}` throughput and zero-SQLite regression with `MenuViews` enabled, plus the 60-second flush transaction cost under load.
+- SQLite storage growth per establishment per day for aggregates and hourly menu views (target: under 2 KiB per establishment per day).

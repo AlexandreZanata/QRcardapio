@@ -12,6 +12,7 @@ use crate::application::loyalty::access::staff_access;
 use crate::application::loyalty::ledger::{self, ManualEntryInput, ManualEntryKind};
 use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
+use crate::domain::csv::text_cell;
 use crate::domain::entitlements::Operation;
 use crate::domain::loyalty::{DEFAULT_EXPIRATION_DAYS, EntryKind};
 use crate::error::{AppError, AppResult};
@@ -537,10 +538,8 @@ pub async fn export_csv(
     let mut csv =
         String::from("wallet_id,customer_id,balance_points,kind,points,reason,occurred_at\n");
     for (wid, cid, bal, kind, pts, reason, occ) in rows {
-        let escaped_reason = reason.replace('"', "\"\"");
-        csv.push_str(&format!(
-            "{wid},{cid},{bal},{kind},{pts},\"{escaped_reason}\",{occ}\n"
-        ));
+        let reason = text_cell(&reason);
+        csv.push_str(&format!("{wid},{cid},{bal},{kind},{pts},{reason},{occ}\n"));
     }
     let mut res = (StatusCode::OK, csv).into_response();
     let headers = res.headers_mut();

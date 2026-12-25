@@ -89,6 +89,20 @@ pub async fn get<'e>(
         .transpose()
 }
 
+pub(crate) async fn channel_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    id: &str,
+) -> AppResult<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT channel FROM orders WHERE id = ? AND establishment_id = ?")
+            .bind(id)
+            .bind(establishment_id)
+            .fetch_optional(&mut **tx)
+            .await?,
+    )
+}
+
 #[derive(sqlx::FromRow)]
 pub(crate) struct ExpiredOrder {
     pub establishment_id: String,

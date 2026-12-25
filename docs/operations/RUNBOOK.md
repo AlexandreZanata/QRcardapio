@@ -325,3 +325,26 @@ Use a staging HTTPS deployment with Web Push configured, two granted test establ
 2. Sign in as an owner or manager with current Delivery order progression access and open `/dashboard/delivery/orders`. Install the order center from the browser menu. In Safari, use **Add to Home Screen** and enable **Open as Web App** if offered. Open the installed order center and check that it can reach the staff page with the current session. iOS 17.2 and iPadOS 17.2 introduced copying the browser login cookies during installation. [WebKit login cookie behavior](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/#web-apps)
 3. Inside the installed order center, select **Notifications on this device** and grant permission. Put the order center in the background, place a test pickup order from a separate browser and wait for its alert before the acceptance deadline. Check the alert displays the order number and omits the customer’s details. Tap it and verify that it opens the authenticated order center. WebKit supports this push flow from a Home Screen web app and requires a direct user action to request permission. [WebKit Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 4. Disable the device’s notifications from the installed order center and submit another test order. Verify that the alert stops, reconnect a fresh order-center page after a network interruption, and confirm that it loads the current authenticated orders. On a shared device, disable the subscription before handing it to another member.
+
+## QR Analytics operations (in development)
+
+QR Analytics is in `development` (sales and grants disabled). Its outbox consumer (`analytics`) runs continuously inside the server process for every establishment ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
+
+- **Rebuild live aggregates:** clears `source = 'live'` rows from `analytics_{daily,hourly,channel,product}_aggregates`, clears `analytics_publications`, and deletes `analytics` rows from `event_consumer_receipts`, `event_consumer_failures` and `event_consumer_checkpoints`. The running server then replays `domain_events` and rebuilds live aggregates using the current `commercial_settings.time_zone`, so an establishment that changed its zone gets its whole live history in the new one. Imported history (`source = 'import'`, `analytics_import_jobs`, `analytics_import_rows`) and `analytics_menu_views` are kept.
+
+  ```bash
+  qrcardapio analytics rebuild
+  ```
+
+- **Check the consumer:** inspect `/admin/outbox` (or `/readyz` warnings) for lag or dead letters on consumer `analytics`, or query SQLite read-only:
+
+  ```bash
+  sqlite3 /data/db/qrcardapio.sqlite "SELECT last_seq FROM event_consumer_checkpoints WHERE consumer = 'analytics';"
+  sqlite3 /data/db/qrcardapio.sqlite "SELECT event_seq, status, attempts, error_key, next_attempt_at FROM event_consumer_failures WHERE consumer = 'analytics' ORDER BY event_seq;"
+  ```
+
+  `the event refers to a missing order` (or `payment`, `ledger entry`) means the record does not exist for that establishment. Inspect the dead letter via `/admin/outbox/recovery`.
+
+- **Exports directory:** CSV exports are stored outside `static/` and `published/` in `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` (staging in `DATA_DIR/analytics-exports/.tmp/`). Ensure the service user can write to `DATA_DIR/analytics-exports`. An hourly job deletes expired `analytics_export_jobs` rows (7-day TTL) and removes orphan files older than 1 hour.
+- **Retention and cleanup:** the same hourly job prunes unfinished `staging` import jobs older than 1 hour and unapplied `preview` imports older than 7 days.
+- **Menu views:** `MenuViews` flushes every 60 seconds and on graceful shutdown (`SIGTERM`/`SIGINT`). An ungraceful kill loses at most 60 seconds of counts. The VPS Caddy config already proxies `/c/*` to the app; the Docker Compose `Caddyfile` proxies `/c/*` HTML to `app:8080`, serves `media/*` and `theme-*.css` from disk, and falls back to `/srv/published` with `200` on `5xx` errors when the app is down.
