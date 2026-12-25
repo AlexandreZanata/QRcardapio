@@ -13,7 +13,7 @@ Prices are monthly list prices in integer centavos. Cycle discounts (`billing-cy
 | `tables` | QR Tables | 3990 | `internal_preview` | 5 | No | [TABLES](../modules/TABLES.md) |
 | `kitchen` | QR Kitchen | 2490 | `internal_preview` | 6 | No | [KITCHEN](../modules/KITCHEN.md) |
 | `fleet` | QR Fleet | 2990 | `internal_preview` | 7 | No | [FLEET](../modules/FLEET.md) |
-| `loyalty` | QR Loyalty | 1990 | `development` | 8 | No | [LOYALTY](../modules/LOYALTY.md) |
+| `loyalty` | QR Loyalty | 1990 | `internal_preview` | 8 | No | [LOYALTY](../modules/LOYALTY.md) |
 | `analytics` | QR Analytics | 1990 | `planned` | 9 | No | [ANALYTICS](../modules/ANALYTICS.md) |
 | `pos` | QR POS | 6990 | `planned` | 10 | No | [POS](../modules/POS.md) |
 | `connect` | QR Connect | 2490 | `planned` | 11 | No | [CONNECT](../modules/CONNECT.md) |

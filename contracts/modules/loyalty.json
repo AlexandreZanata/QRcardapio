@@ -2,7 +2,7 @@
   "contract": "modules.loyalty",
   "contract_version": 1,
   "module": "loyalty",
-  "status": "development",
+  "status": "internal_preview",
   "phase": 8,
   "standalone": true,
   "core_dependencies": [
@@ -66,73 +66,73 @@
       "method": "GET",
       "path": "/dashboard/loyalty",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/loyalty/entries",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/loyalty/wallets",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/loyalty/wallets/{id}",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/loyalty/program",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/loyalty/program",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/loyalty/rewards",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/loyalty/campaigns",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/loyalty/redemptions",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/loyalty/redemptions/{id}/fulfill",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/loyalty/redemptions/{id}/void",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/loyalty/export",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new credits or redemptions. Reversals, balances and exports stay available.",

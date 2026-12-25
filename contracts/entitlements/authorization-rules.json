@@ -348,7 +348,7 @@
     {
       "operation": "loyalty.points.credit",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -363,7 +363,7 @@
     {
       "operation": "loyalty.points.reverse",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -589,7 +589,7 @@
     {
       "operation": "loyalty.points.debit",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -604,7 +604,7 @@
     {
       "operation": "loyalty.reward.configure",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -618,7 +618,7 @@
     {
       "operation": "loyalty.reward.redeem",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
