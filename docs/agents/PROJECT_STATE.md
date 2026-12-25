@@ -15,7 +15,7 @@ All 5 implementation phases of the **QR Cardápio MVP** (including full native z
 
 ## Modular Platform Foundation — Phases 0, 1 and technical part of 2 (2026-11-24)
 
-QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery, Tables, Kitchen, Fleet, Loyalty and Analytics are in `internal_preview` with explicit operator grants. Connect is in `development`. POS remains `planned`.
+QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery, Tables, Kitchen, Fleet, Loyalty and Analytics are in `internal_preview` with explicit operator grants. POS and Connect are in `development`.
 
 | Area | Status | Where |
 |---|---|---|
@@ -32,7 +32,7 @@ QR Cardápio is now a free **QR Core** plus independently sold modules. Only **Q
 | Rollback-tolerant migrator, idempotent expand migration | Implemented and tested | ADR-010, [RUNBOOK](../operations/RUNBOOK.md#rollback-of-the-commercial-foundation-release) |
 | `republish-all` no longer publishes pending drafts after deploys | Fixed | `application/publishing.rs` |
 | Subscription changes (add/remove modules, cycle change, proration, credits) | **Implemented and tested** (`tests/modular_billing.rs`, Stripe API mock; live API-key mode required for automated updates). Credits remain planned | [SUBSCRIPTION_RULES](../business/SUBSCRIPTION_RULES.md) |
-| Commerce Core, Delivery and later modules | Commerce Core consolidated. Delivery, QR Tables (`tests/tables.rs`), QR Kitchen (`tests/kitchen.rs`), QR Fleet (`tests/fleet.rs`), QR Loyalty (`tests/loyalty.rs`) and QR Analytics (`tests/analytics.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)) in `internal_preview`. QR Connect (`tests/connect.rs`, `tests/connect_webhooks.rs`, [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md)) in `development`. POS planned | [Commerce Core](../architecture/COMMERCE_CORE.md), [MASTER_ROADMAP](../roadmap/MASTER_ROADMAP.md) |
+| Commerce Core, Delivery and later modules | Commerce Core consolidated. Delivery, QR Tables (`tests/tables.rs`), QR Kitchen (`tests/kitchen.rs`), QR Fleet (`tests/fleet.rs`), QR Loyalty (`tests/loyalty.rs`) and QR Analytics (`tests/analytics.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)) in `internal_preview`. QR POS (`tests/pos.rs`, [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md)) and QR Connect (`tests/connect.rs`, `tests/connect_webhooks.rs`, [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md)) in `development` | [Commerce Core](../architecture/COMMERCE_CORE.md), [MASTER_ROADMAP](../roadmap/MASTER_ROADMAP.md) |
 
 Contract drift is enforced by `tests/commercial_contracts.rs` (catalog, capabilities, lifecycle, authorization rules, events and schemas, module contracts, state machines, module docs, catalog doc).
 

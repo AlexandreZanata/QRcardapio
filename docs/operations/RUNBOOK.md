@@ -412,6 +412,15 @@ curl -sI -b "qr_session=<courier session>" https://qrcardapio.com.br/courier | g
 - Consent flags live in `fleet_courier_location_consents`. Coordinates live solely in RAM (`CourierLocationStore`, 300 s TTL) and are never included in `scripts/backup.sh`, exports, events, or logs.
 - Restarting the service clears all cached positions immediately; couriers continue sharing only while opted in with `/courier` visible and an active assigned delivery.
 
+## QR POS (in development)
+
+QR POS ships with lifecycle `development` (`sale: never`, `grants: never`). All `/dashboard/pos/*` endpoints stay denied until a later release promotes the module to `internal_preview` (ADR-010, ADR-016).
+
+- Rollback: migration `20261225000032_qr_pos_foundation.sql` is expand-only and idempotent; rolling back to a previous binary is a symlink switch (`ignore_missing = true`).
+- Reconciliation check (read-only): `SELECT cash_session_id, SUM(CASE WHEN kind IN ('opening_float','supply') THEN amount_centavos WHEN kind = 'cash_sale' THEN gross_centavos - change_centavos ELSE -amount_centavos END) AS expected_cash FROM pos_cash_movements WHERE establishment_id = '<id>' GROUP BY cash_session_id;`.
+- Incident recovery: if `TableBillClosed` or `PaymentRefunded` events fail, inspect `/admin/outbox` for consumers `pos.table_bill_closed` and `pos.payment_refunded` and schedule replay after fixing the root cause. A drawer that is being counted when the event arrives is not a failure: the bill is stored as unattributed. Unattributed bills (`cash_session_id IS NULL` in `pos_table_bill_attributions`) and refunds (the same column of `pos_sale_tender_refunds` and, with `in_bill = 0`, of `pos_table_bill_refunds`) appear in the next closing report automatically.
+- Removing a person: an account with POS history cannot be deleted (`RESTRICT`). Remove the member role and deactivate the operator at `/dashboard/pos` instead.
+
 ## QR Connect (Development)
 
 QR Connect stays disabled behind lifecycle `development` (`GrantPolicy::Never`) until promoted to `internal_preview`.

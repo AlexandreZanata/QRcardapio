@@ -36,6 +36,11 @@ pub struct AppRateLimiters {
     pub custom_domain_verify_est: Arc<KeyedLimiter<String>>,
     pub courier_location_account: Arc<KeyedLimiter<String>>,
     pub unit_changes_account: Arc<KeyedLimiter<String>>,
+    pub pos_sale_est: Arc<KeyedLimiter<String>>,
+    pub pos_sale_account: Arc<KeyedLimiter<String>>,
+    pub pos_movement_est: Arc<KeyedLimiter<String>>,
+    pub pos_movement_account: Arc<KeyedLimiter<String>>,
+    pub pos_approval_account: Arc<KeyedLimiter<String>>,
     pub connect_auth_failure_ip: Arc<FailureLimiter>,
     pub connect_credential: Arc<KeyedLimiter<String>>,
     pub connect_establishment: Arc<KeyedLimiter<String>>,
@@ -116,6 +121,21 @@ impl AppRateLimiters {
             unit_changes_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(10).expect("non-zero"),
             ))),
+            pos_sale_est: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(120).expect("non-zero"),
+            ))),
+            pos_sale_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(60).expect("non-zero"),
+            ))),
+            pos_movement_est: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(60).expect("non-zero"),
+            ))),
+            pos_movement_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(30).expect("non-zero"),
+            ))),
+            pos_approval_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(5).expect("non-zero"),
+            ))),
             connect_auth_failure_ip: Arc::new(FailureLimiter::new(30, Duration::from_secs(60))),
             connect_credential: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(60).expect("non-zero"),
@@ -173,6 +193,16 @@ impl AppRateLimiters {
         self.courier_location_account.shrink_to_fit();
         self.unit_changes_account.retain_recent();
         self.unit_changes_account.shrink_to_fit();
+        self.pos_sale_est.retain_recent();
+        self.pos_sale_est.shrink_to_fit();
+        self.pos_sale_account.retain_recent();
+        self.pos_sale_account.shrink_to_fit();
+        self.pos_movement_est.retain_recent();
+        self.pos_movement_est.shrink_to_fit();
+        self.pos_movement_account.retain_recent();
+        self.pos_movement_account.shrink_to_fit();
+        self.pos_approval_account.retain_recent();
+        self.pos_approval_account.shrink_to_fit();
         self.connect_auth_failure_ip.prune_stale();
         self.connect_credential.retain_recent();
         self.connect_credential.shrink_to_fit();

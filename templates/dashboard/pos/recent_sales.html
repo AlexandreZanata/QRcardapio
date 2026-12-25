@@ -1,0 +1,36 @@
+{% import "components/icons.html" as icons %}
+
+<section class="pos-card" aria-labelledby="pos-recent-sales-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("history") }}
+    <h2 id="pos-recent-sales-heading" data-i18n="pos.sales.recent_heading">{{ page.t("pos.sales.recent_heading") }}</h2>
+  </div>
+  {% if recent_sales.is_empty() %}
+  <p class="field-hint" data-i18n="pos.sales.empty">{{ page.t("pos.sales.empty") }}</p>
+  {% else %}
+  <div class="pos-list">
+    {% for sale in recent_sales %}
+    <article class="pos-sale-item">
+      <div class="pos-sale-top">
+        <strong>#{{ sale.order_number }} — {{ page.price(*sale.total_centavos) }}</strong>
+        <span class="pos-pill" data-i18n="{{ sale.order_state_key }}">{{ page.t(sale.order_state_key) }}</span>
+      </div>
+      <div class="field-hint">{{ sale.operator_code }} · #{{ sale.sale_receipt_number }}</div>
+      <div class="inline-actions">
+        {% if !sale.sale_receipt_id.is_empty() %}
+        <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/receipts/{{ sale.sale_receipt_id }}" data-i18n="pos.action.receipt">{{ page.t("pos.action.receipt") }}</a>
+        {% endif %}
+        <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/sales/{{ sale.order_id }}/ticket" data-i18n="pos.action.ticket">{{ page.t("pos.action.ticket") }}</a>
+        {% if sale.can_advance %}
+        <form method="post" action="/dashboard/pos/sales/{{ sale.order_id }}/advance">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="expected_version" value="{{ sale.order_version }}">
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.action.advance">{{ page.t("pos.action.advance") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>

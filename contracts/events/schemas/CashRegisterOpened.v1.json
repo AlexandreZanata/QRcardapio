@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qrcardapio:event:CashRegisterOpened:1",
+  "title": "CashRegisterOpened v1 payload",
+  "description": "Cash register session opened with an opening float.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cash_session_id", "opening_float_centavos"],
+  "properties": {
+    "cash_session_id": { "type": "string", "format": "uuid" },
+    "opening_float_centavos": { "type": "integer", "minimum": 0 }
+  }
+}

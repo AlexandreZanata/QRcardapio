@@ -92,6 +92,14 @@ pub async fn overview_page(
         tenant.role,
     )
     .await?;
+    let pos = crate::application::pos::access::staff_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+    )
+    .await?;
     let analytics = crate::application::analytics::access::member_access(
         &state.pool,
         &state.commercial_catalog,
@@ -127,6 +135,7 @@ pub async fn overview_page(
         fleet,
         loyalty,
         analytics,
+        pos,
         connect,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())

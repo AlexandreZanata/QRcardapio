@@ -1,0 +1,43 @@
+<section class="pos-card" aria-labelledby="pos-sessions-heading">
+  <div class="pos-card-head">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/pos-scenes.svg#pos-drawer"></use></svg>
+    <h2 id="pos-sessions-heading" data-i18n="pos.sessions.heading">{{ page.t("pos.sessions.heading") }}</h2>
+  </div>
+
+  {% if access.open_session && !registers.is_empty() && has_actor_operator %}
+  <form class="form-stack mb-4" method="post" action="/dashboard/pos/sessions">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="pos-form-grid">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="open-register" data-i18n="pos.sessions.register_label">{{ page.t("pos.sessions.register_label") }}</label>
+        <select class="dashboard-control pos-touch" id="open-register" name="cash_register_id" required>
+          {% for r in registers %}
+          {% if r.is_active %}<option value="{{ r.id }}">{{ r.name }}</option>{% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="open-float" data-i18n="pos.sessions.float">{{ page.t("pos.sessions.float") }}</label>
+        <input class="dashboard-control pos-touch" id="open-float" name="opening_float" type="text" inputmode="decimal" maxlength="14" value="0,00" required>
+      </div>
+    </div>
+    <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.sessions.open_submit">{{ page.t("pos.sessions.open_submit") }}</button>
+  </form>
+  {% endif %}
+
+  {% if recent_sessions.is_empty() %}
+  <p class="field-hint" data-i18n="pos.sessions.empty">{{ page.t("pos.sessions.empty") }}</p>
+  {% else %}
+  <div class="pos-list">
+    {% for s in recent_sessions %}
+    <a class="pos-list-item" href="/dashboard/pos/sessions/{{ s.id }}">
+      <div>
+        <strong>{{ s.register_name }}</strong>
+        <div class="field-hint">{{ s.opened_by_code }} · {{ s.business_date }}</div>
+      </div>
+      <span class="pos-pill {% if s.state == "open" %}pos-pill-cobalt{% else if s.state == "counting" %}pos-pill-warn{% endif %}" data-i18n="{{ s.state_key }}">{{ page.t(s.state_key) }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>

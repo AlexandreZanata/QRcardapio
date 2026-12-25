@@ -1,0 +1,57 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/dashboard_metric.html" as metrics %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/pos.css">
+{% endblock %}
+
+{% block content %}
+<header class="pos-hero">
+  <div>
+    <h1 data-i18n="pos.counter.heading">{{ page.t("pos.counter.heading") }}</h1>
+    <p data-i18n="pos.counter.subtitle">{{ page.t("pos.counter.subtitle") }}</p>
+    <div class="pos-badge-row">
+      <span class="pos-pill pos-pill-nonfiscal" data-i18n="pos.non_fiscal_label">{{ page.t("pos.non_fiscal_label") }}</span>
+      <span class="pos-pill pos-pill-cobalt">{{ open_sessions.len() }} <span data-i18n="pos.stat.open_sessions">{{ page.t("pos.stat.open_sessions") }}</span></span>
+      <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/stock" data-i18n="pos.stock.open">{{ page.t("pos.stock.open") }}</a>
+      {% if access.export %}
+      <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/export" data-i18n="pos.action.export">{{ page.t("pos.action.export") }}</a>
+      {% endif %}
+    </div>
+  </div>
+  <svg class="pos-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/pos-scenes.svg#pos-terminal"></use>
+  </svg>
+</header>
+
+<div class="stats-grid">
+  {{ metrics::metric("activity", "violet", "pos.stat.open_sessions", open_sessions.len()) }}
+  {{ metrics::metric("store", "yellow", "pos.stat.registers", registers.len()) }}
+  {{ metrics::metric("overview-products", "pink", "pos.stat.catalog_items", products.len()) }}
+  {{ metrics::metric("history", "green", "pos.stat.recent_sales", recent_sales.len()) }}
+</div>
+
+{% if !has_actor_operator %}
+<div class="pos-alert" role="status" data-i18n="pos.error.operator_required">{{ page.t("pos.error.operator_required") }}</div>
+{% endif %}
+
+{% if access.register_sale && !open_sessions.is_empty() && (!products.is_empty() || !search_query.is_empty()) %}
+{% include "dashboard/pos/sale_form.html" %}
+{% endif %}
+
+<div class="pos-grid">
+  {% include "dashboard/pos/sessions_card.html" %}
+
+  {% include "dashboard/pos/recent_sales.html" %}
+</div>
+
+<div class="pos-grid">
+  {% include "dashboard/pos/registers_card.html" %}
+
+  {% if access.approve_discount %}
+  {% include "dashboard/pos/setup_card.html" %}
+  {% endif %}
+</div>
+
+<script type="module" src="/static/js/pos.js"></script>
+{% endblock %}

@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
-use sqlx::{Row, SqlitePool};
+use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::domain_events;
@@ -65,6 +65,23 @@ pub async fn get_session(
         .fetch_optional(pool)
         .await?;
     row.as_ref().map(parse_session_row).transpose()
+}
+
+/// Account that settled a closed bill. `None` while the session is not closed.
+pub async fn closed_by_account_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    session_id: &str,
+) -> AppResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT closed_by_account_id FROM table_sessions
+         WHERE establishment_id = ? AND id = ? AND state = 'closed'",
+    )
+    .bind(establishment_id)
+    .bind(session_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten())
 }
 
 pub async fn get_open_session_for_table(

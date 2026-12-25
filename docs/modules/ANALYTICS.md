@@ -43,7 +43,7 @@ Not targeted: consumers, couriers, cashiers, kitchen operators, integration cred
 
 ## 4. MVP scope
 
-1. Idempotent `analytics` outbox consumer (`src/application/analytics/consumer.rs`) processing nine implemented events (section 15) into incremental aggregates: `DailyAggregate`, `HourlyAggregate`, `ProductAggregate`, `ChannelAggregate`, plus `analytics_publications`. `PosSaleRegistered` is deferred to QR POS.
+1. Idempotent `analytics` outbox consumer (`src/application/analytics/consumer.rs`) processing nine implemented events (section 15) into incremental aggregates: `DailyAggregate`, `HourlyAggregate`, `ProductAggregate`, `ChannelAggregate`, plus `analytics_publications`. `PosSaleRegistered` is not consumed: counter sales count through the order and payment events.
 2. Advanced report page `GET /dashboard/analytics` (operation `analytics.report.advanced`): trailing presets (7, 30, 90, 365 days), custom date ranges up to 366 days, equal-length comparison (`previous`, `year`, `none`), explicit source filter (`live`, `import`, `all`), channel mix, payment-method mix, average ticket, weekday-by-hour heatmap, top 20 products ranking, cancellation/rejection/refund rates, loyalty points granted and reversed, latest 20 menu publications, and approximate public menu views.
 3. In-process public menu view counting (`MenuViews`) without cookies, IPs, stored user agents or SQLite queries on `/c/{slug}` (section 17, ADR-015).
 4. CSV historical sales import (`GET`/`POST /dashboard/analytics/imports`, `GET /dashboard/analytics/imports/{id}`, `POST .../apply`, `POST .../revert`; operation `analytics.import.run`, capability `analytics.import`) with validation, preview, atomic apply and revert.
@@ -53,7 +53,7 @@ Not targeted: consumers, couriers, cashiers, kitchen operators, integration cred
 
 ## 5. Future scope
 
-- Consuming `PosSaleRegistered` once QR POS (phase 10) implements it.
+- Reports per cash session. QR POS has its own session report.
 - Exposure of aggregates through QR Connect (`/api/v1/...`), only after Connect is implemented and the read scope is contracted.
 - Scheduled report emails (depends on the planned `notifications` component).
 - Kitchen preparation-time and delivery-time analysis (requires consuming `KitchenTicketReady`, `DeliveryCompleted` and friends; not in the contract today).
@@ -88,7 +88,7 @@ Analytics **never**: emits domain events, creates Orders from imports, produces 
 2. Every aggregate, job and staged-row table carries `establishment_id`; every query filters by it. Product aggregation reads `product_id` from the immutable `order_items` snapshot of the same `establishment_id` and `order_id`.
 3. An event is applied at most once per consumer: the dispatcher commits each handler savepoint and the `event_consumer_receipts` row in the same `BEGIN IMMEDIATE` transaction (release gate "incremental aggregation idempotent by event_id").
 4. Aggregates are derived data. Live aggregates can be rebuilt from `domain_events` via `qrcardapio analytics rebuild`; imported aggregates are rebuilt from `analytics_import_rows` on apply and revert. Menu views have no event source and stay across rebuilds.
-5. Counter sales count once through `OrderCreated` (channel `counter`). `PosSaleRegistered` is not consumed yet and will add only the cash-session dimension when QR POS ships.
+5. Counter sales count once through `OrderCreated` (channel `counter`). A payment split over several methods is booked on each of them, read from `application::pos::tender_facts`; a refund is booked on the method that gave the money back. `PosSaleRegistered` is not consumed, because it would repeat the same money.
 6. Imported rows are tagged `source = 'import'`, never mix silently with `live` data (default report filter is `live`), never create Orders and never emit events.
 7. No personal data is stored: no names, emails, phones, addresses, IPs, stored user agents, `wallet_id` or customer identifiers.
 8. Basic operational reports of other modules never depend on Analytics tables or capabilities.
@@ -149,7 +149,7 @@ Contracted after-expiry behavior: "Advanced reports and imports stop. Basic oper
 | `identity`, `establishments`, `members`, `tenancy`, `i18n` | QR Core | Implemented | Sessions, `TenantContext`, roles, translations. |
 | `commercial`, `entitlements` | QR Core | Implemented | Catalog, contracts, `authorize_with_catalog(...)`. |
 | `events` | QR Core | Implemented | Outbox append, dispatcher, receipts, retries and dead letters. |
-| `menu`, `delivery`, `tables`, `kitchen`, `fleet`, `loyalty`, `pos`, `connect` | Optional modules | `menu` available; `delivery`, `tables`, `kitchen`, `fleet`, `loyalty` in `internal_preview`; `connect` in `development`; `pos` planned | Event sources and future API exposure. |
+| `menu`, `delivery`, `tables`, `kitchen`, `fleet`, `loyalty`, `pos`, `connect` | Optional modules | `menu` available; `delivery`, `tables`, `kitchen`, `fleet`, `loyalty` in `internal_preview`; `pos` and `connect` in `development` | Event sources and future API exposure. |
 | Commerce Core `orders`, `order_items`, `order_payments` | QR Core | Implemented | Producer of order/payment events and `order_facts` read port. |
 | Reverse proxy forwarding `/c/{slug}` HTML to the app | Infrastructure | Configured (VPS proxies `/c/*`; Compose `Caddyfile` proxies `/c/*` HTML with disk fallback on `5xx`) | Allows `MenuViews` to observe public menu HTML reads without SQLite queries. |
 
@@ -172,7 +172,7 @@ None. `events.publishes` is empty in [analytics.json](../../contracts/modules/an
 | `PaymentRefunded` | Consumed | `commerce.payments` | Refund totals and rates on the refund date using channel and method from `order_facts::payment_origin_in`. |
 | `LoyaltyPointsGranted` | Consumed | `loyalty` | Daily `points_granted` sum (no `wallet_id`). |
 | `LoyaltyPointsReversed` | Consumed | `loyalty` | Daily `points_reversed` sum for reversed credits only (`ledger_facts::is_credit_in`, no `wallet_id`). |
-| `PosSaleRegistered` | Planned (not consumed yet) | `pos` | Deferred to QR POS (phase 10). Counter sales already count through `OrderCreated`. |
+| `PosSaleRegistered` | Implemented by QR POS, not consumed | `pos` | Counter sales count through `OrderCreated` and `PaymentConfirmed`; consuming it would count them twice. |
 
 Consumer rules: registered as consumer `analytics` in `src/application/commerce/worker.rs`; runs under the platform `system` role for every establishment without checking the Analytics entitlement (ADR-015); idempotent via `event_consumer_receipts`; no global ordering assumed. An event that refers to an order, payment or ledger entry its establishment does not have returns a retryable error instead of guessing a channel. Unsupported `event_version` values fail and retry until dead-lettered, never partially applied.
 
@@ -261,7 +261,7 @@ Analytics works standalone. With no other commercial module, the establishment c
 | QR Tables | Table orders and their payments through Commerce Core events. |
 | QR Kitchen / QR Fleet | No consumed events in contract version 1; only their effect on order events is visible. |
 | QR Loyalty | Points granted and reversed per period. |
-| QR POS | Future: counter sales already count through `OrderCreated`; `PosSaleRegistered` will add the cash-session dimension. |
+| QR POS | Counter sales count through the order and payment events. `application::pos::tender_facts` gives the split of each payment and refund by method. |
 | QR Connect | Future read exposure of aggregates. |
 
 ## 24. Behavior after suspension or cancellation
@@ -295,7 +295,7 @@ Analytics works standalone. With no other commercial module, the establishment c
 | AN-06 | Module in `development` (or `planned`) with a grant | Denied by the lifecycle check. |
 | AN-07 | CSV with `=cmd` cell and CPF column | CPF column rejected; exported cell escaped. |
 | AN-08 | Import applied then reverted | Aggregates return to pre-import values. |
-| AN-09 | Counter sale with `OrderCreated` (and later `PosSaleRegistered`) | Sale counted once; cash-session dimension joins with QR POS. |
+| AN-09 | Counter sale paid with cash, Pix and card, then partly refunded in cash | Sale counted once, with each amount on its own method (`tests/pos/analytics.rs`). |
 | AN-10 | Refund on a later day | Booked on refund date; earlier day unchanged. |
 | AN-11 | Load 10,000 public menu hits | No SQLite queries on the request path; hourly counts flushed by job. |
 | AN-12 | Suspended establishment with an active Analytics contract | Report and import denied with the "suspended" key; owner `data.export` allowed. |
@@ -306,7 +306,7 @@ Analytics works standalone. With no other commercial module, the establishment c
 ## 27. Commercial launch requirements
 
 1. Contracted release gates pass: "incremental aggregation idempotent by event_id" and "public menu access counting without cookies or PII".
-2. `PosSaleRegistered` consumption added during QR POS (phase 10).
+2. Counter sales of QR POS count once, split by method (AN-09).
 3. Lifecycle follows `development → internal_preview → beta → available`; from `beta` onward the version content hash is immutable (ADR-007) and the first live Stripe purchase plus Stripe sandbox evidence for the offer are required ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 4. Integration tests covering AN-01 through AN-15, i18n parity, `docs/agents/PROJECT_STATE.md`, HTTP, database, security and runbook docs verified.
 5. Benchmark on the reference VPS meets section 21 (including 366-day report latency, 50,000-row import duration, rebuild replay throughput and storage per establishment per day).

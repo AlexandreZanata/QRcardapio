@@ -66,6 +66,38 @@ pub async fn refund(
     .await
 }
 
+pub(crate) async fn confirm_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    command: PaymentOperation<'_>,
+    method: OfflineMethod,
+    at: DateTime<Utc>,
+) -> AppResult<OrderPayment> {
+    let (payment, _) = change_in(tx, command, Action::Confirm(method), at).await?;
+    Ok(payment)
+}
+
+pub(crate) async fn refund_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    command: PaymentOperation<'_>,
+    amount_centavos: i64,
+    reason: RefundReason,
+    at: DateTime<Utc>,
+) -> AppResult<(OrderPayment, PaymentRefund)> {
+    let (payment, refund) = change_in(
+        tx,
+        command,
+        Action::Refund {
+            amount_centavos,
+            reason,
+        },
+        at,
+    )
+    .await?;
+    let refund = refund
+        .ok_or_else(|| AppError::Internal("refund transition produced no ledger row".into()))?;
+    Ok((payment, refund))
+}
+
 async fn change(
     pool: &SqlitePool,
     command: PaymentOperation<'_>,
@@ -73,8 +105,19 @@ async fn change(
     at: DateTime<Utc>,
 ) -> AppResult<OrderPayment> {
     let (_turn, mut tx) = commerce_writes::begin(pool).await?;
+    let (changed, _) = change_in(&mut tx, command, action, at).await?;
+    tx.commit().await?;
+    Ok(changed)
+}
+
+async fn change_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    command: PaymentOperation<'_>,
+    action: Action,
+    at: DateTime<Utc>,
+) -> AppResult<(OrderPayment, Option<PaymentRefund>)> {
     let previous = order_payments::get(
-        &mut *tx,
+        &mut **tx,
         command.establishment_id,
         command.order_id,
         command.payment_id,
@@ -85,7 +128,7 @@ async fn change(
         command.actor,
         Actor::Owner | Actor::Manager | Actor::Cashier | Actor::Waiter
     ) || !order_transitions::has_member_role(
-        &mut tx,
+        tx,
         command.establishment_id,
         command.actor_account_id,
         command.actor,
@@ -98,7 +141,7 @@ async fn change(
         return Err(CONFLICT);
     }
     if matches!(action, Action::Confirm(_)) {
-        let order = orders::get(&mut *tx, command.establishment_id, command.order_id)
+        let order = orders::get(&mut **tx, command.establishment_id, command.order_id)
             .await?
             .ok_or(AppError::NotFound("error.not_found"))?;
         if !may_collect(order.state) || previous.amount_centavos != order.total_centavos {
@@ -114,12 +157,12 @@ async fn change(
         command.actor,
     )
     .ok_or(CONFLICT)?;
-    let changed = order_payments::update(&mut tx, &previous, update)
+    let changed = order_payments::update(tx, &previous, update)
         .await?
         .ok_or(CONFLICT)?;
     let causation_id = command.event_context.causation_id.map(|id| id.to_string());
     order_payments::append_history(
-        &mut tx,
+        tx,
         &previous,
         &changed,
         command.actor,
@@ -128,16 +171,15 @@ async fn change(
     )
     .await?;
     if let Some(refund) = &refund {
-        payment_refunds::insert(&mut tx, &changed, refund).await?;
+        payment_refunds::insert(tx, &changed, refund).await?;
     }
     if let Some(event) = rule.event {
         let event_type = event.implemented().ok_or_else(|| {
             AppError::Internal("offline payment event is missing from the registry".into())
         })?;
-        append_event(&mut tx, &changed, command, event_type, refund.as_ref()).await?;
+        append_event(tx, &changed, command, event_type, refund.as_ref()).await?;
     }
-    tx.commit().await?;
-    Ok(changed)
+    Ok((changed, refund))
 }
 
 fn build_update(

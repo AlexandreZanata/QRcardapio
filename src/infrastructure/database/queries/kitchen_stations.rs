@@ -142,6 +142,18 @@ pub async fn list_stations<'e>(
     .await?)
 }
 
+pub async fn has_active_station<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM kitchen_stations WHERE establishment_id = ? AND is_active = 1)",
+    )
+    .bind(establishment_id)
+    .fetch_one(executor)
+    .await?)
+}
+
 pub async fn get_station<'e>(
     executor: impl SqliteExecutor<'e>,
     establishment_id: &str,

@@ -35,11 +35,14 @@ pub enum EventType {
     LoyaltyPointsRedeemed,
     LoyaltyPointsDebited,
     LoyaltyPointsExpired,
+    PosSaleRegistered,
+    CashRegisterOpened,
+    CashRegisterClosed,
     CustomDomainChanged,
 }
 
 impl EventType {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 34] = [
         Self::SubscriptionActivated,
         Self::SubscriptionChanged,
         Self::EntitlementGranted,
@@ -70,6 +73,9 @@ impl EventType {
         Self::LoyaltyPointsRedeemed,
         Self::LoyaltyPointsDebited,
         Self::LoyaltyPointsExpired,
+        Self::PosSaleRegistered,
+        Self::CashRegisterOpened,
+        Self::CashRegisterClosed,
         Self::CustomDomainChanged,
     ];
 
@@ -105,6 +111,9 @@ impl EventType {
             Self::LoyaltyPointsRedeemed => "LoyaltyPointsRedeemed",
             Self::LoyaltyPointsDebited => "LoyaltyPointsDebited",
             Self::LoyaltyPointsExpired => "LoyaltyPointsExpired",
+            Self::PosSaleRegistered => "PosSaleRegistered",
+            Self::CashRegisterOpened => "CashRegisterOpened",
+            Self::CashRegisterClosed => "CashRegisterClosed",
             Self::CustomDomainChanged => "CustomDomainChanged",
         }
     }
@@ -126,7 +135,9 @@ impl EventType {
             | Self::OrderPreparing
             | Self::OrderReady
             | Self::OrderCompleted
-            | Self::OrderCancelled => "order",
+            | Self::OrderCancelled
+            | Self::PosSaleRegistered => "order",
+            Self::CashRegisterOpened | Self::CashRegisterClosed => "cash_session",
             Self::PaymentConfirmed | Self::PaymentRefunded => "order_payment",
             Self::TableSessionOpened | Self::TableBillClosed => "table_session",
             Self::KitchenTicketCreated | Self::KitchenTicketStarted | Self::KitchenTicketReady => {

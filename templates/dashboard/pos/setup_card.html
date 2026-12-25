@@ -1,0 +1,63 @@
+{% import "components/icons.html" as icons %}
+
+<section class="pos-card" aria-labelledby="pos-setup-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("settings") }}
+    <h2 id="pos-setup-heading" data-i18n="pos.setup.heading">{{ page.t("pos.setup.heading") }}</h2>
+  </div>
+
+  <form class="form-stack mb-4" method="post" action="/dashboard/pos/operators">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="pos-form-grid">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="op-account" data-i18n="pos.operators.member_label">{{ page.t("pos.operators.member_label") }}</label>
+        <select class="dashboard-control pos-touch" id="op-account" name="account_id" required>
+          {% for m in eligible_members %}
+          <option value="{{ m.account_id }}">{{ m.email }} ({{ m.member_role }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="op-code" data-i18n="pos.operators.code_label">{{ page.t("pos.operators.code_label") }}</label>
+        <input class="dashboard-control pos-touch" id="op-code" name="display_code" type="text" maxlength="24" required>
+      </div>
+    </div>
+    <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.operators.save">{{ page.t("pos.operators.save") }}</button>
+  </form>
+
+  {% if !operators.is_empty() %}
+  <div class="pos-list mb-4">
+    {% for o in operators %}
+    <div class="pos-list-item">
+      <span><strong>{{ o.display_code }}</strong> — {{ o.email }} ({{ o.member_role }})</span>
+      <form method="post" action="/dashboard/pos/operators/{{ o.id }}/toggle">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="{% if o.is_active %}pos.status.active{% else %}pos.status.inactive{% endif %}">{% if o.is_active %}{{ page.t("pos.status.active") }}{% else %}{{ page.t("pos.status.inactive") }}{% endif %}</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <form class="form-stack" method="post" action="/dashboard/pos/settings">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="pos-form-grid">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="set-disc-bps" data-i18n="pos.settings.discount_threshold">{{ page.t("pos.settings.discount_threshold") }}</label>
+        <input class="dashboard-control pos-touch" id="set-disc-bps" name="discount_threshold" type="text" inputmode="decimal" maxlength="7" value="{{ discount_threshold }}" required>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="set-wd-cent" data-i18n="pos.settings.withdrawal_threshold">{{ page.t("pos.settings.withdrawal_threshold") }}</label>
+        <input class="dashboard-control pos-touch" id="set-wd-cent" name="withdrawal_threshold" type="text" inputmode="decimal" maxlength="14" value="{{ withdrawal_threshold }}" required>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="set-width" data-i18n="pos.settings.printer_width">{{ page.t("pos.settings.printer_width") }}</label>
+        <select class="dashboard-control pos-touch" id="set-width" name="default_printer_width">
+          <option value="80mm"{% if default_printer_width == "80mm" %} selected{% endif %}>80 mm</option>
+          <option value="58mm"{% if default_printer_width == "58mm" %} selected{% endif %}>58 mm</option>
+        </select>
+      </div>
+    </div>
+    <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.settings.save">{{ page.t("pos.settings.save") }}</button>
+  </form>
+</section>

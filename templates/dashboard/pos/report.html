@@ -1,0 +1,83 @@
+{% extends "layouts/print.html" %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/css/pos-print.css">
+<div class="print-toolbar no-print">
+  <a class="btn btn-secondary btn-sm" href="/dashboard/pos/sessions/{{ session_id }}" data-i18n="common.back">{{ page.t("common.back") }}</a>
+  <div class="inline-actions">
+    <a class="btn btn-secondary btn-sm" href="/dashboard/pos/sessions/{{ session_id }}/report?width=58mm">58 mm</a>
+    <a class="btn btn-secondary btn-sm" href="/dashboard/pos/sessions/{{ session_id }}/report?width=80mm">80 mm</a>
+    <button type="button" class="btn btn-primary" data-action="print" data-i18n="print.button">{{ page.t("print.button") }}</button>
+  </div>
+</div>
+
+<main class="pos-thermal pos-thermal-{{ printer_width }}">
+  <h1 class="pos-thermal-title">{{ brand_name }}</h1>
+  <p class="pos-thermal-banner" data-i18n="pos.report.non_fiscal_banner">{{ page.t("pos.report.non_fiscal_banner") }}</p>
+  <p class="pos-thermal-meta">{{ register_name }} · {{ opened_by_code }} · {{ business_date }}</p>
+  <p class="pos-thermal-meta"><span data-i18n="pos.receipt.session_ref">{{ page.t("pos.receipt.session_ref") }}</span> {{ session_ref }}</p>
+  <p class="pos-thermal-meta" data-i18n="{{ state_key }}">{{ page.t(state_key) }}</p>
+  <hr class="pos-thermal-rule">
+  <dl class="pos-thermal-dl">
+    <div><dt data-i18n="pos.movement_kind.opening_float">{{ page.t("pos.movement_kind.opening_float") }}</dt><dd>{{ page.price(*summary.opening_float_centavos) }}</dd></div>
+    <div><dt data-i18n="pos.movement_kind.supply">{{ page.t("pos.movement_kind.supply") }}</dt><dd>{{ page.price(*summary.supplies_centavos) }}</dd></div>
+    <div><dt data-i18n="pos.movement_kind.withdrawal">{{ page.t("pos.movement_kind.withdrawal") }}</dt><dd>-{{ page.price(*summary.withdrawals_centavos) }}</dd></div>
+    <div><dt data-i18n="pos.report.cash_received">{{ page.t("pos.report.cash_received") }}</dt><dd>{{ page.price(*summary.cash_gross_centavos) }}</dd></div>
+    <div><dt data-i18n="pos.report.cash_change">{{ page.t("pos.report.cash_change") }}</dt><dd>-{{ page.price(*summary.cash_change_centavos) }}</dd></div>
+    <div><dt data-i18n="pos.movement_kind.cash_refund">{{ page.t("pos.movement_kind.cash_refund") }}</dt><dd>-{{ page.price(*summary.cash_refunds_centavos) }}</dd></div>
+  </dl>
+  {% for method in summary.methods() %}
+  <hr class="pos-thermal-rule">
+  <dl class="pos-thermal-dl">
+    <div class="pos-thermal-strong"><dt data-i18n="{{ method.expected_key }}">{{ page.t(method.expected_key) }}</dt><dd>{{ page.price(*method.expected_centavos) }}</dd></div>
+    {% if let Some(counted) = method.counted_centavos %}
+    <div><dt data-i18n="{{ method.counted_key }}">{{ page.t(method.counted_key) }}</dt><dd>{{ page.price(**counted) }}</dd></div>
+    {% endif %}
+    {% if let Some(difference) = method.difference_centavos %}
+    <div class="pos-thermal-strong"><dt data-i18n="{{ method.difference_key }}">{{ page.t(method.difference_key) }}</dt><dd>{{ page.price(**difference) }}</dd></div>
+    {% endif %}
+  </dl>
+  {% endfor %}
+  <hr class="pos-thermal-rule">
+  <dl class="pos-thermal-dl">
+    <div><dt data-i18n="pos.session.sales_count">{{ page.t("pos.session.sales_count") }}</dt><dd>{{ summary.sales_count }}</dd></div>
+    <div><dt data-i18n="pos.report.gross_sales">{{ page.t("pos.report.gross_sales") }}</dt><dd>{{ page.price(*summary.gross_sales_centavos) }}</dd></div>
+    <div><dt data-i18n="pos.report.discounts">{{ page.t("pos.report.discounts") }}</dt><dd>{{ page.price(*summary.discount_total_centavos) }}</dd></div>
+    <div><dt data-i18n="pos.report.refunds">{{ page.t("pos.report.refunds") }}</dt><dd>{{ page.price(*summary.refunds_total_centavos) }}</dd></div>
+  </dl>
+  <hr class="pos-thermal-rule">
+  <p class="pos-thermal-strong" data-i18n="pos.movements.list_heading">{{ page.t("pos.movements.list_heading") }}</p>
+  <ul class="pos-thermal-lines">
+    {% for m in movements %}
+    <li>
+      <span><span data-i18n="{{ m.kind_key }}">{{ page.t(m.kind_key) }}</span> · {{ m.operator_code }}</span>
+      <span>{% if m.is_outflow %}-{% endif %}{{ page.price(*m.amount_centavos) }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if !close_notes.is_empty() %}
+  <p class="pos-thermal-meta">{{ close_notes }}</p>
+  {% endif %}
+  {% if !unattributed_bills.is_empty() %}
+  <hr class="pos-thermal-rule">
+  <p class="pos-thermal-strong" data-i18n="pos.report.unattributed_heading">{{ page.t("pos.report.unattributed_heading") }}</p>
+  {% for b in unattributed_bills %}
+  <p class="pos-thermal-meta">{{ b.table_session_id }} — {{ page.price(*b.total_centavos) }}</p>
+  {% endfor %}
+  {% endif %}
+  {% if !unattributed_refunds.is_empty() %}
+  <hr class="pos-thermal-rule">
+  <p class="pos-thermal-strong" data-i18n="pos.report.unattributed_refunds_heading">{{ page.t("pos.report.unattributed_refunds_heading") }}</p>
+  <ul class="pos-thermal-lines">
+    {% for r in unattributed_refunds %}
+    <li>
+      <span><span data-i18n="pos.receipt.order_ref">{{ page.t("pos.receipt.order_ref") }}</span> #{{ r.order_number }} · <span data-i18n="{{ r.method_key }}">{{ page.t(r.method_key) }}</span></span>
+      <span>-{{ page.price(*r.amount_centavos) }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <hr class="pos-thermal-rule">
+  <p class="pos-thermal-footer" data-i18n="pos.non_fiscal_label">{{ page.t("pos.non_fiscal_label") }}</p>
+</main>
+{% endblock %}

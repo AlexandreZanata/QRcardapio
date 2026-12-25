@@ -1,0 +1,20 @@
+//! QR POS application services (Phase 10).
+
+pub mod access;
+pub mod closing;
+pub mod consumers;
+pub mod export;
+pub mod movements;
+pub mod receipts;
+pub mod sale_cancellation;
+mod sale_pricing;
+pub mod sale_progress;
+mod sale_records;
+pub mod sale_refunds;
+pub mod sales;
+pub mod sessions;
+pub mod setup;
+pub mod stock;
+pub mod tender_facts;
+
+pub const COUNTER_CATALOG_CHANNEL: &str = "counter";

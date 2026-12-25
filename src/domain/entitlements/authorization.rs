@@ -140,6 +140,15 @@ pub enum Operation {
     AnalyticsReportAdvanced,
     AnalyticsImportRun,
     ConfigureCustomDomain,
+    PosSaleRegister,
+    PosCashRegisterOpen,
+    PosCashMovementRegister,
+    PosCashRegisterClose,
+    PosSaleCancel,
+    PosSaleRefund,
+    PosDiscountApprove,
+    PosStockAdjust,
+    PosCashSessionReopen,
     ConnectApiCall,
     ConnectIntegrationsView,
     ConnectCredentialIssue,
@@ -188,6 +197,11 @@ const LOYALTY_COUNTER_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Manager),
     ActorRole::Member(MemberRole::Cashier),
 ];
+const POS_COUNTER_ACTORS: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::Cashier),
+];
 const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Owner),
     ActorRole::Member(MemberRole::Manager),
@@ -197,7 +211,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 54] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -237,6 +251,15 @@ impl Operation {
         Self::AnalyticsReportAdvanced,
         Self::AnalyticsImportRun,
         Self::ConfigureCustomDomain,
+        Self::PosSaleRegister,
+        Self::PosCashRegisterOpen,
+        Self::PosCashMovementRegister,
+        Self::PosCashRegisterClose,
+        Self::PosSaleCancel,
+        Self::PosSaleRefund,
+        Self::PosDiscountApprove,
+        Self::PosStockAdjust,
+        Self::PosCashSessionReopen,
         Self::ConnectApiCall,
         Self::ConnectIntegrationsView,
         Self::ConnectCredentialIssue,
@@ -286,6 +309,15 @@ impl Operation {
             Self::AnalyticsReportAdvanced => "analytics.report.advanced",
             Self::AnalyticsImportRun => "analytics.import.run",
             Self::ConfigureCustomDomain => "branding.custom_domain.configure",
+            Self::PosSaleRegister => "pos.sale.register",
+            Self::PosCashRegisterOpen => "pos.cash_register.open",
+            Self::PosCashMovementRegister => "pos.cash_movement.register",
+            Self::PosCashRegisterClose => "pos.cash_register.close",
+            Self::PosSaleCancel => "pos.sale.cancel",
+            Self::PosSaleRefund => "pos.sale.refund",
+            Self::PosDiscountApprove => "pos.discount.approve",
+            Self::PosStockAdjust => "pos.stock.adjust",
+            Self::PosCashSessionReopen => "pos.cash_session.reopen",
             Self::ConnectApiCall => "connect.api.call",
             Self::ConnectIntegrationsView => "connect.integrations.view",
             Self::ConnectCredentialIssue => "connect.credential.issue",
@@ -324,7 +356,16 @@ impl Operation {
             | Self::LoyaltyRewardConfigure
             | Self::ConnectIntegrationsView
             | Self::AnalyticsReportAdvanced
-            | Self::AnalyticsImportRun => OWNER_AND_MANAGER,
+            | Self::AnalyticsImportRun
+            | Self::PosSaleCancel
+            | Self::PosSaleRefund
+            | Self::PosDiscountApprove
+            | Self::PosStockAdjust
+            | Self::PosCashSessionReopen => OWNER_AND_MANAGER,
+            Self::PosSaleRegister
+            | Self::PosCashRegisterOpen
+            | Self::PosCashMovementRegister
+            | Self::PosCashRegisterClose => POS_COUNTER_ACTORS,
             Self::ConnectApiCall => INTEGRATION_CREDENTIAL_ONLY,
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit | Self::LoyaltyRewardRedeem => {
                 LOYALTY_COUNTER_ACTORS
@@ -374,6 +415,10 @@ impl Operation {
             Self::AnalyticsReportAdvanced => Some(Capability::AnalyticsReportsAdvanced),
             Self::AnalyticsImportRun => Some(Capability::AnalyticsImport),
             Self::ConfigureCustomDomain => Some(Capability::BrandingCustomDomain),
+            Self::PosSaleRegister | Self::PosStockAdjust => Some(Capability::PosSaleCreate),
+            Self::PosCashRegisterOpen | Self::PosCashMovementRegister => {
+                Some(Capability::PosCashRegisterManage)
+            }
             Self::ConnectApiCall | Self::ConnectCredentialIssue => Some(Capability::ConnectApiUse),
             Self::ConnectWebhookConfigure => Some(Capability::ConnectWebhookManage),
             _ => None,
@@ -388,7 +433,8 @@ impl Operation {
             | Self::TablesOrderProgress
             | Self::TablesSessionManage
             | Self::KitchenTicketProgress
-            | Self::FleetDeliveryAssign => AfterExpiry::CompleteExisting,
+            | Self::FleetDeliveryAssign
+            | Self::PosCashMovementRegister => AfterExpiry::CompleteExisting,
             _ if self.capability().is_some() => AfterExpiry::Deny,
             _ => AfterExpiry::Allow,
         }

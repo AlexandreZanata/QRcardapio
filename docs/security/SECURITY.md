@@ -99,6 +99,10 @@ All `/dashboard/analytics/*` routes extract `TenantContext`, emit `Cache-Control
   - The courier page stops reading the position when the server answers that no delivery is assigned, when consent or the session ended, or when permission is denied.
   - Visible only to `owner` and `manager` of the same establishment (`Cache-Control: no-store`). No consumer endpoint exposes courier coordinates.
 
+## QR POS
+
+All `/dashboard/pos/*` routes require `TenantContext`, `no-store`, `no-referrer`, `_csrf` on every `POST`, and `application::pos::access` (which denies every operation while lifecycle is `development`). Manager approvals for above-threshold/100% discounts and above-threshold withdrawals re-authenticate an `owner` or `manager` of the same establishment server-side via Argon2id (`PasswordService`), never trusting client flags. Per-establishment and per-account GCRA limiters guard sale registration (120/min est, 60/min account) and cash movements (60/min est, 30/min account), and manager password attempts at the counter are limited to 5/min per signed-in account. An unknown approver costs the same Argon2id check as a wrong password. Cash leaves a drawer (withdrawal, refund, or cancellation) only up to its expected amount and only through an active operator profile, and a refund never falls back to the register of another operator. No customer PII, CPF, PAN, CVV, or fiscal keys are accepted or stored. Receipts and reports carry non-fiscal labels in all three locales and `data.export` is owner-only.
+
 ## QR Connect (Development)
 
 - API credentials are `qrc_<16 hex>_<64 hex>` (256-bit CSPRNG secret), shown once on `POST` (`no-store`), stored only as SHA-256 hash + lookup prefix + `last4`, verified in constant time, and immediately revoked on member deletion (`trg_connect_revoke_on_member_delete`) or explicit revoke.

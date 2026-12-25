@@ -1,0 +1,137 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/dashboard_metric.html" as metrics %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/pos.css">
+{% endblock %}
+
+{% block content %}
+<header class="pos-hero">
+  <div>
+    <h1 data-i18n="pos.stock.heading">{{ page.t("pos.stock.heading") }}</h1>
+    <p data-i18n="pos.stock.subtitle">{{ page.t("pos.stock.subtitle") }}</p>
+    <div class="pos-badge-row">
+      <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos" data-i18n="common.back">{{ page.t("common.back") }}</a>
+      <span class="pos-pill {% if low_count > 0 %}pos-pill-warn{% endif %}">{{ low_count }} <span data-i18n="pos.stock.low_label">{{ page.t("pos.stock.low_label") }}</span></span>
+    </div>
+  </div>
+  <svg class="pos-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/pos-scenes.svg#pos-stock"></use>
+  </svg>
+</header>
+
+<div class="stats-grid">
+  {{ metrics::metric("box", "violet", "pos.stock.stat_items", items.len()) }}
+  {{ metrics::metric("pending", "pink", "pos.stock.low_label", low_count) }}
+</div>
+
+{% if access.adjust_stock %}
+<section class="pos-card mb-4" aria-labelledby="pos-stock-create-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("store") }}
+    <h2 id="pos-stock-create-heading" data-i18n="pos.stock.create_heading">{{ page.t("pos.stock.create_heading") }}</h2>
+  </div>
+  <form class="form-stack" method="post" action="/dashboard/pos/stock">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="pos-form-grid">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="st-name" data-i18n="pos.stock.name_label">{{ page.t("pos.stock.name_label") }}</label>
+        <input class="dashboard-control pos-touch" id="st-name" name="name" type="text" maxlength="80" required>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="st-unit" data-i18n="pos.stock.unit_label">{{ page.t("pos.stock.unit_label") }}</label>
+        <input class="dashboard-control pos-touch" id="st-unit" name="unit" type="text" maxlength="16" value="un" required>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="st-product" data-i18n="pos.stock.product_label">{{ page.t("pos.stock.product_label") }}</label>
+        <select class="dashboard-control pos-touch" id="st-product" name="product_id">
+          <option value="" data-i18n="pos.stock.no_product">{{ page.t("pos.stock.no_product") }}</option>
+          {% for p in products %}
+          <option value="{{ p.id }}">{{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="st-thresh" data-i18n="pos.stock.threshold_label">{{ page.t("pos.stock.threshold_label") }}</label>
+        <input class="dashboard-control pos-touch" id="st-thresh" name="low_stock_threshold" type="number" min="0" max="1000000" value="5" required>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="st-init" data-i18n="pos.stock.initial_label">{{ page.t("pos.stock.initial_label") }}</label>
+        <input class="dashboard-control pos-touch" id="st-init" name="initial_units" type="number" min="0" max="1000000" value="0" required>
+      </div>
+    </div>
+    <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.stock.create_submit">{{ page.t("pos.stock.create_submit") }}</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="pos-card mb-4" aria-labelledby="pos-stock-list-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("activity") }}
+    <h2 id="pos-stock-list-heading" data-i18n="pos.stock.items_heading">{{ page.t("pos.stock.items_heading") }}</h2>
+  </div>
+  {% if items.is_empty() %}
+  <p class="field-hint" data-i18n="pos.stock.empty">{{ page.t("pos.stock.empty") }}</p>
+  {% else %}
+  <div class="pos-list">
+    {% for item in items %}
+    <article class="pos-sale-item">
+      <div class="pos-sale-top">
+        <strong>{{ item.name }} ({{ item.balance_units }} {{ item.unit }})</strong>
+        {% if item.is_low %}
+        <span class="pos-pill pos-pill-warn" data-i18n="pos.stock.low_badge">{{ page.t("pos.stock.low_badge") }}</span>
+        {% endif %}
+      </div>
+      {% if !item.product_name.is_empty() %}
+      <div class="field-hint">{{ item.product_name }}</div>
+      {% endif %}
+      {% if access.adjust_stock %}
+      <form class="inline-actions" method="post" action="/dashboard/pos/stock/{{ item.id }}/movements">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="idempotency_key" value="{{ item.movement_key }}">
+        <select class="dashboard-control pos-touch" name="kind" aria-label="{{ page.t("pos.movement.kind_label") }}" data-i18n-aria="pos.movement.kind_label">
+          <option value="entry" data-i18n="pos.stock_kind.entry">{{ page.t("pos.stock_kind.entry") }}</option>
+          <option value="adjustment" data-i18n="pos.stock_kind.adjustment">{{ page.t("pos.stock_kind.adjustment") }}</option>
+          <option value="loss" data-i18n="pos.stock_kind.loss">{{ page.t("pos.stock_kind.loss") }}</option>
+        </select>
+        <input class="dashboard-compact-control pos-touch pos-inline-amount" name="quantity" type="number" min="-1000000" max="1000000" aria-label="{{ page.t("pos.stock.quantity_label") }}" data-i18n-aria="pos.stock.quantity_label" required>
+        <input class="dashboard-control pos-touch" name="reason" type="text" maxlength="160" placeholder="{{ page.t("pos.movement.reason_label") }}" data-i18n-placeholder="pos.movement.reason_label" aria-label="{{ page.t("pos.movement.reason_label") }}" data-i18n-aria="pos.movement.reason_label" required>
+        <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.stock.move_submit">{{ page.t("pos.stock.move_submit") }}</button>
+      </form>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="pos-card" aria-labelledby="pos-stock-mov-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("history") }}
+    <h2 id="pos-stock-mov-heading" data-i18n="pos.stock.movements_heading">{{ page.t("pos.stock.movements_heading") }}</h2>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th data-i18n="pos.stock.name_label">{{ page.t("pos.stock.name_label") }}</th>
+          <th data-i18n="pos.col.kind">{{ page.t("pos.col.kind") }}</th>
+          <th data-i18n="pos.col.amount">{{ page.t("pos.col.amount") }}</th>
+          <th data-i18n="pos.col.reason">{{ page.t("pos.col.reason") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in movements %}
+        <tr>
+          <td>{{ m.item_name }}</td>
+          <td data-i18n="{{ m.kind_key }}">{{ page.t(m.kind_key) }}</td>
+          <td>{{ m.delta_units }}</td>
+          <td>{{ m.reason }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

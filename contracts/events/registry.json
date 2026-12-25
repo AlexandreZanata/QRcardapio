@@ -295,37 +295,29 @@
     {
       "type": "PosSaleRegistered",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "pos",
       "aggregate": "order",
-      "payload": {
-        "order_id": "string",
-        "cash_session_id": "string",
-        "total_centavos": "integer"
-      }
+      "schema": "schemas/PosSaleRegistered.v1.json",
+      "dedupe": "order id"
     },
     {
       "type": "CashRegisterOpened",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "pos",
       "aggregate": "cash_session",
-      "payload": {
-        "cash_session_id": "string",
-        "opening_float_centavos": "integer"
-      }
+      "schema": "schemas/CashRegisterOpened.v1.json",
+      "dedupe": "cash session id"
     },
     {
       "type": "CashRegisterClosed",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "pos",
       "aggregate": "cash_session",
-      "payload": {
-        "cash_session_id": "string",
-        "expected_centavos": "integer",
-        "counted_centavos": "integer"
-      }
+      "schema": "schemas/CashRegisterClosed.v1.json",
+      "dedupe": "cash session id"
     },
     {
       "type": "CustomDomainChanged",

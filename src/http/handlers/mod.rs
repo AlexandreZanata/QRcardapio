@@ -27,6 +27,7 @@ pub mod menu_editor;
 pub mod ocr;
 pub mod ocr_form;
 pub mod onboarding;
+pub mod pos;
 pub mod product_multipart;
 pub mod products;
 pub mod public;

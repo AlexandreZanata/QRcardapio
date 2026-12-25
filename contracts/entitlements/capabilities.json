@@ -114,13 +114,13 @@
     {
       "id": "pos.sale.create",
       "offer": "pos",
-      "status": "planned",
+      "status": "development",
       "summary": "Register counter sales with non-fiscal receipts."
     },
     {
       "id": "pos.cash_register.manage",
       "offer": "pos",
-      "status": "planned",
+      "status": "development",
       "summary": "Open cash register sessions and register withdrawals and supplies; closing stays available after expiry."
     },
     {

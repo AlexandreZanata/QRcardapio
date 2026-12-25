@@ -106,6 +106,22 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
+        name: "pos.table_bill_closed",
+        event_types: &[EventType::TableBillClosed],
+        handle: |tx, event| {
+            Box::pin(crate::application::pos::consumers::handle_table_bill_closed(tx, event))
+        },
+    },
+    Consumer {
+        name: "pos.payment_refunded",
+        event_types: &[EventType::PaymentRefunded],
+        handle: |tx, event| {
+            Box::pin(crate::application::pos::consumers::handle_payment_refunded(
+                tx, event,
+            ))
+        },
+    },
+    Consumer {
         name: crate::application::analytics::consumer::NAME,
         event_types: crate::application::analytics::consumer::EVENT_TYPES,
         handle: |tx, event| Box::pin(crate::application::analytics::consumer::handle(tx, event)),

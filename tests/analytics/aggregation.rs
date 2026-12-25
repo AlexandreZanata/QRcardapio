@@ -46,7 +46,9 @@ async fn an_event_without_its_order_is_never_counted() {
     // The order of another establishment is as good as missing.
     let data = json!({ "order_id": "theirs", "amount_centavos": 3_000, "method": "cash" });
     event(&s.pool, &s.est, "PaymentConfirmed", "p1", at, data).await;
-    let data = json!({ "payment_id": "unknown", "amount_centavos": 1_000 });
+    let data = json!({
+        "payment_id": "unknown", "order_id": "theirs", "refund_id": "r1", "amount_centavos": 1_000
+    });
     event(&s.pool, &s.est, "PaymentRefunded", "p2", at, data).await;
     dispatch(&s.pool, Duration::zero()).await;
     let report = december(&s.pool, &s.est, SourceFilter::Live).await;
@@ -73,7 +75,9 @@ async fn a_refund_is_booked_on_its_own_day_with_the_original_channel_and_method(
         "2026-12-10T16:00:00Z",
     )
     .await;
-    let refund = json!({ "payment_id": "pay-o1", "order_id": "o1", "amount_centavos": 2_000 });
+    let refund = json!({
+        "payment_id": "pay-o1", "order_id": "o1", "refund_id": "r1", "amount_centavos": 2_000
+    });
     event(
         &s.pool,
         &s.est,

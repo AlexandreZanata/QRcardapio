@@ -9,6 +9,7 @@ use sqlx::{Sqlite, Transaction};
 use super::bucket_at;
 use crate::application::commerce::order_facts;
 use crate::application::loyalty::ledger_facts;
+use crate::application::pos::tender_facts::{self, MethodAmounts};
 use crate::domain::analytics::metrics::Sales;
 use crate::domain::analytics::{Bucket, NO_METHOD};
 use crate::domain::events::EventType;
@@ -17,7 +18,7 @@ use crate::infrastructure::database::queries::analytics_aggregates as aggregates
 use crate::infrastructure::database::queries::domain_events::StoredEvent;
 
 pub const NAME: &str = "analytics";
-/// `PosSaleRegistered` joins with QR POS. Counter sales already count through `OrderCreated`.
+/// Counter sales count through the order and payment events, so `PosSaleRegistered` is left out.
 pub const EVENT_TYPES: &[EventType] = &[
     EventType::CatalogPublished,
     EventType::OrderCreated,
@@ -42,6 +43,7 @@ struct OrderOutcome {
 
 #[derive(Deserialize)]
 struct PaymentConfirmed {
+    payment_id: String,
     order_id: String,
     amount_centavos: i64,
     method: String,
@@ -50,6 +52,8 @@ struct PaymentConfirmed {
 #[derive(Deserialize)]
 struct PaymentRefunded {
     payment_id: String,
+    order_id: String,
+    refund_id: String,
     amount_centavos: i64,
 }
 
@@ -210,19 +214,15 @@ async fn payment_confirmed(
     payment: PaymentConfirmed,
 ) -> AppResult<()> {
     let channel = order_channel(tx, establishment, &payment.order_id).await?;
-    let sales = Sales {
-        gross_centavos: payment.amount_centavos,
-        ..Sales::default()
-    };
-    aggregates::add_sales_in(
-        tx,
-        establishment,
-        bucket.date,
-        &channel,
-        &payment.method,
-        &sales,
-    )
-    .await?;
+    let split =
+        tender_facts::settled_in(tx, establishment, &payment.order_id, &payment.payment_id).await?;
+    for (method, gross_centavos) in by_method(&split, &payment.method, payment.amount_centavos) {
+        let sales = Sales {
+            gross_centavos,
+            ..Sales::default()
+        };
+        aggregates::add_sales_in(tx, establishment, bucket.date, &channel, method, &sales).await?;
+    }
     aggregates::add_hourly_in(tx, establishment, bucket, 0, payment.amount_centavos).await
 }
 
@@ -236,11 +236,26 @@ async fn payment_refunded(
     let (channel, method) = order_facts::payment_origin_in(tx, establishment, &refund.payment_id)
         .await?
         .ok_or_else(|| missing("payment"))?;
-    let sales = Sales {
-        refunded_centavos: refund.amount_centavos,
-        ..Sales::default()
-    };
-    aggregates::add_sales_in(tx, establishment, bucket.date, &channel, &method, &sales).await
+    let split =
+        tender_facts::refunded_in(tx, establishment, &refund.order_id, &refund.refund_id).await?;
+    for (method, refunded_centavos) in by_method(&split, &method, refund.amount_centavos) {
+        let sales = Sales {
+            refunded_centavos,
+            ..Sales::default()
+        };
+        aggregates::add_sales_in(tx, establishment, bucket.date, &channel, method, &sales).await?;
+    }
+    Ok(())
+}
+
+/// The split of a counter sale, or the whole amount on the method of the payment. The event
+/// decides the total, so a split that does not match it is ignored.
+fn by_method<'a>(split: &MethodAmounts, method: &'a str, total: i64) -> Vec<(&'a str, i64)> {
+    if split.iter().map(|(_, amount)| amount).sum::<i64>() == total && !split.is_empty() {
+        split.clone()
+    } else {
+        vec![(method, total)]
+    }
 }
 
 /// Read from the order itself, because the events of one order and of its payments can

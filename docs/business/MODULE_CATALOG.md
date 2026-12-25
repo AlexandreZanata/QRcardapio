@@ -15,7 +15,7 @@ Prices are monthly list prices in integer centavos. Cycle discounts (`billing-cy
 | `fleet` | QR Fleet | 2990 | `internal_preview` | 7 | No | [FLEET](../modules/FLEET.md) |
 | `loyalty` | QR Loyalty | 1990 | `internal_preview` | 8 | No | [LOYALTY](../modules/LOYALTY.md) |
 | `analytics` | QR Analytics | 1990 | `internal_preview` | 9 | No | [ANALYTICS](../modules/ANALYTICS.md) |
-| `pos` | QR POS | 6990 | `planned` | 10 | No | [POS](../modules/POS.md) |
+| `pos` | QR POS | 6990 | `development` | 10 | No | [POS](../modules/POS.md) |
 | `connect` | QR Connect | 2490 | `development` | 11 | No | [CONNECT](../modules/CONNECT.md) |
 
 Sum of individual modules: 32910 centavos (R$ 329,10) per month. [Commerce Core](../architecture/COMMERCE_CORE.md) is the free QR Core foundation. Shared checkout, offline payments and event processing are internal services. QR Delivery is in internal preview for establishments with an explicit operator grant. Sales remain disabled.

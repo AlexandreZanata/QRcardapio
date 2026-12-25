@@ -51,7 +51,6 @@
       "OrderCancelled",
       "PaymentConfirmed",
       "PaymentRefunded",
-      "PosSaleRegistered",
       "LoyaltyPointsGranted",
       "OrderRejected",
       "LoyaltyPointsReversed"

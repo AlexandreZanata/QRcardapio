@@ -1,0 +1,241 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/dashboard_metric.html" as metrics %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/pos.css">
+{% endblock %}
+
+{% block content %}
+<header class="pos-hero">
+  <div>
+    <h1 data-i18n="pos.session.heading">{{ page.t("pos.session.heading") }}</h1>
+    <p>{{ register_name }} · {{ opened_by_code }} · {{ business_date }} · <span data-i18n="pos.receipt.session_ref">{{ page.t("pos.receipt.session_ref") }}</span> {{ session_ref }}</p>
+    <div class="pos-badge-row">
+      <span class="pos-pill {% if state == "open" %}pos-pill-cobalt{% else if state == "counting" %}pos-pill-warn{% endif %}" data-i18n="{{ state_key }}">{{ page.t(state_key) }}</span>
+      <span class="pos-pill pos-pill-nonfiscal" data-i18n="pos.report.non_fiscal_banner">{{ page.t("pos.report.non_fiscal_banner") }}</span>
+      <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos" data-i18n="common.back">{{ page.t("common.back") }}</a>
+      <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/sessions/{{ session_id }}/report" data-i18n="pos.action.print_report">{{ page.t("pos.action.print_report") }}</a>
+    </div>
+  </div>
+  <svg class="pos-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/pos-scenes.svg#pos-drawer"></use>
+  </svg>
+</header>
+
+<div class="stats-grid">
+  {{ metrics::metric("box", "violet", "pos.session.expected_cash", page.price(*summary.cash.expected_centavos)) }}
+  {{ metrics::metric("qr", "yellow", "pos.session.expected_pix", page.price(*summary.pix.expected_centavos)) }}
+  {{ metrics::metric("layers", "pink", "pos.session.expected_card", page.price(*summary.card.expected_centavos)) }}
+  {{ metrics::metric("history", "green", "pos.session.sales_count", summary.sales_count) }}
+</div>
+
+<div class="pos-grid">
+  {% if state == "open" && access.register_movement %}
+  <section class="pos-card" aria-labelledby="pos-movement-heading">
+    <div class="pos-card-head">
+      {{ icons::panel("activity") }}
+      <h2 id="pos-movement-heading" data-i18n="pos.movement.heading">{{ page.t("pos.movement.heading") }}</h2>
+    </div>
+    <form class="form-stack" method="post" action="/dashboard/pos/sessions/{{ session_id }}/movements">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="idempotency_key" value="{{ movement_key }}">
+      <div class="pos-form-grid">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="mov-kind" data-i18n="pos.movement.kind_label">{{ page.t("pos.movement.kind_label") }}</label>
+          <select class="dashboard-control pos-touch" id="mov-kind" name="kind">
+            <option value="supply" data-i18n="pos.movement_kind.supply">{{ page.t("pos.movement_kind.supply") }}</option>
+            <option value="withdrawal" data-i18n="pos.movement_kind.withdrawal">{{ page.t("pos.movement_kind.withdrawal") }}</option>
+          </select>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="mov-amount" data-i18n="pos.movement.amount">{{ page.t("pos.movement.amount") }}</label>
+          <input class="dashboard-control pos-touch" id="mov-amount" name="amount" type="text" inputmode="decimal" maxlength="14" required>
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="mov-reason" data-i18n="pos.movement.reason_label">{{ page.t("pos.movement.reason_label") }}</label>
+        <input class="dashboard-control pos-touch" id="mov-reason" name="reason" type="text" maxlength="200" required>
+      </div>
+      {% if needs_manager_auth %}
+      <fieldset class="pos-fieldset">
+        <legend data-i18n="pos.approval.heading">{{ page.t("pos.approval.heading") }}</legend>
+        <div class="pos-form-grid">
+          <div class="dashboard-field">
+            <label class="dashboard-field-label" for="mov-approver-email" data-i18n="pos.approval.email">{{ page.t("pos.approval.email") }}</label>
+            <input class="dashboard-control pos-touch" id="mov-approver-email" name="approver_email" type="email" autocomplete="off">
+          </div>
+          <div class="dashboard-field">
+            <label class="dashboard-field-label" for="mov-approver-pw" data-i18n="pos.approval.password">{{ page.t("pos.approval.password") }}</label>
+            <input class="dashboard-control pos-touch" id="mov-approver-pw" name="approver_password" type="password" autocomplete="new-password">
+          </div>
+        </div>
+      </fieldset>
+      {% endif %}
+      <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.movement.submit">{{ page.t("pos.movement.submit") }}</button>
+    </form>
+
+    {% if access.close_session %}
+    <hr class="pos-divider">
+    <form method="post" action="/dashboard/pos/sessions/{{ session_id }}/count">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="expected_version" value="{{ version }}">
+      <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.session.start_counting">{{ page.t("pos.session.start_counting") }}</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if state == "counting" %}
+  <section class="pos-card" aria-labelledby="pos-close-heading">
+    <div class="pos-card-head">
+      {{ icons::panel("check") }}
+      <h2 id="pos-close-heading" data-i18n="pos.session.close_heading">{{ page.t("pos.session.close_heading") }}</h2>
+    </div>
+    {% if access.close_session %}
+    <form class="form-stack mb-4" method="post" action="/dashboard/pos/sessions/{{ session_id }}/close">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="expected_version" value="{{ version }}">
+      <p class="field-hint" data-i18n="pos.session.count_hint">{{ page.t("pos.session.count_hint") }}</p>
+      <div class="pos-form-grid">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="cnt-cash" data-i18n="pos.session.counted_cash">{{ page.t("pos.session.counted_cash") }}</label>
+          <input class="dashboard-control pos-touch" id="cnt-cash" name="counted_cash" type="text" inputmode="decimal" maxlength="15" autocomplete="off" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="cnt-pix" data-i18n="pos.session.counted_pix">{{ page.t("pos.session.counted_pix") }}</label>
+          <input class="dashboard-control pos-touch" id="cnt-pix" name="counted_pix" type="text" inputmode="{% if summary.pix.expected_centavos < 0 %}text{% else %}decimal{% endif %}" maxlength="15" autocomplete="off" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="cnt-card" data-i18n="pos.session.counted_card">{{ page.t("pos.session.counted_card") }}</label>
+          <input class="dashboard-control pos-touch" id="cnt-card" name="counted_card" type="text" inputmode="{% if summary.card.expected_centavos < 0 %}text{% else %}decimal{% endif %}" maxlength="15" autocomplete="off" required>
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="close-notes" data-i18n="pos.session.close_notes">{{ page.t("pos.session.close_notes") }}</label>
+        <input class="dashboard-control pos-touch" id="close-notes" name="close_notes" type="text" maxlength="300">
+      </div>
+      <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.session.close_submit">{{ page.t("pos.session.close_submit") }}</button>
+    </form>
+    {% endif %}
+    {% if access.reopen_session %}
+    <form class="inline-actions" method="post" action="/dashboard/pos/sessions/{{ session_id }}/reopen">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="expected_version" value="{{ version }}">
+      <input class="dashboard-control pos-touch" name="reason" type="text" maxlength="200" placeholder="{{ page.t("pos.movement.reason_label") }}" data-i18n-placeholder="pos.movement.reason_label" aria-label="{{ page.t("pos.movement.reason_label") }}" data-i18n-aria="pos.movement.reason_label">
+      <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.session.reopen_submit">{{ page.t("pos.session.reopen_submit") }}</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="pos-card" aria-labelledby="pos-reconcile-heading">
+    <div class="pos-card-head">
+      {{ icons::panel("history") }}
+      <h2 id="pos-reconcile-heading" data-i18n="pos.report.summary_heading">{{ page.t("pos.report.summary_heading") }}</h2>
+    </div>
+    <dl class="pos-dl">
+      <div><dt data-i18n="pos.movement_kind.opening_float">{{ page.t("pos.movement_kind.opening_float") }}</dt><dd>{{ page.price(*summary.opening_float_centavos) }}</dd></div>
+      <div><dt data-i18n="pos.movement_kind.supply">{{ page.t("pos.movement_kind.supply") }}</dt><dd>{{ page.price(*summary.supplies_centavos) }}</dd></div>
+      <div><dt data-i18n="pos.movement_kind.withdrawal">{{ page.t("pos.movement_kind.withdrawal") }}</dt><dd>-{{ page.price(*summary.withdrawals_centavos) }}</dd></div>
+      <div><dt data-i18n="pos.report.cash_received">{{ page.t("pos.report.cash_received") }}</dt><dd>{{ page.price(*summary.cash_gross_centavos) }}</dd></div>
+      <div><dt data-i18n="pos.report.cash_change">{{ page.t("pos.report.cash_change") }}</dt><dd>-{{ page.price(*summary.cash_change_centavos) }}</dd></div>
+      <div><dt data-i18n="pos.movement_kind.cash_refund">{{ page.t("pos.movement_kind.cash_refund") }}</dt><dd>-{{ page.price(*summary.cash_refunds_centavos) }}</dd></div>
+      {% for method in summary.methods() %}
+      <div class="pos-dl-total"><dt data-i18n="{{ method.expected_key }}">{{ page.t(method.expected_key) }}</dt><dd>{{ page.price(*method.expected_centavos) }}</dd></div>
+      {% if let Some(counted) = method.counted_centavos %}
+      <div><dt data-i18n="{{ method.counted_key }}">{{ page.t(method.counted_key) }}</dt><dd>{{ page.price(**counted) }}</dd></div>
+      {% endif %}
+      {% if let Some(difference) = method.difference_centavos %}
+      <div class="pos-dl-diff"><dt data-i18n="{{ method.difference_key }}">{{ page.t(method.difference_key) }}</dt><dd>{{ page.price(**difference) }}</dd></div>
+      {% endif %}
+      {% endfor %}
+    </dl>
+    {% if !close_notes.is_empty() %}
+    <p class="field-hint"><span data-i18n="pos.session.close_notes">{{ page.t("pos.session.close_notes") }}</span>: {{ close_notes }}</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="pos-card mb-4" aria-labelledby="pos-movements-list-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("activity") }}
+    <h2 id="pos-movements-list-heading" data-i18n="pos.movements.list_heading">{{ page.t("pos.movements.list_heading") }}</h2>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th data-i18n="pos.col.kind">{{ page.t("pos.col.kind") }}</th>
+          <th data-i18n="pos.col.operator">{{ page.t("pos.col.operator") }}</th>
+          <th data-i18n="pos.col.amount">{{ page.t("pos.col.amount") }}</th>
+          <th data-i18n="pos.col.reason">{{ page.t("pos.col.reason") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in movements %}
+        <tr>
+          <td data-i18n="{{ m.kind_key }}">{{ page.t(m.kind_key) }}</td>
+          <td>{{ m.operator_code }}</td>
+          <td>{% if m.is_outflow %}-{% endif %}{{ page.price(*m.amount_centavos) }}</td>
+          <td>{{ m.reason }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% include "dashboard/pos/session_sales.html" %}
+
+{% if !attributed_bills.is_empty() %}
+<section class="pos-card mb-4" aria-labelledby="pos-attr-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("check") }}
+    <h2 id="pos-attr-heading" data-i18n="pos.report.attributed_heading">{{ page.t("pos.report.attributed_heading") }}</h2>
+  </div>
+  <div class="pos-list">
+    {% for b in attributed_bills %}
+    <div class="pos-list-item">
+      <span>{{ b.table_session_id }}</span>
+      <strong>{{ page.price(*b.total_centavos) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if !unattributed_bills.is_empty() %}
+<section class="pos-card mb-4" aria-labelledby="pos-unattr-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("pending") }}
+    <h2 id="pos-unattr-heading" data-i18n="pos.report.unattributed_heading">{{ page.t("pos.report.unattributed_heading") }}</h2>
+  </div>
+  <div class="pos-list">
+    {% for b in unattributed_bills %}
+    <div class="pos-list-item">
+      <span>{{ b.table_session_id }}</span>
+      <strong>{{ page.price(*b.total_centavos) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if !unattributed_refunds.is_empty() %}
+<section class="pos-card mb-4" aria-labelledby="pos-unattr-refunds-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("pending") }}
+    <h2 id="pos-unattr-refunds-heading" data-i18n="pos.report.unattributed_refunds_heading">{{ page.t("pos.report.unattributed_refunds_heading") }}</h2>
+  </div>
+  <div class="pos-list">
+    {% for r in unattributed_refunds %}
+    <div class="pos-list-item">
+      <span><span data-i18n="pos.receipt.order_ref">{{ page.t("pos.receipt.order_ref") }}</span> #{{ r.order_number }} · <span data-i18n="{{ r.method_key }}">{{ page.t(r.method_key) }}</span></span>
+      <strong>-{{ page.price(*r.amount_centavos) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

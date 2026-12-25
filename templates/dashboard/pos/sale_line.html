@@ -1,0 +1,43 @@
+<div class="pos-line-row" data-pos-line>
+  <label class="dashboard-field">
+    <span class="dashboard-field-label" data-i18n="pos.sale.product_label">{{ page.t("pos.sale.product_label") }}</span>
+    <select class="dashboard-control pos-touch" name="product_id"{% if first_line %} required{% endif %} data-pos-product>
+      <option value="" data-i18n="pos.sale.select_product">{{ page.t("pos.sale.select_product") }}</option>
+      {% for p in products %}
+      <option value="{{ p.id }}" data-pos-price="{{ p.price_centavos }}"{% if !p.addon_groups.is_empty() %} data-pos-groups="{{ p.addon_groups }}"{% endif %}>{{ p.name }} — {{ page.price(*p.price_centavos) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="dashboard-field">
+    <span class="dashboard-field-label" data-i18n="pos.sale.qty_label">{{ page.t("pos.sale.qty_label") }}</span>
+    <input class="dashboard-control pos-touch" name="quantity" type="number" min="1" max="99" value="1" required data-pos-qty>
+  </label>
+  <label class="dashboard-field">
+    <span class="dashboard-field-label" data-i18n="pos.sale.line_discount_kind">{{ page.t("pos.sale.line_discount_kind") }}</span>
+    <select class="dashboard-control pos-touch" name="line_discount_kind" data-pos-line-disc-kind>
+      <option value="none" data-i18n="pos.discount.none">{{ page.t("pos.discount.none") }}</option>
+      <option value="fixed" data-i18n="pos.discount.fixed">{{ page.t("pos.discount.fixed") }}</option>
+      <option value="percent" data-i18n="pos.discount.percent">{{ page.t("pos.discount.percent") }}</option>
+    </select>
+  </label>
+  <label class="dashboard-field">
+    <span class="dashboard-field-label" data-i18n="pos.sale.line_discount_value">{{ page.t("pos.sale.line_discount_value") }}</span>
+    <input class="dashboard-control pos-touch" name="line_discount_value" type="text" inputmode="decimal" maxlength="14" placeholder="0,00" data-pos-line-disc-val>
+  </label>
+  {% if !addon_groups.is_empty() %}
+  <details class="pos-addons" data-pos-addons>
+    <summary class="pos-touch" data-i18n="pos.sale.addons">{{ page.t("pos.sale.addons") }}</summary>
+    {% for g in addon_groups %}
+    <fieldset class="pos-addon-group" data-pos-group="{{ g.id }}">
+      <legend>{{ g.name }} ({{ g.min_select }}–{{ g.max_select }})</legend>
+      {% for o in g.options %}
+      <label class="pos-addon pos-touch">
+        <input type="checkbox" name="addon" value="{{ o.id }}" data-pos-price="{{ o.price_centavos }}">
+        <span>{{ o.name }}{% if o.price_centavos > 0 %} (+{{ page.price(*o.price_centavos) }}){% endif %}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% endfor %}
+  </details>
+  {% endif %}
+</div>

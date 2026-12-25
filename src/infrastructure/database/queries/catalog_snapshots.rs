@@ -79,6 +79,32 @@ pub async fn publish(
     Ok(snapshot)
 }
 
+/// The draft catalog as a sale would capture it now, without storing a version.
+pub(crate) async fn draft_content(pool: &SqlitePool, est_id: &str) -> AppResult<CatalogContent> {
+    let mut conn = pool.acquire().await?;
+    let (_, content) = capture_in(&mut conn, est_id).await?;
+    Ok(content)
+}
+
+/// Ensures `channel` has a current snapshot matching the establishment's draft catalog.
+/// Reuses the existing snapshot when its content hash is unchanged.
+pub(crate) async fn ensure_current_in(
+    conn: &mut SqliteConnection,
+    est_id: &str,
+    channel: &str,
+    now: &str,
+) -> AppResult<(CatalogSnapshot, CatalogContent)> {
+    let (_, content) = capture_in(conn, est_id).await?;
+    let (_, content_hash) = content.canonical()?;
+    if let Some(existing) = current_in(conn, est_id, channel).await?
+        && existing.content_hash == content_hash
+    {
+        return Ok((existing, content));
+    }
+    let snapshot = insert_version(conn, est_id, channel, now, &content, true).await?;
+    Ok((snapshot, content))
+}
+
 /// Publish an availability adjustment for a product in the current catalog.
 pub async fn publish_product_availability(
     pool: &SqlitePool,

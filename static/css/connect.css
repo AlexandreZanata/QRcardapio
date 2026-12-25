@@ -103,6 +103,10 @@
   margin-bottom: 1.5rem;
 }
 
+.connect-grid > :only-child {
+  grid-column: 1 / -1;
+}
+
 .connect-section {
   margin-bottom: 1.5rem;
 }
@@ -136,12 +140,20 @@
 }
 
 .connect-check {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
   min-height: 44px;
+  padding: 0.35rem 0;
   cursor: pointer;
+}
+
+.connect-check .connect-code-tag {
+  grid-column: 2;
+  justify-self: start;
+  overflow-wrap: anywhere;
 }
 
 .connect-check input {
