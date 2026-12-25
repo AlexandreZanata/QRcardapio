@@ -61,7 +61,7 @@ The JSON contracts are authoritative. If this document disagrees with them, the 
 | Publication gate through `authorize(Operation::PublishMenu)` and the `menu.publish` capability | [Tested] | Commercial foundation (`src/application/entitlements.rs`, ADR-008) |
 | Paid coverage through Stripe Payment Links in production, or the optional Asaas and Inter adapters (monthly, semiannual, annual) | [Not homologated] | `docs/architecture/BILLING.md` |
 | Backfill of "Plano Essencial" subscribers as QR Menu v1 contracts | Implemented; release gate pending | Migration `20261124000009_commercial_foundation.sql` |
-| `CatalogPublished` v1 outbox event | [Tested] | Written by `core.publishing` to `domain_events`. Consumed by `analytics` (in `development`). |
+| `CatalogPublished` v1 outbox event | [Tested] | Written by `core.publishing` to `domain_events`. Consumed by `analytics` (in `internal_preview`). |
 | Deploy-time `republish-all` that skips establishments with unpublished draft changes | Implemented; regression test required | `src/application/publishing.rs` (`republish_all`) |
 | Administrative and security suspension through `qrcardapio operator suspend` and `reinstate` | Implemented | `src/application/operator.rs`, `OperationalStatus::blocks` |
 
@@ -71,8 +71,8 @@ All items in this section are [Planned].
 
 - Product variations, add-on groups and options. These depend on the `catalog` core component, whose status is `partial`.
 - Display of business hours (`business_hours` core component) and of service modes (`commercial_settings`).
-- Counting menu views without cookies or personal data and without adding database queries to `/c/{slug}` is implemented in `development` via in-memory `MenuViews` ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
-- Consumption of `CatalogPublished` by QR Analytics is implemented in `development`; consumption by QR Connect remains planned.
+- Counting menu views without cookies or personal data and without adding database queries to `/c/{slug}` is implemented via in-memory `MenuViews` ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
+- Consumption of `CatalogPublished` by QR Analytics is implemented; consumption by QR Connect remains planned.
 - Custom domains through the `branding.custom_domain` add-on, plus a per-establishment PWA manifest. See [White-label architecture](../architecture/WHITE_LABEL.md).
 - CDN purge on publish. Today staleness is bounded by `max-age=60, stale-while-revalidate=300`.
 - A general admin audit log, a storage quota per establishment and a monthly OCR page quota.
@@ -303,7 +303,7 @@ All integrations are [Planned].
 
 - **QR Delivery**: the storefront lives at `/s/{slug}` with its own snapshot, and `core.publishing` appends `CatalogPublished` with `channel = "storefront"` on its behalf. `/c/{slug}` never redirects to the storefront and never gains ordering. A link from the menu to the storefront is rendered only at publication time, so the storefront must handle "ordering unavailable" itself when Delivery has lapsed.
 - **QR Tables**: table QR Codes use `/t/{table_token}` and never reuse the printed `/c/{slug}` code. See [QR Tables](TABLES.md).
-- **QR Analytics**: consumes `CatalogPublished` (in `development`). Approximate menu views are counted in memory per UTC hour and slug by `MenuViews` and flushed every 60 seconds and on shutdown, with no cookies, IP or user-agent storage and zero SQLite queries on `/c/{slug}` ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)). The VPS Caddy config proxies `/c/*` to the app, and the Docker Compose `Caddyfile` proxies `/c/*` HTML to the app while serving `media/*` and `theme-*.css` from disk and falling back to `/srv/published` on `5xx`.
+- **QR Analytics**: consumes `CatalogPublished` (in `internal_preview`). Approximate menu views are counted in memory per UTC hour and slug by `MenuViews` and flushed every 60 seconds and on shutdown, with no cookies, IP or user-agent storage and zero SQLite queries on `/c/{slug}` ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)). The VPS Caddy config proxies `/c/*` to the app, and the Docker Compose `Caddyfile` proxies `/c/*` HTML to the app while serving `media/*` and `theme-*.css` from disk and falling back to `/srv/published` on `5xx`.
 - **QR Connect**: consumes `CatalogPublished` for webhooks. MCP grants issued before Connect keep their `menu.read` and `menu.write` scopes.
 - **Bundles**: QR Start, QR Business and QR Complete pin `menu` version 1. A bundle contract grants `menu.publish` exactly as the standalone module does.
 

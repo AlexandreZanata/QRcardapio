@@ -10,8 +10,8 @@ QR Core (free, never sold)
   publishing · commercial (catalog, quotes, contracts) · entitlements · SaaS billing · outbox events
         ▲                ▲                 ▲
 Commercial modules (sold independently, each standalone)
-  QR Menu (available) · Delivery · Tables · Kitchen · Fleet · Loyalty (internal_preview)
-  QR Analytics (development) · POS · Connect (planned)
+  QR Menu (available) · Delivery · Tables · Kitchen · Fleet · Loyalty · Analytics (internal_preview)
+  POS · Connect (planned)
         ▲
 Commerce Core (phase 3, consolidated): one Order aggregate for every channel + independent state machines
 ```

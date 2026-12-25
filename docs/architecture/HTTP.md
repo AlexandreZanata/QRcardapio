@@ -135,9 +135,9 @@ The staff dashboard uses `TenantContext`, CSRF and the existing entitlement engi
 
 With Web Push configured, owners and managers with current Delivery order progression access can install the order center and register their devices for notifications. Their order center links the authenticated `/dashboard/delivery/manifest.webmanifest` with `crossorigin="use-credentials"`. The localized manifest is scoped to `/dashboard/delivery/` and starts at `/dashboard/delivery/orders`. The browser fetches it with `Cache-Control: no-store`. The existing staff worker handles notification delivery and clicks. Private order data is retrieved through the authenticated dashboard over the network.
 
-## QR Analytics (in development)
+## QR Analytics (internal preview)
 
-All routes are implemented behind the `development` lifecycle gate (`src/http/handlers/analytics/`) and emit `Cache-Control: no-store`. Every route extracts `TenantContext` and runs `authorize_with_catalog(...)`; every `POST` verifies `_csrf`.
+All routes are implemented behind the `internal_preview` lifecycle gate (`src/http/handlers/analytics/`) and emit `Cache-Control: no-store`. Every route extracts `TenantContext` and runs `authorize_with_catalog(...)`; every `POST` verifies `_csrf`.
 
 | Method | Path | Operation | Notes |
 |---|---|---|---|

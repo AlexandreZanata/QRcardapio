@@ -326,9 +326,9 @@ Use a staging HTTPS deployment with Web Push configured, two granted test establ
 3. Inside the installed order center, select **Notifications on this device** and grant permission. Put the order center in the background, place a test pickup order from a separate browser and wait for its alert before the acceptance deadline. Check the alert displays the order number and omits the customer’s details. Tap it and verify that it opens the authenticated order center. WebKit supports this push flow from a Home Screen web app and requires a direct user action to request permission. [WebKit Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 4. Disable the device’s notifications from the installed order center and submit another test order. Verify that the alert stops, reconnect a fresh order-center page after a network interruption, and confirm that it loads the current authenticated orders. On a shared device, disable the subscription before handing it to another member.
 
-## QR Analytics operations (in development)
+## QR Analytics operations (internal preview)
 
-QR Analytics is in `development` (sales and grants disabled). Its outbox consumer (`analytics`) runs continuously inside the server process for every establishment ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
+QR Analytics is in `internal_preview` (sales disabled; access only through an explicit operator grant). Its outbox consumer (`analytics`) runs continuously inside the server process for every establishment ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
 
 - **Rebuild live aggregates:** clears `source = 'live'` rows from `analytics_{daily,hourly,channel,product}_aggregates`, clears `analytics_publications`, and deletes `analytics` rows from `event_consumer_receipts`, `event_consumer_failures` and `event_consumer_checkpoints`. The running server then replays `domain_events` and rebuilds live aggregates using the current `commercial_settings.time_zone`, so an establishment that changed its zone gets its whole live history in the new one. Imported history (`source = 'import'`, `analytics_import_jobs`, `analytics_import_rows`) and `analytics_menu_views` are kept.
 

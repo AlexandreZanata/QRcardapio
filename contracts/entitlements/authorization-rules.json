@@ -377,7 +377,7 @@
     {
       "operation": "analytics.report.advanced",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -637,7 +637,7 @@
     {
       "operation": "analytics.import.run",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"

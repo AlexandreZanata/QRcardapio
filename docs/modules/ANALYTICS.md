@@ -1,13 +1,13 @@
 # QR Analytics
 
-> **Status: In development — not sellable.** Implemented behind the `development` lifecycle gate. It cannot be sold or granted until the lifecycle advances ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
+> **Status: Internal preview — not sellable.** Available behind the `internal_preview` lifecycle gate via explicit operator grants only ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
 
 | Field | Value |
 |---|---|
 | Module code | `analytics` (commercial name "QR Analytics") |
-| Status | In development — not sellable |
+| Status | Internal preview — not sellable |
 | Phase | 9 |
-| Lifecycle | `development` (sale: `never`, grants: `never`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
+| Lifecycle | `internal_preview` (sale: `never`, grants: explicit grant only, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
 | Monthly price | R$ 19,90 (`monthly_price_centavos: 1990`, catalog version 1, effective 2026-11-24) |
 | Bundles | `business` (QR Business) and `complete` (QR Complete) |
 | Affiliate eligible | Yes |
@@ -122,12 +122,12 @@ Analytics **never**: emits domain events, creates Orders from imports, produces 
 
 | Operation | Roles | Capability | After expiry | Status | Source |
 |---|---|---|---|---|---|
-| `analytics.report.advanced` | `owner`, `manager` | `analytics.reports.advanced` | `deny` | `implemented` (`lifecycle: development`) | authorization-rules.json |
-| `analytics.import.run` | `owner`, `manager` | `analytics.import` | `deny` | `implemented` (`lifecycle: development`) | authorization-rules.json |
+| `analytics.report.advanced` | `owner`, `manager` | `analytics.reports.advanced` | `deny` | `implemented` (`lifecycle: internal_preview`) | authorization-rules.json |
+| `analytics.import.run` | `owner`, `manager` | `analytics.import` | `deny` | `implemented` (`lifecycle: internal_preview`) | authorization-rules.json |
 
 `data.export` (`owner`, no capability, `allow`) is a QR Core operation for LGPD portability, never tied to a module lifecycle; it is not an Analytics operation and works whether or not Analytics is purchased.
 
-All HTTP checks run through `application::entitlements::authorize_with_catalog(...)` in the contracted order: module lifecycle, establishment operational state, member permission, deployment enforcement, commercial entitlement. While the module is `development`, every Analytics operation is denied by the first check (`error.module_unavailable`).
+All HTTP checks run through `application::entitlements::authorize_with_catalog(...)` in the contracted order: module lifecycle, establishment operational state, member permission, deployment enforcement, commercial entitlement. In `internal_preview`, only establishments with an explicit operator grant pass the last check.
 
 Exception for ingestion (ADR-015): the `analytics` outbox consumer runs under the platform `system` role without checking the Analytics capability, because it writes only derived, non-personal counters. Access to reports, exports and imports is always gated by `authorize_with_catalog(...)`.
 
@@ -135,8 +135,8 @@ Exception for ingestion (ADR-015): the `analytics` outbox consumer runs under th
 
 | Capability | Status | Summary (capabilities.json) |
 |---|---|---|
-| `analytics.reports.advanced` | `development` | Advanced cross-channel reports and period comparisons. |
-| `analytics.import` | `development` | Import historical sales from CSV. |
+| `analytics.reports.advanced` | `internal_preview` | Advanced cross-channel reports and period comparisons. |
+| `analytics.import` | `internal_preview` | Import historical sales from CSV. |
 
 Both are granted by `analytics` version 1 (R$ 19,90, `1990` centavos) and by the `business` and `complete` bundles. Billing cycles and their discounts come only from [billing-cycles.json](../../contracts/commercial/billing-cycles.json); the Commercial Engine (`src/domain/commercial/`, `src/application/commercial.rs`) computes totals, never this module. Contracts snapshot the price and capabilities at signature (ADR-007). Explicit `entitlement_grants` (`trial`, `beta`, `internal_preview`, `courtesy`) can grant them only once the lifecycle allows grants (`internal_preview` or later).
 
@@ -178,18 +178,18 @@ Consumer rules: registered as consumer `analytics` in `src/application/commerce/
 
 ## 16. HTTP contracts
 
-All eight routes are implemented behind the `development` lifecycle gate (`src/http/handlers/analytics/`) and listed in [contracts/modules/analytics.json](../../contracts/modules/analytics.json). All responses carry `Cache-Control: no-store`.
+All eight routes are implemented behind the `internal_preview` lifecycle gate (`src/http/handlers/analytics/`) and listed in [contracts/modules/analytics.json](../../contracts/modules/analytics.json). All responses carry `Cache-Control: no-store`.
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
-| `GET` | `/dashboard/analytics` | `member` | `development` | Askama SSR report; `TenantContext`; `authorize(analytics.report.advanced)`; query `days`, `from`, `to`, `compare`, `source`. |
-| `GET` | `/dashboard/analytics/imports` | `member` | `development` | Upload form, CSV format guide, downloadable sample CSVs (`static/samples/analytics-{sales,products}.csv`) and latest 50 imports; `authorize(analytics.import.run)`. |
-| `POST` | `/dashboard/analytics/imports` | `member` | `development` | Multipart CSV upload (6 MiB body limit); `_csrf` verified; `authorize(analytics.import.run)`; `analytics_account` rate limit (10/min); redirects to the preview page on success or returns `422` with error key and line number. |
-| `GET` | `/dashboard/analytics/imports/{id}` | `member` | `development` | Import summary, first 20 staged rows (when still present) and apply/discard/revert actions; `authorize(analytics.import.run)`. |
-| `POST` | `/dashboard/analytics/imports/{id}/apply` | `member` | `development` | `_csrf` verified; `authorize(analytics.import.run)`; atomically marks `applied`, checks overlap and 500,000-row cap, and rebuilds `source = 'import'` aggregates for the job's date range. |
-| `POST` | `/dashboard/analytics/imports/{id}/revert` | `member` | `development` | `_csrf` verified; `authorize(analytics.import.run)`; deletes a `preview` job or marks an `applied` job `reverted`, rebuilds its date range and deletes its staged rows. |
-| `POST` | `/dashboard/analytics/exports` | `member` | `development` | `_csrf` verified; `authorize(analytics.report.advanced)`; `analytics_account` rate limit (10/min); writes a private CSV (`daily`, `hourly`, `channels` or `products`) to `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` (max 20 active). |
-| `GET` | `/dashboard/analytics/exports/{id}` | `member` | `development` | `authorize(analytics.report.advanced)`; streams the unexpired tenant-owned CSV as an attachment. |
+| `GET` | `/dashboard/analytics` | `member` | `internal_preview` | Askama SSR report; `TenantContext`; `authorize(analytics.report.advanced)`; query `days`, `from`, `to`, `compare`, `source`. |
+| `GET` | `/dashboard/analytics/imports` | `member` | `internal_preview` | Upload form, CSV format guide, downloadable sample CSVs (`static/samples/analytics-{sales,products}.csv`) and latest 50 imports; `authorize(analytics.import.run)`. |
+| `POST` | `/dashboard/analytics/imports` | `member` | `internal_preview` | Multipart CSV upload (6 MiB body limit); `_csrf` verified; `authorize(analytics.import.run)`; `analytics_account` rate limit (10/min); redirects to the preview page on success or returns `422` with error key and line number. |
+| `GET` | `/dashboard/analytics/imports/{id}` | `member` | `internal_preview` | Import summary, first 20 staged rows (when still present) and apply/discard/revert actions; `authorize(analytics.import.run)`. |
+| `POST` | `/dashboard/analytics/imports/{id}/apply` | `member` | `internal_preview` | `_csrf` verified; `authorize(analytics.import.run)`; atomically marks `applied`, checks overlap and 500,000-row cap, and rebuilds `source = 'import'` aggregates for the job's date range. |
+| `POST` | `/dashboard/analytics/imports/{id}/revert` | `member` | `internal_preview` | `_csrf` verified; `authorize(analytics.import.run)`; deletes a `preview` job or marks an `applied` job `reverted`, rebuilds its date range and deletes its staged rows. |
+| `POST` | `/dashboard/analytics/exports` | `member` | `internal_preview` | `_csrf` verified; `authorize(analytics.report.advanced)`; `analytics_account` rate limit (10/min); writes a private CSV (`daily`, `hourly`, `channels` or `products`) to `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` (max 20 active). |
+| `GET` | `/dashboard/analytics/exports/{id}` | `member` | `internal_preview` | `authorize(analytics.report.advanced)`; streams the unexpired tenant-owned CSV as an attachment. |
 
 Denials map to distinct i18n error keys (`error.module_unavailable`, `error.establishment_suspended`, `error.permission_denied`, `error.subscription_required`). Apply, revert and export endpoints are now closed in `contracts/modules/analytics.json`.
 
