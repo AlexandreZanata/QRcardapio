@@ -4,6 +4,7 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
+use chrono::Utc;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -11,9 +12,11 @@ use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
 use crate::application::fleet::couriers;
 use crate::application::fleet::deliveries::{self, DeliveryTransitionInput};
+use crate::application::fleet::locations;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::state_machine::{Actor, DeliveryState};
 use crate::domain::entitlements::{MemberRole, Operation};
+use crate::domain::fleet::location::CourierCoordinates;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
@@ -73,6 +76,22 @@ async fn ensure_courier_context(
     .ok_or(AppError::Forbidden("error.permission_denied"))
 }
 
+#[derive(Deserialize)]
+pub struct LocationConsentForm {
+    _csrf: String,
+    #[serde(default)]
+    enabled: String,
+}
+
+#[derive(Deserialize)]
+pub struct ReportLocationForm {
+    _csrf: String,
+    latitude_e6: i64,
+    longitude_e6: i64,
+    #[serde(default)]
+    accuracy_m: i64,
+}
+
 pub async fn pwa_page(
     State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
@@ -86,6 +105,12 @@ pub async fn pwa_page(
         &courier.id,
     )
     .await?;
+    let location_opted_in =
+        locations::is_opted_in(&state.pool, &tenant.establishment.id, &courier.id).await?;
+    let shares_location = location_opted_in
+        && rows
+            .iter()
+            .any(|d| d.state == "picked_up" || d.state == "assigned");
     let (jar, flash) = take_flash(jar);
     let tpl = CourierPwaTemplate {
         page: PageMeta::new(locale, "fleet.courier.heading", flash),
@@ -94,6 +119,8 @@ pub async fn pwa_page(
         courier_name: courier.display_name,
         availability: courier.availability,
         csrf_token: tenant.auth.csrf_token,
+        location_opted_in,
+        shares_location,
         deliveries: rows
             .into_iter()
             .map(|d| DeliveryCardView {
@@ -110,10 +137,66 @@ pub async fn pwa_page(
                 proof_required: d.proof_required != 0,
                 version: d.version,
                 created_at: d.created_at,
+                location_text: None,
             })
             .collect(),
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+}
+
+pub async fn location_consent_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    jar: CookieJar,
+    Form(form): Form<LocationConsentForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    let courier = ensure_courier_context(&state, &tenant).await?;
+    let enabled = matches!(form.enabled.trim(), "1" | "true" | "on");
+    locations::set_consent(
+        &state.pool,
+        &state.courier_locations,
+        &tenant.establishment.id,
+        &courier.id,
+        enabled,
+    )
+    .await?;
+    Ok(with_flash_redirect(
+        jar,
+        "/courier",
+        false,
+        "fleet.flash.saved",
+        state.config.cookie_secure,
+    ))
+}
+
+pub async fn report_location_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    Form(form): Form<ReportLocationForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    let courier = ensure_courier_context(&state, &tenant).await?;
+    if state
+        .rate_limiters
+        .courier_location_account
+        .check_key(&tenant.auth.account.id)
+        .is_err()
+    {
+        return Err(AppError::RateLimited);
+    }
+    let coords =
+        CourierCoordinates::from_ints(form.latitude_e6, form.longitude_e6, form.accuracy_m)?;
+    locations::record_position(
+        &state.pool,
+        &state.courier_locations,
+        &tenant.establishment.id,
+        &courier.id,
+        coords,
+        Utc::now().timestamp(),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 pub async fn availability_submit(
@@ -172,6 +255,11 @@ pub async fn transition_submit(
         },
     )
     .await?;
+    if !matches!(to_state, DeliveryState::Assigned | DeliveryState::PickedUp) {
+        state
+            .courier_locations
+            .remove_delivery(&tenant.establishment.id, &id);
+    }
     Ok(with_flash_redirect(
         jar,
         "/courier",

@@ -8,6 +8,7 @@ pub mod category;
 pub mod commerce;
 pub mod commercial;
 pub mod csv;
+pub mod custom_domain;
 pub mod delivery;
 pub mod entitlements;
 pub mod establishment;

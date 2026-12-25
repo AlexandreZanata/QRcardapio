@@ -326,6 +326,15 @@
         "expected_centavos": "integer",
         "counted_centavos": "integer"
       }
+    },
+    {
+      "type": "CustomDomainChanged",
+      "version": 1,
+      "status": "implemented",
+      "producer": "core.custom_domains",
+      "aggregate": "custom_domain",
+      "schema": "schemas/CustomDomainChanged.v1.json",
+      "dedupe": null
     }
   ]
 }

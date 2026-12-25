@@ -35,11 +35,17 @@ pub fn router() -> Router<AppState> {
             "/dashboard/fleet/payouts",
             get(board::payouts_page).post(board::record_payout_submit),
         )
+        .route("/dashboard/fleet/locations", get(board::locations_json))
         .layer(from_fn(no_store));
 
     let pwa = Router::new()
         .route("/courier", get(courier::pwa_page))
         .route("/courier/availability", post(courier::availability_submit))
+        .route(
+            "/courier/location/consent",
+            post(courier::location_consent_submit),
+        )
+        .route("/courier/location", post(courier::report_location_submit))
         .route(
             "/courier/deliveries/{id}/transition",
             post(courier::transition_submit),

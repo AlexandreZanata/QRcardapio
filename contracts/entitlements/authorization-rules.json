@@ -710,12 +710,16 @@
     },
     {
       "operation": "branding.custom_domain.configure",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner"
       ],
       "capability": "branding.custom_domain",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     }
   ],
   "suspension": "Administrative and security suspension block operations whose after_expiry is deny. Operations marked allow or complete_existing (unpublishing, regularizing billing, closing cash sessions, revoking credentials, exports) stay available."

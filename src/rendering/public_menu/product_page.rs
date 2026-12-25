@@ -6,6 +6,7 @@ use crate::domain::product::Product;
 use crate::domain::publication::{MenuItemChoice, MenuSnapshot, SnapshotCategory, SnapshotProduct};
 use crate::error::{AppError, AppResult};
 use crate::i18n::{Catalog, Locale, format_price};
+use crate::seo::normalized_base_url;
 
 struct ProductPhoto {
     url: String,
@@ -34,6 +35,7 @@ struct ProductPageTemplate<'a> {
     price: String,
     back_href: String,
     theme_css_href: &'a str,
+    platform_url: &'a str,
     is_preview: bool,
 }
 
@@ -64,6 +66,7 @@ impl ProductPageTemplate<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_product_detail_html(
     snapshot: &MenuSnapshot,
     category: &SnapshotCategory,
@@ -72,6 +75,7 @@ pub fn render_product_detail_html(
     is_preview: bool,
     media_base_url: &str,
     theme_css_href: &str,
+    public_base_url: &str,
 ) -> AppResult<String> {
     let establishment = &snapshot.establishment;
     let back_href = if is_preview {
@@ -97,6 +101,7 @@ pub fn render_product_detail_html(
         price: format_price(item.product.price_centavos, locale),
         back_href,
         theme_css_href,
+        platform_url: normalized_base_url(public_base_url),
         is_preview,
     };
     let html = tpl

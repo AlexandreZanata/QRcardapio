@@ -151,3 +151,9 @@ Migration `20261225000031_qr_analytics_foundation.sql` (expand-only, ADR-010, [A
 - `analytics_export_jobs` (`STRICT`, indexed on `(establishment_id, created_at DESC, id)` and `expires_at`). CSV files live outside SQLite under `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` and expire after 7 days.
 
 Applied events are tracked by the shared dispatcher table `event_consumer_receipts` under consumer `analytics`. Queries live under `src/infrastructure/database/queries/analytics_{aggregates,exports,imports,menu_views,reports}.rs`.
+
+## Phase 12 — Advanced expansion (additive, `STRICT`)
+
+- `20261225000034_custom_domains.sql`: adds `custom_domains` (hostname unique per establishment, and globally only among `verified` rows; 32-byte random `verification_token`, `pending`/`verified`/`revoked` status, `served_at` for the first request that reached the platform, cascade on establishment delete) and `published_canonical_origins` (custom origin written into each live menu).
+- `20261225000035_multi_unit.sql`: adds `session_active_units (session_id PRIMARY KEY, establishment_id, updated_at)` without altering `sessions`, cascading on session or establishment delete, and `unit_menu_copies` (one-time keys of the menu copy form, kept for one day).
+- `20261225000036_courier_location.sql`: adds `fleet_courier_location_consents` (opt-in flag only, composite FK to `fleet_couriers`, `ON DELETE CASCADE`). No coordinates are stored in SQLite (ADR-020).

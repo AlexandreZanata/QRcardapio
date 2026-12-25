@@ -43,6 +43,7 @@ impl<'a> ProductPages<'a> {
         media_base_url: &str,
         theme_href: &str,
         theme_filename: &str,
+        public_base_url: &str,
     ) -> AppResult<Self> {
         let mut urls = HashMap::new();
         let mut pages = Vec::new();
@@ -56,6 +57,7 @@ impl<'a> ProductPages<'a> {
                     false,
                     media_base_url,
                     theme_href,
+                    public_base_url,
                 )?;
                 let mut hasher = Sha256::new();
                 hasher.update(item.product.id.as_bytes());

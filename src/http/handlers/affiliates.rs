@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use crate::app::AppState;
 use crate::application::affiliates::{self as service, SelfActivateAffiliateInput};
+use crate::application::units::{ActiveUnit, active_unit};
 use crate::domain::account::AccountRole;
 use crate::domain::affiliate::{format_commission_rate, mask_email_for_partner};
 use crate::domain::billing::BillingPlan;
@@ -19,7 +20,6 @@ use crate::http::middleware::auth::{AuthContext, ClientIp, OptionalAuth, verify_
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::{Locale, format_price};
-use crate::infrastructure::database::queries::find_establishment_for_account;
 use crate::rendering::affiliates::{
     AffiliatePortalTemplate, ReferralView, affiliate_status_meta, commission_unit_key,
     map_commission_view, map_payout_view, referral_source_key, referral_status_meta,
@@ -156,7 +156,11 @@ pub async fn portal_page(
     jar: CookieJar,
 ) -> AppResult<Response> {
     let env = active_billing_env(&state);
-    let est = find_establishment_for_account(&state.pool, &auth.account.id).await?;
+    let est = match active_unit(&state.pool, &auth.session_id, &auth.account.id).await? {
+        ActiveUnit::Member(est, _) => Some(est),
+        ActiveUnit::Lost => return Ok(Redirect::to(PORTAL_PATH).into_response()),
+        ActiveUnit::None => None,
+    };
     let data = service::load_affiliate_portal(&state.pool, &auth.account.id, env).await?;
     let (jar, flash) = take_flash(jar);
 

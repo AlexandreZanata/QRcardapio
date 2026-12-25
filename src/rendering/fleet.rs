@@ -26,6 +26,7 @@ pub struct DeliveryCardView {
     pub proof_required: bool,
     pub version: i64,
     pub created_at: String,
+    pub location_text: Option<String>,
 }
 
 #[derive(Template)]
@@ -100,5 +101,8 @@ pub struct CourierPwaTemplate {
     pub courier_name: String,
     pub availability: String,
     pub csrf_token: String,
+    pub location_opted_in: bool,
+    /// Opted in and holding at least one assigned delivery.
+    pub shares_location: bool,
     pub deliveries: Vec<DeliveryCardView>,
 }

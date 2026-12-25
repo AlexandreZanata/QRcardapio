@@ -33,6 +33,7 @@ Rules: append in the **same transaction** as the state change (`queries::domain_
 | `OrderCancelled` v1 | `commerce::order_transitions` | An allowed cancellation committed with an enumerated reason and actor kind. |
 | `PaymentConfirmed` v1 | `commerce::payments` | Authorized staff recorded collection of an offline order payment. |
 | `PaymentRefunded` v1 | `commerce::payments` | Authorized staff recorded a partial or full offline refund. |
+| `CustomDomainChanged` v1 | `core.custom_domains` | A custom domain was added, verified, revoked by a takeover, or removed (`domain_id` and `action` only; no hostname, token, or PII). |
 
 `tests/commercial_contracts.rs` enforces that every Rust `EventType` is registered as implemented with a strict JSON Schema (no additional properties, no personal-data fields) and that every planned event has a version and payload description.
 

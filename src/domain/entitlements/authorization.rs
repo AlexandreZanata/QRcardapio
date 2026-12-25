@@ -136,6 +136,7 @@ pub enum Operation {
     LoyaltyRewardRedeem,
     AnalyticsReportAdvanced,
     AnalyticsImportRun,
+    ConfigureCustomDomain,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -186,7 +187,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -225,6 +226,7 @@ impl Operation {
         Self::LoyaltyRewardRedeem,
         Self::AnalyticsReportAdvanced,
         Self::AnalyticsImportRun,
+        Self::ConfigureCustomDomain,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -267,12 +269,16 @@ impl Operation {
             Self::LoyaltyRewardRedeem => "loyalty.reward.redeem",
             Self::AnalyticsReportAdvanced => "analytics.report.advanced",
             Self::AnalyticsImportRun => "analytics.import.run",
+            Self::ConfigureCustomDomain => "branding.custom_domain.configure",
         }
     }
 
     pub const fn roles(self) -> &'static [ActorRole] {
         match self {
-            Self::ManageBilling | Self::ExportData | Self::EraseCustomer => OWNER_ONLY,
+            Self::ManageBilling
+            | Self::ExportData
+            | Self::EraseCustomer
+            | Self::ConfigureCustomDomain => OWNER_ONLY,
             Self::PublishMenu
             | Self::UnpublishMenu
             | Self::EditMenuDraft
@@ -339,6 +345,7 @@ impl Operation {
             }
             Self::AnalyticsReportAdvanced => Some(Capability::AnalyticsReportsAdvanced),
             Self::AnalyticsImportRun => Some(Capability::AnalyticsImport),
+            Self::ConfigureCustomDomain => Some(Capability::BrandingCustomDomain),
             _ => None,
         }
     }

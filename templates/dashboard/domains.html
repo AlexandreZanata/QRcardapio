@@ -1,0 +1,92 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/domains.css">
+{% endblock %}
+
+{% block content %}
+<header class="expansion-hero">
+  <div>
+    <h1 data-i18n="domains.heading">{{ page.t("domains.heading") }}</h1>
+    <p data-i18n="domains.intro">{{ page.t("domains.intro") }}</p>
+  </div>
+  {{ controls::link("/dashboard/settings", "nav.settings", "settings") }}
+</header>
+
+<section class="card expansion-card" aria-labelledby="domains-add-heading">
+  {{ controls::section_heading("domains-add-heading", "domains.add_heading", "globe", "yellow") }}
+  <form method="post" action="/dashboard/domains" class="expansion-inline-form">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input
+      class="dashboard-control"
+      type="text"
+      name="hostname"
+      required
+      maxlength="253"
+      autocomplete="off"
+      placeholder="{{ page.t("domains.hostname_placeholder") }}"
+      data-i18n-placeholder="domains.hostname_placeholder"
+      aria-label="{{ page.t("domains.hostname_label") }}"
+      data-i18n-aria="domains.hostname_label"
+    >
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="domains.add_submit">{{ page.t("domains.add_submit") }}</button>
+  </form>
+  <p class="field-hint" data-i18n="domains.add_hint">{{ page.t("domains.add_hint") }}</p>
+</section>
+
+<section class="expansion-section" aria-labelledby="domains-list-heading">
+  <h2 id="domains-list-heading" data-i18n="domains.list_heading">{{ page.t("domains.list_heading") }}</h2>
+  {% if domains.is_empty() %}
+  <div class="expansion-empty">
+    <img src="/static/images/state-empty.svg" alt="" width="140" height="120">
+    <p data-i18n="domains.empty">{{ page.t("domains.empty") }}</p>
+  </div>
+  {% else %}
+  <div class="expansion-grid">
+    {% for d in domains %}
+    <article class="card expansion-card">
+      <div class="expansion-card-head">
+        <div>
+          <h3>{{ d.hostname }}</h3>
+          <span class="badge {% if d.status == "verified" %}badge-success{% else if d.status == "revoked" %}badge-danger{% else %}badge-warn{% endif %}" data-i18n="domains.status.{{ d.status }}">{{ page.t_ns("domains.status", d.status) }}</span>
+        </div>
+      </div>
+
+      {% if d.status != "verified" %}
+      <div class="domain-token-box">
+        <p class="field-hint" data-i18n="domains.verify_instructions">{{ page.t("domains.verify_instructions") }}</p>
+        <p class="domain-mono"><strong>URL:</strong> <code>{{ d.verification_url }}</code></p>
+        <p class="domain-mono"><strong data-i18n="domains.token_label">{{ page.t("domains.token_label") }}</strong>: <code>{{ d.verification_token }}</code></p>
+        {% if let Some(err) = d.last_check_error %}
+        <p class="domain-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+        {% endif %}
+      </div>
+      {% else if let Some(ts) = d.verified_at %}
+      <p class="field-hint">
+        <span data-i18n="domains.verified_at">{{ page.t("domains.verified_at") }}</span>:
+        <time datetime="{{ ts }}">{{ page.timestamp(ts) }}</time>
+      </p>
+      {% if d.awaiting_traffic %}
+      <p class="field-hint" data-i18n="domains.awaiting_traffic">{{ page.t("domains.awaiting_traffic") }}</p>
+      {% endif %}
+      {% endif %}
+
+      <div class="inline-actions">
+        {% if d.status != "verified" %}
+        <form method="post" action="/dashboard/domains/{{ d.id }}/verify">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn panel-action panel-action-primary" type="submit" data-i18n="domains.verify_submit">{{ page.t("domains.verify_submit") }}</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/dashboard/domains/{{ d.id }}/remove">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-danger" type="submit" data-i18n="domains.remove_submit">{{ page.t("domains.remove_submit") }}</button>
+        </form>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
