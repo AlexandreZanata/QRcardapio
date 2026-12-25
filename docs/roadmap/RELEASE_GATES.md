@@ -78,7 +78,7 @@ From the `release_gates` field of each `contracts/modules/<code>.json`, in addit
 | `kitchen` | Display refresh under 2 s without polling storms; idempotent ticket creation per order; manual tickets without any other module | **Internal preview** (`tests/kitchen.rs`); launch gates open |
 | `fleet` | External deliveries without any order; courier PWA isolated per establishment; payout ledger is append-only | **Internal preview** (`tests/fleet.rs`); launch gates open |
 | `loyalty` | Ledger append-only with unique source event per credit; reversal on refund is automatic; expiration is deterministic | **Internal preview** (`tests/loyalty.rs`); launch gates open |
-| `analytics` | Incremental aggregation idempotent by `event_id`; public menu access counting without cookies or PII | **In development** ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)); launch gates and VPS benchmarks open |
+| `analytics` | Incremental aggregation idempotent by `event_id`; public menu access counting without cookies or PII | **Internal preview** (`tests/analytics.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)); launch gates and VPS benchmarks open |
 | `pos` | Receipts labeled non-fiscal; cash session totals reconcile to the centavo; fiscal issuance stays a separate future domain | **Planned** |
 | `connect` | Credentials hashed at rest and revocable; per-credential rate limits; OpenAPI published only for implemented endpoints; existing MCP grants unaffected | **Planned** |
 

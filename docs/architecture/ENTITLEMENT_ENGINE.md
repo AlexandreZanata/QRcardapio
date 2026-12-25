@@ -51,10 +51,10 @@ Lifecycle filter applied on every read: `planned`, `development`, `retired` gran
 | `commerce.hours.manage` | owner, manager | — | allow | dashboard |
 | `customers.manage` | owner, manager | — | allow | dashboard |
 | `data.export`, `data.customer.erase` | owner | — | allow | dashboard |
-| `analytics.report.advanced` | owner, manager | `analytics.reports.advanced` | deny | dashboard (`development`) |
-| `analytics.import.run` | owner, manager | `analytics.import` | deny | dashboard (`development`) |
+| `analytics.report.advanced` | owner, manager | `analytics.reports.advanced` | deny | dashboard (`internal_preview`) |
+| `analytics.import.run` | owner, manager | `analytics.import` | deny | dashboard (`internal_preview`) |
 
-All other operations belong to planned modules and are listed in `contracts/entitlements/authorization-rules.json`. Because QR Analytics is in `development`, its two operations are currently denied by the lifecycle check (`error.module_unavailable`) even if a grant exists.
+All other operations belong to planned modules and are listed in `contracts/entitlements/authorization-rules.json`.
 
 Commerce Core workers use the platform `system` actor to expire placed orders, reconcile offline collection intents and enqueue staff alerts. The actor is scoped to the persisted tenant and cannot be assigned to an account. The `analytics` outbox consumer also runs as `system` without checking the Analytics capability because it only updates derived non-personal counters ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)); reading reports, exports and imports always requires `authorize_with_catalog(...)`. Channel-specific member and consumer operations will be authorized when those entry points are implemented. `complete_existing` is reserved for adapters that verify work began while the capability was active.
 

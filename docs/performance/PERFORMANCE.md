@@ -247,9 +247,21 @@ The run reconciled 31,230 orders (15,615 deliveries and 15,615 pickups), 3,520 i
 
 This run qualifies the application and storage path on the target host. Latency through TLS and the CDN, physical devices and the pilot remain open.
 
-## QR Analytics (not yet benchmarked)
+## QR Analytics
 
-No measurements exist yet for QR Analytics (in `development`). Before moving past `internal_preview`, measure on the 1 vCPU / 1 GB reference VPS:
+`tests/analytics_bench.rs` seeds two years of data for one busy establishment (180 orders and 80 different products per day) among 10,000 establishments. Result on a 16-thread development machine that was also running other builds, optimized build with thin LTO off (2026-12-25):
+
+| Measurement | Result | Target |
+|---|---:|---|
+| 366-day report with comparison, 60 runs, p50 | 94.4 ms | none |
+| 366-day report with comparison, 60 runs, p95 | 121.3 ms | < 150 ms |
+| 50,000-row import, preview | 566.4 ms | none |
+| 50,000-row import, apply | 319.1 ms | none |
+| 50,000-row import, revert | 224.3 ms | none |
+
+The product ranking is most of the report time. Run it with `cargo test --release --locked --test analytics_bench -- --ignored --nocapture`.
+
+These numbers do not qualify the reference VPS. Before moving past `internal_preview`, measure on the 1 vCPU / 1 GB VPS:
 
 - `GET /dashboard/analytics` p95 latency for a 366-day range with comparison enabled (target: under 150 ms).
 - `analytics` outbox consumer throughput and commit latency under steady order/payment writes, plus `qrcardapio analytics rebuild` replay time over a realistic `domain_events` backlog.
