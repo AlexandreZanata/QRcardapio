@@ -1,0 +1,206 @@
+/* QR Connect — cream/cobalt/yellow/pink bold-outline design system */
+
+.connect-hero {
+  padding: 1.5rem 1.75rem;
+  margin-bottom: 1.5rem;
+  background: #fff9ee;
+  border: 3px solid #161721;
+  border-radius: 18px;
+  box-shadow: 6px 6px 0 #161721;
+}
+
+.connect-hero h1 {
+  margin: 0 0 0.45rem;
+  color: #161721;
+}
+
+.connect-hero p {
+  margin: 0;
+  color: #3f3d4d;
+  max-width: 62ch;
+}
+
+.connect-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.connect-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border: 2px solid #161721;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: #ffdc38;
+  color: #161721;
+}
+
+.connect-pill-cobalt {
+  background: #263be8;
+  color: #fff9ee;
+}
+
+.connect-pill-pink {
+  background: #ff5596;
+  color: #161721;
+}
+
+.connect-pill-muted {
+  background: #e9e4d8;
+  color: #3f3d4d;
+}
+
+.connect-secret-banner {
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1.25rem;
+  background: #ffdc38;
+  border: 3px solid #161721;
+  border-radius: 14px;
+  box-shadow: 4px 4px 0 #161721;
+}
+
+.connect-secret-banner h2 {
+  margin: 0 0 0.35rem;
+  color: #161721;
+  font-size: 1.1rem;
+}
+
+.connect-secret-value {
+  display: block;
+  margin: 0.65rem 0;
+  padding: 0.75rem 0.9rem;
+  background: #fff9ee;
+  border: 2px solid #161721;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.connect-notice {
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.25rem;
+  background: #ffe8ef;
+  border: 3px solid #161721;
+  border-radius: 14px;
+  box-shadow: 4px 4px 0 #161721;
+  color: #161721;
+}
+
+.connect-notice p {
+  margin: 0.35rem 0 0;
+}
+
+.connect-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.connect-section {
+  margin-bottom: 1.5rem;
+}
+
+.connect-card {
+  background: #fff9ee;
+  border: 3px solid #161721;
+  border-radius: 16px;
+  box-shadow: 4px 4px 0 #161721;
+  padding: 1.25rem;
+}
+
+.connect-card h2 {
+  margin: 0 0 0.9rem;
+  font-size: 1.15rem;
+  color: #161721;
+}
+
+.connect-fieldset {
+  border: 2px solid #161721;
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  background: #ffffff;
+  margin: 0;
+}
+
+.connect-fieldset legend {
+  font-weight: 700;
+  color: #161721;
+  padding: 0 0.35rem;
+}
+
+.connect-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.connect-check input {
+  width: 20px;
+  height: 20px;
+}
+
+.connect-events-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.25rem 0.75rem;
+}
+
+.connect-scope-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.connect-code-tag {
+  display: inline-block;
+  padding: 0.15rem 0.4rem;
+  background: #ffffff;
+  border: 1.5px solid #161721;
+  border-radius: 6px;
+  font-size: 0.8rem;
+}
+
+.connect-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.connect-btn:focus-visible,
+.connect-check input:focus-visible {
+  outline: 3px solid #263be8;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .connect-hero,
+  .connect-card {
+    animation: connect-arrive 0.28s ease-out both;
+  }
+
+  @keyframes connect-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@media (max-width: 860px) {
+  .connect-grid {
+    grid-template-columns: 1fr;
+  }
+}

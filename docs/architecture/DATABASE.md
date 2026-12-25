@@ -14,7 +14,7 @@ Configured in `src/infrastructure/database/mod.rs`:
 | `foreign_keys` | `ON` | Enforces referential integrity across tenant cascades. |
 | `busy_timeout` | `5000 ms` | Smoothly handles brief write contention without spurious `SQLITE_BUSY`. |
 | `synchronous` | `FULL` (default) | Highest crash durability; `fsync` protects against power-loss corruption. |
-| `auto_vacuum` | `INCREMENTAL` | Bounds disk bloat across deletions without full blocking `VACUUM`. |
+| `auto_vacuum` | `INCREMENTAL` | Bounds disk bloat across deletions without full blocking `VACUUM`. Stored in the file and set only when it is created, because the pragma takes the write lock. |
 | `cache_size` | `-8000` (8 MiB) | Keeps hot B-tree pages in memory while staying tiny on 1 GB RAM VPS. |
 | `temp_store` | `MEMORY` | Fast temporary sort/index passes without temp disk churn. |
 | Pool size | `max = 5`, `min = 1` | Matches SQLite's single-writer concurrency model with negligible memory overhead. |
@@ -140,3 +140,7 @@ A migração `20261218000023_stripe_invoice_payments.sql` (expand) cria `billing
 Migration `20261126000022_delivery_foundation.sql` adds storefront state and presentation data, publication history, delivery zones, coupons and redemptions, customer phone blocks, order metadata and item notes. Commerce Core remains the source for orders, line items and the offline payment ledger. Order creation, coupon redemption, metadata, notes and outbox append commit together. Rejection and cancellation release a redemption in the same transaction, including automatic expiry.
 
 Disclosure of order and item notes is limited to the staff center and customer LGPD export. Erasure clears these notes, detaches the customer's identity and removes any phone block for the same normalized number within the establishment. Amounts and state history are preserved. All reads and mutations in these tables are scoped to the establishment.
+
+## QR Connect (Development)
+
+Migration `20261225000033_qr_connect_foundation.sql` adds five `STRICT`, tenant-cascading tables: `connect_credentials` (with `AFTER DELETE ON establishment_members` trigger revoking credentials created by the removed member), `connect_credential_scopes`, `connect_webhook_endpoints`, `connect_webhook_deliveries` (`UNIQUE (endpoint_id, event_id)` and per-aggregate index), and `connect_request_logs`. The webhook sender checks for due rows with a read before it takes the write lock, leases them for 30 seconds and never holds a transaction during an HTTP call. `connect_credentials.last_used_at` is updated at most once a minute per credential. Cleanup deletes expired logs in batches of 1,000 until none is left, with a pause between batches for other writers. `connect_idempotency_records` is deferred until the first non-GET `/api/v1/*` route (ADR-017).

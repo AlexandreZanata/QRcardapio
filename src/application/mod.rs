@@ -10,6 +10,7 @@ pub mod billing_events;
 pub mod billing_inter;
 pub mod commerce;
 pub mod commercial;
+pub mod connect;
 pub mod delivery;
 pub mod demo_menu;
 pub mod entitlements;

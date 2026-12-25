@@ -6,7 +6,9 @@ use tower::ServiceExt;
 
 use qrcardapio::app::{AppState, build_router};
 use qrcardapio::config::{Config, DbSynchronous, LogFormat};
-use qrcardapio::infrastructure::database::{init_pool, query_sqlite_version};
+use qrcardapio::infrastructure::database::{
+    begin_immediate, init_pool, open_pool_at, query_sqlite_version,
+};
 
 fn test_config(dir: &TempDir) -> Config {
     let static_dir = dir.path().join("static");
@@ -15,6 +17,7 @@ fn test_config(dir: &TempDir) -> Config {
         payments: Default::default(),
         asaas: None,
         mcp_enabled: false,
+        connect_webhook_key: None,
         google: None,
         bind_addr: "127.0.0.1:0".parse().unwrap(),
         public_base_url: "http://127.0.0.1:8080".to_string(),
@@ -85,4 +88,24 @@ async fn sqlite_version_and_health_endpoints() {
     assert!(i18n_str.contains("Create a beautiful digital menu"));
 
     pool.close().await;
+}
+
+#[tokio::test]
+async fn new_connections_do_not_need_the_write_lock() {
+    let dir = TempDir::new().unwrap();
+    let cfg = test_config(&dir);
+    let pool = init_pool(&cfg).await.unwrap();
+
+    // A connection that needed the lock would wait 5 seconds and fail.
+    let writer = begin_immediate(&pool).await.unwrap();
+    let readers = open_pool_at(&cfg.db_path(), 1, cfg.db_synchronous)
+        .await
+        .unwrap();
+    writer.rollback().await.unwrap();
+
+    let auto_vacuum: i64 = sqlx::query_scalar("PRAGMA auto_vacuum")
+        .fetch_one(&readers)
+        .await
+        .unwrap();
+    assert_eq!(auto_vacuum, 2, "a new file keeps incremental auto_vacuum");
 }

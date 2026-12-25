@@ -126,13 +126,13 @@
     {
       "id": "connect.api.use",
       "offer": "connect",
-      "status": "planned",
+      "status": "development",
       "summary": "Use the versioned commercial REST API with scoped credentials."
     },
     {
       "id": "connect.webhook.manage",
       "offer": "connect",
-      "status": "planned",
+      "status": "development",
       "summary": "Manage outbound webhooks to external systems."
     },
     {

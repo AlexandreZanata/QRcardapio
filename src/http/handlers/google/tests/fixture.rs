@@ -202,6 +202,7 @@ pub async fn setup(enabled: bool, billing: bool) -> (TempDir, SqlitePool, Router
             .unwrap()
         }),
         mcp_enabled: true,
+        connect_webhook_key: None,
         google: enabled.then(|| google_config(ORIGIN, true).unwrap()),
     };
     let pool = init_pool(&config).await.unwrap();

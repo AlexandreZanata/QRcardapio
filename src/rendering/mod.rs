@@ -3,6 +3,7 @@ pub mod affiliates;
 pub mod assets;
 pub mod auth;
 pub mod billing;
+pub mod connect;
 pub mod dashboard;
 pub mod delivery;
 pub mod error_page;

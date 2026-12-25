@@ -185,3 +185,7 @@ QR Fleet reuses the bold-outline cream/cobalt/yellow/pink sticker style through 
 ## QR Loyalty
 
 QR Loyalty reuses the cream/cobalt/yellow/pink bold-outline sticker system through `static/icons/loyalty-scenes.svg` (`loyalty-card`, `loyalty-gift`, `loyalty-star`, `loyalty-trophy`) and `static/css/loyalty.css`. Animations (floating punch card, twinkling reward stars, and card arrival) are strictly gated behind `@media (prefers-reduced-motion: no-preference)`. External module `static/js/loyalty.js` injects client `idempotency_key` values on manual entry submissions and updates the live earning-rule preview without inline scripts. `/admin/affiliates/{id}` now also shares `.admin-hero-banner` with `admin-console` art and translated environment controls, completing consistent branding across all four admin pages.
+
+## QR Connect
+
+`static/css/connect.css` uses the brand palette (cream, ink, cobalt, yellow and pink), thick outlines, offset shadows, 44 px touch targets, visible focus outlines and stacking below 860 px. Animations require `prefers-reduced-motion: no-preference`. The page works without JavaScript. The one-time secret appears in a highlighted banner under the confirmation message.

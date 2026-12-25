@@ -44,6 +44,7 @@ pub struct OverviewTemplate {
     pub kitchen: crate::application::kitchen::access::KitchenStaffAccess,
     pub fleet: crate::application::fleet::access::FleetStaffAccess,
     pub loyalty: crate::application::loyalty::access::LoyaltyStaffAccess,
+    pub connect: crate::application::connect::access::ConnectStaffAccess,
 }
 
 #[derive(Template)]

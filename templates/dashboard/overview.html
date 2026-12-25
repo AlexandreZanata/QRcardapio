@@ -94,6 +94,15 @@
 </section>
 {% endif %}
 
+{% if connect.linked %}
+<section class="card" aria-labelledby="panel-connect-title">
+  {{ controls::section_heading("panel-connect-title", "connect.heading", "link", "blue") }}
+  <div class="inline-actions">
+    {{ controls::link("/dashboard/integrations/credentials", "connect.open_integrations", "settings") }}
+  </div>
+</section>
+{% endif %}
+
 <div class="grid-2 dashboard-overview-grid">
   <section class="card panel-publication-card" aria-labelledby="panel-publication-title">
     {{ controls::section_heading("panel-publication-title", "dashboard.publication_title", "publish", "blue") }}

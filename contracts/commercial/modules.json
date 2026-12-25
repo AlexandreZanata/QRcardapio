@@ -170,7 +170,7 @@
     {
       "code": "connect",
       "name": "QR Connect",
-      "lifecycle": "planned",
+      "lifecycle": "development",
       "phase": 11,
       "affiliate_eligible": true,
       "requires_modules": [],

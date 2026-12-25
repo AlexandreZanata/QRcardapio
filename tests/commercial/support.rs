@@ -28,6 +28,7 @@ pub fn token() -> String {
 pub fn config(dir: &TempDir, billing: bool) -> Config {
     Config {
         mcp_enabled: false,
+        connect_webhook_key: None,
         google: None,
         payments: Default::default(),
         asaas: billing.then(|| {

@@ -11,6 +11,7 @@ pub mod billing_payer;
 pub mod billing_webhooks;
 pub mod categories;
 pub mod commerce;
+pub mod connect;
 pub mod dashboard;
 pub mod delivery;
 pub mod fleet;

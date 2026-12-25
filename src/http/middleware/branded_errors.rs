@@ -15,6 +15,7 @@ pub async fn branded_errors(
     let path = request.uri().path();
     let page_request = request.method() != Method::HEAD
         && !path.starts_with("/static/")
+        && !path.starts_with("/api/v1/")
         && !path.starts_with("/webhooks/")
         && !path.starts_with("/.well-known/")
         && !matches!(path, "/mcp" | "/mcp/oauth/token")

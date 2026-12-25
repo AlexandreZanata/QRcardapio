@@ -19,6 +19,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use qrcardapio::application::commerce::worker;
+use qrcardapio::application::entitlements::Enforcement;
 
 use fixture::{MENU_PATH, Tenant};
 use http::{Mode, Visitor, assert_quote, order_input, post, quote_input, storefront_get};
@@ -219,7 +220,10 @@ async fn sustained_delivery_capacity() {
     );
 
     let worker_pool = pool.clone();
-    let dispatcher = tokio::spawn(async move { worker::run(&worker_pool, None).await });
+    let dispatcher =
+        tokio::spawn(
+            async move { worker::run(&worker_pool, None, Enforcement::NotEnforced).await },
+        );
     let started = Instant::now();
     let deadline = started + duration;
     let menu = tokio::spawn(read_stream(

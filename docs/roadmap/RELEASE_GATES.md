@@ -80,7 +80,7 @@ From the `release_gates` field of each `contracts/modules/<code>.json`, in addit
 | `loyalty` | Ledger append-only with unique source event per credit; reversal on refund is automatic; expiration is deterministic | **Internal preview** (`tests/loyalty.rs`); launch gates open |
 | `analytics` | Incremental aggregation idempotent by `event_id`; public menu access counting without cookies or PII | **Planned** |
 | `pos` | Receipts labeled non-fiscal; cash session totals reconcile to the centavo; fiscal issuance stays a separate future domain | **Planned** |
-| `connect` | Credentials hashed at rest and revocable; per-credential rate limits; OpenAPI published only for implemented endpoints; existing MCP grants unaffected | **Planned** |
+| `connect` | Credentials hashed at rest and revocable; per-credential rate limits; OpenAPI published only for implemented endpoints; existing MCP grants unaffected | **Development** (`tests/connect.rs`, `tests/connect_webhooks.rs`); launch gates open |
 
 QR Menu is `available` because it is the existing product carried over from the Plano Essencial. Its open gates do not block menu publishing for deployments with no configured SaaS billing gateway. Stripe is the production provider. Asaas and Inter are optional adapters, and each needs its own Sandbox homologation before it is enabled in production ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 

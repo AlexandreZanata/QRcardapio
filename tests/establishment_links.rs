@@ -36,6 +36,7 @@ async fn concurrent_onboarding_gives_identical_names_distinct_short_public_links
         payments: Default::default(),
         asaas: None,
         mcp_enabled: false,
+        connect_webhook_key: None,
         google: None,
         bind_addr: "127.0.0.1:0".parse().unwrap(),
         public_base_url: "https://qrcardapio.com.br".into(),
