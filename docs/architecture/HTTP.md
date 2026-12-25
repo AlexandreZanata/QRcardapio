@@ -135,6 +135,23 @@ The staff dashboard uses `TenantContext`, CSRF and the existing entitlement engi
 
 With Web Push configured, owners and managers with current Delivery order progression access can install the order center and register their devices for notifications. Their order center links the authenticated `/dashboard/delivery/manifest.webmanifest` with `crossorigin="use-credentials"`. The localized manifest is scoped to `/dashboard/delivery/` and starts at `/dashboard/delivery/orders`. The browser fetches it with `Cache-Control: no-store`. The existing staff worker handles notification delivery and clicks. Private order data is retrieved through the authenticated dashboard over the network.
 
+## QR Analytics (internal preview)
+
+All routes are implemented behind the `internal_preview` lifecycle gate (`src/http/handlers/analytics/`) and emit `Cache-Control: no-store`. Every route extracts `TenantContext` and runs `authorize_with_catalog(...)`; every `POST` verifies `_csrf`.
+
+| Method | Path | Operation | Notes |
+|---|---|---|---|
+| `GET` | `/dashboard/analytics` | `analytics.report.advanced` | SSR report with query `days`, `from`, `to`, `compare` (`previous`, `year`, `none`) and `source` (`live`, `import`, `all`). Max 366 days; default 30 trailing days. |
+| `GET` | `/dashboard/analytics/imports` | `analytics.import.run` | Upload form, format guide, sample CSV links and latest 50 imports. |
+| `POST` | `/dashboard/analytics/imports` | `analytics.import.run` | Multipart UTF-8 CSV (6 MiB body limit, 5 MiB file limit, 50,000 rows), `analytics_account` rate limit (10/min). Redirects to preview or returns `422` with error key and line number. |
+| `GET` | `/dashboard/analytics/imports/{id}` | `analytics.import.run` | Summary, first 20 staged rows and apply/discard/revert actions. |
+| `POST` | `/dashboard/analytics/imports/{id}/apply` | `analytics.import.run` | Applies a pending preview (`409` conflict flash on overlap, non-pending status or 500,000 applied-row cap). |
+| `POST` | `/dashboard/analytics/imports/{id}/revert` | `analytics.import.run` | Discards a pending preview or reverts an applied import and rebuilds its date range. |
+| `POST` | `/dashboard/analytics/exports` | `analytics.report.advanced` | Generates a CSV export (`daily`, `hourly`, `channels`, `products`), `analytics_account` rate limit (10/min), max 20 active unexpired files per establishment. |
+| `GET` | `/dashboard/analytics/exports/{id}` | `analytics.report.advanced` | Streams an unexpired tenant-owned CSV attachment (`text/csv; charset=utf-8`). |
+
+Public `GET /c/{slug}` and `GET /c/{slug}/index.html` remain zero-SQLite responses; eligible reader requests only increment the in-memory `MenuViews` counter ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
+
 ## Phase 12 — Custom domains, multi-unit, and courier location
 
 | Method | Path | Protection | Status / Notes |

@@ -71,6 +71,14 @@ Storefront writes use same-origin JSON, bounded request bodies, IP rate limits, 
 
 Staff routes scope reads and writes to authenticated establishment members and verify CSRF on every mutation. Payment and order permissions use Commerce Core’s state machines and Delivery operations. Push endpoints reuse Commerce Core’s restricted provider validation and send only order references. Tenant-scoped customer export and erasure cover checkout notes and the matching phone block. Erasure clears them in the same transaction as the customer link and personal address fields. The HTTP regression verifies that the same phone number and its block in another establishment are preserved. Retained order and payment events contain no personal details.
 
+## QR Analytics
+
+All `/dashboard/analytics/*` routes extract `TenantContext`, emit `Cache-Control: no-store`, and call `authorize_with_catalog(...)` (`analytics.report.advanced` or `analytics.import.run`). Every `POST` verifies `_csrf`. Account-keyed rate limiter `analytics_account` caps CSV import uploads and export generation at 10 requests per minute per account.
+
+- **CSV imports**: 6 MiB multipart body limit, 5 MiB UTF-8 file cap, NUL-byte rejection, 50,000-row limit, strict column whitelist (unknown columns such as CPF or customer names are rejected), no formula evaluation, parsing on `spawn_blocking` behind `Semaphore(1)`, and 500,000 applied rows max per establishment.
+- **CSV exports**: generated from pre-aggregated rows only, formula injection neutralized by `domain::csv::text_cell` (shared with Delivery CSV exports), stored outside public roots in `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` via `resolve_safe_subpath`, served only to authorized tenant members, capped at 20 active files per establishment, and swept after 7 days (orphan files removed after 1 hour).
+- **Privacy and event ingestion**: `consumer.rs` ignores `wallet_id` fields, logs only the event type on JSON parse failures, and stores no personal data. `MenuViews` stores no cookies, IP addresses or user agents; `User-Agent` is inspected in memory only and discarded.
+
 ## Phase 12 — Custom domains, multi-unit, and ephemeral courier location
 
 - **Custom domains (`development`, ADR-018)**:

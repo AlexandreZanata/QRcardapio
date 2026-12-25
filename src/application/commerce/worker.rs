@@ -103,6 +103,11 @@ pub const CONSUMERS: &[Consumer] = &[
             Box::pin(crate::application::loyalty::consumers::handle_order_cancelled(tx, event))
         },
     },
+    Consumer {
+        name: crate::application::analytics::consumer::NAME,
+        event_types: crate::application::analytics::consumer::EVENT_TYPES,
+        handle: |tx, event| Box::pin(crate::application::analytics::consumer::handle(tx, event)),
+    },
 ];
 
 pub async fn run(pool: &SqlitePool, sender: Option<WebPushSender>) {

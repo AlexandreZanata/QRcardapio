@@ -59,7 +59,7 @@
       "role": "system",
       "scope": "platform",
       "status": "implemented",
-      "notes": "Internal Commerce Core workers act for one establishment at a time to expire orders, compensate offline payments, and enqueue staff notifications. This role is not assignable to an account. Future module consumers must re-check their module capability before creating work."
+      "notes": "Internal Commerce Core workers act for one establishment at a time to expire orders, compensate offline payments, and enqueue staff notifications. This role is not assignable to an account. Module consumers must re-check their module capability before creating work. The analytics consumer is the exception (ADR-015): it only updates derived counters without personal data, for every establishment, and reading them always requires the capability."
     }
   ],
   "after_expiry_values": {
@@ -376,13 +376,17 @@
     },
     {
       "operation": "analytics.report.advanced",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "analytics.reports.advanced",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "data.export",
@@ -632,13 +636,17 @@
     },
     {
       "operation": "analytics.import.run",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "analytics.import",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "pos.cash_register.open",

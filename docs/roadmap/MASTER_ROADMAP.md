@@ -30,7 +30,7 @@ A new operational phase never starts while the previous phase has an open failur
 | 6 | QR Kitchen | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 7 | QR Fleet | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 8 | QR Loyalty | **Internal preview** (enabled via explicit operator grant; sales disabled) |
-| 9 | QR Analytics | **Planned** |
+| 9 | QR Analytics | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 10 | QR POS | **Planned** |
 | 11 | QR Connect | **Planned** |
 | 12 | Advanced expansion | **In progress** (custom domains in `development`, multi-unit and ephemeral courier location implemented; external items remain **Planned** per [ADR-021](../decisions/ADR-021-external-expansion-items.md)) |
@@ -128,7 +128,7 @@ The readiness increment extends published availability revisions to options, che
 | 6 | QR Kitchen | Production tickets and kitchen display | Manual tickets with no other module; idempotent ticket creation per order; display refresh under 2 s without polling storms |
 | 7 | QR Fleet | Courier management, including external deliveries | External deliveries without any order; courier PWA isolated per establishment; append-only payout ledger |
 | 8 | QR Loyalty | Points and rewards | Append-only ledger with unique source event per credit; automatic reversal on refund; deterministic expiration |
-| 9 | QR Analytics | Advanced reports and imports | Idempotent incremental aggregation by `event_id`; public menu counting without cookies or PII |
+| 9 | QR Analytics | Advanced reports and imports | **Internal preview** ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)); idempotent incremental aggregation by `event_id`; public menu counting without cookies or PII; VPS benchmarks open |
 | 10 | QR POS | Counter sales and cash sessions | Receipts labeled non-fiscal; cash session totals reconcile to the centavo; fiscal issuance kept as a separate future domain |
 | 11 | QR Connect | Public API and outbound webhooks | Credentials hashed and revocable; per-credential rate limits; OpenAPI only for implemented endpoints; existing MCP grants unaffected |
 

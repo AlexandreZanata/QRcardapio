@@ -56,6 +56,11 @@ enum Commands {
         #[command(subcommand)]
         action: billing_cli::BillingCommands,
     },
+    /// QR Analytics maintenance
+    Analytics {
+        #[command(subcommand)]
+        action: AnalyticsCommands,
+    },
     /// Audited platform-operator commands: entitlement grants and suspension
     Operator {
         #[command(subcommand)]
@@ -86,6 +91,12 @@ enum DbCommands {
         #[arg(long)]
         input: PathBuf,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum AnalyticsCommands {
+    /// Rebuild the live aggregates of every establishment from the event outbox
+    Rebuild,
 }
 
 #[derive(Debug, Subcommand)]
@@ -182,6 +193,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool.close().await;
             println!("Republished {count} menu snapshots and {storefront_count} storefronts.");
         }
+        Commands::Analytics { action } => match action {
+            AnalyticsCommands::Rebuild => {
+                let pool = init_pool(&config).await?;
+                qrcardapio::application::analytics::jobs::rebuild(&pool).await?;
+                pool.close().await;
+                println!("Live aggregates cleared. The running server replays the outbox.");
+            }
+        },
         Commands::Operator { action } => operator_cli::run(&config, action).await?,
         Commands::Billing { action } => billing_cli::run(&config, action).await?,
         Commands::BenchGen {
@@ -269,6 +288,14 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let analytics_stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    let analytics = tokio::spawn(qrcardapio::application::analytics::jobs::run(
+        pool.clone(),
+        state.config.clone(),
+        state.menu_views.clone(),
+        analytics_stop.clone(),
+    ));
+
     let router = build_router(state);
     let listener = TcpListener::bind(bind_addr).await?;
     let commerce_pool = pool.clone();
@@ -288,6 +315,10 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     minute_jobs.abort();
     commerce.abort();
     let _ = commerce.await;
+    analytics_stop.notify_one();
+    if let Err(error) = analytics.await {
+        tracing::warn!(%error, "Analytics job stopped unexpectedly");
+    }
     pool.close().await;
     tracing::info!("server shut down gracefully");
     Ok(())

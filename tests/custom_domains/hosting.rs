@@ -102,3 +102,35 @@ async fn unverified_name_from_the_catch_all_site_never_shows_platform_pages() {
     let platform = d.visit("app.internal.example", "/login").await;
     assert_eq!(platform.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn visits_through_a_custom_host_count_as_menu_views() {
+    let d = Domains::new(Lifecycle::InternalPreview).await;
+    let (login, est) = d.entitled_owner("cantina-a").await;
+    d.publish(&est).await;
+    d.verified(&login, &est, HOST).await;
+
+    for (path, agent) in [
+        ("/", "Mozilla/5.0 (iPhone)"),
+        ("/c/cantina-a", "Mozilla/5.0 (iPhone)"),
+        ("/", "Googlebot/2.1"),
+        ("/static/css/menu.css", "Mozilla/5.0 (iPhone)"),
+    ] {
+        let request = Request::get(path)
+            .header(header::HOST, HOST)
+            .header(header::USER_AGENT, agent)
+            .body(Body::empty())
+            .unwrap();
+        let status = d.app.clone().oneshot(request).await.unwrap().status();
+        assert_eq!(status, StatusCode::OK, "{path}");
+    }
+    d.state.menu_views.flush(&d.pool).await.unwrap();
+    let views: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(views), 0) FROM analytics_menu_views WHERE establishment_id = ?",
+    )
+    .bind(&est)
+    .fetch_one(&d.pool)
+    .await
+    .unwrap();
+    assert_eq!(views, 2);
+}

@@ -1,0 +1,101 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+
+{% macro date(value) %}<time datetime="{{ value }}" data-analytics-date>{{ self.date(value) }}</time>{% endmacro %}
+
+{% macro column(name, key, required) %}
+<div>
+  <dt><code>{{ name }}</code>
+    {% if required %}<span class="analytics-status" data-i18n="analytics.import.required">{{ page.t("analytics.import.required") }}</span>{% else %}<span class="analytics-status analytics-status-optional" data-i18n="analytics.import.optional">{{ page.t("analytics.import.optional") }}</span>{% endif %}</dt>
+  <dd data-i18n="{{ key }}">{{ page.t(key) }}</dd>
+</div>
+{% endmacro %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/analytics.css">
+{% endblock %}
+
+{% block content %}
+<header class="analytics-hero">
+  <div>
+    <h1 data-i18n="analytics.import.heading">{{ page.t("analytics.import.heading") }}</h1>
+    <p data-i18n="analytics.import.subtitle">{{ page.t("analytics.import.subtitle") }}</p>
+    {% if can_report %}
+    <div class="inline-actions">{{ controls::link("/dashboard/analytics", "analytics.report.back", "back") }}</div>
+    {% endif %}
+  </div>
+  <svg class="analytics-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/analytics-scenes.svg#analytics-import"></use>
+  </svg>
+</header>
+
+{% if let Some(problem) = problem %}
+<div class="analytics-problem" role="alert">
+  <strong data-i18n="{{ problem.key }}">{{ page.t(problem.key) }}</strong>
+  {% if let Some(line) = problem.line %}
+  <span data-i18n="analytics.import.at_line" data-i18n-args='{"line":{{ line }}}'>{{ page.t("analytics.import.at_line").replace("{line}", line.to_string().as_str()) }}</span>
+  {% endif %}
+  <span data-i18n="analytics.import.nothing_saved">{{ page.t("analytics.import.nothing_saved") }}</span>
+</div>
+{% endif %}
+
+<div class="analytics-pair">
+  <section class="analytics-card" aria-labelledby="analytics-upload-title">
+    <h2 id="analytics-upload-title" data-i18n="analytics.import.upload_heading">{{ page.t("analytics.import.upload_heading") }}</h2>
+    <form class="form-stack" method="post" action="/dashboard/analytics/imports" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="analytics-file" data-i18n="analytics.import.file">{{ page.t("analytics.import.file") }}</label>
+        <input class="dashboard-control" id="analytics-file" name="file" type="file" accept=".csv,text/csv" aria-describedby="analytics-file-hint" required>
+        <p class="dashboard-field-hint" id="analytics-file-hint" data-i18n="analytics.import.file_hint">{{ page.t("analytics.import.file_hint") }}</p>
+      </div>
+      {{ controls::submit("analytics.import.submit", "upload", true) }}
+    </form>
+    <p class="field-hint" data-i18n="analytics.import.replaces_preview">{{ page.t("analytics.import.replaces_preview") }}</p>
+  </section>
+
+  <section class="analytics-card" aria-labelledby="analytics-format-title">
+    <h2 id="analytics-format-title" data-i18n="analytics.import.format_heading">{{ page.t("analytics.import.format_heading") }}</h2>
+    <dl class="analytics-columns">
+      {{ column("data", "analytics.import.column_date", true) }}
+      {{ column("quantidade", "analytics.import.column_quantity", true) }}
+      {{ column("total", "analytics.import.column_total", true) }}
+      {{ column("hora", "analytics.import.column_hour", false) }}
+      {{ column("canal", "analytics.import.column_channel", false) }}
+      {{ column("produto", "analytics.import.column_product", false) }}
+    </dl>
+    <p class="field-hint" data-i18n="analytics.import.privacy">{{ page.t("analytics.import.privacy") }}</p>
+    <div class="inline-actions">
+      <a class="btn btn-secondary btn-sm" href="/static/samples/analytics-sales.csv" download data-i18n="analytics.import.sample_sales">{{ page.t("analytics.import.sample_sales") }}</a>
+      <a class="btn btn-secondary btn-sm" href="/static/samples/analytics-products.csv" download data-i18n="analytics.import.sample_products">{{ page.t("analytics.import.sample_products") }}</a>
+    </div>
+  </section>
+</div>
+
+<section class="analytics-card" aria-labelledby="analytics-history-title">
+  <h2 id="analytics-history-title" data-i18n="analytics.import.history">{{ page.t("analytics.import.history") }}</h2>
+  {% if imports.is_empty() %}
+  <p class="analytics-empty" data-i18n="analytics.import.no_history">{{ page.t("analytics.import.no_history") }}</p>
+  {% else %}
+  <ul class="analytics-files">
+    {% for job in imports %}
+    {% let kind = format!("analytics.import.kind_{}", job.kind) %}
+    {% let status = format!("analytics.import.status_{}", job.status) %}
+    <li>
+      <div>
+        <strong data-i18n="{{ kind }}">{{ page.t(kind) }}</strong>
+        <span class="analytics-status analytics-status-{{ job.status }}" data-i18n="{{ status }}">{{ page.t(status) }}</span>
+        <small>{{ date(job.first_date) }} – {{ date(job.last_date) }} · <span data-price-centavos="{{ job.gross_centavos }}">{{ page.price(*job.gross_centavos) }}</span> · {{ job.row_count }} <span data-i18n="analytics.export.rows">{{ page.t("analytics.export.rows") }}</span></small>
+      </div>
+      {% if job.status != "reverted" %}
+      <a class="btn btn-secondary btn-sm" href="/dashboard/analytics/imports/{{ job.id }}" data-i18n="analytics.import.open_job">{{ page.t("analytics.import.open_job") }}</a>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<script type="module" src="/static/js/analytics.js"></script>
+{% endblock %}

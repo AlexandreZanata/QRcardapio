@@ -1,19 +1,16 @@
 //! Host-based routing for custom domains: in-memory map and disk only (ADR-018).
 
-use axum::extract::{Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, HOST};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::extract::{Path, Request, State};
+use axum::http::header::HOST;
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 
 use crate::app::AppState;
 use crate::domain::custom_domain::parse_host_header;
-use crate::domain::establishment::Slug;
-use crate::http::handlers::public::serve_published_file_from_disk;
+use crate::http::handlers::public::{serve_published_file_from_disk, serve_published_menu};
 use crate::http::middleware::locale::RequestLocale;
-use crate::http::responses::check_etag_not_modified;
-use crate::http::responses::public_html::HtmlKind;
-use crate::infrastructure::storage::resolve_safe_subpath;
+use crate::i18n::Locale;
 use crate::rendering::error_page::error_page;
 
 /// Set by the proxy on its on-demand TLS site only (see the runbook).
@@ -65,15 +62,15 @@ pub async fn custom_domain_host_middleware(
         return next.run(req).await;
     }
     if path == "/" || path == "/index.html" {
-        return serve_custom_index(&state, &slug, locale, req.headers()).await;
+        return serve_custom_index(state, slug, locale, req).await;
     }
 
     if path == expected_prefix || path == format!("{expected_prefix}/") {
-        return serve_custom_index(&state, &slug, locale, req.headers()).await;
+        return serve_custom_index(state, slug, locale, req).await;
     }
     if let Some(rel) = path.strip_prefix(&format!("{expected_prefix}/")) {
         if rel == "index.html" {
-            return serve_custom_index(&state, &slug, locale, req.headers()).await;
+            return serve_custom_index(state, slug, locale, req).await;
         }
         return serve_published_file_from_disk(
             &state.config.published_dir(),
@@ -120,42 +117,20 @@ fn is_platform_host(state: &AppState, host: &str) -> bool {
             == Some(host)
 }
 
+/// The same path as `/c/{slug}`: static snapshot, and one more view in memory for a reader.
 async fn serve_custom_index(
-    state: &AppState,
-    slug: &str,
-    locale: crate::i18n::Locale,
-    headers: &HeaderMap,
+    state: AppState,
+    slug: String,
+    locale: Locale,
+    req: Request,
 ) -> Response {
-    let Ok(valid) = Slug::validate_existing(slug) else {
-        return error_page(locale, StatusCode::NOT_FOUND, None);
-    };
-    let Ok(est_dir) = resolve_safe_subpath(&state.config.published_dir(), valid.as_str()) else {
-        return error_page(locale, StatusCode::NOT_FOUND, None);
-    };
-    let Ok(index_path) = resolve_safe_subpath(&est_dir, "index.html") else {
-        return error_page(locale, StatusCode::NOT_FOUND, None);
-    };
-    let Ok(page) = state.public_html.read(index_path, HtmlKind::Menu).await else {
-        return error_page(
-            locale,
-            StatusCode::NOT_FOUND,
-            Some("public_menu.not_found_body"),
-        );
-    };
-    check_etag_not_modified(headers, &page.etag).unwrap_or_else(|| {
-        let mut res = (StatusCode::OK, page.body.clone()).into_response();
-        let res_headers = res.headers_mut();
-        res_headers.insert(
-            CONTENT_TYPE,
-            HeaderValue::from_static("text/html; charset=utf-8"),
-        );
-        res_headers.insert(
-            CACHE_CONTROL,
-            HeaderValue::from_static("public, max-age=60, stale-while-revalidate=300"),
-        );
-        if let Ok(hv) = HeaderValue::from_str(&page.etag) {
-            res_headers.insert(ETAG, hv);
-        }
-        res
-    })
+    let (parts, _) = req.into_parts();
+    serve_published_menu(
+        State(state),
+        parts.method,
+        RequestLocale(locale),
+        Path(slug),
+        parts.headers,
+    )
+    .await
 }

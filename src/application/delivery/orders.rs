@@ -16,6 +16,7 @@ use crate::domain::commerce::order_payment::{
 };
 use crate::domain::commerce::state_machine::{Actor, OrderState};
 use crate::domain::commercial::CommercialCatalog;
+use crate::domain::csv::text_cell;
 use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::{AppError, AppResult};
@@ -270,23 +271,11 @@ pub fn render_orders_csv(rows: &[OrderExportRow]) -> String {
             if idx > 0 {
                 out.push(',');
             }
-            out.push_str(&csv_escape(field));
+            out.push_str(&text_cell(field));
         }
         out.push_str("\r\n");
     }
     out
-}
-
-fn csv_escape(raw: &str) -> String {
-    let neutralized = if raw.starts_with(['\t', '\r', '\n'])
-        || raw.trim_start().starts_with(['=', '+', '-', '@'])
-    {
-        format!("'{raw}")
-    } else {
-        raw.to_owned()
-    };
-    let escaped = neutralized.replace('"', "\"\"");
-    format!("\"{escaped}\"")
 }
 
 fn member_to_actor(role: MemberRole) -> Actor {

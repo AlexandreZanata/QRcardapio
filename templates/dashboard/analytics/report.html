@@ -1,0 +1,362 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+
+{% macro date(value) %}<time datetime="{{ value }}" data-analytics-date>{{ self.date(value) }}</time>{% endmacro %}
+
+{% macro money(centavos) %}<span data-price-centavos="{{ centavos }}">{{ page.price(*centavos) }}</span>{% endmacro %}
+
+{% macro metric(value) %}
+{%- match value -%}
+{%- when Metric::Money(centavos) -%}<span data-price-centavos="{{ centavos }}">{{ page.price(**centavos) }}</span>
+{%- when Metric::Count(count) -%}{{ count }}
+{%- when Metric::Rate(bps) -%}<span data-bps="{{ bps }}">{{ self.percent(bps) }}</span>
+{%- when Metric::Missing -%}<span aria-hidden="true">—</span><span class="analytics-sr-only" data-i18n="analytics.no_value">{{ page.t("analytics.no_value") }}</span>
+{%- endmatch -%}
+{% endmacro %}
+
+{% macro heading(id, key, scene) %}
+<div class="analytics-card-head">
+  <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/analytics-scenes.svg#{{ scene }}"></use></svg>
+  <h2 id="{{ id }}" data-i18n="{{ key }}">{{ page.t(key) }}</h2>
+</div>
+{% endmacro %}
+
+{% macro empty(key) %}
+<p class="analytics-empty" data-i18n="{{ key }}">{{ page.t(key) }}</p>
+{% endmacro %}
+
+{% macro columns(chart, value_key, empty_key) %}
+{% if chart.is_empty() %}
+{{ empty(empty_key) }}
+{% else %}
+<figure class="analytics-chart" data-analytics-chart>
+  {% if chart.has_comparison() %}
+  <figcaption class="analytics-legend">
+    <span><i class="analytics-key analytics-key-current"></i><span data-i18n="analytics.legend.current">{{ page.t("analytics.legend.current") }}</span></span>
+    <span><i class="analytics-key analytics-key-compared"></i><span data-i18n="analytics.legend.compared">{{ page.t("analytics.legend.compared") }}</span></span>
+  </figcaption>
+  {% endif %}
+  <div class="analytics-chart-scroll" data-analytics-title="analytics-{{ chart.id }}-title" data-analytics-hint="analytics-{{ chart.id }}-keys">
+    <svg class="analytics-plot" viewBox="0 0 {{ charts::WIDTH }} {{ charts::HEIGHT }}" role="img" aria-labelledby="analytics-{{ chart.id }}-title" aria-describedby="analytics-{{ chart.id }}-note">
+      {% for line in chart.grid %}
+      <line class="analytics-grid-line{% if line.value == 0 %} analytics-axis{% endif %}" x1="{{ charts::PLOT_LEFT }}" x2="{{ charts::PLOT_RIGHT }}" y1="{{ line.y }}" y2="{{ line.y }}"/>
+      <text class="analytics-axis-label" x="{{ charts::PLOT_LEFT - 60 }}" y="{{ line.y + 38 }}" text-anchor="end"{% if chart.is_money() %} data-price-centavos="{{ line.value }}">{{ page.price(*line.value) }}{% else %}>{{ line.value }}{% endif %}</text>
+      {% endfor %}
+      {% for column in chart.columns %}
+      <g class="analytics-column" data-analytics-row="{{ loop.index0 }}">
+        {% if !column.path.is_empty() %}<path d="{{ column.path }}"/>{% endif %}
+        <rect class="analytics-hit" x="{{ column.hit_x }}" y="0" width="{{ column.hit_width }}" height="{{ charts::PLOT_BOTTOM }}"/>
+      </g>
+      {% endfor %}
+      {% if chart.has_comparison() %}<polyline class="analytics-compared" points="{{ chart.comparison }}"/>{% endif %}
+      {% for tick in chart.ticks %}
+      <text class="analytics-axis-label" x="{{ tick.x }}" y="{{ charts::PLOT_BOTTOM + 170 }}" text-anchor="middle" data-analytics-day="{{ tick.date }}">{{ self.day(tick.date) }}</text>
+      {% endfor %}
+    </svg>
+  </div>
+  <p class="analytics-tooltip" data-analytics-tooltip aria-live="polite" hidden></p>
+  <p class="analytics-sr-only" id="analytics-{{ chart.id }}-keys" data-i18n="analytics.chart.keys">{{ page.t("analytics.chart.keys") }}</p>
+  <p class="field-hint" id="analytics-{{ chart.id }}-note" data-i18n="{% if chart.weekly %}analytics.chart.weekly{% else %}analytics.chart.daily{% endif %}">{% if chart.weekly %}{{ page.t("analytics.chart.weekly") }}{% else %}{{ page.t("analytics.chart.daily") }}{% endif %}</p>
+  <details class="analytics-data">
+    <summary data-i18n="analytics.chart.show_data">{{ page.t("analytics.chart.show_data") }}</summary>
+    <div class="table-wrap analytics-data-scroll" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" data-i18n="analytics.column.date">{{ page.t("analytics.column.date") }}</th>
+            <th scope="col" data-i18n="{{ value_key }}">{{ page.t(value_key) }}</th>
+            {% if chart.has_comparison() %}<th scope="col" data-i18n="analytics.legend.compared">{{ page.t("analytics.legend.compared") }}</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for column in chart.columns %}
+          <tr>
+            <th scope="row">{{ date(column.from) }}{% if chart.weekly %} – {{ date(column.to) }}{% endif %}</th>
+            <td>{% if chart.is_money() %}{{ money(column.value) }}{% else %}{{ column.value }}{% endif %}</td>
+            {% if let Some(compared) = column.compared %}<td>{% if chart.is_money() %}<span data-price-centavos="{{ compared }}">{{ page.price(**compared) }}</span>{% else %}{{ compared }}{% endif %}</td>{% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>
+{% endif %}
+{% endmacro %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/analytics.css">
+{% endblock %}
+
+{% block content %}
+<header class="analytics-hero">
+  <div>
+    <h1 data-i18n="analytics.report.heading">{{ page.t("analytics.report.heading") }}</h1>
+    <p data-i18n="analytics.report.subtitle">{{ page.t("analytics.report.subtitle") }}</p>
+    {% if can_import %}
+    <div class="inline-actions">{{ controls::link("/dashboard/analytics/imports", "analytics.import.open", "upload") }}</div>
+    {% endif %}
+  </div>
+  <svg class="analytics-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/analytics-scenes.svg#analytics-hero"></use>
+  </svg>
+</header>
+
+<section class="analytics-card analytics-filters" aria-labelledby="analytics-filters-title">
+  <h2 class="analytics-sr-only" id="analytics-filters-title" data-i18n="analytics.filter.heading">{{ page.t("analytics.filter.heading") }}</h2>
+  <nav class="analytics-presets" aria-labelledby="analytics-filters-title">
+    {% for days in PERIOD_PRESETS %}
+    <a class="analytics-preset" href="{{ self.preset_url(days) }}"{% if period.days() == days %} aria-current="true"{% endif %}
+       data-i18n="analytics.filter.last_days" data-i18n-args='{"days":{{ days }}}'>{{ page.t("analytics.filter.last_days").replace("{days}", days.to_string().as_str()) }}</a>
+    {% endfor %}
+  </nav>
+  <form class="analytics-filter-form" method="get" action="/dashboard/analytics">
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="analytics-from" data-i18n="analytics.filter.from">{{ page.t("analytics.filter.from") }}</label>
+      <input class="dashboard-control" id="analytics-from" name="from" type="date" value="{{ period.from }}" required>
+    </div>
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="analytics-to" data-i18n="analytics.filter.to">{{ page.t("analytics.filter.to") }}</label>
+      <input class="dashboard-control" id="analytics-to" name="to" type="date" value="{{ period.to }}" required>
+    </div>
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="analytics-compare" data-i18n="analytics.filter.compare">{{ page.t("analytics.filter.compare") }}</label>
+      <select class="dashboard-control" id="analytics-compare" name="compare">
+        {% for option in Compare::ALL %}
+        {% let key = format!("analytics.compare.{}", option.as_str()) %}
+        <option value="{{ option.as_str() }}"{% if option == compare %} selected{% endif %} data-i18n="{{ key }}">{{ page.t(key) }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="analytics-source" data-i18n="analytics.filter.source">{{ page.t("analytics.filter.source") }}</label>
+      <select class="dashboard-control" id="analytics-source" name="source">
+        {% for option in SourceFilter::ALL %}
+        {% let key = format!("analytics.source.{}", option.as_str()) %}
+        <option value="{{ option.as_str() }}"{% if option == source %} selected{% endif %} data-i18n="{{ key }}">{{ page.t(key) }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {{ controls::submit("analytics.filter.submit", "check", true) }}
+  </form>
+</section>
+
+{% if !view.has_live && view.has_imports && source == SourceFilter::Live %}
+<p class="analytics-notice">
+  <span data-i18n="analytics.hint.only_imports">{{ page.t("analytics.hint.only_imports") }}</span>
+  <a href="/dashboard/analytics?from={{ period.from }}&amp;to={{ period.to }}&amp;source=import" data-i18n="analytics.hint.show_imports">{{ page.t("analytics.hint.show_imports") }}</a>
+</p>
+{% else if !view.has_live && !view.has_imports %}
+<p class="analytics-notice" data-i18n="analytics.hint.no_sales">{{ page.t("analytics.hint.no_sales") }}</p>
+{% endif %}
+
+<section aria-labelledby="analytics-summary-title">
+  <h2 class="analytics-section-title" id="analytics-summary-title">
+    <span data-i18n="analytics.summary.heading">{{ page.t("analytics.summary.heading") }}</span>
+    <small>{{ date(period.from) }} – {{ date(period.to) }}{% if let Some(previous) = view.previous_period %}
+      <span data-i18n="analytics.summary.versus">{{ page.t("analytics.summary.versus") }}</span> {{ date(previous.from) }} – {{ date(previous.to) }}{% endif %}</small>
+  </h2>
+  <dl class="analytics-kpis">
+    {% for kpi in view.kpis %}
+    <div class="analytics-kpi">
+      <dt data-i18n="{{ kpi.label_key }}">{{ page.t(kpi.label_key) }}</dt>
+      <dd class="analytics-kpi-value">{{ metric(kpi.value) }}</dd>
+      {% if let Some(previous) = kpi.previous %}
+      <dd class="analytics-kpi-context">
+        {% if let Some(change) = kpi.change %}<strong class="analytics-change analytics-change-{{ change.tone }}" data-bps="{{ change.bps }}" data-signed>{{ self.signed_percent(change.bps) }}</strong>{% endif %}
+        <span><span data-i18n="analytics.summary.before">{{ page.t("analytics.summary.before") }}</span> {{ metric(previous) }}</span>
+      </dd>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </dl>
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-sales-title">
+  {{ heading("analytics-sales-title", view.sales_chart.title_key, "analytics-coins") }}
+  {{ columns(view.sales_chart, "analytics.metric.gross", "analytics.empty.sales") }}
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-orders-title">
+  {{ heading("analytics-orders-title", view.orders_chart.title_key, "analytics-receipt") }}
+  {{ columns(view.orders_chart, "analytics.metric.orders", "analytics.empty.orders") }}
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-channels-title">
+  {{ heading("analytics-channels-title", "analytics.channels.heading", "analytics-receipt") }}
+  {% if view.channels.is_empty() %}
+  {{ empty("analytics.empty.orders") }}
+  {% else %}
+  <div class="table-wrap">
+    <table class="mobile-table" role="table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="analytics.column.channel">{{ page.t("analytics.column.channel") }}</th>
+          <th scope="col" data-i18n="analytics.metric.gross">{{ page.t("analytics.metric.gross") }}</th>
+          <th scope="col" data-i18n="analytics.metric.orders">{{ page.t("analytics.metric.orders") }}</th>
+          <th scope="col" data-i18n="analytics.metric.cancellation_rate">{{ page.t("analytics.metric.cancellation_rate") }}</th>
+          <th scope="col" data-i18n="analytics.metric.rejection_rate">{{ page.t("analytics.metric.rejection_rate") }}</th>
+          <th scope="col" data-i18n="analytics.metric.refund_rate">{{ page.t("analytics.metric.refund_rate") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in view.channels %}
+        {% let key = format!("analytics.channel.{}", row.code) %}
+        <tr role="row">
+          <td role="cell">{{ controls::mobile_cell_label("analytics.column.channel") }}<div class="mobile-table-value"><strong data-i18n="{{ key }}">{{ page.t(key) }}</strong></div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.metric.gross") }}<div class="mobile-table-value">{{ money(row.sales.gross_centavos) }}<progress class="analytics-bar" max="{{ view.highest_channel_centavos }}" value="{{ row.sales.gross_centavos }}" aria-hidden="true"></progress></div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.metric.orders") }}<div class="mobile-table-value">{{ row.sales.orders_created }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.metric.cancellation_rate") }}<div class="mobile-table-value">{{ metric(row.cancellation) }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.metric.rejection_rate") }}<div class="mobile-table-value">{{ metric(row.rejection) }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.metric.refund_rate") }}<div class="mobile-table-value">{{ metric(row.refund) }}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<div class="analytics-pair">
+  <section class="analytics-card" aria-labelledby="analytics-methods-title">
+    {{ heading("analytics-methods-title", "analytics.methods.heading", "analytics-coins") }}
+    {% if view.methods.is_empty() %}
+    {{ empty("analytics.empty.payments") }}
+    {% else %}
+    <ul class="analytics-bars">
+      {% for row in view.methods %}
+      {% let key = format!("analytics.method.{}", row.code) %}
+      <li>
+        <span data-i18n="{{ key }}">{{ page.t(key) }}</span>
+        <span><strong>{{ money(row.gross_centavos) }}</strong> · {{ metric(row.share) }}</span>
+        <progress class="analytics-bar" max="{{ view.highest_method_centavos }}" value="{{ row.gross_centavos }}" aria-hidden="true"></progress>
+        {% if row.refunded_centavos > 0 %}<small><span data-i18n="analytics.metric.refunds">{{ page.t("analytics.metric.refunds") }}</span>: {{ money(row.refunded_centavos) }}</small>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="analytics-card" aria-labelledby="analytics-points-title">
+    {{ heading("analytics-points-title", "analytics.points.heading", "analytics-star") }}
+    {% if view.points_granted == 0 && view.points_reversed == 0 %}
+    {{ empty("analytics.empty.points") }}
+    {% else %}
+    <dl class="analytics-points">
+      <div><dt data-i18n="analytics.points.granted">{{ page.t("analytics.points.granted") }}</dt><dd>{{ view.points_granted }}</dd></div>
+      <div><dt data-i18n="analytics.points.reversed">{{ page.t("analytics.points.reversed") }}</dt><dd>{{ view.points_reversed }}</dd></div>
+      <div><dt data-i18n="analytics.points.net">{{ page.t("analytics.points.net") }}</dt><dd>{{ view.points_net() }}</dd></div>
+    </dl>
+    {% endif %}
+  </section>
+</div>
+
+<section class="analytics-card" aria-labelledby="analytics-hours-title">
+  {{ heading("analytics-hours-title", "analytics.hours.heading", "analytics-clock") }}
+  {% if view.heatmap.is_empty() %}
+  {{ empty("analytics.empty.hours") }}
+  {% else %}
+  <p class="field-hint" data-i18n="analytics.hours.hint">{{ page.t("analytics.hours.hint") }}</p>
+  <div class="analytics-heat-scroll" tabindex="0" role="region" aria-labelledby="analytics-hours-title">
+    <table class="analytics-heat">
+      <thead>
+        <tr>
+          <td></td>
+          {% for hour in (0..24) %}<th scope="col">{{ hour }}h</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in view.heatmap.rows %}
+        {% let weekday = loop.index0 %}
+        {% let key = format!("analytics.weekday.{}", weekday) %}
+        <tr>
+          <th scope="row" data-i18n="{{ key }}">{{ page.t(key) }}</th>
+          {% for cell in row %}<td class="analytics-heat-{{ cell.level }}">{% if cell.orders > 0 %}{{ cell.orders }}{% endif %}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-products-title">
+  {{ heading("analytics-products-title", "analytics.products.heading", "analytics-trophy") }}
+  {% if view.products.is_empty() %}
+  {{ empty("analytics.empty.products") }}
+  {% else %}
+  <p class="field-hint" data-i18n="analytics.products.hint">{{ page.t("analytics.products.hint") }}</p>
+  <ol class="analytics-bars analytics-ranking">
+    {% for row in view.products %}
+    <li>
+      <span>{{ row.product_label }}</span>
+      <span><strong>{{ money(row.gross_centavos) }}</strong> · {{ row.quantity }} <span data-i18n="analytics.products.units">{{ page.t("analytics.products.units") }}</span></span>
+      <progress class="analytics-bar" max="{{ view.highest_product_centavos }}" value="{{ row.gross_centavos }}" aria-hidden="true"></progress>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if view.has_more_products() %}
+  <p class="field-hint" data-i18n="analytics.products.more" data-i18n-args='{"count":{{ view.product_count }}}'>{{ page.t("analytics.products.more").replace("{count}", view.product_count.to_string().as_str()) }}</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-views-title">
+  {{ heading("analytics-views-title", view.views_chart.title_key, "analytics-qr") }}
+  <p class="field-hint" data-i18n="analytics.views.hint">{{ page.t("analytics.views.hint") }}</p>
+  {{ columns(view.views_chart, "analytics.metric.menu_views", "analytics.empty.views") }}
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-publications-title">
+  {{ heading("analytics-publications-title", "analytics.publications.heading", "analytics-qr") }}
+  {% if view.publications.is_empty() %}
+  {{ empty("analytics.empty.publications") }}
+  {% else %}
+  <ol class="analytics-timeline">
+    {% for row in view.publications %}
+    {% let key = format!("analytics.publication.{}", row.channel) %}
+    <li>{{ date(row.local_date) }} <strong data-i18n="{{ key }}">{{ page.t(key) }}</strong> <span>v{{ row.publication_version }}</span></li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+</section>
+
+<section class="analytics-card" id="analytics-exports" aria-labelledby="analytics-exports-title">
+  {{ heading("analytics-exports-title", "analytics.export.heading", "analytics-receipt") }}
+  <p class="field-hint" data-i18n="analytics.export.hint">{{ page.t("analytics.export.hint") }}</p>
+  <form class="analytics-filter-form" method="post" action="/dashboard/analytics/exports">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="from" value="{{ period.from }}">
+    <input type="hidden" name="to" value="{{ period.to }}">
+    <input type="hidden" name="source" value="{{ source.as_str() }}">
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="analytics-kind" data-i18n="analytics.export.kind">{{ page.t("analytics.export.kind") }}</label>
+      <select class="dashboard-control" id="analytics-kind" name="kind">
+        {% for kind in ExportKind::ALL %}
+        {% let key = format!("analytics.export.kind_{}", kind.as_str()) %}
+        <option value="{{ kind.as_str() }}" data-i18n="{{ key }}">{{ page.t(key) }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {{ controls::submit("analytics.export.submit", "download", true) }}
+  </form>
+  {% if !exports.is_empty() %}
+  <ul class="analytics-files">
+    {% for job in exports %}
+    {% let kind = format!("analytics.export.kind_{}", job.kind) %}
+    {% let origin = format!("analytics.source.{}", job.source) %}
+    <li>
+      <div>
+        <strong data-i18n="{{ kind }}">{{ page.t(kind) }}</strong>
+        <small>{{ date(job.period_from) }} – {{ date(job.period_to) }} · <span data-i18n="{{ origin }}">{{ page.t(origin) }}</span> · {{ job.row_count }} <span data-i18n="analytics.export.rows">{{ page.t("analytics.export.rows") }}</span></small>
+      </div>
+      <a class="btn btn-secondary btn-sm" href="/dashboard/analytics/exports/{{ job.id }}" data-i18n="analytics.export.download">{{ page.t("analytics.export.download") }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<script type="module" src="/static/js/analytics.js"></script>
+{% endblock %}

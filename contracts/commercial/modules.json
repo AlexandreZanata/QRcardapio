@@ -130,7 +130,7 @@
     {
       "code": "analytics",
       "name": "QR Analytics",
-      "lifecycle": "planned",
+      "lifecycle": "internal_preview",
       "phase": 9,
       "affiliate_eligible": true,
       "requires_modules": [],

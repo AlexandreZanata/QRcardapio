@@ -134,6 +134,8 @@ pub enum Operation {
     LoyaltyPointsDebit,
     LoyaltyRewardConfigure,
     LoyaltyRewardRedeem,
+    AnalyticsReportAdvanced,
+    AnalyticsImportRun,
     ConfigureCustomDomain,
 }
 
@@ -185,7 +187,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 39] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -222,6 +224,8 @@ impl Operation {
         Self::LoyaltyPointsDebit,
         Self::LoyaltyRewardConfigure,
         Self::LoyaltyRewardRedeem,
+        Self::AnalyticsReportAdvanced,
+        Self::AnalyticsImportRun,
         Self::ConfigureCustomDomain,
     ];
 
@@ -263,6 +267,8 @@ impl Operation {
             Self::LoyaltyPointsDebit => "loyalty.points.debit",
             Self::LoyaltyRewardConfigure => "loyalty.reward.configure",
             Self::LoyaltyRewardRedeem => "loyalty.reward.redeem",
+            Self::AnalyticsReportAdvanced => "analytics.report.advanced",
+            Self::AnalyticsImportRun => "analytics.import.run",
             Self::ConfigureCustomDomain => "branding.custom_domain.configure",
         }
     }
@@ -289,7 +295,9 @@ impl Operation {
             | Self::FleetDeliveryAssign
             | Self::FleetCourierManage
             | Self::LoyaltyPointsReverse
-            | Self::LoyaltyRewardConfigure => OWNER_AND_MANAGER,
+            | Self::LoyaltyRewardConfigure
+            | Self::AnalyticsReportAdvanced
+            | Self::AnalyticsImportRun => OWNER_AND_MANAGER,
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit | Self::LoyaltyRewardRedeem => {
                 LOYALTY_COUNTER_ACTORS
             }
@@ -335,6 +343,8 @@ impl Operation {
             Self::LoyaltyRewardConfigure | Self::LoyaltyRewardRedeem => {
                 Some(Capability::LoyaltyRewardManage)
             }
+            Self::AnalyticsReportAdvanced => Some(Capability::AnalyticsReportsAdvanced),
+            Self::AnalyticsImportRun => Some(Capability::AnalyticsImport),
             Self::ConfigureCustomDomain => Some(Capability::BrandingCustomDomain),
             _ => None,
         }
