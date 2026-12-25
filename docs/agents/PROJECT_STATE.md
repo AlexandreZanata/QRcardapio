@@ -15,7 +15,7 @@ All 5 implementation phases of the **QR Cardápio MVP** (including full native z
 
 ## Modular Platform Foundation — Phases 0, 1 and technical part of 2 (2026-11-24)
 
-QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery, Tables, Kitchen, Fleet, Loyalty and Analytics are in `internal_preview` with explicit operator grants. POS and Connect remain `planned`.
+QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery, Tables, Kitchen, Fleet, Loyalty and Analytics are in `internal_preview` with explicit operator grants. Connect is in `development`. POS remains `planned`.
 
 | Area | Status | Where |
 |---|---|---|
@@ -32,7 +32,7 @@ QR Cardápio is now a free **QR Core** plus independently sold modules. Only **Q
 | Rollback-tolerant migrator, idempotent expand migration | Implemented and tested | ADR-010, [RUNBOOK](../operations/RUNBOOK.md#rollback-of-the-commercial-foundation-release) |
 | `republish-all` no longer publishes pending drafts after deploys | Fixed | `application/publishing.rs` |
 | Subscription changes (add/remove modules, cycle change, proration, credits) | **Implemented and tested** (`tests/modular_billing.rs`, Stripe API mock; live API-key mode required for automated updates). Credits remain planned | [SUBSCRIPTION_RULES](../business/SUBSCRIPTION_RULES.md) |
-| Commerce Core, Delivery and later modules | Commerce Core consolidated. Delivery, QR Tables (`tests/tables.rs`), QR Kitchen (`tests/kitchen.rs`), QR Fleet (`tests/fleet.rs`), QR Loyalty (`tests/loyalty.rs`) and QR Analytics (`tests/analytics.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)) in `internal_preview`. POS and Connect planned | [Commerce Core](../architecture/COMMERCE_CORE.md), [MASTER_ROADMAP](../roadmap/MASTER_ROADMAP.md) |
+| Commerce Core, Delivery and later modules | Commerce Core consolidated. Delivery, QR Tables (`tests/tables.rs`), QR Kitchen (`tests/kitchen.rs`), QR Fleet (`tests/fleet.rs`), QR Loyalty (`tests/loyalty.rs`) and QR Analytics (`tests/analytics.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)) in `internal_preview`. QR Connect (`tests/connect.rs`, `tests/connect_webhooks.rs`, [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md)) in `development`. POS planned | [Commerce Core](../architecture/COMMERCE_CORE.md), [MASTER_ROADMAP](../roadmap/MASTER_ROADMAP.md) |
 
 Contract drift is enforced by `tests/commercial_contracts.rs` (catalog, capabilities, lifecycle, authorization rules, events and schemas, module contracts, state machines, module docs, catalog doc).
 
@@ -243,3 +243,13 @@ Implementado de forma modular em `migrations/20261124000008_affiliate_program.sq
 - **Multi-unit management (ADR-019)**: migration `20261225000035_multi_unit.sql` (`session_active_units`), `TenantContext` via `application::units::active_unit`, CSRF rotation on every change of the active unit, `/dashboard/units` consolidated read-only overview, switching, explicit unit creation (owner only, at most 20), and explicit menu copy (owner on both units, clears `image_asset_id`, once per form, at most 5 000 menu rows in the target). Billing remains per establishment.
 - **Ephemeral courier location (QR Fleet `internal_preview` option, ADR-020)**: migration `20261225000036_courier_location.sql` (opt-in consent flag only), integer microdegrees stored strictly in RAM (`CourierLocationStore`, 300 s TTL, never in SQLite/WAL/backups/exports/events/logs), `Permissions-Policy` allows `geolocation=(self)` only on `/courier`, visible only to owner and manager via `/dashboard/fleet` and `GET /dashboard/fleet/locations`. Open gate: the shipped Caddy files overwrite `Permissions-Policy` on `/courier`, so the feature does not work behind them until the runbook change is applied.
 - **Deferred external items (ADR-021)**: online consumer payments, fiscal issuance, exclusive native apps, logistics integrations, and horizontal scaling remain **Planned** with no code, screens, or stubs.
+
+## QR Connect — Phase 11 (2026-12-25)
+
+QR Connect moved one lifecycle step (`planned` → `development`, still gated by `GrantPolicy::Never`, sales disabled). Implemented behind [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md) with zero new dependencies:
+
+- Contracts: `contracts/connect/scopes.json` (`catalog.read`, `orders.read`, `payments.read`), `contracts/modules/connect.json`, `contracts/entitlements/authorization-rules.json` (`integration_credential` role + `connect.integrations.view` + `connect.webhook.disable`).
+- Persistence: `migrations/20261225000033_qr_connect_foundation.sql` (5 `STRICT` tenant-cascading tables + member-removal revocation trigger; `connect_idempotency_records` deferred until the first non-GET `/api/v1/*` route).
+- Runtime: 256-bit CSPRNG SHA-256 credentials shown once, PII-free read-only `/api/v1/*` (`openapi.json`, `establishment`, `catalog`, `orders`, `orders/{id}`, `payments`, `payments/{id}`), OpenAPI generated from `API_ROUTES`, per-credential/establishment GCRA rate limits, a per-IP limit of failed authentications, batched request logging, optional `CONNECT_WEBHOOK_MASTER_KEY` HMAC-SHA256 secret derivation with 24 h rotation overlap, DB-only `connect.webhooks` outbox consumer + separate SSRF-pinned async HTTP sender (2 sends per establishment, 8 in total), dashboard `/dashboard/integrations/credentials` in `pt-BR`/`en`/`es`.
+- Tests: `tests/connect.rs` + `tests/connect/`, `tests/connect_webhooks.rs` + `tests/connect_webhooks/`, SSRF unit tests in `src/infrastructure/connect/ssrf.rs`. Existing MCP connector (`src/**/mcp*`) untouched.
+- Shared code: `commerce::worker::run` takes the deployment's `Enforcement`, because the webhook consumer follows its billing mode; `resolve_capability_with_catalog` also runs inside a transaction; opening a SQLite connection no longer takes the write lock. The QR Loyalty consumers still assume the `production` billing environment, which has no effect while the module depends on internal preview grants.

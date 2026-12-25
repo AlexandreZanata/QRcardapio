@@ -1,0 +1,274 @@
+//! Tenant-scoped, PII-free order and payment reads for QR Connect `/api/v1/*`.
+
+use serde::Serialize;
+use sqlx::SqlitePool;
+
+use crate::error::AppResult;
+
+/// PII-free order summary exposed by `/api/v1/orders`. `orders.public_id` stays out: it opens the
+/// tracking page of the consumer.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ApiOrder {
+    pub id: String,
+    pub order_number: i64,
+    pub business_date: String,
+    pub channel: String,
+    pub fulfillment: String,
+    pub state: String,
+    pub version: i64,
+    pub catalog_channel: String,
+    pub catalog_version: i64,
+    pub items_subtotal_centavos: i64,
+    pub discount_centavos: i64,
+    pub delivery_fee_centavos: i64,
+    pub total_centavos: i64,
+    pub placed_at: String,
+    pub acceptance_deadline_at: String,
+    pub accepted_at: Option<String>,
+    pub promised_at: Option<String>,
+    pub preparing_at: Option<String>,
+    pub ready_at: Option<String>,
+    pub completed_at: Option<String>,
+    pub rejected_at: Option<String>,
+    pub cancelled_at: Option<String>,
+    pub reason_code: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ApiOrderItemOption {
+    #[serde(skip_serializing)]
+    pub order_item_id: String,
+    pub option_id: String,
+    pub group_id: String,
+    pub group_name: String,
+    pub name: String,
+    pub unit_price_centavos: i64,
+    pub quantity: i64,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct RawApiOrderItem {
+    id: String,
+    position: i64,
+    product_id: String,
+    name: String,
+    variation_id: Option<String>,
+    variation_name: Option<String>,
+    base_price_centavos: i64,
+    unit_price_centavos: i64,
+    quantity: i64,
+    line_total_centavos: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ApiOrderItem {
+    pub id: String,
+    pub position: i64,
+    pub product_id: String,
+    pub name: String,
+    pub variation_id: Option<String>,
+    pub variation_name: Option<String>,
+    pub base_price_centavos: i64,
+    pub unit_price_centavos: i64,
+    pub quantity: i64,
+    pub line_total_centavos: i64,
+    pub options: Vec<ApiOrderItemOption>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ApiOrderDetail {
+    #[serde(flatten)]
+    pub order: ApiOrder,
+    pub items: Vec<ApiOrderItem>,
+}
+
+/// PII-free payment record exposed by `/api/v1/payments`.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ApiPayment {
+    pub id: String,
+    pub public_id: String,
+    pub order_id: String,
+    pub requested_method: String,
+    pub method: String,
+    pub state: String,
+    pub version: i64,
+    pub amount_centavos: i64,
+    pub refunded_centavos: i64,
+    pub change_for_centavos: Option<i64>,
+    pub refund_due_centavos: i64,
+    pub refund_due_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+pub async fn orders_page(
+    pool: &SqlitePool,
+    est_id: &str,
+    state: Option<&str>,
+    cursor: Option<&str>,
+    limit: i64,
+) -> AppResult<(Vec<ApiOrder>, Option<String>)> {
+    let fetch_limit = limit.saturating_add(1);
+    let rows: Vec<ApiOrder> = sqlx::query_as(
+        "SELECT id, order_number, business_date, channel, fulfillment,
+                state, version, catalog_channel, catalog_version,
+                items_subtotal_centavos, discount_centavos, delivery_fee_centavos,
+                total_centavos, placed_at, acceptance_deadline_at, accepted_at,
+                promised_at, preparing_at, ready_at, completed_at, rejected_at,
+                cancelled_at, reason_code, updated_at
+         FROM orders
+         WHERE establishment_id = ?
+           AND (? IS NULL OR state = ?)
+           AND (? IS NULL OR id < ?)
+         ORDER BY id DESC
+         LIMIT ?",
+    )
+    .bind(est_id)
+    .bind(state)
+    .bind(state)
+    .bind(cursor)
+    .bind(cursor)
+    .bind(fetch_limit)
+    .fetch_all(pool)
+    .await?;
+
+    let has_more = rows.len() as i64 > limit;
+    let mut items = rows;
+    if has_more {
+        items.truncate(limit as usize);
+    }
+    let next_cursor = has_more
+        .then(|| items.last().map(|o| o.id.clone()))
+        .flatten();
+    Ok((items, next_cursor))
+}
+
+pub async fn order_detail(
+    pool: &SqlitePool,
+    est_id: &str,
+    order_id: &str,
+) -> AppResult<Option<ApiOrderDetail>> {
+    let order: Option<ApiOrder> = sqlx::query_as(
+        "SELECT id, order_number, business_date, channel, fulfillment,
+                state, version, catalog_channel, catalog_version,
+                items_subtotal_centavos, discount_centavos, delivery_fee_centavos,
+                total_centavos, placed_at, acceptance_deadline_at, accepted_at,
+                promised_at, preparing_at, ready_at, completed_at, rejected_at,
+                cancelled_at, reason_code, updated_at
+         FROM orders
+         WHERE establishment_id = ? AND id = ?",
+    )
+    .bind(est_id)
+    .bind(order_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(order) = order else {
+        return Ok(None);
+    };
+
+    let raw_items: Vec<RawApiOrderItem> = sqlx::query_as(
+        "SELECT id, position, product_id, name, variation_id, variation_name,
+                base_price_centavos, unit_price_centavos, quantity, line_total_centavos
+         FROM order_items
+         WHERE establishment_id = ? AND order_id = ?
+         ORDER BY position ASC, id ASC",
+    )
+    .bind(est_id)
+    .bind(order_id)
+    .fetch_all(pool)
+    .await?;
+
+    let options: Vec<ApiOrderItemOption> = sqlx::query_as(
+        "SELECT o.order_item_id, o.option_id, o.group_id, o.group_name, o.name,
+                o.unit_price_centavos, o.quantity
+         FROM order_item_options o
+         INNER JOIN order_items i ON i.id = o.order_item_id AND i.establishment_id = o.establishment_id
+         WHERE o.establishment_id = ? AND i.order_id = ?
+         ORDER BY o.order_item_id ASC, o.group_id ASC, o.option_id ASC",
+    )
+    .bind(est_id)
+    .bind(order_id)
+    .fetch_all(pool)
+    .await?;
+
+    let items = raw_items
+        .into_iter()
+        .map(|it| ApiOrderItem {
+            options: options
+                .iter()
+                .filter(|opt| opt.order_item_id == it.id)
+                .cloned()
+                .collect(),
+            id: it.id,
+            position: it.position,
+            product_id: it.product_id,
+            name: it.name,
+            variation_id: it.variation_id,
+            variation_name: it.variation_name,
+            base_price_centavos: it.base_price_centavos,
+            unit_price_centavos: it.unit_price_centavos,
+            quantity: it.quantity,
+            line_total_centavos: it.line_total_centavos,
+        })
+        .collect();
+
+    Ok(Some(ApiOrderDetail { order, items }))
+}
+
+pub async fn payments_page(
+    pool: &SqlitePool,
+    est_id: &str,
+    order_id: Option<&str>,
+    cursor: Option<&str>,
+    limit: i64,
+) -> AppResult<(Vec<ApiPayment>, Option<String>)> {
+    let fetch_limit = limit.saturating_add(1);
+    let rows: Vec<ApiPayment> = sqlx::query_as(
+        "SELECT id, public_id, order_id, requested_method, method, state, version,
+                amount_centavos, refunded_centavos, change_for_centavos,
+                refund_due_centavos, refund_due_at, created_at, updated_at
+         FROM order_payments
+         WHERE establishment_id = ?
+           AND (? IS NULL OR order_id = ?)
+           AND (? IS NULL OR id < ?)
+         ORDER BY id DESC
+         LIMIT ?",
+    )
+    .bind(est_id)
+    .bind(order_id)
+    .bind(order_id)
+    .bind(cursor)
+    .bind(cursor)
+    .bind(fetch_limit)
+    .fetch_all(pool)
+    .await?;
+
+    let has_more = rows.len() as i64 > limit;
+    let mut items = rows;
+    if has_more {
+        items.truncate(limit as usize);
+    }
+    let next_cursor = has_more
+        .then(|| items.last().map(|p| p.id.clone()))
+        .flatten();
+    Ok((items, next_cursor))
+}
+
+pub async fn payment_detail(
+    pool: &SqlitePool,
+    est_id: &str,
+    payment_id: &str,
+) -> AppResult<Option<ApiPayment>> {
+    Ok(sqlx::query_as(
+        "SELECT id, public_id, order_id, requested_method, method, state, version,
+                amount_centavos, refunded_centavos, change_for_centavos,
+                refund_due_centavos, refund_due_at, created_at, updated_at
+         FROM order_payments
+         WHERE establishment_id = ? AND id = ?",
+    )
+    .bind(est_id)
+    .bind(payment_id)
+    .fetch_optional(pool)
+    .await?)
+}

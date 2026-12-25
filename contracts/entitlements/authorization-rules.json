@@ -53,7 +53,7 @@
     {
       "role": "integration_credential",
       "scope": "establishment",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "role": "system",
@@ -463,12 +463,16 @@
     },
     {
       "operation": "connect.api.call",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "integration_credential"
       ],
       "capability": "connect.api.use",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "connect_api"
+      ]
     },
     {
       "operation": "delivery.order.cancel",
@@ -682,31 +686,70 @@
       "after_expiry": "allow"
     },
     {
+      "operation": "connect.integrations.view",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
       "operation": "connect.credential.issue",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner"
       ],
       "capability": "connect.api.use",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "connect.credential.revoke",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner"
       ],
       "capability": null,
-      "after_expiry": "allow"
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "connect.webhook.configure",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner"
       ],
       "capability": "connect.webhook.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "connect.webhook.disable",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "branding.custom_domain.configure",

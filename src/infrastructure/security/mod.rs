@@ -1,3 +1,4 @@
+pub mod failure_limit;
 pub mod rate_limit;
 
 use std::sync::Arc;

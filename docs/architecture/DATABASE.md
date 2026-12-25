@@ -14,7 +14,7 @@ Configured in `src/infrastructure/database/mod.rs`:
 | `foreign_keys` | `ON` | Enforces referential integrity across tenant cascades. |
 | `busy_timeout` | `5000 ms` | Smoothly handles brief write contention without spurious `SQLITE_BUSY`. |
 | `synchronous` | `FULL` (default) | Highest crash durability; `fsync` protects against power-loss corruption. |
-| `auto_vacuum` | `INCREMENTAL` | Bounds disk bloat across deletions without full blocking `VACUUM`. |
+| `auto_vacuum` | `INCREMENTAL` | Bounds disk bloat across deletions without full blocking `VACUUM`. Stored in the file and set only when it is created, because the pragma takes the write lock. |
 | `cache_size` | `-8000` (8 MiB) | Keeps hot B-tree pages in memory while staying tiny on 1 GB RAM VPS. |
 | `temp_store` | `MEMORY` | Fast temporary sort/index passes without temp disk churn. |
 | Pool size | `max = 5`, `min = 1` | Matches SQLite's single-writer concurrency model with negligible memory overhead. |
@@ -157,3 +157,7 @@ Applied events are tracked by the shared dispatcher table `event_consumer_receip
 - `20261225000034_custom_domains.sql`: adds `custom_domains` (hostname unique per establishment, and globally only among `verified` rows; 32-byte random `verification_token`, `pending`/`verified`/`revoked` status, `served_at` for the first request that reached the platform, cascade on establishment delete) and `published_canonical_origins` (custom origin written into each live menu).
 - `20261225000035_multi_unit.sql`: adds `session_active_units (session_id PRIMARY KEY, establishment_id, updated_at)` without altering `sessions`, cascading on session or establishment delete, and `unit_menu_copies` (one-time keys of the menu copy form, kept for one day).
 - `20261225000036_courier_location.sql`: adds `fleet_courier_location_consents` (opt-in flag only, composite FK to `fleet_couriers`, `ON DELETE CASCADE`). No coordinates are stored in SQLite (ADR-020).
+
+## QR Connect (Development)
+
+Migration `20261225000033_qr_connect_foundation.sql` adds five `STRICT`, tenant-cascading tables: `connect_credentials` (with `AFTER DELETE ON establishment_members` trigger revoking credentials created by the removed member), `connect_credential_scopes`, `connect_webhook_endpoints`, `connect_webhook_deliveries` (`UNIQUE (endpoint_id, event_id)` and per-aggregate index), and `connect_request_logs`. The webhook sender checks for due rows with a read before it takes the write lock, leases them for 30 seconds and never holds a transaction during an HTTP call. `connect_credentials.last_used_at` is updated at most once a minute per credential. Cleanup deletes expired logs in batches of 1,000 until none is left, with a pause between batches for other writers. `connect_idempotency_records` is deferred until the first non-GET `/api/v1/*` route (ADR-017).

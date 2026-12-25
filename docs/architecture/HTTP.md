@@ -171,3 +171,7 @@ The application sends `Permissions-Policy` with `geolocation=(self)` solely on e
 Any request with `TenantContext` answers `303` to `/dashboard/units` when the account left the session's active unit; nothing runs on another unit.
 
 Matched custom-domain hosts serve only `GET`/`HEAD` requests for `/`, `/index.html`, `/static/*`, `/favicon.ico`, `/apple-touch-icon.png`, and that establishment's `/c/{slug}` assets/product pages directly from disk (zero SQLite queries), returning `404` for platform routes and other slugs. An inactive verified host (unpublished, unentitled or suspended) only redirects `/` and `/c/{slug}` to the platform menu. A request marked `X-QR-Custom-Site` by the proxy is `404` when its host is not a verified domain.
+
+## QR Connect API and Dashboard (Development)
+
+Behind lifecycle `development` (`GrantPolicy::Never`), QR Connect registers `/api/v1/{openapi.json,establishment,catalog,orders,orders/{id},payments,payments/{id}}` (read-only JSON, `Authorization: Bearer` only, no cookies or CORS, `Cache-Control: no-store`, `X-Request-Id`, `application/problem+json` on errors, per-credential 60/min, per-establishment 120/min and 30 failed authentications per IP address per minute, each returning `429` with `Retry-After`) and `/dashboard/integrations/credentials` (plus credential revoke and webhook create/rotate/enable/disable/delete POSTs with CSRF). See [CONNECT.md](../modules/CONNECT.md#16-http-contracts).

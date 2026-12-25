@@ -29,7 +29,7 @@ pub(crate) async fn wait_for_commit() {
 }
 
 pub type ConsumerFuture<'a> = Pin<Box<dyn Future<Output = AppResult<()>> + Send + 'a>>;
-type Handler =
+pub type Handler =
     for<'a, 'tx> fn(&'a mut Transaction<'tx, Sqlite>, &'a StoredEvent) -> ConsumerFuture<'a>;
 
 #[derive(Clone, Copy)]

@@ -5,10 +5,10 @@ use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
 
-use sqlx::SqlitePool;
 use sqlx::sqlite::{
     SqliteAutoVacuum, SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous,
 };
+use sqlx::{ConnectOptions, Connection, SqlitePool};
 
 use crate::config::{Config, DbSynchronous};
 use crate::error::{AppError, AppResult};
@@ -72,9 +72,15 @@ pub async fn open_pool_at(
         .synchronous(sync_mode)
         .foreign_keys(true)
         .busy_timeout(Duration::from_millis(5000))
-        .auto_vacuum(SqliteAutoVacuum::Incremental)
         .pragma("cache_size", "-8000")
         .pragma("temp_store", "MEMORY");
+
+    // The mode is stored in the file and can only change while the file is empty. Setting it on
+    // every connection would take the write lock, so readers would wait for a running write.
+    if !std::fs::metadata(db_path).is_ok_and(|file| file.len() > 0) {
+        let new_file = options.clone().auto_vacuum(SqliteAutoVacuum::Incremental);
+        new_file.connect().await?.close().await?;
+    }
 
     let pool = SqlitePoolOptions::new()
         .max_connections(max_connections)

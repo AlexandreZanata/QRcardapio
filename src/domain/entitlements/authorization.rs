@@ -42,10 +42,11 @@ impl MemberRole {
 pub enum ActorRole {
     Member(MemberRole),
     Consumer,
+    IntegrationCredential,
 }
 
 impl ActorRole {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Member(MemberRole::Owner),
         Self::Member(MemberRole::Manager),
         Self::Member(MemberRole::Cashier),
@@ -53,12 +54,14 @@ impl ActorRole {
         Self::Member(MemberRole::KitchenOperator),
         Self::Member(MemberRole::Courier),
         Self::Consumer,
+        Self::IntegrationCredential,
     ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Member(role) => role.as_str(),
             Self::Consumer => "consumer",
+            Self::IntegrationCredential => "integration_credential",
         }
     }
 
@@ -137,6 +140,12 @@ pub enum Operation {
     AnalyticsReportAdvanced,
     AnalyticsImportRun,
     ConfigureCustomDomain,
+    ConnectApiCall,
+    ConnectIntegrationsView,
+    ConnectCredentialIssue,
+    ConnectCredentialRevoke,
+    ConnectWebhookConfigure,
+    ConnectWebhookDisable,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -162,6 +171,7 @@ const TABLES_ORDER_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Manager),
 ];
 const CONSUMER_ONLY: &[ActorRole] = &[ActorRole::Consumer];
+const INTEGRATION_CREDENTIAL_ONLY: &[ActorRole] = &[ActorRole::IntegrationCredential];
 const KITCHEN_PROGRESS_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Owner),
     ActorRole::Member(MemberRole::Manager),
@@ -187,7 +197,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 45] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -227,6 +237,12 @@ impl Operation {
         Self::AnalyticsReportAdvanced,
         Self::AnalyticsImportRun,
         Self::ConfigureCustomDomain,
+        Self::ConnectApiCall,
+        Self::ConnectIntegrationsView,
+        Self::ConnectCredentialIssue,
+        Self::ConnectCredentialRevoke,
+        Self::ConnectWebhookConfigure,
+        Self::ConnectWebhookDisable,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -270,6 +286,12 @@ impl Operation {
             Self::AnalyticsReportAdvanced => "analytics.report.advanced",
             Self::AnalyticsImportRun => "analytics.import.run",
             Self::ConfigureCustomDomain => "branding.custom_domain.configure",
+            Self::ConnectApiCall => "connect.api.call",
+            Self::ConnectIntegrationsView => "connect.integrations.view",
+            Self::ConnectCredentialIssue => "connect.credential.issue",
+            Self::ConnectCredentialRevoke => "connect.credential.revoke",
+            Self::ConnectWebhookConfigure => "connect.webhook.configure",
+            Self::ConnectWebhookDisable => "connect.webhook.disable",
         }
     }
 
@@ -278,7 +300,11 @@ impl Operation {
             Self::ManageBilling
             | Self::ExportData
             | Self::EraseCustomer
-            | Self::ConfigureCustomDomain => OWNER_ONLY,
+            | Self::ConfigureCustomDomain
+            | Self::ConnectCredentialIssue
+            | Self::ConnectCredentialRevoke
+            | Self::ConnectWebhookConfigure
+            | Self::ConnectWebhookDisable => OWNER_ONLY,
             Self::PublishMenu
             | Self::UnpublishMenu
             | Self::EditMenuDraft
@@ -296,8 +322,10 @@ impl Operation {
             | Self::FleetCourierManage
             | Self::LoyaltyPointsReverse
             | Self::LoyaltyRewardConfigure
+            | Self::ConnectIntegrationsView
             | Self::AnalyticsReportAdvanced
             | Self::AnalyticsImportRun => OWNER_AND_MANAGER,
+            Self::ConnectApiCall => INTEGRATION_CREDENTIAL_ONLY,
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit | Self::LoyaltyRewardRedeem => {
                 LOYALTY_COUNTER_ACTORS
             }
@@ -346,6 +374,8 @@ impl Operation {
             Self::AnalyticsReportAdvanced => Some(Capability::AnalyticsReportsAdvanced),
             Self::AnalyticsImportRun => Some(Capability::AnalyticsImport),
             Self::ConfigureCustomDomain => Some(Capability::BrandingCustomDomain),
+            Self::ConnectApiCall | Self::ConnectCredentialIssue => Some(Capability::ConnectApiUse),
+            Self::ConnectWebhookConfigure => Some(Capability::ConnectWebhookManage),
             _ => None,
         }
     }

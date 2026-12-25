@@ -193,3 +193,7 @@ QR Analytics (in `internal_preview`) uses the same cream/cobalt/yellow/pink bold
 ## Phase 12 — Custom Domains, Multi-Unit, and Courier Location
 
 Custom domains (`/dashboard/domains`, `templates/dashboard/domains.html`) and multi-unit management (`/dashboard/units`, `templates/dashboard/units.html`) share `static/css/domains.css` using the cream (`#fff9ee`), ink (`#161721`), cobalt (`#263be8`), yellow (`#ffdc38`), and pink (`#ff5596`) bold-outline card system with offset shadows, responsive grids from 360 px, `>= 44 px` touch targets, visible focus rings, and `prefers-reduced-motion: no-preference` transitions. The optional courier location opt-in card in `templates/fleet/courier_pwa.html` reuses `fleet.css` and updates only in the foreground via `static/js/fleet-courier.js` with zero inline scripts or styles. All UI strings exist in `pt-BR`, `en`, and `es`.
+
+## QR Connect
+
+`static/css/connect.css` uses the brand palette (cream, ink, cobalt, yellow and pink), thick outlines, offset shadows, 44 px touch targets, visible focus outlines and stacking below 860 px. Animations require `prefers-reduced-motion: no-preference`. The page works without JavaScript. The one-time secret appears in a highlighted banner under the confirmation message.

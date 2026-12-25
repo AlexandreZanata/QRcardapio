@@ -32,7 +32,7 @@ A new operational phase never starts while the previous phase has an open failur
 | 8 | QR Loyalty | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 9 | QR Analytics | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 10 | QR POS | **Planned** |
-| 11 | QR Connect | **Planned** |
+| 11 | QR Connect | **In development** (gated behind lifecycle `development`; sales disabled) |
 | 12 | Advanced expansion | **In progress** (custom domains in `development`, multi-unit and ephemeral courier location implemented; external items remain **Planned** per [ADR-021](../decisions/ADR-021-external-expansion-items.md)) |
 
 ```text

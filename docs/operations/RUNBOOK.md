@@ -411,3 +411,13 @@ curl -sI -b "qr_session=<courier session>" https://qrcardapio.com.br/courier | g
 
 - Consent flags live in `fleet_courier_location_consents`. Coordinates live solely in RAM (`CourierLocationStore`, 300 s TTL) and are never included in `scripts/backup.sh`, exports, events, or logs.
 - Restarting the service clears all cached positions immediately; couriers continue sharing only while opted in with `/courier` visible and an active assigned delivery.
+
+## QR Connect (Development)
+
+QR Connect stays disabled behind lifecycle `development` (`GrantPolicy::Never`) until promoted to `internal_preview`.
+
+- **Optional signing master key**: set `CONNECT_WEBHOOK_MASTER_KEY` to 64 hexadecimal characters (32 random bytes, e.g. `openssl rand -hex 32`) in the server environment (`.env` with Docker Compose) to enable webhook creation, rotation, re-enabling, and outbound delivery. When unset, webhooks remain unavailable with a dashboard notice; credential management stays unaffected once Connect is active.
+- **Rotation and revocation**: rotating `CONNECT_WEBHOOK_MASTER_KEY` invalidates previously derived endpoint signing secrets (owners must rotate individual endpoints afterwards). Removing an owner from `establishment_members` immediately revokes all active API credentials they created.
+- **Incident response**: suspend an affected establishment with `qrcardapio operator suspend` to pause API calls and webhook deliveries immediately; owners can still revoke credentials and disable or delete webhooks while suspended or expired.
+- **Retention**: `connect_request_logs` and finished (`delivered`/`dead_letter`) `connect_webhook_deliveries` are pruned automatically after 30 days. A delivery that could not leave within 24 hours becomes `dead_letter` with `connect.webhook.window_expired`.
+- **Disabled endpoint**: a receiver that fails for about 5 hours is disabled (`repeated_failures`). The owner enables it again in the dashboard. Deliveries still inside their 24 hours are then sent; events that occurred while it was disabled are not, so the integrator reads them from the API.

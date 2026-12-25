@@ -1,4 +1,4 @@
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 
 /// Billing cycle of a SaaS subscription. Kept under its historical name for the
 /// checkout, onboarding and Google sign-in flows (`?plan=monthly|semiannual|annual`).
@@ -13,6 +13,15 @@ pub fn entry_monthly_price_centavos() -> i64 {
 }
 
 pub fn billing_now() -> DateTime<FixedOffset> {
+    in_billing_offset(Utc::now())
+}
+
+/// Calendar day of `at` in the billing offset, the day coverage periods are written in.
+pub fn billing_date(at: DateTime<Utc>) -> NaiveDate {
+    in_billing_offset(at).date_naive()
+}
+
+fn in_billing_offset(at: DateTime<Utc>) -> DateTime<FixedOffset> {
     let offset = FixedOffset::west_opt(3 * 3600).expect("valid billing UTC offset");
-    Utc::now().with_timezone(&offset)
+    at.with_timezone(&offset)
 }

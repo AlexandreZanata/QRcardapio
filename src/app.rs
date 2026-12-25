@@ -21,9 +21,9 @@ use crate::config::Config;
 use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
     admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_changes,
-    billing_links, billing_payer, billing_webhooks, categories, custom_domain_host, custom_domains,
-    dashboard, delivery, fleet, google, health, kitchen, loyalty, mcp, menu_editor, ocr,
-    onboarding, products, public, qr, seo, settings, tables, units,
+    billing_links, billing_payer, billing_webhooks, categories, connect, custom_domain_host,
+    custom_domains, dashboard, delivery, fleet, google, health, kitchen, loyalty, mcp, menu_editor,
+    ocr, onboarding, products, public, qr, seo, settings, tables, units,
 };
 use crate::http::middleware::branded_errors::branded_errors;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
@@ -51,6 +51,9 @@ pub struct AppState {
     pub billing: BillingGateways,
     pub commercial_catalog: Arc<CommercialCatalog>,
     pub google: Option<GoogleOidc>,
+    pub connect_webhook_key: Option<crate::config::ConnectWebhookKey>,
+    pub connect_resolver: Arc<dyn crate::infrastructure::connect::HostResolver>,
+    pub connect_logs: crate::application::connect::log_buffer::ConnectLogBuffer,
     pub(crate) public_html: Arc<PublicHtmlCache>,
     pub custom_domains: CustomDomainHostMap,
     pub domain_verifier: Arc<dyn DomainVerifier>,
@@ -63,6 +66,7 @@ impl AppState {
         let billing = BillingGateways::from_config(&config)
             .expect("payment configuration was validated when it was loaded");
         let google = config.google.clone().map(GoogleOidc::new);
+        let connect_webhook_key = config.connect_webhook_key.clone();
         Self {
             config: Arc::new(config),
             pool,
@@ -78,6 +82,9 @@ impl AppState {
             commercial_catalog: Arc::new(catalog().clone()),
             staff_push_public_key: None,
             google,
+            connect_webhook_key,
+            connect_resolver: Arc::new(crate::infrastructure::connect::SystemResolver),
+            connect_logs: crate::application::connect::log_buffer::ConnectLogBuffer::new(),
             public_html: Arc::default(),
             custom_domains: CustomDomainHostMap::default(),
             domain_verifier: Arc::new(WellKnownHttpVerifier::new()),
@@ -105,6 +112,16 @@ impl AppState {
     #[doc(hidden)]
     pub fn with_domain_verifier(mut self, verifier: Arc<dyn DomainVerifier>) -> Self {
         self.domain_verifier = verifier;
+        self
+    }
+
+    /// Replaces the QR Connect DNS resolver (tests avoid real network DNS lookups).
+    #[doc(hidden)]
+    pub fn with_connect_resolver(
+        mut self,
+        resolver: Arc<dyn crate::infrastructure::connect::HostResolver>,
+    ) -> Self {
+        self.connect_resolver = resolver;
         self
     }
 }
@@ -291,6 +308,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(crate::http::handlers::analytics::router())
         .merge(custom_domains::router())
         .merge(units::router())
+        .merge(connect::dashboard_router())
+        .merge(connect::api_router())
         .route(
             "/dashboard/categories/new",
             get(categories::new_category_page),

@@ -12,6 +12,7 @@ pub mod billing_payer;
 pub mod billing_webhooks;
 pub mod categories;
 pub mod commerce;
+pub mod connect;
 pub mod custom_domain_host;
 pub mod custom_domains;
 pub mod dashboard;

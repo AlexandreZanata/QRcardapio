@@ -4,6 +4,7 @@ pub mod analytics;
 pub mod assets;
 pub mod auth;
 pub mod billing;
+pub mod connect;
 pub mod custom_domains;
 pub mod dashboard;
 pub mod delivery;

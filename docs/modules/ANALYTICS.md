@@ -149,7 +149,7 @@ Contracted after-expiry behavior: "Advanced reports and imports stop. Basic oper
 | `identity`, `establishments`, `members`, `tenancy`, `i18n` | QR Core | Implemented | Sessions, `TenantContext`, roles, translations. |
 | `commercial`, `entitlements` | QR Core | Implemented | Catalog, contracts, `authorize_with_catalog(...)`. |
 | `events` | QR Core | Implemented | Outbox append, dispatcher, receipts, retries and dead letters. |
-| `menu`, `delivery`, `tables`, `kitchen`, `fleet`, `loyalty`, `pos`, `connect` | Optional modules | `menu` available; `delivery`, `tables`, `kitchen`, `fleet`, `loyalty` in `internal_preview`; `pos` and `connect` planned | Event sources and future API exposure. |
+| `menu`, `delivery`, `tables`, `kitchen`, `fleet`, `loyalty`, `pos`, `connect` | Optional modules | `menu` available; `delivery`, `tables`, `kitchen`, `fleet`, `loyalty` in `internal_preview`; `connect` in `development`; `pos` planned | Event sources and future API exposure. |
 | Commerce Core `orders`, `order_items`, `order_payments` | QR Core | Implemented | Producer of order/payment events and `order_facts` read port. |
 | Reverse proxy forwarding `/c/{slug}` HTML to the app | Infrastructure | Configured (VPS proxies `/c/*`; Compose `Caddyfile` proxies `/c/*` HTML with disk fallback on `5xx`) | Allows `MenuViews` to observe public menu HTML reads without SQLite queries. |
 

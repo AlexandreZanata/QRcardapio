@@ -11,7 +11,7 @@ QR Core (free, never sold)
         ▲                ▲                 ▲
 Commercial modules (sold independently, each standalone)
   QR Menu (available) · Delivery · Tables · Kitchen · Fleet · Loyalty · Analytics (internal_preview)
-  POS · Connect (planned)
+  Connect (development) · POS (planned)
         ▲
 Commerce Core (phase 3, consolidated): one Order aggregate for every channel + independent state machines
 ```

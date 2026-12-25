@@ -45,6 +45,7 @@ pub struct OverviewTemplate {
     pub fleet: crate::application::fleet::access::FleetStaffAccess,
     pub loyalty: crate::application::loyalty::access::LoyaltyStaffAccess,
     pub analytics: crate::application::analytics::access::AnalyticsAccess,
+    pub connect: crate::application::connect::access::ConnectStaffAccess,
 }
 
 #[derive(Template)]

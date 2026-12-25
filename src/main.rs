@@ -296,11 +296,30 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         analytics_stop.clone(),
     ));
 
-    let router = build_router(state);
+    let router = build_router(state.clone());
     let listener = TcpListener::bind(bind_addr).await?;
     let commerce_pool = pool.clone();
+    let enforcement = state.billing.enforcement();
     let commerce = tokio::spawn(async move {
-        qrcardapio::application::commerce::worker::run(&commerce_pool, push_sender).await;
+        qrcardapio::application::commerce::worker::run(&commerce_pool, push_sender, enforcement)
+            .await;
+    });
+    let connect_sender = state.connect_webhook_key.clone().map(|key| {
+        let sender = qrcardapio::infrastructure::connect::WebhookSender::new(key);
+        let (pool, catalog) = (pool.clone(), state.commercial_catalog.clone());
+        tokio::spawn(async move {
+            qrcardapio::application::connect::dispatcher::run(
+                &pool,
+                &sender,
+                &catalog,
+                enforcement,
+            )
+            .await;
+        })
+    });
+    let (connect_pool, connect_logs) = (pool.clone(), state.connect_logs.clone());
+    let connect_maintenance = tokio::spawn(async move {
+        qrcardapio::application::connect::maintenance::run(&connect_pool, &connect_logs).await;
     });
     tracing::info!(addr = %listener.local_addr()?, "QR Cardapio server listening");
 
@@ -314,10 +333,19 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     maintenance.abort();
     minute_jobs.abort();
     commerce.abort();
+    connect_maintenance.abort();
     let _ = commerce.await;
     analytics_stop.notify_one();
     if let Err(error) = analytics.await {
         tracing::warn!(%error, "Analytics job stopped unexpectedly");
+    }
+    let _ = connect_maintenance.await;
+    if let Some(sender) = connect_sender {
+        sender.abort();
+        let _ = sender.await;
+    }
+    if let Err(error) = state.connect_logs.flush(&pool).await {
+        tracing::warn!(%error, "QR Connect request log flush failed");
     }
     pool.close().await;
     tracing::info!("server shut down gracefully");

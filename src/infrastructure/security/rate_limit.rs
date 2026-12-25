@@ -7,6 +7,8 @@ use governor::clock::DefaultClock;
 use governor::state::keyed::DashMapStateStore;
 use governor::{Quota, RateLimiter};
 
+use super::failure_limit::FailureLimiter;
+
 type KeyedLimiter<K> = RateLimiter<K, DashMapStateStore<K>, DefaultClock>;
 
 /// Bounded per-IP, per-account, and per-phone GCRA rate limiters for abuse-sensitive endpoints.
@@ -34,6 +36,11 @@ pub struct AppRateLimiters {
     pub custom_domain_verify_est: Arc<KeyedLimiter<String>>,
     pub courier_location_account: Arc<KeyedLimiter<String>>,
     pub unit_changes_account: Arc<KeyedLimiter<String>>,
+    pub connect_auth_failure_ip: Arc<FailureLimiter>,
+    pub connect_credential: Arc<KeyedLimiter<String>>,
+    pub connect_establishment: Arc<KeyedLimiter<String>>,
+    /// Log rows for refused calls that spend no other limit, per credential.
+    pub connect_refusal_log: Arc<KeyedLimiter<String>>,
 }
 
 impl Default for AppRateLimiters {
@@ -109,6 +116,16 @@ impl AppRateLimiters {
             unit_changes_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(10).expect("non-zero"),
             ))),
+            connect_auth_failure_ip: Arc::new(FailureLimiter::new(30, Duration::from_secs(60))),
+            connect_credential: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(60).expect("non-zero"),
+            ))),
+            connect_establishment: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(120).expect("non-zero"),
+            ))),
+            connect_refusal_log: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(1).expect("non-zero"),
+            ))),
         }
     }
 
@@ -156,5 +173,12 @@ impl AppRateLimiters {
         self.courier_location_account.shrink_to_fit();
         self.unit_changes_account.retain_recent();
         self.unit_changes_account.shrink_to_fit();
+        self.connect_auth_failure_ip.prune_stale();
+        self.connect_credential.retain_recent();
+        self.connect_credential.shrink_to_fit();
+        self.connect_establishment.retain_recent();
+        self.connect_establishment.shrink_to_fit();
+        self.connect_refusal_log.retain_recent();
+        self.connect_refusal_log.shrink_to_fit();
     }
 }

@@ -34,6 +34,7 @@ fn webhook_token() -> String {
 fn test_config(dir: &TempDir, token: &str) -> Config {
     Config {
         mcp_enabled: false,
+        connect_webhook_key: None,
         google: None,
         payments: Default::default(),
         asaas: Some(

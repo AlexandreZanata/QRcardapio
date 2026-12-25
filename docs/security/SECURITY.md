@@ -98,3 +98,12 @@ All `/dashboard/analytics/*` routes extract `TenantContext`, emit `Cache-Control
   - `Permissions-Policy` sets `geolocation=(self)` exclusively on exact path `/courier`; every other route emits `geolocation=()`. The shipped Caddy files overwrite it with `geolocation=()` on every path, so sharing does not work behind them until the runbook change is applied (fails closed).
   - The courier page stops reading the position when the server answers that no delivery is assigned, when consent or the session ended, or when permission is denied.
   - Visible only to `owner` and `manager` of the same establishment (`Cache-Control: no-store`). No consumer endpoint exposes courier coordinates.
+
+## QR Connect (Development)
+
+- API credentials are `qrc_<16 hex>_<64 hex>` (256-bit CSPRNG secret), shown once on `POST` (`no-store`), stored only as SHA-256 hash + lookup prefix + `last4`, verified in constant time, and immediately revoked on member deletion (`trg_connect_revoke_on_member_delete`) or explicit revoke.
+- `/api/v1/*` accepts `Authorization: Bearer` only (no session cookies, no query tokens, no `Set-Cookie`, CORS disabled), marks `Authorization` sensitive, exposes zero consumer PII and no consumer tracking id, isolates tenants strictly by credential `establishment_id`, and applies per-credential (60/min) and per-establishment (120/min) GCRA rate limits. After 30 failed authentications in a minute, an IP address gets `429` before its token reaches SQLite.
+- Webhook signing secrets derive via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (never stored in plaintext) with 24-hour overlap on rotation.
+- Outbound webhook SSRF defense rejects non-HTTPS, userinfo, non-443 ports, reserved hostnames, and loopback/private/link-local (`169.254.169.254`)/CGNAT/unspecified/multicast/documentation/benchmarking/IPv4-mapped/IPv4-embedded addresses, pinning resolved `SocketAddr`s via `resolve_to_addrs`, disabling redirects and proxies, limiting DNS to 3 s and the request to 10 s, capping response reads to 1 KiB, and bounding concurrency to 8 (2 per establishment).
+- Webhook URLs may carry tokens. They are stored for delivery, shown whole only to the owner (a manager sees scheme and host) and never written to logs. Request logs keep the route template only.
+- The use of a revoked or expired credential appears in the owner's request log. Those calls and calls answered `429` add at most one row a minute per credential, so a client that ignores the limits cannot fill the database.
