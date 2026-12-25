@@ -1,0 +1,131 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/domains.css">
+{% endblock %}
+
+{% block content %}
+<header class="expansion-hero">
+  <div>
+    <h1 data-i18n="units.heading">{{ page.t("units.heading") }}</h1>
+    <p data-i18n="units.intro">{{ page.t("units.intro") }}</p>
+  </div>
+  {{ controls::link("/dashboard", "nav.overview", "home") }}
+</header>
+
+<section class="expansion-section" aria-labelledby="units-overview-heading">
+  <h2 id="units-overview-heading" data-i18n="units.overview_heading">{{ page.t("units.overview_heading") }}</h2>
+  <div class="expansion-grid">
+    {% for u in units %}
+    <article class="card expansion-card{% if u.is_active %} expansion-card-active{% endif %}">
+      <div class="expansion-card-head">
+        <div>
+          <h3>{{ u.name }}</h3>
+          <p class="field-hint">/c/{{ u.slug }}</p>
+        </div>
+        <span class="badge {% if u.is_active %}badge-success{% else %}badge-neutral{% endif %}" data-i18n="{% if u.is_active %}units.badge_active{% else %}units.role.{{ u.role }}{% endif %}">
+          {% if u.is_active %}{{ page.t("units.badge_active") }}{% else %}{{ page.t_ns("units.role", u.role) }}{% endif %}
+        </span>
+      </div>
+      <div class="unit-metrics">
+        <span class="unit-metric-chip">{{ u.category_count }} <span data-i18n="units.metric_categories">{{ page.t("units.metric_categories") }}</span></span>
+        <span class="unit-metric-chip">{{ u.product_count }} <span data-i18n="units.metric_products">{{ page.t("units.metric_products") }}</span></span>
+        <span class="badge {% if u.is_published %}badge-success{% else %}badge-warn{% endif %}" data-i18n="{% if u.is_published %}dashboard.status_published{% else %}dashboard.status_draft{% endif %}">
+          {% if u.is_published %}{{ page.t("dashboard.status_published") }}{% else %}{{ page.t("dashboard.status_draft") }}{% endif %}
+        </span>
+        {% if u.is_published && u.has_unpublished_changes %}
+        <span class="badge badge-warn" data-i18n="dashboard.status_pending">{{ page.t("dashboard.status_pending") }}</span>
+        {% endif %}
+      </div>
+      <p class="field-hint">
+        <span data-i18n="units.role_label">{{ page.t("units.role_label") }}</span>:
+        <strong data-i18n="units.role.{{ u.role }}">{{ page.t_ns("units.role", u.role) }}</strong>
+        · v{{ u.published_version }}
+      </p>
+      {% if !u.is_active %}
+      <form method="post" action="/dashboard/units/switch" data-submit-once>
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="establishment_id" value="{{ u.id }}">
+        <button class="btn panel-action panel-action-primary" type="submit" data-i18n="units.switch_submit">{{ page.t("units.switch_submit") }}</button>
+      </form>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+{% if can_add_unit %}
+<section class="card expansion-card expansion-section" aria-labelledby="units-add-heading">
+  {{ controls::section_heading("units-add-heading", "units.add_heading", "add", "yellow") }}
+  <p class="field-hint" data-i18n="units.add_hint">{{ page.t("units.add_hint") }}</p>
+  <form method="post" action="/dashboard/units" class="expansion-inline-form" data-submit-once>
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input
+      class="dashboard-control"
+      type="text"
+      name="name"
+      required
+      maxlength="100"
+      placeholder="{{ page.t("units.name_placeholder") }}"
+      data-i18n-placeholder="units.name_placeholder"
+      aria-label="{{ page.t("onboarding.name_label") }}"
+      data-i18n-aria="onboarding.name_label"
+    >
+    <input
+      class="dashboard-control"
+      type="text"
+      name="slug"
+      maxlength="64"
+      placeholder="{{ page.t("units.slug_placeholder") }}"
+      data-i18n-placeholder="units.slug_placeholder"
+      aria-label="{{ page.t("units.slug_label") }}"
+      data-i18n-aria="units.slug_label"
+    >
+    <input
+      class="dashboard-control"
+      type="text"
+      name="description"
+      maxlength="280"
+      placeholder="{{ page.t("units.description_placeholder") }}"
+      data-i18n-placeholder="units.description_placeholder"
+      aria-label="{{ page.t("onboarding.description_label") }}"
+      data-i18n-aria="onboarding.description_label"
+    >
+    <div class="unit-color-row">
+      <input
+        class="unit-color-input"
+        type="color"
+        name="accent_color"
+        value="{{ default_accent_color }}"
+        aria-label="{{ page.t("units.color_label") }}"
+        data-i18n-aria="units.color_label"
+      >
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="units.add_submit">{{ page.t("units.add_submit") }}</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{% if can_copy_menu %}
+<section class="card expansion-card expansion-section" aria-labelledby="units-copy-heading">
+  {{ controls::section_heading("units-copy-heading", "units.copy_heading", "layers", "pink") }}
+  <p class="field-hint" data-i18n="units.copy_hint">{{ page.t("units.copy_hint") }}</p>
+  <form method="post" action="/dashboard/units/copy-menu" class="expansion-inline-form" data-submit-once>
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="idempotency_key" value="{{ copy_key }}">
+    <select class="dashboard-control" name="source_establishment_id" required aria-label="{{ page.t("units.copy_source") }}" data-i18n-aria="units.copy_source">
+      {% for u in owned_units %}
+      <option value="{{ u.id }}">{{ u.name }} (/c/{{ u.slug }})</option>
+      {% endfor %}
+    </select>
+    <select class="dashboard-control" name="target_establishment_id" required aria-label="{{ page.t("units.copy_target") }}" data-i18n-aria="units.copy_target">
+      {% for u in owned_units %}
+      <option value="{{ u.id }}"{% if !loop.first %} selected{% endif %}>{{ u.name }} (/c/{{ u.slug }})</option>
+      {% endfor %}
+    </select>
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="units.copy_submit">{{ page.t("units.copy_submit") }}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

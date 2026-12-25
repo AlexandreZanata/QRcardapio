@@ -100,6 +100,24 @@
       "path": "/courier/deliveries/{id}/transition",
       "audience": "courier",
       "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/location/consent",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/location",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/fleet/locations",
+      "audience": "member",
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new deliveries or assignments. Assigned deliveries can be completed; payout records stay available.",

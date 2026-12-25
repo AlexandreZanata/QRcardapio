@@ -140,3 +140,9 @@ A migração `20261218000023_stripe_invoice_payments.sql` (expand) cria `billing
 Migration `20261126000022_delivery_foundation.sql` adds storefront state and presentation data, publication history, delivery zones, coupons and redemptions, customer phone blocks, order metadata and item notes. Commerce Core remains the source for orders, line items and the offline payment ledger. Order creation, coupon redemption, metadata, notes and outbox append commit together. Rejection and cancellation release a redemption in the same transaction, including automatic expiry.
 
 Disclosure of order and item notes is limited to the staff center and customer LGPD export. Erasure clears these notes, detaches the customer's identity and removes any phone block for the same normalized number within the establishment. Amounts and state history are preserved. All reads and mutations in these tables are scoped to the establishment.
+
+## Phase 12 — Advanced expansion (additive, `STRICT`)
+
+- `20261225000034_custom_domains.sql`: adds `custom_domains` (hostname unique per establishment, and globally only among `verified` rows; 32-byte random `verification_token`, `pending`/`verified`/`revoked` status, `served_at` for the first request that reached the platform, cascade on establishment delete) and `published_canonical_origins` (custom origin written into each live menu).
+- `20261225000035_multi_unit.sql`: adds `session_active_units (session_id PRIMARY KEY, establishment_id, updated_at)` without altering `sessions`, cascading on session or establishment delete, and `unit_menu_copies` (one-time keys of the menu copy form, kept for one day).
+- `20261225000036_courier_location.sql`: adds `fleet_courier_location_consents` (opt-in flag only, composite FK to `fleet_couriers`, `ON DELETE CASCADE`). No coordinates are stored in SQLite (ADR-020).

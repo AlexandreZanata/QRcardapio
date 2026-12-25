@@ -134,3 +134,23 @@ The [Delivery route table](../modules/DELIVERY.md#16-http-contracts) describes t
 The staff dashboard uses `TenantContext`, CSRF and the existing entitlement engine. The center polls `?fragment=1` with the previous ETag and uses the tenant’s order and payment revisions and customer link changes to detect updates. Pages and fragments use `Cache-Control: no-store`. The compiled internal preview lifecycle requires an audited grant before publishing or accepting new orders.
 
 With Web Push configured, owners and managers with current Delivery order progression access can install the order center and register their devices for notifications. Their order center links the authenticated `/dashboard/delivery/manifest.webmanifest` with `crossorigin="use-credentials"`. The localized manifest is scoped to `/dashboard/delivery/` and starts at `/dashboard/delivery/orders`. The browser fetches it with `Cache-Control: no-store`. The existing staff worker handles notification delivery and clicks. Private order data is retrieved through the authenticated dashboard over the network.
+
+## Phase 12 — Custom domains, multi-unit, and courier location
+
+| Method | Path | Protection | Status / Notes |
+|---|---|---|---|
+| `GET`/`POST` | `/dashboard/domains` | `TenantContext` + `branding.custom_domain.configure` (+ CSRF on POST) | `development` (returns `403` while in development) |
+| `POST` | `/dashboard/domains/{id}/verify`, `/remove` | `TenantContext` + `branding.custom_domain.configure` + CSRF | `development`; rate limited per establishment |
+| `GET` | `/internal/tls/ask?domain={host}` | Loopback/private socket peer, no proxy headers, 60/min per verified hostname (all other names share one budget) | Caddy `on_demand_tls` gate (`200` / `403`, `no-store`) |
+| `GET`/`POST` | `/dashboard/units` | `TenantContext` (+ owner, CSRF & 10/min limit on POST) | Consolidated read-only overview & explicit extra unit creation (at most 20 owned units) |
+| `POST` | `/dashboard/units/switch` | `AuthContext` + CSRF + server membership check | Persists active unit in `session_active_units` and rotates the session CSRF token |
+| `POST` | `/dashboard/units/copy-menu` | `TenantContext` + CSRF + owner on both units + 10/min limit | Copies menu without media files, once per `idempotency_key`, up to 5 000 menu rows in the target |
+| `POST` | `/courier/location/consent` | `TenantContext` (`courier`) + CSRF | Opt-in/out toggle; opt-out deletes position |
+| `POST` | `/courier/location` | `TenantContext` (`courier`) + CSRF + 30/min limit | Integer microdegrees (`latitude_e6`, `longitude_e6`, `accuracy_m`); requires opt-in and an assigned delivery; applies to every delivery the courier holds. `404` without one |
+| `GET` | `/dashboard/fleet/locations` | `TenantContext` (`owner`/`manager`) + Fleet board access | JSON snapshot of non-expired opted-in positions (`no-store`) |
+
+The application sends `Permissions-Policy` with `geolocation=(self)` solely on exact path `/courier`; all other paths keep `geolocation=()`. The shipped Caddy files still overwrite it with `geolocation=()` everywhere (open gate, see the [runbook](../operations/RUNBOOK.md)).
+
+Any request with `TenantContext` answers `303` to `/dashboard/units` when the account left the session's active unit; nothing runs on another unit.
+
+Matched custom-domain hosts serve only `GET`/`HEAD` requests for `/`, `/index.html`, `/static/*`, `/favicon.ico`, `/apple-touch-icon.png`, and that establishment's `/c/{slug}` assets/product pages directly from disk (zero SQLite queries), returning `404` for platform routes and other slugs. An inactive verified host (unpublished, unentitled or suspended) only redirects `/` and `/c/{slug}` to the platform menu. A request marked `X-QR-Custom-Site` by the proxy is `404` when its host is not a verified domain.

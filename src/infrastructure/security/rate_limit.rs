@@ -28,6 +28,11 @@ pub struct AppRateLimiters {
     pub delivery_order_phone: Arc<KeyedLimiter<String>>,
     pub delivery_track_ip: Arc<KeyedLimiter<IpAddr>>,
     pub delivery_cancel_ip: Arc<KeyedLimiter<IpAddr>>,
+    /// Keyed by verified hostname; every other name shares the empty key.
+    pub custom_domain_ask_host: Arc<KeyedLimiter<String>>,
+    pub custom_domain_verify_est: Arc<KeyedLimiter<String>>,
+    pub courier_location_account: Arc<KeyedLimiter<String>>,
+    pub unit_changes_account: Arc<KeyedLimiter<String>>,
 }
 
 impl Default for AppRateLimiters {
@@ -88,6 +93,18 @@ impl AppRateLimiters {
             delivery_cancel_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(5).expect("non-zero"),
             ))),
+            custom_domain_ask_host: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(60).expect("non-zero"),
+            ))),
+            custom_domain_verify_est: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(10).expect("non-zero"),
+            ))),
+            courier_location_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(30).expect("non-zero"),
+            ))),
+            unit_changes_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(10).expect("non-zero"),
+            ))),
         }
     }
 
@@ -125,5 +142,13 @@ impl AppRateLimiters {
         self.delivery_track_ip.shrink_to_fit();
         self.delivery_cancel_ip.retain_recent();
         self.delivery_cancel_ip.shrink_to_fit();
+        self.custom_domain_ask_host.retain_recent();
+        self.custom_domain_ask_host.shrink_to_fit();
+        self.custom_domain_verify_est.retain_recent();
+        self.custom_domain_verify_est.shrink_to_fit();
+        self.courier_location_account.retain_recent();
+        self.courier_location_account.shrink_to_fit();
+        self.unit_changes_account.retain_recent();
+        self.unit_changes_account.shrink_to_fit();
     }
 }

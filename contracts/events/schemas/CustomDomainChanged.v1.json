@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CustomDomainChanged v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["domain_id", "action"],
+  "properties": {
+    "domain_id": { "type": "string", "minLength": 1 },
+    "action": {
+      "type": "string",
+      "enum": ["added", "verified", "removed", "revoked"]
+    }
+  }
+}

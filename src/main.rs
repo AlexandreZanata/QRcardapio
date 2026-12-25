@@ -12,7 +12,7 @@ use qrcardapio::application::admin::bootstrap_admin;
 use qrcardapio::application::auth::{cleanup_expired_sessions, create_password_reset_token};
 use qrcardapio::application::bench_gen::generate_benchmark_dataset;
 use qrcardapio::application::demo_menu::seed_public_demo;
-use qrcardapio::application::publishing::{PublishLocks, republish_all};
+use qrcardapio::application::publishing::{PublishLocks, republish_all_with_domains};
 use qrcardapio::application::seed::seed_demo_establishment;
 use qrcardapio::config::{Config, LogFormat};
 use qrcardapio::infrastructure::database::{backup_sqlite_into, init_pool, restore_sqlite_from};
@@ -163,7 +163,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::RepublishAll => {
             let pool = init_pool(&config).await?;
             let locks = PublishLocks::default();
-            let count = republish_all(&pool, &config, &locks).await?;
+            let count = republish_all_with_domains(
+                &pool,
+                &config,
+                &locks,
+                qrcardapio::domain::commercial::catalog(),
+                qrcardapio::application::payments::BillingGateways::from_config(&config)?
+                    .enforcement(),
+            )
+            .await?;
             let storefront_count = qrcardapio::application::delivery::publishing::republish_all(
                 &pool,
                 &config,
@@ -222,6 +230,8 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let google_enabled = state.google.is_some();
     let maint_limiters = state.rate_limiters.clone();
     let maint_inter = state.billing.inter.clone();
+    qrcardapio::jobs::refresh_custom_domains(&state).await;
+    let minute_jobs = tokio::spawn(qrcardapio::jobs::run_every_minute(state.clone()));
     let maintenance = tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
         loop {
@@ -275,6 +285,7 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     .await?;
 
     maintenance.abort();
+    minute_jobs.abort();
     commerce.abort();
     let _ = commerce.await;
     pool.close().await;

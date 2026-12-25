@@ -138,7 +138,7 @@
     {
       "id": "branding.custom_domain",
       "offer": "custom_domain",
-      "status": "planned",
+      "status": "development",
       "summary": "Serve public pages from an establishment-owned domain."
     }
   ],

@@ -36,7 +36,7 @@ A bundle version pins module versions, so its composition never changes after sa
 
 | Code | Name | Pricing | Monthly (centavos) | Lifecycle | Commission-eligible |
 |---|---|---|---|---|---|
-| `custom_domain` | Custom domain (registration not included) | recurring | 1490 | `planned` | No |
+| `custom_domain` | Custom domain (registration not included) | recurring | 1490 | `development` | No |
 | `assisted_onboarding` | Assisted onboarding | one-off quote | — | `planned` | No |
 | `native_apps` | Exclusive native apps | custom contract | — | `planned` | No |
 | `exclusive_integrations` | Exclusive integrations | custom contract | — | `planned` | No |

@@ -10,15 +10,19 @@ use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetReques
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
+use crate::application::custom_domains::{
+    CustomDomainHostMap, DomainVerifier, WellKnownHttpVerifier,
+};
+use crate::application::fleet::locations::CourierLocationStore;
 use crate::application::payments::BillingGateways;
 use crate::application::publishing::PublishLocks;
 use crate::config::Config;
 use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
     admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_changes,
-    billing_links, billing_payer, billing_webhooks, categories, dashboard, delivery, fleet, google,
-    health, kitchen, loyalty, mcp, menu_editor, ocr, onboarding, products, public, qr, seo,
-    settings, tables,
+    billing_links, billing_payer, billing_webhooks, categories, custom_domain_host, custom_domains,
+    dashboard, delivery, fleet, google, health, kitchen, loyalty, mcp, menu_editor, ocr,
+    onboarding, products, public, qr, seo, settings, tables, units,
 };
 use crate::http::middleware::branded_errors::branded_errors;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
@@ -46,6 +50,9 @@ pub struct AppState {
     pub commercial_catalog: Arc<CommercialCatalog>,
     pub google: Option<GoogleOidc>,
     pub(crate) public_html: Arc<PublicHtmlCache>,
+    pub custom_domains: CustomDomainHostMap,
+    pub domain_verifier: Arc<dyn DomainVerifier>,
+    pub courier_locations: CourierLocationStore,
 }
 
 impl AppState {
@@ -69,6 +76,9 @@ impl AppState {
             staff_push_public_key: None,
             google,
             public_html: Arc::default(),
+            custom_domains: CustomDomainHostMap::default(),
+            domain_verifier: Arc::new(WellKnownHttpVerifier::new()),
+            courier_locations: CourierLocationStore::default(),
         }
     }
 }
@@ -87,12 +97,20 @@ impl AppState {
         self.commercial_catalog = Arc::new(catalog);
         self
     }
+
+    /// Replaces the custom domain verifier (tests avoid network calls).
+    #[doc(hidden)]
+    pub fn with_domain_verifier(mut self, verifier: Arc<dyn DomainVerifier>) -> Self {
+        self.domain_verifier = verifier;
+        self
+    }
 }
 
 pub fn build_router(state: AppState) -> Router {
     let static_dir = state.config.static_dir.clone();
     let mcp_routes = mcp::routes(&state);
     let google_routes = google::routes(state.google.is_some());
+    let host_middleware_state = state.clone();
 
     let upload_routes = Router::new()
         .route("/dashboard/products", post(products::create_product_submit))
@@ -267,6 +285,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(kitchen::router())
         .merge(fleet::router())
         .merge(loyalty::router())
+        .merge(custom_domains::router())
+        .merge(units::router())
         .route(
             "/dashboard/categories/new",
             get(categories::new_category_page),
@@ -341,6 +361,10 @@ pub fn build_router(state: AppState) -> Router {
         .merge(google_routes)
         .nest_service("/static", ServeDir::new(static_dir))
         .with_state(state)
+        .layer(middleware::from_fn_with_state(
+            host_middleware_state,
+            custom_domain_host::custom_domain_host_middleware,
+        ))
         .layer(middleware::from_fn(branded_errors))
         .layer(middleware::from_fn(security_headers_middleware))
         .layer(CompressionLayer::new())

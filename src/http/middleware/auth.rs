@@ -9,11 +9,12 @@ use axum_extra::extract::cookie::{Cookie, SameSite};
 
 use crate::app::AppState;
 use crate::application::auth::authenticate_session;
+use crate::application::units::{ActiveUnit, active_unit};
 use crate::domain::account::{Account, AccountRole};
 use crate::domain::entitlements::MemberRole;
 use crate::domain::establishment::Establishment;
 use crate::error::{AppError, AppResult};
-use crate::infrastructure::database::queries::find_membership_for_account;
+use crate::http::responses::with_flash_redirect;
 use crate::infrastructure::security::constant_time_eq;
 
 pub const SESSION_COOKIE_NAME: &str = "qr_session";
@@ -44,6 +45,10 @@ pub struct AdminContext {
 pub enum AuthRejection {
     RedirectLogin,
     RedirectOnboarding,
+    /// The account left the unit this page belongs to: nothing runs on another unit instead.
+    UnitLost {
+        cookie_secure: bool,
+    },
     Status(StatusCode),
 }
 
@@ -52,6 +57,13 @@ impl IntoResponse for AuthRejection {
         match self {
             Self::RedirectLogin => Redirect::to("/login").into_response(),
             Self::RedirectOnboarding => Redirect::to("/onboarding").into_response(),
+            Self::UnitLost { cookie_secure } => with_flash_redirect(
+                CookieJar::new(),
+                "/dashboard/units",
+                true,
+                "units.flash.access_lost",
+                cookie_secure,
+            ),
             Self::Status(code) => code.into_response(),
         }
     }
@@ -101,17 +113,20 @@ impl FromRequestParts<AppState> for TenantContext {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let auth = AuthContext::from_request_parts(parts, state).await?;
-        let membership = find_membership_for_account(&state.pool, &auth.account.id)
+        let unit = active_unit(&state.pool, &auth.session_id, &auth.account.id)
             .await
             .map_err(|_| AuthRejection::Status(StatusCode::INTERNAL_SERVER_ERROR))?;
-        match membership {
-            Some((establishment, role)) => Ok(Self {
+        match unit {
+            ActiveUnit::Member(establishment, role) => Ok(Self {
                 auth,
-                establishment,
+                establishment: *establishment,
                 role: MemberRole::parse(&role)
                     .ok_or(AuthRejection::Status(StatusCode::FORBIDDEN))?,
             }),
-            None => Err(AuthRejection::RedirectOnboarding),
+            ActiveUnit::Lost => Err(AuthRejection::UnitLost {
+                cookie_secure: state.config.cookie_secure,
+            }),
+            ActiveUnit::None => Err(AuthRejection::RedirectOnboarding),
         }
     }
 }

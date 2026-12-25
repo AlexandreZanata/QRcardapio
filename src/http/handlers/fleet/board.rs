@@ -1,8 +1,9 @@
-use axum::Form;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Form, Json};
 use axum_extra::extract::CookieJar;
+use chrono::Utc;
 use serde::Deserialize;
 
 use crate::app::AppState;
@@ -12,6 +13,7 @@ use crate::application::fleet::couriers::{self, CourierInput};
 use crate::application::fleet::deliveries::{
     self, DeliveryTransitionInput, PayoutInput, RegisterDeliveryInput,
 };
+use crate::application::fleet::locations;
 use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::state_machine::{Actor, DeliveryState};
@@ -137,6 +139,7 @@ async fn ensure_op(state: &AppState, tenant: &TenantContext, op: Operation) -> A
 fn map_delivery(
     d: fleet_deliveries::FleetDeliveryRow,
     locale: crate::i18n::Locale,
+    location_text: Option<String>,
 ) -> DeliveryCardView {
     DeliveryCardView {
         id: d.id,
@@ -152,7 +155,36 @@ fn map_delivery(
         proof_required: d.proof_required != 0,
         version: d.version,
         created_at: d.created_at,
+        location_text,
     }
+}
+
+pub async fn locations_json(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+) -> AppResult<Response> {
+    let _ = manager_actor(tenant.role)?;
+    let access = staff_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+    )
+    .await?;
+    if !access.board {
+        return Err(AppError::Forbidden("error.subscription_required"));
+    }
+    let map = locations::active_locations_for_board(
+        &state.pool,
+        &state.courier_locations,
+        &tenant.establishment.id,
+        Utc::now().timestamp(),
+    )
+    .await?;
+    let mut rows: Vec<_> = map.into_values().collect();
+    rows.sort_by(|a, b| a.delivery_id.cmp(&b.delivery_id));
+    Ok((StatusCode::OK, Json(rows)).into_response())
 }
 
 pub async fn board_page(
@@ -177,6 +209,13 @@ pub async fn board_page(
     let active_rows = fleet_deliveries::list_active_deliveries(&state.pool, est_id).await?;
     let history_rows = fleet_deliveries::list_recent_history(&state.pool, est_id, 20).await?;
     let courier_rows = couriers::list_couriers(&state.pool, est_id).await?;
+    let active_locs = locations::active_locations_for_board(
+        &state.pool,
+        &state.courier_locations,
+        est_id,
+        Utc::now().timestamp(),
+    )
+    .await?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = FleetBoardTemplate {
@@ -192,11 +231,14 @@ pub async fn board_page(
         can_manage_couriers: access.manage_couriers,
         active_deliveries: active_rows
             .into_iter()
-            .map(|d| map_delivery(d, locale))
+            .map(|d| {
+                let loc = active_locs.get(&d.id).map(|l| l.display_text());
+                map_delivery(d, locale, loc)
+            })
             .collect(),
         history: history_rows
             .into_iter()
-            .map(|d| map_delivery(d, locale))
+            .map(|d| map_delivery(d, locale, None))
             .collect(),
         couriers: courier_rows
             .into_iter()
@@ -292,6 +334,11 @@ pub async fn transition_delivery_submit(
         },
     )
     .await?;
+    if !matches!(to_state, DeliveryState::Assigned | DeliveryState::PickedUp) {
+        state
+            .courier_locations
+            .remove_delivery(&tenant.establishment.id, &id);
+    }
     Ok(with_flash_redirect(
         jar,
         "/dashboard/fleet",

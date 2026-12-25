@@ -17,6 +17,7 @@ use crate::app::AppState;
 use crate::application::{
     auth::login,
     mcp::oauth::{self, AuthorizeParams, TokenForm},
+    units::{ActiveUnit, active_unit},
 };
 use crate::domain::mcp::{OAuthError, READ, READ_WRITE, WRITE, is_url_token, provider_name};
 use crate::error::{AppError, AppResult};
@@ -26,7 +27,7 @@ use crate::http::middleware::{
 };
 use crate::http::responses::take_flash;
 use crate::infrastructure::database::queries::{
-    find_establishment_for_account, is_establishment_owner,
+    is_establishment_owner,
     mcp_oauth::{self as queries, Authorization},
 };
 use crate::infrastructure::security::{constant_time_eq, generate_token_32, sha256_hex};
@@ -172,9 +173,16 @@ pub async fn consent(
         )?;
         return Ok((jar, response).into_response());
     };
-    let Some(est) = find_establishment_for_account(&state.pool, &auth.account.id).await? else {
-        let id = Uuid::parse_str(&query.flow).map_err(|_| AppError::Validation("mcp.expired"))?;
-        return Ok(Redirect::to(&format!("/onboarding?mcp={id}")).into_response());
+    // Must name the same unit that `consent_submit` will grant: the session's active one.
+    let est = match active_unit(&state.pool, &auth.session_id, &auth.account.id).await? {
+        ActiveUnit::Member(est, _) => est,
+        // The session was reset: read it again and name the unit it uses now.
+        ActiveUnit::Lost => return Ok(consent_redirect(&query.flow).into_response()),
+        ActiveUnit::None => {
+            let id =
+                Uuid::parse_str(&query.flow).map_err(|_| AppError::Validation("mcp.expired"))?;
+            return Ok(Redirect::to(&format!("/onboarding?mcp={id}")).into_response());
+        }
     };
     if !is_establishment_owner(&state.pool, &est.id, &auth.account.id).await? {
         return Err(AppError::Forbidden("mcp.owner_required"));
