@@ -212,7 +212,7 @@ async fn every_post_refuses_a_wrong_csrf_token() {
         ("stock".to_owned(), "&name=Copo&unit=un"),
         (
             "stock/x/movements".to_owned(),
-            "&kind=entry&quantity=1&reason=x",
+            "&idempotency_key=x&kind=entry&quantity=1&reason=x",
         ),
     ] {
         let path = format!("/dashboard/pos/{path}");

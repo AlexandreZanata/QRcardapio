@@ -10,7 +10,7 @@ use crate::application::entitlements::Enforcement;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::pos::amounts::MAX_STOCK_UNITS;
-use crate::domain::pos::{StockMovementKind, normalize_label};
+use crate::domain::pos::{StockMovementKind, normalize_idempotency_key, normalize_label};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::pos_stock;
@@ -84,6 +84,7 @@ pub async fn create_item(
             "initial",
             None,
             input.actor_account_id,
+            None,
             &now,
         )
         .await?;
@@ -97,11 +98,15 @@ pub struct RecordStockMovementInput<'a> {
     pub actor_role: MemberRole,
     pub actor_account_id: &'a str,
     pub stock_item_id: &'a str,
+    /// Key of the rendered form, so sending it twice moves the stock once.
+    pub idempotency_key: &'a str,
     pub kind: StockMovementKind,
     pub quantity: i64,
     pub reason: &'a str,
 }
 
+/// Records an entry, adjustment or loss and returns the balance and whether it is low. A form
+/// sent again returns the current balance and changes nothing.
 pub async fn record_movement(
     pool: &SqlitePool,
     catalog: &CommercialCatalog,
@@ -127,15 +132,28 @@ pub async fn record_movement(
         }
         _ => return Err(AppError::Validation("pos.error.invalid_stock_quantity")),
     };
+    let idempotency_key =
+        normalize_idempotency_key(input.idempotency_key).map_err(AppError::Validation)?;
     let reason = normalize_label(input.reason, 160, "pos.error.reason_required")
         .map_err(AppError::Validation)?;
     let now = Utc::now().to_rfc3339();
     let mut tx = begin_immediate(pool).await?;
-    if pos_stock::get_item(&mut *tx, input.establishment_id, input.stock_item_id)
+    let item = pos_stock::get_item(&mut *tx, input.establishment_id, input.stock_item_id)
         .await?
-        .is_none()
+        .ok_or(AppError::NotFound("error.not_found"))?;
+    if let Some(first) =
+        pos_stock::find_by_idempotency_in(&mut tx, input.establishment_id, idempotency_key).await?
     {
-        return Err(AppError::NotFound("error.not_found"));
+        if first.stock_item_id != item.id
+            || first.kind != input.kind.as_str()
+            || first.delta_units != delta
+        {
+            return Err(AppError::Conflict("pos.error.idempotency_mismatch"));
+        }
+        return Ok((
+            item.balance_units,
+            item.balance_units <= item.low_stock_threshold,
+        ));
     }
     let (balance, threshold) = pos_stock::apply_movement_in(
         &mut tx,
@@ -147,6 +165,7 @@ pub async fn record_movement(
         &reason,
         None,
         input.actor_account_id,
+        Some(idempotency_key),
         &now,
     )
     .await?;
@@ -183,6 +202,7 @@ pub(super) async fn apply_sale_in(
             "counter_sale",
             Some(order_id),
             actor_account_id,
+            None,
             now,
         )
         .await?;
@@ -221,6 +241,7 @@ pub(super) async fn reverse_sale_in(
             "sale_cancelled",
             Some(order_id),
             actor_account_id,
+            None,
             now,
         )
         .await?;

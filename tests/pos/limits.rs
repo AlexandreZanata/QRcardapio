@@ -191,6 +191,7 @@ async fn stock_quantities_have_a_limit() {
                 actor_role: owner.role,
                 actor_account_id: owner.id(),
                 stock_item_id: &item,
+                idempotency_key: "form",
                 kind,
                 quantity,
                 reason: "x",

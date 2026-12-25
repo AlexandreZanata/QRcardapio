@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
+use uuid::Uuid;
 
 use super::redirect_outcome;
 use crate::app::AppState;
@@ -39,6 +40,7 @@ pub struct CreateStockItemForm {
 #[derive(Deserialize)]
 pub struct StockMovementForm {
     _csrf: String,
+    idempotency_key: String,
     kind: String,
     quantity: i64,
     reason: String,
@@ -77,6 +79,7 @@ pub async fn stock_page(
                 balance_units: i.balance_units,
                 low_stock_threshold: i.low_stock_threshold,
                 is_low,
+                movement_key: Uuid::now_v7().to_string(),
             }
         })
         .collect();
@@ -172,6 +175,7 @@ pub async fn record_movement_submit(
             actor_role: tenant.role,
             actor_account_id: &tenant.auth.account.id,
             stock_item_id: &id,
+            idempotency_key: &form.idempotency_key,
             kind,
             quantity: form.quantity,
             reason: &form.reason,

@@ -373,7 +373,12 @@ CREATE TABLE IF NOT EXISTS pos_stock_movements (
     reason TEXT NOT NULL DEFAULT '' CHECK (length(reason) <= 160),
     reference_order_id TEXT,
     actor_account_id TEXT NOT NULL,
+    idempotency_key TEXT CHECK (length(trim(idempotency_key)) BETWEEN 1 AND 128),
     created_at TEXT NOT NULL,
+    UNIQUE (establishment_id, idempotency_key),
+    -- A movement typed in a form carries its key. The first entry of an item comes with the item.
+    CHECK (kind NOT IN ('adjustment', 'loss') OR idempotency_key IS NOT NULL),
+    CHECK (kind NOT IN ('sale', 'sale_reversal') OR idempotency_key IS NULL),
     FOREIGN KEY (establishment_id, stock_item_id)
         REFERENCES pos_stock_items(establishment_id, id) ON DELETE CASCADE
 ) STRICT;

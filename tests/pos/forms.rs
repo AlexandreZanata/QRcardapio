@@ -82,6 +82,53 @@ async fn setup_opening_and_movements_take_reais_and_a_form_sent_twice_counts_onc
 }
 
 #[tokio::test]
+async fn a_stock_form_sent_twice_moves_the_stock_once() {
+    let pos = Pos::new("pos-stock-twice").await;
+    let stock = "/dashboard/pos/stock";
+    for name in ["Copo", "Tampa"] {
+        let item = format!("name={name}&unit=un&low_stock_threshold=0&initial_units=10");
+        submit(&pos, stock, &item).await;
+    }
+    let html = page(&pos, stock).await;
+    let forms: Vec<(&str, &str)> = html
+        .split("action=\"/dashboard/pos/stock/")
+        .skip(1)
+        .map(|form| {
+            let id = form.split('/').next().unwrap();
+            let key = input(form, "idempotency_key");
+            (id, key.split('"').rfind(|part| part.len() == 36).unwrap())
+        })
+        .collect();
+    let [(cup, cup_key), (lid, lid_key)] = forms[..] else {
+        panic!("one form per item");
+    };
+    assert_ne!(cup_key, lid_key);
+
+    let send = async |item: &str, fields: String| {
+        submit(&pos, &format!("{stock}/{item}/movements"), &fields).await;
+        page(&pos, stock).await
+    };
+    let loss = format!("idempotency_key={cup_key}&kind=loss&quantity=3&reason=Quebra");
+    for _ in 0..2 {
+        assert!(send(cup, loss.clone()).await.contains("Copo (7 un)"));
+    }
+    // A key belongs to one item, kind and quantity.
+    for (item, fields) in [
+        (cup, loss.replace("quantity=3", "quantity=4")),
+        (cup, loss.replace("kind=loss", "kind=entry")),
+        (lid, loss.clone()),
+        (cup, loss.replace(cup_key, "")),
+    ] {
+        let html = send(item, fields).await;
+        assert!(html.contains("Copo (7 un)") && html.contains("Tampa (10 un)"));
+    }
+    let entry = format!("idempotency_key={lid_key}&kind=entry&quantity=5&reason=Compra");
+    assert!(send(lid, entry).await.contains("Tampa (15 un)"));
+    let typed = "SELECT COUNT(*) FROM pos_stock_movements WHERE establishment_id = ? AND idempotency_key IS NOT NULL";
+    assert_eq!(pos.number(typed).await, 2);
+}
+
+#[tokio::test]
 async fn the_count_starts_blank() {
     let pos = Pos::new("pos-blank").await;
     let session = pos.open_own(12_050).await;

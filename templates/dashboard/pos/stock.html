@@ -89,6 +89,7 @@
       {% if access.adjust_stock %}
       <form class="inline-actions" method="post" action="/dashboard/pos/stock/{{ item.id }}/movements">
         <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="idempotency_key" value="{{ item.movement_key }}">
         <select class="dashboard-control pos-touch" name="kind" aria-label="{{ page.t("pos.movement.kind_label") }}" data-i18n-aria="pos.movement.kind_label">
           <option value="entry" data-i18n="pos.stock_kind.entry">{{ page.t("pos.stock_kind.entry") }}</option>
           <option value="adjustment" data-i18n="pos.stock_kind.adjustment">{{ page.t("pos.stock_kind.adjustment") }}</option>

@@ -141,6 +141,7 @@ pub async fn apply_movement_in(
     reason: &str,
     reference_order_id: Option<&str>,
     actor_account_id: &str,
+    idempotency_key: Option<&str>,
     now: &str,
 ) -> AppResult<(i64, i64)> {
     // Returns (new_balance, low_stock_threshold). Negative balances are allowed with a warning.
@@ -160,8 +161,8 @@ pub async fn apply_movement_in(
     sqlx::query(
         "INSERT INTO pos_stock_movements (
             id, establishment_id, stock_item_id, kind, delta_units,
-            reason, reference_order_id, actor_account_id, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            reason, reference_order_id, actor_account_id, idempotency_key, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(movement_id)
     .bind(establishment_id)
@@ -171,11 +172,35 @@ pub async fn apply_movement_in(
     .bind(reason)
     .bind(reference_order_id)
     .bind(actor_account_id)
+    .bind(idempotency_key)
     .bind(now)
     .execute(&mut **tx)
     .await?;
 
     Ok(updated)
+}
+
+/// The manual movement a form key already wrote.
+#[derive(Debug, sqlx::FromRow)]
+pub struct SubmittedStockMovement {
+    pub stock_item_id: String,
+    pub kind: String,
+    pub delta_units: i64,
+}
+
+pub async fn find_by_idempotency_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    idempotency_key: &str,
+) -> AppResult<Option<SubmittedStockMovement>> {
+    Ok(sqlx::query_as(
+        "SELECT stock_item_id, kind, delta_units FROM pos_stock_movements
+         WHERE establishment_id = ? AND idempotency_key = ?",
+    )
+    .bind(establishment_id)
+    .bind(idempotency_key)
+    .fetch_optional(&mut **tx)
+    .await?)
 }
 
 pub async fn list_recent_movements<'e>(

@@ -280,6 +280,7 @@ async fn pos_09_ids_of_another_establishment_are_not_found_and_nothing_changes()
             actor_role: intruder.role,
             actor_account_id: intruder.id(),
             stock_item_id: &item,
+            idempotency_key: "form",
             kind: StockMovementKind::Loss,
             quantity: 1,
             reason: "x",

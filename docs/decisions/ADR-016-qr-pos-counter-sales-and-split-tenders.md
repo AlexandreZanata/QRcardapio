@@ -71,7 +71,7 @@ The event has `tenders`, a list of `method` and `amount_centavos` with the metho
 
 ### 10. Typed values
 
-Forms take reais and percentages, parsed once at the edge into integer centavos and basis points. Every typed amount is limited to 99999999 centavos, the limit of a product price, and every stock quantity to 1000000 units; the migration repeats both. Amounts that events bring are not limited by those checks, because refusing them would turn a valid bill into a dead letter. Supplies and withdrawals carry an idempotency key like sales.
+Forms take reais and percentages, parsed once at the edge into integer centavos and basis points. Every typed amount is limited to 99999999 centavos, the limit of a product price, and every stock quantity to 1000000 units; the migration repeats both. Amounts that events bring are not limited by those checks, because refusing them would turn a valid bill into a dead letter. Supplies, withdrawals and typed stock movements carry an idempotency key like sales.
 
 ## Consequences
 

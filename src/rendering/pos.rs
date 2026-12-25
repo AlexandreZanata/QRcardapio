@@ -140,6 +140,7 @@ pub struct PosStockItemView {
     pub balance_units: i64,
     pub low_stock_threshold: i64,
     pub is_low: bool,
+    pub movement_key: String,
 }
 
 pub struct PosStockMovementView {

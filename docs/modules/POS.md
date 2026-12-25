@@ -226,7 +226,7 @@ All routes below are in `development` (gated by `application::pos::access`; neve
 | `POST` | `/dashboard/pos/receipts/{id}/reprint` | `member` | `development` | Increments monotonic `reprint_count` and redirects to copy view. |
 | `GET` | `/dashboard/pos/stock` | `member` | `development` | Basic stock dashboard and movement history. |
 | `POST` | `/dashboard/pos/stock` | `member` | `development` | Creates stock item (`pos.stock.adjust`). |
-| `POST` | `/dashboard/pos/stock/{id}/movements` | `member` | `development` | Records `entry`, `adjustment`, or `loss` (`pos.stock.adjust`). |
+| `POST` | `/dashboard/pos/stock/{id}/movements` | `member` | `development` | Records `entry`, `adjustment`, or `loss` (`pos.stock.adjust`; idempotent). |
 | `GET` | `/dashboard/pos/export` | `member` | `development` | Owner-only JSON export (`data.export`; no PII). |
 
 ## 17. Integration contracts
@@ -253,7 +253,7 @@ All routes below are in `development` (gated by `application::pos::access`; neve
 | `pos_sale_tenders` / `pos_sale_tender_refunds` | `id`; `(establishment_id, order_id)` | How the payment was split and given back; immutable. |
 | `pos_receipts` | `id`; unique `(establishment_id, receipt_number)` | Immutable rendered snapshot, copy counter. |
 | `pos_receipt_sequences` | `establishment_id` PK | Incremented inside the sale transaction. |
-| `pos_stock_items` / `pos_stock_movements` | `id`; `(establishment_id, stock_item_id)` | Integer quantities in base units; movements append-only. |
+| `pos_stock_items` / `pos_stock_movements` | `id`; `(establishment_id, stock_item_id)`; movements unique `(establishment_id, idempotency_key)` | Integer quantities in base units; movements append-only. |
 | `pos_table_bill_attributions` | `id`; unique `(establishment_id, table_session_id)` | Closed table bills and the drawer that took them, if any. |
 | `pos_table_bill_refunds` | `payment_refund_id` PK | Refunds of attributed bills, whether the bill was already net of them, and the drawer that took each, if any. |
 
@@ -310,7 +310,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 2. Cash session totals reconcile to the centavo (release gate).
 3. Fiscal issuance stays a separate future domain (release gate); no fiscal terms appear in POS UI or receipts.
 4. Every counter sale is a Commerce Core Order with channel `counter`; there is no POS order table.
-5. A double-submitted sale creates one order, and a double-submitted supply or withdrawal one movement (idempotency key).
+5. A double-submitted sale creates one order, and a double-submitted supply, withdrawal or stock form one movement (idempotency key).
 6. Cross-tenant access to sessions, sales and receipts is impossible.
 7. After expiry, sales and new sessions are denied while movements, counting and closing of an already open session succeed.
 8. During an administrative or security suspension, sales and session openings are refused while closing and cancellation succeed.
@@ -342,6 +342,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | POS-18 | Table bill refunded before, after, and long after its attribution | Leaves a drawer once, or is listed as unattributed; never both. |
 | POS-19 | Count form submitted with a blank method | Refused; the session stays in `counting`. |
 | POS-20 | Establishment that never had the module | No panel, no pages and no setup. |
+| POS-21 | Same stock entry, adjustment or loss form submitted twice | One movement; the balance changes once. |
 
 ## 27. Commercial launch requirements
 
