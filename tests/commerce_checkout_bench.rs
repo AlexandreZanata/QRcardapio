@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use qrcardapio::application::commerce::{checkout, order_transitions, worker};
 use qrcardapio::application::demo_menu::seed_public_demo;
+use qrcardapio::application::entitlements::Enforcement;
 use qrcardapio::domain::commerce::business_hours::ServiceMode;
 use qrcardapio::domain::commerce::checkout::{
     CheckoutCart, CheckoutOutcome, CheckoutRequest, CheckoutTarget,
@@ -261,7 +262,10 @@ async fn sustained_checkout() {
         .await;
     }
     let worker_pool = pool.clone();
-    let dispatcher = tokio::spawn(async move { worker::run(&worker_pool, None).await });
+    let dispatcher =
+        tokio::spawn(
+            async move { worker::run(&worker_pool, None, Enforcement::NotEnforced).await },
+        );
     let start = Instant::now();
     let finish = start + duration;
     let static_work = mixed.then(|| {

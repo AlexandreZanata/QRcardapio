@@ -43,9 +43,9 @@ fn catalog_prices_match_the_commercial_proposal() {
         ("kitchen", 2490, Lifecycle::InternalPreview),
         ("fleet", 2990, Lifecycle::InternalPreview),
         ("loyalty", 1990, Lifecycle::InternalPreview),
-        ("analytics", 1990, Lifecycle::Planned),
+        ("analytics", 1990, Lifecycle::InternalPreview),
         ("pos", 6990, Lifecycle::Development),
-        ("connect", 2490, Lifecycle::Planned),
+        ("connect", 2490, Lifecycle::Development),
     ];
     assert_eq!(catalog.modules.len(), expected.len());
     let mut total = 0;

@@ -65,3 +65,28 @@ pub(crate) async fn insert(
     }
     Ok(())
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct SoldProduct {
+    pub product_id: String,
+    pub name: String,
+    pub quantity: i64,
+    pub gross_centavos: i64,
+}
+
+pub(crate) async fn sold_products_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    order_id: &str,
+) -> AppResult<Vec<SoldProduct>> {
+    Ok(sqlx::query_as(
+        "SELECT product_id, MIN(name) AS name, SUM(quantity) AS quantity,
+                SUM(line_total_centavos) AS gross_centavos
+         FROM order_items WHERE establishment_id = ? AND order_id = ?
+         GROUP BY product_id",
+    )
+    .bind(establishment_id)
+    .bind(order_id)
+    .fetch_all(&mut **tx)
+    .await?)
+}

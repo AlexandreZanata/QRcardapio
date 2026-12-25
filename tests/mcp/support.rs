@@ -74,6 +74,7 @@ pub(super) async fn setup_with_billing(
         asaas,
         payments: Default::default(),
         mcp_enabled: enabled,
+        connect_webhook_key: None,
         google: None,
     };
     let pool = init_pool(&config).await.unwrap();

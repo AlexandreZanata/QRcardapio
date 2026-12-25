@@ -45,6 +45,17 @@
     updateColor();
   });
 
+  // The first submission makes the form obsolete, so a second click would only show an error.
+  document.querySelectorAll("form[data-submit-once]").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      if (form.dataset.submitted) event.preventDefault();
+      form.dataset.submitted = "1";
+    });
+    window.addEventListener("pageshow", () => {
+      delete form.dataset.submitted;
+    });
+  });
+
   document.querySelectorAll("[data-character-count]").forEach((input) => {
     const output = input.closest(".dashboard-field").querySelector("[data-character-output]");
     function updateCount() {

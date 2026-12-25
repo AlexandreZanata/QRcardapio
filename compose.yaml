@@ -19,6 +19,7 @@ services:
       ASAAS_ENV: "${ASAAS_ENV:-}"
       ASAAS_API_KEY: "${ASAAS_API_KEY:-}"
       ASAAS_WEBHOOK_TOKEN: "${ASAAS_WEBHOOK_TOKEN:-}"
+      CONNECT_WEBHOOK_MASTER_KEY: "${CONNECT_WEBHOOK_MASTER_KEY:-}"
     volumes:
       - db_data:/data/db
       - media_data:/data/media

@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-20
+Last updated: 2026-12-25
 
 ## Current Status — MVP Complete
 
@@ -15,7 +15,7 @@ All 5 implementation phases of the **QR Cardápio MVP** (including full native z
 
 ## Modular Platform Foundation — Phases 0, 1 and technical part of 2 (2026-11-24)
 
-QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery is in `internal_preview` with explicit operator grants. Tables, Kitchen, Fleet, Loyalty, Analytics, POS and Connect remain `planned`.
+QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery, Tables, Kitchen, Fleet, Loyalty and Analytics are in `internal_preview` with explicit operator grants. POS and Connect are in `development`.
 
 | Area | Status | Where |
 |---|---|---|
@@ -32,7 +32,7 @@ QR Cardápio is now a free **QR Core** plus independently sold modules. Only **Q
 | Rollback-tolerant migrator, idempotent expand migration | Implemented and tested | ADR-010, [RUNBOOK](../operations/RUNBOOK.md#rollback-of-the-commercial-foundation-release) |
 | `republish-all` no longer publishes pending drafts after deploys | Fixed | `application/publishing.rs` |
 | Subscription changes (add/remove modules, cycle change, proration, credits) | **Implemented and tested** (`tests/modular_billing.rs`, Stripe API mock; live API-key mode required for automated updates). Credits remain planned | [SUBSCRIPTION_RULES](../business/SUBSCRIPTION_RULES.md) |
-| Commerce Core, Delivery and later modules | Commerce Core consolidated. Delivery, QR Tables (`tests/tables.rs`), QR Kitchen (`tests/kitchen.rs`), QR Fleet (`tests/fleet.rs`), and QR Loyalty (`tests/loyalty.rs`) in `internal_preview`. QR POS in `development` (`tests/pos.rs`, ADR-016). Analytics and Connect remain `planned` | [Commerce Core](../architecture/COMMERCE_CORE.md), [MASTER_ROADMAP](../roadmap/MASTER_ROADMAP.md) |
+| Commerce Core, Delivery and later modules | Commerce Core consolidated. Delivery, QR Tables (`tests/tables.rs`), QR Kitchen (`tests/kitchen.rs`), QR Fleet (`tests/fleet.rs`), QR Loyalty (`tests/loyalty.rs`) and QR Analytics (`tests/analytics.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)) in `internal_preview`. QR POS (`tests/pos.rs`, [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md)) and QR Connect (`tests/connect.rs`, `tests/connect_webhooks.rs`, [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md)) in `development` | [Commerce Core](../architecture/COMMERCE_CORE.md), [MASTER_ROADMAP](../roadmap/MASTER_ROADMAP.md) |
 
 Contract drift is enforced by `tests/commercial_contracts.rs` (catalog, capabilities, lifecycle, authorization rules, events and schemas, module contracts, state machines, module docs, catalog doc).
 
@@ -236,3 +236,20 @@ Implementado de forma modular em `migrations/20261124000008_affiliate_program.sq
 - Sincronização atômica na mesma transação `BEGIN IMMEDIATE` dos webhooks Asaas e reconciliação: parcelamento mês a mês (`1x`, `6x`, `12x`) em centavos inteiros com snapshot imutável da cota, estorno automático de parcelas não pagas, geração de clawback negativo para parcelas já repassadas com compensação em repasses futuros, proteção contra eventos D+30 retroativos e baixa manual de PIX atômica isolada por ambiente (`sandbox`/`production`). Validado com 7 suítes de testes de integração em `tests/affiliates.rs` + 6 testes unitários de domínio (70 testes totais passando). Veja [Programa de Afiliados](../architecture/AFFILIATES.md).
 - Atribuição além do cookie (2026-12-19): campo opcional "Código de indicação" em `/register` (o cookie vence; código desconhecido é ignorado em silêncio; aceita o link colado), vínculo manual de conta existente em `/admin/affiliates/{id}` (só sem indicação, sem ser o próprio afiliado e sem pagamento confirmado; auditoria em `affiliate_referral_attributions`, migração `20261219000024`) e "Indicados pagantes" derivado da cobertura paga de hoje, não do `status` histórico (estorno e fim do período deixam de contar). Testes: `tests/affiliate_attribution.rs` e `tests/affiliate_stripe_e2e.rs`.
 - Código de indicação no cadastro via Google (2026-12-19): `static/js/referral-google.js` acrescenta `ref=` ao botão "Continuar com o Google" de `/register`; `/auth/google/start` guarda o código normalizado com o fluxo de uso único (`google_oauth_flow_referrals`, migração `20261219000025`, tabela lateral sem `ALTER TABLE`) e o callback aplica `attribute_signup` (cookie vence; origem `code` quando o código digitado vence). Resposta idêntica para qualquer código, sem contar clique nem gravar `qr_ref`. Testes: `src/http/handlers/google/tests/referral.rs`. Veja [Programa de Afiliados](../architecture/AFFILIATES.md#10-atribuição-além-do-cookie).
+
+## Phase 12 — Advanced expansion (2026-12-25)
+
+- **Custom domains (`development`, ADR-018)**: add-on `custom_domain`, capability `branding.custom_domain`, operation `branding.custom_domain.configure` (owner only, `after_expiry: deny`), migration `20261225000034_custom_domains.sql`, event `CustomDomainChanged` v1, SSRF-hardened `WellKnownHttpVerifier` behind `DomainVerifier` trait, bounded in-memory `CustomDomainHostMap` (zero SQLite per public request), loopback-only `/internal/tls/ask`, `/dashboard/domains`, canonical URL that follows the domain that really serves the menu (`src/jobs.rs`, every 60 s). Gate aberto antes de `internal_preview`: sem consulta DNS TXT, um hostname sem servidor web próprio não pode ser verificado. `deploy/vps/qrcardapio.caddy.example` and `Caddyfile` untouched.
+- **Multi-unit management (ADR-019)**: migration `20261225000035_multi_unit.sql` (`session_active_units`), `TenantContext` via `application::units::active_unit`, CSRF rotation on every change of the active unit, `/dashboard/units` consolidated read-only overview, switching, explicit unit creation (owner only, at most 20), and explicit menu copy (owner on both units, clears `image_asset_id`, once per form, at most 5 000 menu rows in the target). Billing remains per establishment.
+- **Ephemeral courier location (QR Fleet `internal_preview` option, ADR-020)**: migration `20261225000036_courier_location.sql` (opt-in consent flag only), integer microdegrees stored strictly in RAM (`CourierLocationStore`, 300 s TTL, never in SQLite/WAL/backups/exports/events/logs), `Permissions-Policy` allows `geolocation=(self)` only on `/courier`, visible only to owner and manager via `/dashboard/fleet` and `GET /dashboard/fleet/locations`. Open gate: the shipped Caddy files overwrite `Permissions-Policy` on `/courier`, so the feature does not work behind them until the runbook change is applied.
+- **Deferred external items (ADR-021)**: online consumer payments, fiscal issuance, exclusive native apps, logistics integrations, and horizontal scaling remain **Planned** with no code, screens, or stubs.
+
+## QR Connect — Phase 11 (2026-12-25)
+
+QR Connect moved one lifecycle step (`planned` → `development`, still gated by `GrantPolicy::Never`, sales disabled). Implemented behind [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md) with zero new dependencies:
+
+- Contracts: `contracts/connect/scopes.json` (`catalog.read`, `orders.read`, `payments.read`), `contracts/modules/connect.json`, `contracts/entitlements/authorization-rules.json` (`integration_credential` role + `connect.integrations.view` + `connect.webhook.disable`).
+- Persistence: `migrations/20261225000033_qr_connect_foundation.sql` (5 `STRICT` tenant-cascading tables + member-removal revocation trigger; `connect_idempotency_records` deferred until the first non-GET `/api/v1/*` route).
+- Runtime: 256-bit CSPRNG SHA-256 credentials shown once, PII-free read-only `/api/v1/*` (`openapi.json`, `establishment`, `catalog`, `orders`, `orders/{id}`, `payments`, `payments/{id}`), OpenAPI generated from `API_ROUTES`, per-credential/establishment GCRA rate limits, a per-IP limit of failed authentications, batched request logging, optional `CONNECT_WEBHOOK_MASTER_KEY` HMAC-SHA256 secret derivation with 24 h rotation overlap, DB-only `connect.webhooks` outbox consumer + separate SSRF-pinned async HTTP sender (2 sends per establishment, 8 in total), dashboard `/dashboard/integrations/credentials` in `pt-BR`/`en`/`es`.
+- Tests: `tests/connect.rs` + `tests/connect/`, `tests/connect_webhooks.rs` + `tests/connect_webhooks/`, SSRF unit tests in `src/infrastructure/connect/ssrf.rs`. Existing MCP connector (`src/**/mcp*`) untouched.
+- Shared code: `commerce::worker::run` takes the deployment's `Enforcement`, because the webhook consumer follows its billing mode; `resolve_capability_with_catalog` also runs inside a transaction; opening a SQLite connection no longer takes the write lock. The QR Loyalty consumers still assume the `production` billing environment, which has no effect while the module depends on internal preview grants.

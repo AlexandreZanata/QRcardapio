@@ -38,10 +38,11 @@ pub enum EventType {
     PosSaleRegistered,
     CashRegisterOpened,
     CashRegisterClosed,
+    CustomDomainChanged,
 }
 
 impl EventType {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::SubscriptionActivated,
         Self::SubscriptionChanged,
         Self::EntitlementGranted,
@@ -75,6 +76,7 @@ impl EventType {
         Self::PosSaleRegistered,
         Self::CashRegisterOpened,
         Self::CashRegisterClosed,
+        Self::CustomDomainChanged,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -112,6 +114,7 @@ impl EventType {
             Self::PosSaleRegistered => "PosSaleRegistered",
             Self::CashRegisterOpened => "CashRegisterOpened",
             Self::CashRegisterClosed => "CashRegisterClosed",
+            Self::CustomDomainChanged => "CustomDomainChanged",
         }
     }
 
@@ -149,6 +152,7 @@ impl EventType {
             | Self::LoyaltyPointsRedeemed
             | Self::LoyaltyPointsDebited
             | Self::LoyaltyPointsExpired => "loyalty_wallet",
+            Self::CustomDomainChanged => "custom_domain",
         }
     }
 }

@@ -14,9 +14,9 @@ Prices are monthly list prices in integer centavos. Cycle discounts (`billing-cy
 | `kitchen` | QR Kitchen | 2490 | `internal_preview` | 6 | No | [KITCHEN](../modules/KITCHEN.md) |
 | `fleet` | QR Fleet | 2990 | `internal_preview` | 7 | No | [FLEET](../modules/FLEET.md) |
 | `loyalty` | QR Loyalty | 1990 | `internal_preview` | 8 | No | [LOYALTY](../modules/LOYALTY.md) |
-| `analytics` | QR Analytics | 1990 | `planned` | 9 | No | [ANALYTICS](../modules/ANALYTICS.md) |
+| `analytics` | QR Analytics | 1990 | `internal_preview` | 9 | No | [ANALYTICS](../modules/ANALYTICS.md) |
 | `pos` | QR POS | 6990 | `development` | 10 | No | [POS](../modules/POS.md) |
-| `connect` | QR Connect | 2490 | `planned` | 11 | No | [CONNECT](../modules/CONNECT.md) |
+| `connect` | QR Connect | 2490 | `development` | 11 | No | [CONNECT](../modules/CONNECT.md) |
 
 Sum of individual modules: 32910 centavos (R$ 329,10) per month. [Commerce Core](../architecture/COMMERCE_CORE.md) is the free QR Core foundation. Shared checkout, offline payments and event processing are internal services. QR Delivery is in internal preview for establishments with an explicit operator grant. Sales remain disabled.
 
@@ -36,7 +36,7 @@ A bundle version pins module versions, so its composition never changes after sa
 
 | Code | Name | Pricing | Monthly (centavos) | Lifecycle | Commission-eligible |
 |---|---|---|---|---|---|
-| `custom_domain` | Custom domain (registration not included) | recurring | 1490 | `planned` | No |
+| `custom_domain` | Custom domain (registration not included) | recurring | 1490 | `development` | No |
 | `assisted_onboarding` | Assisted onboarding | one-off quote | — | `planned` | No |
 | `native_apps` | Exclusive native apps | custom contract | — | `planned` | No |
 | `exclusive_integrations` | Exclusive integrations | custom contract | — | `planned` | No |

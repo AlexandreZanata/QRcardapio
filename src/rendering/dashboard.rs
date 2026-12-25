@@ -44,7 +44,9 @@ pub struct OverviewTemplate {
     pub kitchen: crate::application::kitchen::access::KitchenStaffAccess,
     pub fleet: crate::application::fleet::access::FleetStaffAccess,
     pub loyalty: crate::application::loyalty::access::LoyaltyStaffAccess,
+    pub analytics: crate::application::analytics::access::AnalyticsAccess,
     pub pos: crate::application::pos::access::PosStaffAccess,
+    pub connect: crate::application::connect::access::ConnectStaffAccess,
 }
 
 #[derive(Template)]
@@ -52,6 +54,7 @@ pub struct OverviewTemplate {
 pub struct SettingsTemplate {
     pub google_enabled: bool,
     pub mcp_enabled: bool,
+    pub can_configure_domains: bool,
     pub page: PageMeta,
     pub brand_name: String,
     pub has_establishment: bool,

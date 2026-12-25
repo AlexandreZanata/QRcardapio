@@ -1,3 +1,10 @@
+(unavailable) {
+	root * /srv/static
+	header Cache-Control "no-store"
+	rewrite * /errors/unavailable.html
+	file_server
+}
+
 {$DOMAIN::80} {
 	encode zstd gzip
 
@@ -59,7 +66,8 @@
 		}
 	}
 
-	# Published static public menus served directly off disk without hitting Rust or SQLite.
+	# Menu pages come from the app, which reads the same file without SQLite and counts the visit.
+	# Their images and themes are served directly off disk.
 	handle_path /c/* {
 		root * /srv/published
 
@@ -68,20 +76,13 @@
 			respond 404
 		}
 
-		@published file {
-			try_files {path} {path}/index.html
+		@asset {
+			path_regexp ^/[^/]+/(media/[^/]+|theme-[^/]+[.]css)$
+			file
 		}
-		handle @published {
-			@immutable path */media/* */theme-*.css
-			header @immutable Cache-Control "public, max-age=31536000, immutable"
-
-			@html not path */media/* */theme-*.css
-			header @html Cache-Control "public, max-age=60, stale-while-revalidate=300"
-
-			rewrite * {http.matchers.file.relative}
-			file_server {
-				hide /srv/published/.tmp
-			}
+		handle @asset {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
 		}
 		handle {
 			rewrite * /c{path}
@@ -90,10 +91,31 @@
 	}
 
 	handle_errors 5xx {
-		root * /srv/static
-		header Cache-Control "no-store"
-		rewrite * /errors/unavailable.html
-		file_server
+		# Published menus stay online while the app is down.
+		@menu {
+			path /c/*
+			not path /c/.tmp /c/.tmp/*
+		}
+		handle @menu {
+			uri strip_prefix /c
+			root * /srv/published
+			@published file {
+				try_files {path} {path}/index.html
+			}
+			handle @published {
+				header Cache-Control "public, max-age=60, stale-while-revalidate=300"
+				rewrite * {http.matchers.file.relative}
+				file_server {
+					status 200
+				}
+			}
+			handle {
+				import unavailable
+			}
+		}
+		handle {
+			import unavailable
+		}
 	}
 
 	# Embedded i18n JSON endpoints served by the Rust app (with ETag + immutable caching).

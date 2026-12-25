@@ -6,6 +6,8 @@ use sqlx::SqlitePool;
 use tokio::time::{MissedTickBehavior, interval, sleep};
 
 use super::{notifications, order_expiry, payments};
+use crate::application::connect::consumers as connect;
+use crate::application::entitlements::Enforcement;
 use crate::domain::events::EventType;
 use crate::infrastructure::database::queries::{checkout_attempts, commerce_notifications};
 use crate::infrastructure::events::dispatcher::{Consumer, dispatch_batch, wait_for_commit};
@@ -119,17 +121,43 @@ pub const CONSUMERS: &[Consumer] = &[
             ))
         },
     },
+    Consumer {
+        name: crate::application::analytics::consumer::NAME,
+        event_types: crate::application::analytics::consumer::EVENT_TYPES,
+        handle: |tx, event| Box::pin(crate::application::analytics::consumer::handle(tx, event)),
+    },
+    Consumer {
+        name: connect::NAME,
+        event_types: &crate::domain::connect::WEBHOOK_EVENTS,
+        // Replaced by `consumers` when this deployment does not bill in production.
+        handle: |tx, event| connect::handler(connect::PRODUCTION)(tx, event),
+    },
 ];
 
-pub async fn run(pool: &SqlitePool, sender: Option<WebPushSender>) {
+/// `CONSUMERS` for the way this deployment bills.
+pub fn consumers(enforcement: Enforcement) -> Vec<Consumer> {
+    let mut consumers = CONSUMERS.to_vec();
+    for consumer in &mut consumers {
+        if consumer.name == connect::NAME {
+            consumer.handle = connect::handler(enforcement);
+        }
+    }
+    consumers
+}
+
+pub async fn run(pool: &SqlitePool, sender: Option<WebPushSender>, enforcement: Enforcement) {
+    let consumers = consumers(enforcement);
     if let Some(sender) = sender {
-        tokio::join!(process_events(pool), deliver_push(pool, Arc::new(sender)));
+        tokio::join!(
+            process_events(pool, &consumers),
+            deliver_push(pool, Arc::new(sender))
+        );
     } else {
-        process_events(pool).await;
+        process_events(pool, &consumers).await;
     }
 }
 
-async fn process_events(pool: &SqlitePool) {
+async fn process_events(pool: &SqlitePool, consumers: &[Consumer]) {
     let mut dispatch = interval(Duration::from_millis(250));
     let mut deadlines = interval(Duration::from_secs(1));
     let mut cleanup = interval(Duration::from_secs(15));
@@ -152,7 +180,7 @@ async fn process_events(pool: &SqlitePool) {
                 }
             } => {
                 for _ in 0..8 {
-                    match dispatch_batch(pool, CONSUMERS, Utc::now()).await {
+                    match dispatch_batch(pool, consumers, Utc::now()).await {
                         Ok(0) => break,
                         Ok(_) => (),
                         Err(error) => {
@@ -213,5 +241,35 @@ async fn deliver_push(pool: &SqlitePool, sender: Arc<WebPushSender>) {
             Err(error) => tracing::warn!(%error, "Commerce notification batch failed"),
         }
         sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ptr::fn_addr_eq;
+
+    use super::*;
+
+    #[test]
+    fn webhooks_follow_the_billing_mode_of_the_deployment() {
+        let sandbox = Enforcement::Enforced {
+            environment: "sandbox",
+        };
+        let modes = [Enforcement::NotEnforced, sandbox, connect::PRODUCTION];
+        let handlers = modes.map(|mode| {
+            let consumers = consumers(mode);
+            assert!(
+                consumers
+                    .iter()
+                    .map(|consumer| consumer.name)
+                    .eq(CONSUMERS.iter().map(|consumer| consumer.name))
+            );
+            let webhooks = consumers.iter().find(|c| c.name == connect::NAME).unwrap();
+            assert!(fn_addr_eq(webhooks.handle, connect::handler(mode)));
+            webhooks.handle
+        });
+        assert!(!fn_addr_eq(handlers[0], handlers[1]));
+        assert!(!fn_addr_eq(handlers[0], handlers[2]));
+        assert!(!fn_addr_eq(handlers[1], handlers[2]));
     }
 }

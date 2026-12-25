@@ -293,7 +293,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | QR Tables | Table bills settled at the counter enter the session via `TableBillClosed`, and their later refunds leave it via `PaymentRefunded`. |
 | QR Kitchen | Counter orders produce kitchen tickets from `OrderAccepted`; printed tickets become optional; the order follows the Kitchen-driven `preparing → ready` path instead of the counter fast path. |
 | QR Loyalty | Loyalty credits points from `OrderCompleted` / `PaymentConfirmed`; reversals on refunds (`PaymentRefunded`). |
-| QR Analytics | Consumes `PosSaleRegistered` for the cash-session dimension, plus the order and payment events. |
+| QR Analytics | Counts counter sales through the order and payment events, and reads the split of each payment and refund by method from `application::pos::tender_facts`. |
 | QR Connect | Webhooks for `OrderCreated`, `OrderCompleted`, `OrderCancelled`, `PaymentConfirmed`, `PaymentRefunded`; cash events are not in Connect's v1 consumed list. |
 | QR Delivery | Independent channel; delivery orders never enter cash sessions unless paid at the counter. |
 

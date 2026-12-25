@@ -2,11 +2,13 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
+use crate::application::custom_domains::active_canonical_origin;
 use crate::application::entitlements::{Enforcement, authorize, can_publish_menu};
 use crate::application::publishing::{
-    PublishLocks, publish_establishment, unpublish_establishment,
+    PublishLocks, publish_establishment_with_canonical, unpublish_establishment,
 };
 use crate::config::Config;
+use crate::domain::commercial::CommercialCatalog;
 use crate::domain::entitlements::{MemberRole, Operation as GuardedOperation};
 use crate::domain::establishment::{
     AccentColor, Slug, sanitize_optional_text, validate_non_empty_name,
@@ -187,6 +189,7 @@ pub async fn update_settings(
 
 pub async fn publish(
     pool: &SqlitePool,
+    catalog: &CommercialCatalog,
     config: &Config,
     locks: &PublishLocks,
     enforcement: Enforcement,
@@ -207,7 +210,16 @@ pub async fn publish(
     )
     .await?
     .map_err(|denial| denial.into_error())?;
-    let outcome = publish_establishment(pool, config, locks, &grant.establishment_id).await?;
+    let canonical =
+        active_canonical_origin(pool, catalog, enforcement, &grant.establishment_id).await?;
+    let outcome = publish_establishment_with_canonical(
+        pool,
+        config,
+        locks,
+        &grant.establishment_id,
+        canonical.as_deref(),
+    )
+    .await?;
     let est = find_establishment_by_id(pool, &grant.establishment_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;

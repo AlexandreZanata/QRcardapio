@@ -94,12 +94,31 @@
 </section>
 {% endif %}
 
+{% if analytics.report || analytics.import %}
+<section class="card" aria-labelledby="panel-analytics-title">
+  {{ controls::section_heading("panel-analytics-title", "analytics.report.heading", "activity", "violet") }}
+  <div class="inline-actions">
+    {% if analytics.report %}{{ controls::link("/dashboard/analytics", "analytics.report.open", "activity") }}{% endif %}
+    {% if analytics.import %}{{ controls::link("/dashboard/analytics/imports", "analytics.import.open", "upload") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
 {% if pos.board %}
 <section class="card" aria-labelledby="panel-pos-title">
   {{ controls::section_heading("panel-pos-title", "pos.counter.heading", "store", "blue") }}
   <div class="inline-actions">
     {{ controls::link("/dashboard/pos", "pos.counter.open", "activity") }}
     {% if pos.adjust_stock %}{{ controls::link("/dashboard/pos/stock", "pos.stock.heading", "settings") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if connect.linked %}
+<section class="card" aria-labelledby="panel-connect-title">
+  {{ controls::section_heading("panel-connect-title", "connect.heading", "link", "blue") }}
+  <div class="inline-actions">
+    {{ controls::link("/dashboard/integrations/credentials", "connect.open_integrations", "settings") }}
   </div>
 </section>
 {% endif %}

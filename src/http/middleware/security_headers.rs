@@ -23,9 +23,14 @@ pub async fn security_headers_middleware(req: Request, next: Next) -> Response {
     headers
         .entry(HeaderName::from_static("referrer-policy"))
         .or_insert(HeaderValue::from_static("strict-origin-when-cross-origin"));
+    let permissions_policy = if path == "/courier" {
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(self)")
+    } else {
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()")
+    };
     headers.insert(
         HeaderName::from_static("permissions-policy"),
-        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+        permissions_policy,
     );
     headers.insert(
         HeaderName::from_static("content-security-policy"),

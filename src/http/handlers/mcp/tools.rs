@@ -92,6 +92,7 @@ pub async fn execute(
             let _: EmptyArgs = parse(args)?;
             match account::publish(
                 &state.pool,
+                &state.commercial_catalog,
                 &state.config,
                 &state.publish_locks,
                 state.billing.enforcement(),

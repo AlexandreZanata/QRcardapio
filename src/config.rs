@@ -2,10 +2,12 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 mod billing;
+mod connect;
 mod google;
 mod mcp;
 mod payments;
 pub use billing::{AsaasConfig, AsaasEnvironment};
+pub use connect::ConnectWebhookKey;
 pub use payments::{InterConfig, PaymentsConfig, StripeConfig};
 
 /// Billing environment shared by every payment provider (`sandbox` or `production`).
@@ -62,6 +64,7 @@ pub struct Config {
     pub payments: PaymentsConfig,
     pub mcp_enabled: bool,
     pub google: Option<GoogleConfig>,
+    pub connect_webhook_key: Option<ConnectWebhookKey>,
 }
 
 impl Config {
@@ -103,6 +106,7 @@ impl Config {
         let asaas = AsaasConfig::from_env(&public_base_url, cookie_secure)?;
         let payments = PaymentsConfig::from_env(asaas.as_ref(), cookie_secure)?;
         let google = GoogleConfig::from_env(&public_base_url, cookie_secure)?;
+        let connect_webhook_key = ConnectWebhookKey::from_env()?;
         let mcp_enabled = parse_bool_env("MCP_ENABLED", false);
         if mcp_enabled {
             mcp::validate_origin(&public_base_url, cookie_secure)?;
@@ -123,6 +127,7 @@ impl Config {
             payments,
             mcp_enabled,
             google,
+            connect_webhook_key,
         })
     }
 
@@ -144,6 +149,11 @@ impl Config {
 
     pub fn published_tmp_dir(&self) -> PathBuf {
         self.published_dir().join(".tmp")
+    }
+
+    /// Private CSV exports of the advanced report, one directory per establishment.
+    pub fn analytics_exports_dir(&self) -> PathBuf {
+        self.data_dir.join("analytics-exports")
     }
 
     pub fn storefronts_dir(&self) -> PathBuf {

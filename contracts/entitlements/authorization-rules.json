@@ -53,13 +53,13 @@
     {
       "role": "integration_credential",
       "scope": "establishment",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "role": "system",
       "scope": "platform",
       "status": "implemented",
-      "notes": "Internal Commerce Core workers act for one establishment at a time to expire orders, compensate offline payments, and enqueue staff notifications. This role is not assignable to an account. Future module consumers must re-check their module capability before creating work."
+      "notes": "Internal Commerce Core workers act for one establishment at a time to expire orders, compensate offline payments, and enqueue staff notifications. This role is not assignable to an account. Module consumers must re-check their module capability before creating work. The analytics consumer is the exception (ADR-015): it only updates derived counters without personal data, for every establishment, and reading them always requires the capability."
     }
   ],
   "after_expiry_values": {
@@ -376,13 +376,17 @@
     },
     {
       "operation": "analytics.report.advanced",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "analytics.reports.advanced",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "data.export",
@@ -467,12 +471,16 @@
     },
     {
       "operation": "connect.api.call",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "integration_credential"
       ],
       "capability": "connect.api.use",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "connect_api"
+      ]
     },
     {
       "operation": "delivery.order.cancel",
@@ -640,13 +648,17 @@
     },
     {
       "operation": "analytics.import.run",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": "analytics.import",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "pos.cash_register.open",
@@ -754,40 +766,83 @@
       "notes": "Reopen a counting cash session back to open; closed sessions never reopen."
     },
     {
+      "operation": "connect.integrations.view",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
       "operation": "connect.credential.issue",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner"
       ],
       "capability": "connect.api.use",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "connect.credential.revoke",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner"
       ],
       "capability": null,
-      "after_expiry": "allow"
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "connect.webhook.configure",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner"
       ],
       "capability": "connect.webhook.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "connect.webhook.disable",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "branding.custom_domain.configure",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner"
       ],
       "capability": "branding.custom_domain",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     }
   ],
   "suspension": "Administrative and security suspension block operations whose after_expiry is deny. Operations marked allow or complete_existing (unpublishing, regularizing billing, closing cash sessions, revoking credentials, exports) stay available."

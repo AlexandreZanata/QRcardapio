@@ -14,7 +14,7 @@ Configured in `src/infrastructure/database/mod.rs`:
 | `foreign_keys` | `ON` | Enforces referential integrity across tenant cascades. |
 | `busy_timeout` | `5000 ms` | Smoothly handles brief write contention without spurious `SQLITE_BUSY`. |
 | `synchronous` | `FULL` (default) | Highest crash durability; `fsync` protects against power-loss corruption. |
-| `auto_vacuum` | `INCREMENTAL` | Bounds disk bloat across deletions without full blocking `VACUUM`. |
+| `auto_vacuum` | `INCREMENTAL` | Bounds disk bloat across deletions without full blocking `VACUUM`. Stored in the file and set only when it is created, because the pragma takes the write lock. |
 | `cache_size` | `-8000` (8 MiB) | Keeps hot B-tree pages in memory while staying tiny on 1 GB RAM VPS. |
 | `temp_store` | `MEMORY` | Fast temporary sort/index passes without temp disk churn. |
 | Pool size | `max = 5`, `min = 1` | Matches SQLite's single-writer concurrency model with negligible memory overhead. |
@@ -141,8 +141,29 @@ Migration `20261126000022_delivery_foundation.sql` adds storefront state and pre
 
 Disclosure of order and item notes is limited to the staff center and customer LGPD export. Erasure clears these notes, detaches the customer's identity and removes any phone block for the same normalized number within the establishment. Amounts and state history are preserved. All reads and mutations in these tables are scoped to the establishment.
 
+## QR Analytics
+
+Migration `20261225000031_qr_analytics_foundation.sql` (expand-only, ADR-010, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)) adds derived, non-personal reporting tables with no `ALTER TABLE` statements:
+
+- `analytics_daily_aggregates` (`PK (establishment_id, local_date, source)`), `analytics_hourly_aggregates` (`PK (establishment_id, local_date, hour, source)`), `analytics_channel_aggregates` (`PK (establishment_id, local_date, channel, payment_method, source)`) and `analytics_product_aggregates` (`PK (establishment_id, local_date, product_key, source)`), all `STRICT, WITHOUT ROWID`. `source` separates `'live'` and `'import'`. Order counters use `payment_method = 'none'`; imported rows without a channel use `'unknown'`.
+- `analytics_publications` (`PK (establishment_id, channel, publication_version)`, indexed on `(establishment_id, local_date)`) and `analytics_menu_views` (`PK (establishment_id, local_date, hour)`), both `STRICT, WITHOUT ROWID`. Menu views are written only by the flush job, never by public requests.
+- `analytics_import_jobs` (`STRICT`, partial unique index `uq_analytics_import_live_file` on `(establishment_id, file_sha256) WHERE status IN ('preview', 'applied')`) and `analytics_import_rows` (`STRICT, WITHOUT ROWID`, `PK (import_id, row_no)` with `establishment_id`). Staged rows are deleted on revert; unapplied `staging` jobs older than 1 hour and `preview` jobs older than 7 days are pruned hourly.
+- `analytics_export_jobs` (`STRICT`, indexed on `(establishment_id, created_at DESC, id)` and `expires_at`). CSV files live outside SQLite under `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` and expire after 7 days.
+
+Applied events are tracked by the shared dispatcher table `event_consumer_receipts` under consumer `analytics`. Queries live under `src/infrastructure/database/queries/analytics_{aggregates,exports,imports,menu_views,reports}.rs`.
+
+## Phase 12 — Advanced expansion (additive, `STRICT`)
+
+- `20261225000034_custom_domains.sql`: adds `custom_domains` (hostname unique per establishment, and globally only among `verified` rows; 32-byte random `verification_token`, `pending`/`verified`/`revoked` status, `served_at` for the first request that reached the platform, cascade on establishment delete) and `published_canonical_origins` (custom origin written into each live menu).
+- `20261225000035_multi_unit.sql`: adds `session_active_units (session_id PRIMARY KEY, establishment_id, updated_at)` without altering `sessions`, cascading on session or establishment delete, and `unit_menu_copies` (one-time keys of the menu copy form, kept for one day).
+- `20261225000036_courier_location.sql`: adds `fleet_courier_location_consents` (opt-in flag only, composite FK to `fleet_couriers`, `ON DELETE CASCADE`). No coordinates are stored in SQLite (ADR-020).
+
 ## QR POS
 
 Migration `20261225000032_qr_pos_foundation.sql` (expand-only, idempotent, `STRICT`, tenant cascade) adds `pos_settings`, `pos_operators`, `pos_cash_registers`, `pos_cash_sessions` (partial unique open/counting index per register, trigger blocking reopen from `closed`), `pos_cash_session_transitions`, `pos_cash_movements` (insert trigger requiring `open` session, immutable update/delete triggers, unique form key per establishment on supplies and withdrawals), `pos_sales` (links Commerce Core `orders` with `channel = 'counter'`), `pos_sale_line_discounts`, `pos_sale_tenders` (immutable split-tender breakdown subordinate to the single live `order_payments` row), `pos_sale_tender_refunds` (with the session open where the refund was made, or none), `pos_receipt_sequences`, `pos_receipts` (immutable except monotonic `+1` on `reprint_count`), `pos_stock_items`, `pos_stock_movements` (append-only), `pos_table_bill_attributions` (one row per table session, without a cash session when no drawer could take it), and `pos_table_bill_refunds` (one row per refund of an attributed bill, `in_bill = 1` when the attribution was already net of it). Typed amounts are limited to 99999999 centavos and stock quantities to 1000000 units.Consumer idempotency uses the shared `event_consumer_receipts`.
 
 Delete rules: `pos_operators.account_id` and the approver columns of `pos_cash_movements` and `pos_sales` are `RESTRICT`, and references to operators, registers, and sessions have no delete action, except that session transitions belong to their session. The append-only triggers refuse deletes while the establishment exists, so deleting an establishment is the only way to remove POS history. See [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md).
+
+## QR Connect (Development)
+
+Migration `20261225000033_qr_connect_foundation.sql` adds five `STRICT`, tenant-cascading tables: `connect_credentials` (with `AFTER DELETE ON establishment_members` trigger revoking credentials created by the removed member), `connect_credential_scopes`, `connect_webhook_endpoints`, `connect_webhook_deliveries` (`UNIQUE (endpoint_id, event_id)` and per-aggregate index), and `connect_request_logs`. The webhook sender checks for due rows with a read before it takes the write lock, leases them for 30 seconds and never holds a transaction during an HTTP call. `connect_credentials.last_used_at` is updated at most once a minute per credential. Cleanup deletes expired logs in batches of 1,000 until none is left, with a pause between batches for other writers. `connect_idempotency_records` is deferred until the first non-GET `/api/v1/*` route (ADR-017).

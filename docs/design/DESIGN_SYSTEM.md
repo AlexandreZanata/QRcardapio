@@ -186,6 +186,18 @@ QR Fleet reuses the bold-outline cream/cobalt/yellow/pink sticker style through 
 
 QR Loyalty reuses the cream/cobalt/yellow/pink bold-outline sticker system through `static/icons/loyalty-scenes.svg` (`loyalty-card`, `loyalty-gift`, `loyalty-star`, `loyalty-trophy`) and `static/css/loyalty.css`. Animations (floating punch card, twinkling reward stars, and card arrival) are strictly gated behind `@media (prefers-reduced-motion: no-preference)`. External module `static/js/loyalty.js` injects client `idempotency_key` values on manual entry submissions and updates the live earning-rule preview without inline scripts. `/admin/affiliates/{id}` now also shares `.admin-hero-banner` with `admin-console` art and translated environment controls, completing consistent branding across all four admin pages.
 
+## QR Analytics
+
+QR Analytics (in `internal_preview`) uses the same cream/cobalt/yellow/pink bold-outline cards through `static/icons/analytics-scenes.svg` (`analytics-hero`, `analytics-import`, `analytics-coins`, `analytics-receipt`, `analytics-clock`, `analytics-trophy`, `analytics-star`, `analytics-qr`) and `static/css/analytics.css`. Data visuals use a single cobalt data colour (`#263be8`), a neutral grey comparison line (`#8b8794`) and a five-step cobalt heatmap ramp (`.analytics-heat-1` to `.analytics-heat-5`). Column charts render server-side as inline SVG paired with collapsible HTML data tables (`<details>`). The bar-rise animation in `analytics-hero` is gated behind `@media (prefers-reduced-motion: no-preference)`. External module `static/js/analytics.js` handles pointer/keyboard tooltips and live `qr:langchange` formatting for `data-analytics-date`, `data-analytics-day` and `data-bps` values without inline scripts or template `style` attributes. All strings live in `pt-BR`, `en` and `es`.
+
+## Phase 12 — Custom Domains, Multi-Unit, and Courier Location
+
+Custom domains (`/dashboard/domains`, `templates/dashboard/domains.html`) and multi-unit management (`/dashboard/units`, `templates/dashboard/units.html`) share `static/css/domains.css` using the cream (`#fff9ee`), ink (`#161721`), cobalt (`#263be8`), yellow (`#ffdc38`), and pink (`#ff5596`) bold-outline card system with offset shadows, responsive grids from 360 px, `>= 44 px` touch targets, visible focus rings, and `prefers-reduced-motion: no-preference` transitions. The optional courier location opt-in card in `templates/fleet/courier_pwa.html` reuses `fleet.css` and updates only in the foreground via `static/js/fleet-courier.js` with zero inline scripts or styles. All UI strings exist in `pt-BR`, `en`, and `es`.
+
 ## QR POS
 
 QR POS uses `static/icons/pos-scenes.svg` (`pos-terminal`, `pos-drawer`, `pos-receipt`, `pos-stock`), `static/css/pos.css` (cream/ink/cobalt/yellow/pink bold outlines, responsive down to 360 px, 44 px `.pos-touch` targets, `:focus-visible` outlines, animations gated by `prefers-reduced-motion: no-preference`), `static/css/pos-print.css` (`@media print` layouts for 58 mm and 80 mm thermal printers), and progressive `static/js/pos.js` (extra sale lines, the add-ons of the chosen product, and a live integer-centavo preview of total and change; the server prices the sale again). All views remain usable without JavaScript and carry non-fiscal labels in `pt-BR`, `en`, and `es`.
+
+## QR Connect
+
+`static/css/connect.css` uses the brand palette (cream, ink, cobalt, yellow and pink), thick outlines, offset shadows, 44 px touch targets, visible focus outlines and stacking below 860 px. Animations require `prefers-reduced-motion: no-preference`. The page works without JavaScript. The one-time secret appears in a highlighted banner under the confirmation message.

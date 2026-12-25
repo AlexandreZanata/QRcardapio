@@ -120,6 +120,44 @@ pub async fn list_for_order<'e>(
     .await?)
 }
 
+/// Amount per tender method of one payment.
+pub async fn settled_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    order_id: &str,
+    payment_id: &str,
+) -> AppResult<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT method, SUM(amount_centavos) FROM pos_sale_tenders
+         WHERE establishment_id = ? AND order_id = ? AND payment_id = ?
+         GROUP BY method ORDER BY method",
+    )
+    .bind(establishment_id)
+    .bind(order_id)
+    .bind(payment_id)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// Amount per method of one Commerce Core refund.
+pub async fn refunded_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    order_id: &str,
+    payment_refund_id: &str,
+) -> AppResult<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT method, SUM(amount_centavos) FROM pos_sale_tender_refunds
+         WHERE establishment_id = ? AND order_id = ? AND payment_refund_id = ?
+         GROUP BY method ORDER BY method",
+    )
+    .bind(establishment_id)
+    .bind(order_id)
+    .bind(payment_refund_id)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 /// Per-method nets and sale counts of a session, with its table bills. A refund belongs to the
 /// session open where it was made. A sale cancelled in its own session, before it closed,
 /// leaves both the sales and the refunds, so what was sold less what was given back still adds

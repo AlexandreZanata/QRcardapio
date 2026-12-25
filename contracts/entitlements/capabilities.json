@@ -102,13 +102,13 @@
     {
       "id": "analytics.reports.advanced",
       "offer": "analytics",
-      "status": "planned",
+      "status": "internal_preview",
       "summary": "Advanced cross-channel reports and period comparisons."
     },
     {
       "id": "analytics.import",
       "offer": "analytics",
-      "status": "planned",
+      "status": "internal_preview",
       "summary": "Import historical sales from CSV."
     },
     {
@@ -126,19 +126,19 @@
     {
       "id": "connect.api.use",
       "offer": "connect",
-      "status": "planned",
+      "status": "development",
       "summary": "Use the versioned commercial REST API with scoped credentials."
     },
     {
       "id": "connect.webhook.manage",
       "offer": "connect",
-      "status": "planned",
+      "status": "development",
       "summary": "Manage outbound webhooks to external systems."
     },
     {
       "id": "branding.custom_domain",
       "offer": "custom_domain",
-      "status": "planned",
+      "status": "development",
       "summary": "Serve public pages from an establishment-owned domain."
     }
   ],

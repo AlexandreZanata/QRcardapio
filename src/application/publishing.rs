@@ -11,15 +11,20 @@ use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
 use crate::infrastructure::database::queries::{
-    capture_menu_publication, find_establishment_by_id, list_published_establishment_ids,
-    record_publication_failure, record_publication_success, record_unpublish,
+    capture_menu_publication, custom_domain_canonicals::set_published_origin,
+    find_establishment_by_id, record_publication_failure, record_publication_success,
+    record_unpublish,
 };
 use crate::infrastructure::storage::{atomic_write_file, resolve_safe_subpath};
-use crate::rendering::public_menu::{generate_brand_theme_css, render_public_menu_html};
+use crate::rendering::public_menu::{
+    generate_brand_theme_css, render_public_menu_html_with_canonical,
+};
 
+mod canonical;
 mod locks;
 mod product_pages;
 pub(in crate::application) mod retired_assets;
+pub use canonical::{reconcile_canonical_origins, republish_all, republish_all_with_domains};
 pub use locks::PublishLocks;
 use product_pages::ProductPages;
 use retired_assets::RetiredAssets;
@@ -41,7 +46,19 @@ pub async fn publish_establishment(
     locks: &PublishLocks,
     est_id: &str,
 ) -> AppResult<PublishOutcome> {
-    publish_menu(pool, config, locks, est_id, false)
+    publish_menu(pool, config, locks, est_id, false, None)
+        .await?
+        .ok_or(AppError::NotFound("error.not_found"))
+}
+
+pub async fn publish_establishment_with_canonical(
+    pool: &SqlitePool,
+    config: &Config,
+    locks: &PublishLocks,
+    est_id: &str,
+    canonical_origin: Option<&str>,
+) -> AppResult<PublishOutcome> {
+    publish_menu(pool, config, locks, est_id, false, canonical_origin)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))
 }
@@ -52,6 +69,7 @@ async fn publish_menu(
     locks: &PublishLocks,
     est_id: &str,
     republishing: bool,
+    canonical_origin: Option<&str>,
 ) -> AppResult<Option<PublishOutcome>> {
     let _guard = locks
         .lock_for_publication(&config.published_tmp_dir(), est_id)
@@ -72,7 +90,7 @@ async fn publish_menu(
     }
 
     let attempted_version = snapshot.establishment.published_version + 1;
-    let res = write_static_snapshot(config, snapshot).await;
+    let res = write_static_snapshot_with_canonical(config, snapshot, canonical_origin).await;
 
     let elapsed_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let now = Utc::now().to_rfc3339();
@@ -89,6 +107,7 @@ async fn publish_menu(
                 &now,
             )
             .await?;
+            set_published_origin(pool, est_id, canonical_origin, &now).await?;
             Ok(Some(PublishOutcome {
                 version: attempted_version,
                 html_bytes,
@@ -121,8 +140,16 @@ pub async fn write_static_snapshot(
     config: &Config,
     snapshot: &MenuSnapshot,
 ) -> AppResult<(usize, usize)> {
+    write_static_snapshot_with_canonical(config, snapshot, None).await
+}
+
+pub async fn write_static_snapshot_with_canonical(
+    config: &Config,
+    snapshot: &MenuSnapshot,
+    canonical_origin: Option<&str>,
+) -> AppResult<(usize, usize)> {
     let src_media_dir = resolve_safe_subpath(&config.media_dir(), &snapshot.establishment.id)?;
-    write_static_snapshot_with_media(config, snapshot, |filename| {
+    write_static_snapshot_with_media_and_canonical(config, snapshot, canonical_origin, |filename| {
         let src = resolve_safe_subpath(&src_media_dir, filename)?;
         Ok(Cow::Owned(std::fs::read(src)?))
     })
@@ -131,6 +158,15 @@ pub async fn write_static_snapshot(
 pub(crate) fn write_static_snapshot_with_media<'a>(
     config: &Config,
     snapshot: &MenuSnapshot,
+    load_media: impl Fn(&str) -> AppResult<Cow<'a, [u8]>>,
+) -> AppResult<(usize, usize)> {
+    write_static_snapshot_with_media_and_canonical(config, snapshot, None, load_media)
+}
+
+pub(crate) fn write_static_snapshot_with_media_and_canonical<'a>(
+    config: &Config,
+    snapshot: &MenuSnapshot,
+    canonical_origin: Option<&str>,
     load_media: impl Fn(&str) -> AppResult<Cow<'a, [u8]>>,
 ) -> AppResult<(usize, usize)> {
     let slug = Slug::validate_existing(&snapshot.establishment.slug)?;
@@ -149,14 +185,21 @@ pub(crate) fn write_static_snapshot_with_media<'a>(
     let theme_href = format!("/c/{slug_str}/{theme_filename}");
     let media_base = format!("/c/{slug_str}/media");
 
-    let product_pages = ProductPages::render(snapshot, &media_base, &theme_href, &theme_filename)?;
-    let html = render_public_menu_html(
+    let product_pages = ProductPages::render(
+        snapshot,
+        &media_base,
+        &theme_href,
+        &theme_filename,
+        &config.public_base_url,
+    )?;
+    let html = render_public_menu_html_with_canonical(
         snapshot,
         Locale::PtBr,
         false,
         &media_base,
         &theme_href,
         &config.public_base_url,
+        canonical_origin,
         &product_pages.urls,
     )?;
 
@@ -251,24 +294,4 @@ pub async fn unpublish_establishment(
     let now = Utc::now().to_rfc3339();
     record_unpublish(pool, &est.id, est.published_version, &now).await?;
     Ok(())
-}
-
-/// Re-renders live snapshots after a template or asset upgrade. Only establishments whose
-/// draft matches the live menu are re-rendered; pending drafts are left for their owners.
-pub async fn republish_all(
-    pool: &SqlitePool,
-    config: &Config,
-    locks: &PublishLocks,
-) -> AppResult<usize> {
-    let ids = list_published_establishment_ids(pool).await?;
-    let mut count = 0usize;
-    for id in ids {
-        if publish_menu(pool, config, locks, &id, true)
-            .await?
-            .is_some()
-        {
-            count += 1;
-        }
-    }
-    Ok(count)
 }

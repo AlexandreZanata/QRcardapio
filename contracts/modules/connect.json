@@ -2,7 +2,7 @@
   "contract": "modules.connect",
   "contract_version": 1,
   "module": "connect",
-  "status": "planned",
+  "status": "development",
   "phase": 11,
   "standalone": true,
   "core_dependencies": [
@@ -31,17 +31,18 @@
   ],
   "operations": [
     "connect.api.call",
+    "connect.integrations.view",
     "connect.credential.issue",
     "connect.credential.revoke",
-    "connect.webhook.configure"
+    "connect.webhook.configure",
+    "connect.webhook.disable"
   ],
   "entities": [
     "IntegrationCredential",
     "CredentialScope",
     "WebhookEndpoint",
     "WebhookDelivery",
-    "ApiRequestLog",
-    "IdempotencyRecord"
+    "ApiRequestLog"
   ],
   "state_machines": [],
   "events": {
@@ -62,13 +63,91 @@
       "method": "GET",
       "path": "/api/v1/openapi.json",
       "audience": "integration_credential",
-      "status": "planned"
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/establishment",
+      "audience": "integration_credential",
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/catalog",
+      "audience": "integration_credential",
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/orders",
+      "audience": "integration_credential",
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/orders/{id}",
+      "audience": "integration_credential",
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/payments",
+      "audience": "integration_credential",
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/payments/{id}",
+      "audience": "integration_credential",
+      "status": "development"
     },
     {
       "method": "GET",
       "path": "/dashboard/integrations/credentials",
       "audience": "member",
-      "status": "planned"
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/credentials",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/credentials/{id}/revoke",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/webhooks",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/webhooks/{id}/rotate",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/webhooks/{id}/enable",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/webhooks/{id}/disable",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/webhooks/{id}/delete",
+      "audience": "member",
+      "status": "development"
     }
   ],
   "after_expiry": "Credentials stop authenticating and webhooks stop. Existing MCP connections granted before this module keep their menu.read and menu.write scopes.",

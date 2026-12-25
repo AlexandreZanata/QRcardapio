@@ -7,9 +7,12 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
 use crate::app::AppState;
+use crate::application::custom_domains::active_canonical_origin;
 use crate::application::delivery::access::staff_access;
 use crate::application::entitlements::{Denial, authorize, can_publish_menu};
-use crate::application::publishing::{publish_establishment, unpublish_establishment};
+use crate::application::publishing::{
+    publish_establishment_with_canonical, unpublish_establishment,
+};
 use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::entitlements::Operation;
@@ -81,12 +84,29 @@ pub async fn overview_page(
         tenant.role,
     )
     .await?;
+    let connect = crate::application::connect::access::staff_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+    )
+    .await?;
     let pos = crate::application::pos::access::staff_access(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
         &est.id,
         tenant.role,
+    )
+    .await?;
+    let analytics = crate::application::analytics::access::member_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+        crate::domain::billing::billing_now().date_naive(),
     )
     .await?;
     let (jar, flash) = take_flash(jar);
@@ -114,7 +134,9 @@ pub async fn overview_page(
         kitchen,
         fleet,
         loyalty,
+        analytics,
         pos,
+        connect,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -180,6 +202,7 @@ pub async fn preview_product_page(
         true,
         "/dashboard/media",
         "/dashboard/theme.css",
+        &state.config.public_base_url,
     )?;
     Ok(([(CACHE_CONTROL, "no-store")], Html(html)).into_response())
 }
@@ -236,11 +259,19 @@ pub async fn publish_submit(
         ));
     }
 
-    match publish_establishment(
+    let canonical_origin = active_canonical_origin(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+    )
+    .await?;
+    match publish_establishment_with_canonical(
         &state.pool,
         &state.config,
         &state.publish_locks,
         &tenant.establishment.id,
+        canonical_origin.as_deref(),
     )
     .await
     {

@@ -2,7 +2,7 @@
 //! five independent dimensions of ADR-008.
 
 use chrono::NaiveDate;
-use sqlx::SqlitePool;
+use sqlx::{SqliteExecutor, SqlitePool};
 
 use crate::domain::commercial::{CommercialCatalog, GrantPolicy, catalog};
 use crate::domain::entitlements::{
@@ -71,13 +71,13 @@ impl EstablishmentCoverage {
     }
 
     pub async fn load_with_catalog(
-        pool: &SqlitePool,
+        executor: impl SqliteExecutor<'_>,
         commercial_catalog: &CommercialCatalog,
         environment: Option<&str>,
         establishment_id: &str,
     ) -> AppResult<Self> {
         let mut periods = Vec::new();
-        for row in queries::coverage_rows(pool, environment, establishment_id).await? {
+        for row in queries::coverage_rows(executor, environment, establishment_id).await? {
             let renewing = row.renewing;
             let (starts_on, ends_on) = (row.starts_on, row.ends_on);
             match (row.source.as_str(), row.capability) {
@@ -179,8 +179,9 @@ pub async fn resolve_capability(
     .await
 }
 
+/// `executor` is the pool, or the transaction of an outbox consumer.
 pub async fn resolve_capability_with_catalog(
-    pool: &SqlitePool,
+    executor: impl SqliteExecutor<'_>,
     commercial_catalog: &CommercialCatalog,
     enforcement: Enforcement,
     establishment_id: &str,
@@ -200,7 +201,7 @@ pub async fn resolve_capability_with_catalog(
         (_, Enforcement::Enforced { environment }) => Some(environment),
     };
     let coverage = EstablishmentCoverage::load_with_catalog(
-        pool,
+        executor,
         commercial_catalog,
         environment,
         establishment_id,

@@ -318,6 +318,15 @@
       "aggregate": "cash_session",
       "schema": "schemas/CashRegisterClosed.v1.json",
       "dedupe": "cash session id"
+    },
+    {
+      "type": "CustomDomainChanged",
+      "version": 1,
+      "status": "implemented",
+      "producer": "core.custom_domains",
+      "aggregate": "custom_domain",
+      "schema": "schemas/CustomDomainChanged.v1.json",
+      "dedupe": null
     }
   ]
 }

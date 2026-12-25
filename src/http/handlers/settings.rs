@@ -6,10 +6,13 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
 use crate::app::AppState;
+use crate::application::entitlements::authorize_with_catalog;
 use crate::application::establishments::{
     UpdateEstablishmentInput, remove_logo, update_profile, upload_logo,
 };
 use crate::domain::account::AccountRole;
+use crate::domain::billing::billing_now;
+use crate::domain::entitlements::Operation;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
@@ -60,11 +63,23 @@ pub async fn settings_page(
     let est = &tenant.establishment;
     let logo_url = resolve_logo_url(&state, &tenant).await?;
     let slug_locked = is_slug_locked(&state.pool, &est.id).await?;
+    let can_configure_domains = authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+        Operation::ConfigureCustomDomain,
+        billing_now().date_naive(),
+    )
+    .await?
+    .is_ok();
     let (jar, flash) = take_flash(jar);
 
     let tpl = SettingsTemplate {
         google_enabled: state.google.is_some(),
         mcp_enabled: state.config.mcp_enabled,
+        can_configure_domains,
         page: PageMeta::new(locale, "settings.page_title", flash),
         brand_name: est.name.clone(),
         has_establishment: true,
@@ -131,9 +146,21 @@ pub async fn settings_submit(
         Err(err) => {
             let logo_url = resolve_logo_url(&state, &tenant).await?;
             let slug_locked = is_slug_locked(&state.pool, &tenant.establishment.id).await?;
+            let can_configure_domains = authorize_with_catalog(
+                &state.pool,
+                &state.commercial_catalog,
+                state.billing.enforcement(),
+                &tenant.establishment.id,
+                tenant.role,
+                Operation::ConfigureCustomDomain,
+                billing_now().date_naive(),
+            )
+            .await?
+            .is_ok();
             let tpl = SettingsTemplate {
                 google_enabled: state.google.is_some(),
                 mcp_enabled: state.config.mcp_enabled,
+                can_configure_domains,
                 page: PageMeta::new(locale, "settings.page_title", None),
                 brand_name: tenant.establishment.name.clone(),
                 has_establishment: true,

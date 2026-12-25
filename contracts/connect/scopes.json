@@ -1,0 +1,25 @@
+{
+  "contract": "connect.scopes",
+  "contract_version": 1,
+  "description": "OAuth-style scopes granted to QR Connect integration credentials. Implemented by domain::connect::ConnectScope; tests enforce parity. Read scopes expose zero consumer personal data.",
+  "scopes": [
+    {
+      "id": "catalog.read",
+      "category": "catalog",
+      "access": "read",
+      "summary": "Read establishment profile, categories, products, variations, and add-on groups/options."
+    },
+    {
+      "id": "orders.read",
+      "category": "orders",
+      "access": "read",
+      "summary": "Read orders and order items without consumer personal data."
+    },
+    {
+      "id": "payments.read",
+      "category": "payments",
+      "access": "read",
+      "summary": "Read order payment states and integer centavos amounts without consumer personal data."
+    }
+  ]
+}
