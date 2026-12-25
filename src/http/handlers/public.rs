@@ -4,8 +4,8 @@ use std::net::IpAddr;
 use std::path::{Path as FsPath, PathBuf};
 
 use axum::extract::{Path, Query, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, USER_AGENT};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
@@ -168,9 +168,11 @@ fn local_plan_preview(public_base_url: &str) -> bool {
         })
 }
 
-/// Serves a published static menu (`/c/{slug}`) without touching SQLite.
+/// Serves a published static menu (`/c/{slug}`) without touching SQLite. A visit only adds one
+/// to an in-memory counter that keeps no visitor data (ADR-015).
 pub async fn serve_published_menu(
     State(state): State<AppState>,
+    method: Method,
     RequestLocale(locale): RequestLocale,
     Path(slug): Path<String>,
     headers: HeaderMap,
@@ -181,6 +183,9 @@ pub async fn serve_published_menu(
     let Ok(page) = state.public_html.read(path, HtmlKind::Menu).await else {
         return render_public_404(locale);
     };
+    if method == Method::GET && is_reader(&headers) {
+        state.menu_views.record(&slug, chrono::Utc::now());
+    }
     check_etag_not_modified(&headers, &page.etag).unwrap_or_else(|| {
         menu_file_response(
             page.body.clone(),
@@ -191,16 +196,58 @@ pub async fn serve_published_menu(
     })
 }
 
+/// Leaves out crawlers, link previews, monitors and speculative loads. The user agent is only
+/// inspected here and never stored.
+fn is_reader(headers: &HeaderMap) -> bool {
+    const AUTOMATED: [&str; 14] = [
+        "bot",
+        "crawl",
+        "spider",
+        "slurp",
+        "preview",
+        "facebookexternalhit",
+        "whatsapp",
+        "headless",
+        "monitor",
+        "uptime",
+        "curl",
+        "wget",
+        "python",
+        "http-client",
+    ];
+    let prefetch = ["sec-purpose", "purpose"].iter().any(|name| {
+        headers
+            .get(*name)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.contains("prefetch"))
+    });
+    let Some(agent) = headers
+        .get(USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let agent = agent.to_ascii_lowercase();
+    !prefetch && !agent.is_empty() && !AUTOMATED.iter().any(|mark| agent.contains(mark))
+}
+
 /// Serves static assets inside a published menu directory (`/c/{slug}/{*file}`) WITHOUT touching SQLite.
 pub async fn serve_published_asset(
     State(state): State<AppState>,
+    method: Method,
     RequestLocale(locale): RequestLocale,
     Path((slug, file)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
     if file == "index.html" {
-        return serve_published_menu(State(state), RequestLocale(locale), Path(slug), headers)
-            .await;
+        return serve_published_menu(
+            State(state),
+            method,
+            RequestLocale(locale),
+            Path(slug),
+            headers,
+        )
+        .await;
     }
     serve_published_file_from_disk(
         &state.config.published_dir(),

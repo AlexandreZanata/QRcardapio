@@ -94,6 +94,16 @@
 </section>
 {% endif %}
 
+{% if analytics.report || analytics.import %}
+<section class="card" aria-labelledby="panel-analytics-title">
+  {{ controls::section_heading("panel-analytics-title", "analytics.report.heading", "activity", "violet") }}
+  <div class="inline-actions">
+    {% if analytics.report %}{{ controls::link("/dashboard/analytics", "analytics.report.open", "activity") }}{% endif %}
+    {% if analytics.import %}{{ controls::link("/dashboard/analytics/imports", "analytics.import.open", "upload") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
 <div class="grid-2 dashboard-overview-grid">
   <section class="card panel-publication-card" aria-labelledby="panel-publication-title">
     {{ controls::section_heading("panel-publication-title", "dashboard.publication_title", "publish", "blue") }}

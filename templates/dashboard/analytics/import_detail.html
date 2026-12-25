@@ -1,0 +1,95 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+
+{% macro date(value) %}<time datetime="{{ value }}" data-analytics-date>{{ self.date(value) }}</time>{% endmacro %}
+
+{% macro fact(key, value) %}
+<div class="analytics-kpi"><dt data-i18n="{{ key }}">{{ page.t(key) }}</dt><dd class="analytics-kpi-value">{{ value }}</dd></div>
+{% endmacro %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/analytics.css">
+{% endblock %}
+
+{% block content %}
+{% let status = format!("analytics.import.status_{}", self.job.status) %}
+{% let kind = format!("analytics.import.kind_{}", self.job.kind) %}
+{% let quantity_key = format!("analytics.import.quantity_{}", self.job.kind) %}
+<header class="analytics-page-head">
+  <div class="inline-actions">{{ controls::link("/dashboard/analytics/imports", "analytics.import.back", "back") }}</div>
+  <h1><span data-i18n="analytics.import.detail_heading">{{ page.t("analytics.import.detail_heading") }}</span>
+    <span class="analytics-status analytics-status-{{ job.status }}" data-i18n="{{ status }}">{{ page.t(status) }}</span></h1>
+  <p><strong data-i18n="{{ kind }}">{{ page.t(kind) }}</strong> · {{ date(job.first_date) }} – {{ date(job.last_date) }}</p>
+</header>
+
+<dl class="analytics-kpis">
+  {{ fact("analytics.import.rows", job.row_count) }}
+  {{ fact(quantity_key.as_str(), job.quantity) }}
+  <div class="analytics-kpi"><dt data-i18n="analytics.metric.gross">{{ page.t("analytics.metric.gross") }}</dt><dd class="analytics-kpi-value"><span data-price-centavos="{{ job.gross_centavos }}">{{ page.price(*job.gross_centavos) }}</span></dd></div>
+</dl>
+
+<section class="analytics-card" aria-labelledby="analytics-decision-title">
+  {% if job.status == "preview" %}
+  <h2 id="analytics-decision-title" data-i18n="analytics.import.preview_heading">{{ page.t("analytics.import.preview_heading") }}</h2>
+  <p data-i18n="analytics.import.preview_body">{{ page.t("analytics.import.preview_body") }}</p>
+  <div class="inline-actions">
+    <form method="post" action="/dashboard/analytics/imports/{{ job.id }}/apply">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      {{ controls::submit("analytics.import.apply", "check", true) }}
+    </form>
+    <form method="post" action="/dashboard/analytics/imports/{{ job.id }}/revert">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      {{ controls::submit("analytics.import.discard", "delete") }}
+    </form>
+  </div>
+  {% else if job.status == "applied" %}
+  <h2 id="analytics-decision-title" data-i18n="analytics.import.applied_heading">{{ page.t("analytics.import.applied_heading") }}</h2>
+  <p data-i18n="analytics.import.applied_body">{{ page.t("analytics.import.applied_body") }}</p>
+  <div class="inline-actions">
+    {{ controls::link("/dashboard/analytics?days=365&source=import", "analytics.hint.show_imports", "activity", true) }}
+    <form method="post" action="/dashboard/analytics/imports/{{ job.id }}/revert" data-confirm-key="analytics.import.revert_confirm" data-confirm-fallback="{{ page.t("analytics.import.revert_confirm") }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      {{ controls::submit("analytics.import.revert", "history") }}
+    </form>
+  </div>
+  {% else %}
+  <h2 id="analytics-decision-title" data-i18n="analytics.import.reverted_heading">{{ page.t("analytics.import.reverted_heading") }}</h2>
+  <p data-i18n="analytics.import.reverted_body">{{ page.t("analytics.import.reverted_body") }}</p>
+  {% endif %}
+</section>
+
+{% if !rows.is_empty() %}
+<section class="analytics-card" aria-labelledby="analytics-sample-title">
+  <h2 id="analytics-sample-title" data-i18n="analytics.import.sample_heading">{{ page.t("analytics.import.sample_heading") }}</h2>
+  <div class="table-wrap">
+    <table class="mobile-table" role="table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="analytics.column.date">{{ page.t("analytics.column.date") }}</th>
+          <th scope="col" data-i18n="analytics.column.hour">{{ page.t("analytics.column.hour") }}</th>
+          <th scope="col" data-i18n="analytics.column.channel">{{ page.t("analytics.column.channel") }}</th>
+          {% if job.kind == "products" %}<th scope="col" data-i18n="analytics.column.product">{{ page.t("analytics.column.product") }}</th>{% endif %}
+          <th scope="col" data-i18n="analytics.metric.quantity">{{ page.t("analytics.metric.quantity") }}</th>
+          <th scope="col" data-i18n="analytics.column.total">{{ page.t("analytics.column.total") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr role="row">
+          <td role="cell">{{ controls::mobile_cell_label("analytics.column.date") }}<div class="mobile-table-value">{{ date(row.local_date) }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.column.hour") }}<div class="mobile-table-value">{% if let Some(hour) = row.hour %}{{ hour }}h{% else %}—{% endif %}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.column.channel") }}<div class="mobile-table-value">{% if let Some(channel) = row.channel %}{% let key = format!("analytics.channel.{}", channel) %}<span data-i18n="{{ key }}">{{ page.t(key) }}</span>{% else %}—{% endif %}</div></td>
+          {% if job.kind == "products" %}<td role="cell">{{ controls::mobile_cell_label("analytics.column.product") }}<div class="mobile-table-value">{% if let Some(label) = row.product_label %}{{ label }}{% endif %}</div></td>{% endif %}
+          <td role="cell">{{ controls::mobile_cell_label("analytics.metric.quantity") }}<div class="mobile-table-value">{{ row.quantity }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.column.total") }}<div class="mobile-table-value"><span data-price-centavos="{{ row.total_centavos }}">{{ page.price(*row.total_centavos) }}</span></div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<script type="module" src="/static/js/analytics.js"></script>
+{% endblock %}

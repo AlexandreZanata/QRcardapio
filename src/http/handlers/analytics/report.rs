@@ -1,0 +1,103 @@
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum_extra::extract::CookieJar;
+use chrono::{NaiveDate, Utc};
+use serde::Deserialize;
+
+use super::{access, authorize};
+use crate::app::AppState;
+use crate::application::analytics::{local_today, reports};
+use crate::domain::account::AccountRole;
+use crate::domain::analytics::SourceFilter;
+use crate::domain::analytics::period::{Compare, DEFAULT_PERIOD_DAYS, Period};
+use crate::domain::entitlements::Operation;
+use crate::error::{AppError, AppResult};
+use crate::http::middleware::auth::TenantContext;
+use crate::http::middleware::locale::RequestLocale;
+use crate::http::responses::take_flash;
+use crate::infrastructure::database::queries::analytics_exports;
+use crate::rendering::analytics::report::{ReportTemplate, ReportView};
+use crate::rendering::{PageMeta, render_html};
+
+const INVALID_PERIOD: AppError = AppError::Validation("analytics.error.invalid_period");
+
+/// Empty values come from untouched form fields and mean "not given".
+#[derive(Deserialize)]
+pub struct ReportQuery {
+    #[serde(default)]
+    days: String,
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    to: String,
+    #[serde(default)]
+    compare: String,
+    #[serde(default)]
+    source: String,
+}
+
+pub async fn report_page(
+    State(state): State<AppState>,
+    RequestLocale(locale): RequestLocale,
+    tenant: TenantContext,
+    Query(query): Query<ReportQuery>,
+    jar: CookieJar,
+) -> AppResult<Response> {
+    authorize(&state, &tenant, Operation::AnalyticsReportAdvanced).await?;
+    let est = &tenant.establishment;
+    let now = Utc::now();
+    let today = local_today(&state.pool, &est.id, now).await?;
+    let period = requested_period(&query, today)?;
+    let compare = choice(&query.compare, Compare::parse)?;
+    let source = parse_source(&query.source)?;
+    let report = reports::load(&state.pool, &est.id, period, compare, source).await?;
+    let exports = analytics_exports::list_active(&state.pool, &est.id, &now.to_rfc3339()).await?;
+    let can_import = access(&state, &tenant).await?.import;
+    let (jar, flash) = take_flash(jar);
+
+    let tpl = ReportTemplate {
+        page: PageMeta::new(locale, "analytics.report.heading", flash),
+        brand_name: est.name.clone(),
+        has_establishment: true,
+        has_theme: true,
+        is_admin: tenant.auth.account.role == AccountRole::Admin,
+        active_nav: "analytics",
+        csrf_token: tenant.auth.csrf_token.clone(),
+        can_import,
+        period,
+        compare,
+        source,
+        view: ReportView::new(period, report),
+        exports,
+    };
+    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+}
+
+pub(super) fn parse_source(raw: &str) -> AppResult<SourceFilter> {
+    choice(raw, SourceFilter::parse)
+}
+
+pub(super) fn parse_period(from: &str, to: &str) -> AppResult<Period> {
+    let date = |raw: &str| raw.parse::<NaiveDate>().map_err(|_| INVALID_PERIOD);
+    Period::new(date(from)?, date(to)?)
+}
+
+fn choice<T: Default>(raw: &str, parse: impl Fn(&str) -> Option<T>) -> AppResult<T> {
+    if raw.is_empty() {
+        return Ok(T::default());
+    }
+    parse(raw).ok_or(INVALID_PERIOD)
+}
+
+/// A preset wins over the date fields, because its links carry only `days`.
+fn requested_period(query: &ReportQuery, today: NaiveDate) -> AppResult<Period> {
+    if !query.days.is_empty() {
+        let days = query.days.parse().map_err(|_| INVALID_PERIOD)?;
+        return Ok(Period::trailing(today, days));
+    }
+    if query.from.is_empty() && query.to.is_empty() {
+        return Ok(Period::trailing(today, DEFAULT_PERIOD_DAYS));
+    }
+    parse_period(&query.from, &query.to)
+}

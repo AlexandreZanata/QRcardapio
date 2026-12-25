@@ -10,6 +10,7 @@ use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetReques
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
+use crate::application::analytics::menu_views::MenuViews;
 use crate::application::payments::BillingGateways;
 use crate::application::publishing::PublishLocks;
 use crate::config::Config;
@@ -42,6 +43,7 @@ pub struct AppState {
     pub rate_limiters: AppRateLimiters,
     pub publish_locks: PublishLocks,
     pub kitchen_revisions: crate::application::kitchen::revisions::KitchenRevisions,
+    pub menu_views: MenuViews,
     pub billing: BillingGateways,
     pub commercial_catalog: Arc<CommercialCatalog>,
     pub google: Option<GoogleOidc>,
@@ -64,6 +66,7 @@ impl AppState {
             rate_limiters: AppRateLimiters::new(),
             publish_locks: PublishLocks::default(),
             kitchen_revisions: crate::application::kitchen::revisions::KitchenRevisions::default(),
+            menu_views: MenuViews::default(),
             billing,
             commercial_catalog: Arc::new(catalog().clone()),
             staff_push_public_key: None,
@@ -267,6 +270,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(kitchen::router())
         .merge(fleet::router())
         .merge(loyalty::router())
+        .merge(crate::http::handlers::analytics::router())
         .route(
             "/dashboard/categories/new",
             get(categories::new_category_page),

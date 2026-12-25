@@ -111,6 +111,23 @@ pub async fn latest_for_order<'e>(
     .transpose()
 }
 
+/// Order channel and method of a payment.
+pub(crate) async fn origin_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    id: &str,
+) -> AppResult<Option<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT o.channel, p.method FROM order_payments p
+         JOIN orders o ON o.id = p.order_id AND o.establishment_id = p.establishment_id
+         WHERE p.id = ? AND p.establishment_id = ?",
+    )
+    .bind(id)
+    .bind(establishment_id)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 pub(crate) async fn insert(
     tx: &mut Transaction<'_, Sqlite>,
     payment: &OrderPayment,

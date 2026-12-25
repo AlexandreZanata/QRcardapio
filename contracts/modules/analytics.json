@@ -2,7 +2,7 @@
   "contract": "modules.analytics",
   "contract_version": 1,
   "module": "analytics",
-  "status": "planned",
+  "status": "development",
   "phase": 9,
   "standalone": true,
   "core_dependencies": [
@@ -62,13 +62,49 @@
       "method": "GET",
       "path": "/dashboard/analytics",
       "audience": "member",
-      "status": "planned"
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/analytics/imports",
+      "audience": "member",
+      "status": "development"
     },
     {
       "method": "POST",
       "path": "/dashboard/analytics/imports",
       "audience": "member",
-      "status": "planned"
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/analytics/imports/{id}",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/analytics/imports/{id}/apply",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/analytics/imports/{id}/revert",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/analytics/exports",
+      "audience": "member",
+      "status": "development"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/analytics/exports/{id}",
+      "audience": "member",
+      "status": "development"
     }
   ],
   "after_expiry": "Advanced reports and imports stop. Basic operational reports inside each module and the QR Core data.export operation remain.",
