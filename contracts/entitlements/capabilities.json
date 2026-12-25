@@ -90,13 +90,13 @@
     {
       "id": "loyalty.points.manage",
       "offer": "loyalty",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Credit and debit loyalty points; reversals stay available after expiry."
     },
     {
       "id": "loyalty.reward.manage",
       "offer": "loyalty",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Configure rewards, campaigns and redemptions."
     },
     {

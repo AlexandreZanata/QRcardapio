@@ -27,9 +27,9 @@ A new operational phase never starts while the previous phase has an open failur
 | 3 | Commerce Core | **In progress** (capacity validated on the VPS candidate) |
 | 4 | QR Delivery | **Internal preview** |
 | 5 | QR Tables | **Internal preview** (enabled via explicit operator grant; sales disabled) |
-| 6 | QR Kitchen | **Planned** |
-| 7 | QR Fleet | **Planned** |
-| 8 | QR Loyalty | **Planned** |
+| 6 | QR Kitchen | **Internal preview** (enabled via explicit operator grant; sales disabled) |
+| 7 | QR Fleet | **Internal preview** (enabled via explicit operator grant; sales disabled) |
+| 8 | QR Loyalty | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 9 | QR Analytics | **Planned** |
 | 10 | QR POS | **Planned** |
 | 11 | QR Connect | **Planned** |
