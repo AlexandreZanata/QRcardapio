@@ -1,0 +1,104 @@
+<section class="pos-card mb-4" aria-labelledby="pos-sale-heading">
+  <div class="pos-card-head">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/pos-scenes.svg#pos-receipt"></use></svg>
+    <h2 id="pos-sale-heading" data-i18n="pos.sale.heading">{{ page.t("pos.sale.heading") }}</h2>
+  </div>
+
+  <form class="inline-actions mb-4" method="get" action="/dashboard/pos">
+    <input class="dashboard-control pos-touch" type="search" name="q" value="{{ search_query }}" placeholder="{{ page.t("pos.sale.search_placeholder") }}" data-i18n-placeholder="pos.sale.search_placeholder" aria-label="{{ page.t("pos.sale.search_placeholder") }}" data-i18n-aria="pos.sale.search_placeholder">
+    <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.sale.search_button">{{ page.t("pos.sale.search_button") }}</button>
+  </form>
+
+  <form class="form-stack" method="post" action="/dashboard/pos/sales" data-pos-sale-form>
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="idempotency_key" value="{{ idempotency_seed }}">
+
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="sale-session" data-i18n="pos.sale.session_label">{{ page.t("pos.sale.session_label") }}</label>
+      <select class="dashboard-control pos-touch" id="sale-session" name="cash_session_id" required>
+        {% for s in open_sessions %}
+        <option value="{{ s.id }}">{{ s.register_name }} — {{ s.opened_by_code }} ({{ s.business_date }})</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="pos-lines" data-pos-lines>
+      {% for _row in 0..2 %}
+      {% let first_line = loop.first %}
+      {% include "dashboard/pos/sale_line.html" %}
+      {% endfor %}
+    </div>
+
+    <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-add-line data-i18n="pos.sale.add_line">{{ page.t("pos.sale.add_line") }}</button>
+
+    <div class="pos-form-grid">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="order-disc-kind" data-i18n="pos.sale.order_discount_kind">{{ page.t("pos.sale.order_discount_kind") }}</label>
+        <select class="dashboard-control pos-touch" id="order-disc-kind" name="order_discount_kind" data-pos-order-disc-kind>
+          <option value="none" data-i18n="pos.discount.none">{{ page.t("pos.discount.none") }}</option>
+          <option value="fixed" data-i18n="pos.discount.fixed">{{ page.t("pos.discount.fixed") }}</option>
+          <option value="percent" data-i18n="pos.discount.percent">{{ page.t("pos.discount.percent") }}</option>
+        </select>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="order-disc-val" data-i18n="pos.sale.order_discount_value">{{ page.t("pos.sale.order_discount_value") }}</label>
+        <input class="dashboard-control pos-touch" id="order-disc-val" name="order_discount_value" type="text" inputmode="decimal" maxlength="14" placeholder="0,00" data-pos-order-disc-val>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="disc-reason" data-i18n="pos.sale.discount_reason">{{ page.t("pos.sale.discount_reason") }}</label>
+        <input class="dashboard-control pos-touch" id="disc-reason" name="discount_reason" type="text" maxlength="160">
+      </div>
+    </div>
+
+    <div class="pos-form-grid">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="tender-cash" data-i18n="pos.tender.cash">{{ page.t("pos.tender.cash") }}</label>
+        <input class="dashboard-control pos-touch" id="tender-cash" name="cash_amount" type="text" inputmode="decimal" maxlength="14" placeholder="0,00" data-pos-cash-amt>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="tender-cash-given" data-i18n="pos.tender.cash_tendered">{{ page.t("pos.tender.cash_tendered") }}</label>
+        <input class="dashboard-control pos-touch" id="tender-cash-given" name="cash_tendered" type="text" inputmode="decimal" maxlength="14" placeholder="0,00" data-pos-cash-given>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="tender-pix" data-i18n="pos.tender.pix">{{ page.t("pos.tender.pix") }}</label>
+        <input class="dashboard-control pos-touch" id="tender-pix" name="pix_amount" type="text" inputmode="decimal" maxlength="14" placeholder="0,00" data-pos-pix-amt>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="tender-card" data-i18n="pos.tender.card">{{ page.t("pos.tender.card") }}</label>
+        <input class="dashboard-control pos-touch" id="tender-card" name="card_amount" type="text" inputmode="decimal" maxlength="14" placeholder="0,00" data-pos-card-amt>
+      </div>
+    </div>
+
+    {% if needs_manager_auth %}
+    <fieldset class="pos-fieldset">
+      <legend data-i18n="pos.approval.heading">{{ page.t("pos.approval.heading") }}</legend>
+      <p class="field-hint" data-i18n="pos.approval.hint">{{ page.t("pos.approval.hint") }}</p>
+      <div class="pos-form-grid">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="sale-approver-email" data-i18n="pos.approval.email">{{ page.t("pos.approval.email") }}</label>
+          <input class="dashboard-control pos-touch" id="sale-approver-email" name="approver_email" type="email" autocomplete="off">
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="sale-approver-pw" data-i18n="pos.approval.password">{{ page.t("pos.approval.password") }}</label>
+          <input class="dashboard-control pos-touch" id="sale-approver-pw" name="approver_password" type="password" autocomplete="new-password">
+        </div>
+      </div>
+    </fieldset>
+    {% endif %}
+
+    <div class="pos-preview-box" data-pos-preview hidden>
+      <span data-i18n="pos.sale.preview_total">{{ page.t("pos.sale.preview_total") }}</span>: <strong data-pos-total-out>R$ 0,00</strong>
+      · <span data-i18n="pos.sale.preview_change">{{ page.t("pos.sale.preview_change") }}</span>: <strong data-pos-change-out>R$ 0,00</strong>
+    </div>
+
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="sale-mode" data-i18n="pos.sale.mode_label">{{ page.t("pos.sale.mode_label") }}</label>
+      <select class="dashboard-control pos-touch" id="sale-mode" name="complete_now">
+        <option value="1" data-i18n="pos.sale.mode_complete_now">{{ page.t("pos.sale.mode_complete_now") }}</option>
+        <option value="0" data-i18n="pos.sale.mode_keep_open">{{ page.t("pos.sale.mode_keep_open") }}</option>
+      </select>
+    </div>
+
+    <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.sale.submit">{{ page.t("pos.sale.submit") }}</button>
+  </form>
+</section>

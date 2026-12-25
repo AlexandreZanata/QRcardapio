@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qrcardapio:event:CashRegisterClosed:1",
+  "title": "CashRegisterClosed v1 payload",
+  "description": "Cash register session reconciled and closed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cash_session_id", "expected_centavos", "counted_centavos"],
+  "properties": {
+    "cash_session_id": { "type": "string", "format": "uuid" },
+    "expected_centavos": { "type": "integer" },
+    "counted_centavos": { "type": "integer", "minimum": 0 }
+  }
+}

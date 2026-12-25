@@ -15,6 +15,7 @@ pub mod loyalty;
 pub mod mcp;
 pub mod menu_editor;
 pub mod ocr;
+pub mod pos;
 pub mod public_menu;
 pub mod qr;
 pub mod seo;

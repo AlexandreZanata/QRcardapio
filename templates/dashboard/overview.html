@@ -94,6 +94,16 @@
 </section>
 {% endif %}
 
+{% if pos.board %}
+<section class="card" aria-labelledby="panel-pos-title">
+  {{ controls::section_heading("panel-pos-title", "pos.counter.heading", "store", "blue") }}
+  <div class="inline-actions">
+    {{ controls::link("/dashboard/pos", "pos.counter.open", "activity") }}
+    {% if pos.adjust_stock %}{{ controls::link("/dashboard/pos/stock", "pos.stock.heading", "settings") }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
 <div class="grid-2 dashboard-overview-grid">
   <section class="card panel-publication-card" aria-labelledby="panel-publication-title">
     {{ controls::section_heading("panel-publication-title", "dashboard.publication_title", "publish", "blue") }}

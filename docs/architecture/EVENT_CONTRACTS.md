@@ -33,6 +33,9 @@ Rules: append in the **same transaction** as the state change (`queries::domain_
 | `OrderCancelled` v1 | `commerce::order_transitions` | An allowed cancellation committed with an enumerated reason and actor kind. |
 | `PaymentConfirmed` v1 | `commerce::payments` | Authorized staff recorded collection of an offline order payment. |
 | `PaymentRefunded` v1 | `commerce::payments` | Authorized staff recorded a partial or full offline refund. |
+| `PosSaleRegistered` v1 | `pos` | Counter sale linked to a cash session (`order_id`, `cash_session_id`, `total_centavos`, and `tenders`: what each method settled, as `method` and `amount_centavos` with the method names of `PaymentConfirmed`, without change, adding up to the total). |
+| `CashRegisterOpened` v1 | `pos` | Cash register session opened (`cash_session_id`, `opening_float_centavos`). |
+| `CashRegisterClosed` v1 | `pos` | Cash session closed (`cash_session_id`, `expected_centavos`, `counted_centavos`). |
 
 `tests/commercial_contracts.rs` enforces that every Rust `EventType` is registered as implemented with a strict JSON Schema (no additional properties, no personal-data fields) and that every planned event has a version and payload description.
 
@@ -40,7 +43,7 @@ Order creation and every applied order transition append exactly one order event
 
 ## Planned events
 
-`SubscriptionChanged` v1 is implemented (`contracts/events/schemas/SubscriptionChanged.v1.json`) and emitted atomically when a modular subscription change is scheduled or initiated. Later subscription expiry (`SubscriptionExpired`), tables, kitchen, fleet, loyalty and POS events are listed in the registry with their payloads.
+`SubscriptionChanged` v1 is implemented (`contracts/events/schemas/SubscriptionChanged.v1.json`) and emitted atomically when a modular subscription change is scheduled or initiated. Later subscription expiry (`SubscriptionExpired`) remains planned in the registry.
 
 ## Dispatcher
 

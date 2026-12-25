@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qrcardapio:event:PosSaleRegistered:1",
+  "title": "PosSaleRegistered v1 payload",
+  "description": "Counter sale registered in an open cash session. Tenders are what each offline method settled, without cash given or change, and add up to the total. A free sale has none.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["order_id", "cash_session_id", "total_centavos", "tenders"],
+  "properties": {
+    "order_id": { "type": "string", "format": "uuid" },
+    "cash_session_id": { "type": "string", "format": "uuid" },
+    "total_centavos": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+    "tenders": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method", "amount_centavos"],
+        "properties": {
+          "method": { "enum": ["cash", "card_on_delivery", "pix_on_delivery"] },
+          "amount_centavos": { "type": "integer", "minimum": 1, "maximum": 1000000 }
+        }
+      }
+    }
+  }
+}

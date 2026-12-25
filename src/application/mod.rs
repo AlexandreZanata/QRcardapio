@@ -24,6 +24,7 @@ pub mod ocr;
 pub mod operator;
 pub mod outbox;
 pub mod payments;
+pub mod pos;
 pub mod publishing;
 pub mod seed;
 pub mod tables;

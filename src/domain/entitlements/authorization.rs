@@ -134,6 +134,15 @@ pub enum Operation {
     LoyaltyPointsDebit,
     LoyaltyRewardConfigure,
     LoyaltyRewardRedeem,
+    PosSaleRegister,
+    PosCashRegisterOpen,
+    PosCashMovementRegister,
+    PosCashRegisterClose,
+    PosSaleCancel,
+    PosSaleRefund,
+    PosDiscountApprove,
+    PosStockAdjust,
+    PosCashSessionReopen,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -175,6 +184,11 @@ const LOYALTY_COUNTER_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Manager),
     ActorRole::Member(MemberRole::Cashier),
 ];
+const POS_COUNTER_ACTORS: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::Cashier),
+];
 const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Owner),
     ActorRole::Member(MemberRole::Manager),
@@ -184,7 +198,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 45] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -221,6 +235,15 @@ impl Operation {
         Self::LoyaltyPointsDebit,
         Self::LoyaltyRewardConfigure,
         Self::LoyaltyRewardRedeem,
+        Self::PosSaleRegister,
+        Self::PosCashRegisterOpen,
+        Self::PosCashMovementRegister,
+        Self::PosCashRegisterClose,
+        Self::PosSaleCancel,
+        Self::PosSaleRefund,
+        Self::PosDiscountApprove,
+        Self::PosStockAdjust,
+        Self::PosCashSessionReopen,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -261,6 +284,15 @@ impl Operation {
             Self::LoyaltyPointsDebit => "loyalty.points.debit",
             Self::LoyaltyRewardConfigure => "loyalty.reward.configure",
             Self::LoyaltyRewardRedeem => "loyalty.reward.redeem",
+            Self::PosSaleRegister => "pos.sale.register",
+            Self::PosCashRegisterOpen => "pos.cash_register.open",
+            Self::PosCashMovementRegister => "pos.cash_movement.register",
+            Self::PosCashRegisterClose => "pos.cash_register.close",
+            Self::PosSaleCancel => "pos.sale.cancel",
+            Self::PosSaleRefund => "pos.sale.refund",
+            Self::PosDiscountApprove => "pos.discount.approve",
+            Self::PosStockAdjust => "pos.stock.adjust",
+            Self::PosCashSessionReopen => "pos.cash_session.reopen",
         }
     }
 
@@ -283,7 +315,16 @@ impl Operation {
             | Self::FleetDeliveryAssign
             | Self::FleetCourierManage
             | Self::LoyaltyPointsReverse
-            | Self::LoyaltyRewardConfigure => OWNER_AND_MANAGER,
+            | Self::LoyaltyRewardConfigure
+            | Self::PosSaleCancel
+            | Self::PosSaleRefund
+            | Self::PosDiscountApprove
+            | Self::PosStockAdjust
+            | Self::PosCashSessionReopen => OWNER_AND_MANAGER,
+            Self::PosSaleRegister
+            | Self::PosCashRegisterOpen
+            | Self::PosCashMovementRegister
+            | Self::PosCashRegisterClose => POS_COUNTER_ACTORS,
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit | Self::LoyaltyRewardRedeem => {
                 LOYALTY_COUNTER_ACTORS
             }
@@ -329,6 +370,10 @@ impl Operation {
             Self::LoyaltyRewardConfigure | Self::LoyaltyRewardRedeem => {
                 Some(Capability::LoyaltyRewardManage)
             }
+            Self::PosSaleRegister | Self::PosStockAdjust => Some(Capability::PosSaleCreate),
+            Self::PosCashRegisterOpen | Self::PosCashMovementRegister => {
+                Some(Capability::PosCashRegisterManage)
+            }
             _ => None,
         }
     }
@@ -341,7 +386,8 @@ impl Operation {
             | Self::TablesOrderProgress
             | Self::TablesSessionManage
             | Self::KitchenTicketProgress
-            | Self::FleetDeliveryAssign => AfterExpiry::CompleteExisting,
+            | Self::FleetDeliveryAssign
+            | Self::PosCashMovementRegister => AfterExpiry::CompleteExisting,
             _ if self.capability().is_some() => AfterExpiry::Deny,
             _ => AfterExpiry::Allow,
         }

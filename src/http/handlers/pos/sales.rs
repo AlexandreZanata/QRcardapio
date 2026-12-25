@@ -1,0 +1,237 @@
+//! Counter sale actions: register, advance, cancel, and refund.
+
+use axum::Form;
+use axum::extract::{Path, State};
+use axum::response::Response;
+use axum_extra::extract::CookieJar;
+use serde::Deserialize;
+
+use super::sale_form::SaleForm;
+use super::{check_approval_rate, redirect_outcome};
+use crate::app::AppState;
+use crate::application::pos::sale_cancellation::{CancelSaleInput, cancel_sale};
+use crate::application::pos::sale_progress::advance_sale;
+use crate::application::pos::sale_refunds::{RefundSaleInput, refund_sale};
+use crate::application::pos::sales::{self, RegisterSaleInput, RegisterSaleResult};
+use crate::domain::commerce::order::CancelReason;
+use crate::domain::commerce::order_payment::RefundReason;
+use crate::domain::pos::amounts::parse_amount;
+use crate::domain::pos::tenders::TenderMethod;
+use crate::error::{AppError, AppResult};
+use crate::http::middleware::auth::{TenantContext, verify_csrf};
+use crate::http::middleware::locale::RequestLocale;
+use crate::i18n::Locale;
+
+const COUNTER: &str = "/dashboard/pos";
+
+#[derive(Deserialize)]
+pub struct AdvanceSaleForm {
+    _csrf: String,
+    expected_version: i64,
+    #[serde(default)]
+    return_to: String,
+}
+
+#[derive(Deserialize)]
+pub struct CancelSaleForm {
+    _csrf: String,
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    return_to: String,
+}
+
+#[derive(Deserialize)]
+pub struct RefundSaleForm {
+    _csrf: String,
+    method: String,
+    amount: String,
+    expected_payment_version: i64,
+    #[serde(default)]
+    cash_session_id: String,
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    return_to: String,
+}
+
+pub async fn register_sale_submit(
+    State(state): State<AppState>,
+    RequestLocale(locale): RequestLocale,
+    tenant: TenantContext,
+    jar: CookieJar,
+    Form(fields): Form<Vec<(String, String)>>,
+) -> AppResult<Response> {
+    let form = SaleForm::new(fields);
+    verify_csrf(&tenant.auth, form.value("_csrf"))?;
+    let limits = &state.rate_limiters;
+    if limits
+        .pos_sale_est
+        .check_key(&tenant.establishment.id)
+        .is_err()
+        || limits
+            .pos_sale_account
+            .check_key(&tenant.auth.account.id)
+            .is_err()
+    {
+        return Err(AppError::RateLimited);
+    }
+    check_approval_rate(&state, &tenant, form.filled("approver_password"))?;
+
+    let result = register_sale(&state, &tenant, locale, &form)
+        .await
+        .map(|sale| {
+            let flash = if sale.low_stock_warning {
+                "pos.flash.sale_registered_low_stock"
+            } else if sale.replayed {
+                "pos.flash.sale_replayed"
+            } else {
+                "pos.flash.sale_registered"
+            };
+            (
+                format!("/dashboard/pos/receipts/{}", sale.receipt_id),
+                flash,
+            )
+        });
+    redirect_outcome(&state, jar, COUNTER, result)
+}
+
+async fn register_sale(
+    state: &AppState,
+    tenant: &TenantContext,
+    locale: Locale,
+    form: &SaleForm,
+) -> AppResult<RegisterSaleResult> {
+    sales::register_sale(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &state.passwords,
+        RegisterSaleInput {
+            establishment_id: &tenant.establishment.id,
+            establishment_name: &tenant.establishment.name,
+            cash_session_id: form.value("cash_session_id"),
+            actor_account_id: &tenant.auth.account.id,
+            actor_role: tenant.role,
+            locale,
+            idempotency_key: form.value("idempotency_key"),
+            lines: form.lines()?,
+            order_discount: form.order_discount()?,
+            discount_reason: form.value("discount_reason"),
+            approver_email: form.filled("approver_email"),
+            approver_password: form.filled("approver_password"),
+            tenders: form.tenders()?,
+            complete_now: form.complete_now(),
+        },
+    )
+    .await
+}
+
+pub async fn advance_sale_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    Path(order_id): Path<String>,
+    jar: CookieJar,
+    Form(form): Form<AdvanceSaleForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    let back = safe_return(&form.return_to);
+    let result = advance_sale(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        &order_id,
+        form.expected_version,
+        &tenant.auth.account.id,
+        tenant.role,
+    )
+    .await
+    .map(|_| (back.to_owned(), "pos.flash.sale_advanced"));
+    redirect_outcome(&state, jar, back, result)
+}
+
+pub async fn cancel_sale_submit(
+    State(state): State<AppState>,
+    RequestLocale(locale): RequestLocale,
+    tenant: TenantContext,
+    Path(order_id): Path<String>,
+    jar: CookieJar,
+    Form(form): Form<CancelSaleForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    let reason = match form.reason.trim() {
+        "item_unavailable" => CancelReason::ItemUnavailable,
+        "payment_issue" => CancelReason::PaymentIssue,
+        _ => CancelReason::Other,
+    };
+    let result = cancel_sale(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        CancelSaleInput {
+            establishment_id: &tenant.establishment.id,
+            order_id: &order_id,
+            actor_account_id: &tenant.auth.account.id,
+            actor_role: tenant.role,
+            locale,
+            reason,
+        },
+    )
+    .await
+    .map(|receipt_id| {
+        (
+            format!("/dashboard/pos/receipts/{receipt_id}"),
+            "pos.flash.sale_cancelled",
+        )
+    });
+    redirect_outcome(&state, jar, safe_return(&form.return_to), result)
+}
+
+pub async fn refund_sale_submit(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    Path(order_id): Path<String>,
+    jar: CookieJar,
+    Form(form): Form<RefundSaleForm>,
+) -> AppResult<Response> {
+    verify_csrf(&tenant.auth, &form._csrf)?;
+    let back = safe_return(&form.return_to);
+    let method = TenderMethod::parse(&form.method)
+        .ok_or(AppError::Validation("pos.error.tender_mismatch"))?;
+    let reason = match form.reason.trim() {
+        "payment_error" => RefundReason::PaymentError,
+        "customer_request" => RefundReason::CustomerRequest,
+        _ => RefundReason::Other,
+    };
+    let session_id = form.cash_session_id.trim();
+    let result = async {
+        let amount_centavos = parse_amount(&form.amount).map_err(AppError::Validation)?;
+        refund_sale(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            RefundSaleInput {
+                establishment_id: &tenant.establishment.id,
+                order_id: &order_id,
+                actor_account_id: &tenant.auth.account.id,
+                actor_role: tenant.role,
+                method,
+                amount_centavos,
+                reason,
+                expected_payment_version: form.expected_payment_version,
+                cash_session_id: (!session_id.is_empty()).then_some(session_id),
+            },
+        )
+        .await
+    }
+    .await
+    .map(|_| (back.to_owned(), "pos.flash.sale_refunded"));
+    redirect_outcome(&state, jar, back, result)
+}
+
+fn safe_return(raw: &str) -> &str {
+    Some(raw.trim())
+        .filter(|path| path.starts_with(COUNTER))
+        .unwrap_or(COUNTER)
+}

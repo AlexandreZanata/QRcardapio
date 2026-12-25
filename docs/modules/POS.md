@@ -1,13 +1,13 @@
 # QR POS
 
-> **Status: Planned — not implemented, not sellable.** Nothing in this document is available to customers. Endpoints, tables and flows below are design contracts, not running code.
+> **Status: In development (`development`) — not sellable.** Access is gated behind `development` lifecycle until promoted to `internal_preview`. Endpoints, tables, and flows below are implemented in this branch behind the lifecycle gate.
 
 | Field | Value |
 |---|---|
 | Module code | `pos` (commercial name "QR POS") |
-| Status | Planned — not implemented, not sellable |
+| Status | In development — not sellable |
 | Phase | 10 |
-| Lifecycle | `planned` (sale: `never`, grants: `never`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
+| Lifecycle | `development` (sale: `never`, grants: `never`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
 | Monthly price | R$ 69,90 (`monthly_price_centavos: 6990`, catalog version 1, effective 2026-11-24) |
 | Bundles | `complete` (QR Complete) only |
 | Affiliate eligible | Yes |
@@ -28,7 +28,7 @@ Sell a browser-based front-counter module for registering counter sales, taking 
 |---|---|
 | Snack bars, cafés, bakeries, ice cream and açaí shops | Fast counter sales with cash control. |
 | Owners (`owner`) and managers (`manager`) | Open/close registers, approve discounts, cancellations and refunds, review differences. |
-| Cashiers (`cashier`, planned role) | Register sales, take payments, record withdrawals and supplies, count the drawer. |
+| Cashiers (`cashier`) | Register sales, take payments, record withdrawals and supplies, count the drawer. |
 | Establishments with QR Tables | Settle table bills at the counter inside a cash session. |
 
 Not targeted in this module: establishments that require fiscal documents at the counter until the fiscal domain exists; they must keep their fiscal system.
@@ -83,7 +83,7 @@ Not targeted in this module: establishments that require fiscal documents at the
 
 POS **owns**: operators, registers, cash sessions, cash movements, the sale-to-session link, receipts, stock items and stock movements, counter UI and printing layouts.
 
-POS **delegates to Commerce Core**: order creation, order lines, order totals, order transitions, payments, refunds and their events. POS must not create its own order or payment tables.
+POS **delegates to Commerce Core**: order creation, order lines, order totals, order transitions, payments, refunds and their events. POS must not create its own order or payment ledger; `pos_sale_tenders` only details how the single Commerce Core payment was split.
 
 POS **reads, never writes**: the QR Core catalog (categories, products, `price_centavos`, availability).
 
@@ -96,30 +96,33 @@ POS **never**: issues fiscal documents, stores card data, talks to card terminal
 3. At most one non-`closed` cash session per register (partial unique index).
 4. Cash movements are immutable and can be created only while the session is `open`; corrections are new compensating movements.
 5. Expected cash = opening float + supplies − withdrawals + cash received − change given − cash refunds, all within the session.
-6. A sale belongs to exactly one session and one operator; registering a sale requires an `open` session.
+6. A sale belongs to exactly one session and one operator; registering a sale requires an `open` session. A refund belongs to the session open where it was made, whatever the method, so the totals of a closed session never change.
 7. Confirmed payments of a sale never exceed its total; `sum(refunds) <= confirmed amount` (order_payment invariant).
 8. Receipt numbers are unique and monotonic per establishment; a receipt is never edited; reprints are marked as copies.
 9. Every receipt and ticket carries the non-fiscal label in the active locale (`pt-BR`, `en`, `es`).
 10. Stock balance equals the sum of its movements; the cached balance is updated in the same transaction as the movement.
+11. No typed amount exceeds 99999999 centavos and no stock quantity exceeds 1000000 units (`domain::pos::amounts`, repeated by the checks of the migration), so the sums of a session never overflow and it can always be closed.
 
 ## 9. Business rules
 
 | Topic | Rule |
 |---|---|
+| Amounts | Typed in reais (`12`, `12,50`, `1.250,00`) and in percent for discounts, and stored as integer centavos and basis points. Text that is not clearly an amount is refused. |
 | Opening | `pos.cash_register.open`. Opening float ≥ 0 centavos; emits `CashRegisterOpened` at creation. |
-| Sale | `pos.sale.register`. Lines from the catalog with price snapshot; total must be > 0 unless an approved 100% discount. Idempotency key per submission. |
+| Sale | `pos.sale.register`. Lines from the catalog with price snapshot; total must be > 0 unless an approved 100% discount. Idempotency key per submission. A product is offered with its variations and add-ons, one unit of each chosen option; one whose required group has too few available options is not offered. |
 | Discount | Cannot exceed the line or order total; above the establishment threshold requires `owner`/`manager` approval recorded on the order. |
 | Payment | Cash records tendered amount and change; Pix and external-card payments are confirmed by the operator (`pending → confirmed`, actors include `cashier`, `owner`, `manager`). Online gateway confirmation is not in MVP. |
-| Withdrawal | `pos.cash_movement.register`. Cannot exceed expected cash; reason required; above threshold requires `owner`/`manager`. |
-| Supply | `pos.cash_movement.register`. Positive amount; reason required. |
-| Cancellation | `pos.sale.cancel` (`owner`/`manager`). Uses the shared `order` machine; `accepted`/`preparing`/`ready` → `cancelled`, with the compensations contracted per source state (refund confirmed payments, cancel kitchen tickets, cancel pending deliveries). A `completed` order cannot be cancelled; it is refunded. |
-| Refund | `owner`/`manager`; cash refunds require an open session and create a cash movement. |
-| Counting | `open → counting` freezes sales and movements; counted amounts entered per method. |
+| Withdrawal | `pos.cash_movement.register`. Cannot exceed the expected cash of the drawer, a limit shared with cash refunds and cancellations; reason required; above threshold requires `owner`/`manager`. Idempotency key per submission. |
+| Supply | `pos.cash_movement.register`. Positive amount; reason required. Idempotency key per submission. |
+| Cancellation | `pos.sale.cancel` (`owner`/`manager`). Uses the shared `order` machine; `accepted`/`preparing`/`ready` → `cancelled`, with the compensations contracted per source state (refund confirmed payments, cancel kitchen tickets, cancel pending deliveries). The refund is what the payment still holds, spread over the tenders. A `completed` order cannot be cancelled; it is refunded. |
+| Refund | `pos.sale.refund` (`owner`/`manager`), only for a `completed` sale and up to the balance of its payment. It belongs to the named session, the open session of the sale, or the operator's own open session, never the register of someone else. Cash requires one of them and never exceeds its expected cash, and creates a cash movement under the operator's own profile. A Pix or card refund with no open session is listed as unattributed in the next closing report. The form carries the payment version, so a repeated submission does not refund twice. |
+| Counting | `open → counting` freezes sales and movements; counted amounts entered per method. The fields start blank and a blank one is refused. Pix and card totals are net of refunds and may be negative. |
 | Closing | `pos.cash_register.close`. `counting → closed` stores expected, counted and difference; emits `CashRegisterClosed`. Differences are recorded, never auto-corrected. |
 | Reopen | `counting → open` only by `owner`/`manager`. |
 | Stock | Sale creates `sale` movements; cancellation creates `sale reversal`. Negative stock is allowed with a warning so the counter never stops. Stock never edits the menu automatically. |
-| Receipt | Shows establishment, lines, discounts, payments, change, operator code, session, number, timestamp and "Documento sem valor fiscal" / "Non-fiscal document" / "Documento sin valor fiscal". No CPF field, no fiscal key, no SEFAZ QR Code. |
-| Closing report | Per-method expected vs counted, movements, sales count and totals; labelled operational, non-fiscal. |
+| Receipt | Shows establishment, lines, discounts, payments, change, operator code, session (the last eight characters of its id, also on the session page and the closing report), add-ons, number, timestamp and "Documento sem valor fiscal" / "Non-fiscal document" / "Documento sin valor fiscal". No CPF field, no fiscal key, no SEFAZ QR Code. |
+| Closing report | Per-method expected vs counted, movements, sales count and totals, unattributed bills and refunds; labelled operational, non-fiscal. A sale cancelled in its own session counts neither as a sale nor as a refund, so sales less refunds add up to the methods. |
+| Setup | Settings, operators and registers belong to `owner`/`manager` and need the module, or a cash session in the history: someone who left can still be deactivated after the module ended. The panel follows the same rule. |
 
 ## 10. State machines
 
@@ -131,7 +134,7 @@ POS uses three machines from [state-machines.json](../../contracts/commerce/stat
 | `order` | `placed`, `accepted`, `rejected`, `preparing`, `ready`, `completed`, `cancelled` | Owned by Commerce Core. A counter sale is created `placed` and must reach `completed`. |
 | `order_payment` | `pending`, `confirmed`, `failed`, `expired`, `cancelled`, `partially_refunded`, `refunded`, `chargeback_open`, `chargeback_lost` | Owned by Commerce Core. Counter payments go `pending → confirmed` by a staff actor (`cashier`, `owner`, `manager`) with the collected method. |
 
-Counter path in the `order` machine: `placed → accepted` (owner, manager, cashier, waiter), then the contracted fast path `accepted → ready` (owner, manager, cashier, waiter; "for establishments without QR Kitchen, including counter (POS) sales"), then `ready → completed` (owner, manager, cashier, waiter, courier, system). When QR Kitchen routes the counter order, the order instead moves `accepted → preparing` on `KitchenTicketStarted` and `preparing → ready` when every ticket is ready, both as the planned `system` role. Cancellation (`accepted`/`preparing`/`ready → cancelled`) is limited to owner and manager. Transitions use the contracted optimistic concurrency (`... AND state = ? AND version = ?`, `409` on conflict).
+Counter path in the `order` machine: `placed → accepted` (owner, manager, cashier, waiter), then the contracted fast path `accepted → ready` (owner, manager, cashier, waiter; "for establishments without QR Kitchen, including counter (POS) sales"), then `ready → completed` (owner, manager, cashier, waiter, courier, system). When QR Kitchen routes the counter order, the order instead moves `accepted → preparing` on `KitchenTicketStarted` and `preparing → ready` when every ticket is ready, both as the `system` role. Cancellation (`accepted`/`preparing`/`ready → cancelled`) is limited to owner and manager. Transitions use the contracted optimistic concurrency (`... AND state = ? AND version = ?`, `409` on conflict).
 
 ## 11. Permissions
 
@@ -142,10 +145,14 @@ Counter path in the `order` machine: `placed → accepted` (owner, manager, cash
 | `pos.cash_movement.register` | `owner`, `manager`, `cashier` | `pos.cash_register.manage` | `complete_existing` | authorization-rules.json (withdrawals and supplies on an open session) |
 | `pos.cash_register.close` | `owner`, `manager`, `cashier` | none | `allow` | authorization-rules.json |
 | `pos.sale.cancel` | `owner`, `manager` | none | `allow` | authorization-rules.json |
+| `pos.sale.refund` | `owner`, `manager` | none | `allow` | authorization-rules.json (refund of completed counter sale; cash refunds require open session) |
+| `pos.discount.approve` | `owner`, `manager` | none | `allow` | authorization-rules.json (discounts above establishment basis-point threshold or 100% discounts) |
+| `pos.stock.adjust` | `owner`, `manager` | `pos.sale.create` | `deny` | authorization-rules.json (create stock items and manual entries, adjustments, losses) |
+| `pos.cash_session.reopen` | `owner`, `manager` | none | `allow` | authorization-rules.json (`counting → open` only; closed sessions never reopen) |
 
-Open decisions (no operation in the contract yet): refunds of a `completed` counter sale (a dedicated operation or an extension of `pos.sale.cancel`, following the `delivery.order.refund` precedent of no capability and `allow`); discount approval above the threshold; stock adjustments; reopening a session (`counting → open`, owner and manager). Each needs an `authorization-rules.json` row and parity tests before implementation.
+All four formerly open decisions are closed in [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md), `contracts/entitlements/authorization-rules.json`, and `domain::entitlements::Operation`. Split tenders live in subordinate `pos_sale_tenders` rows linked to the single live Commerce Core `order_payments` row so ADR-010 expand-contract stays intact.
 
-The `cashier` role is `planned` in authorization-rules.json and must be implemented in `domain::entitlements::MemberRole` before launch, together with the `system` role used for automatic order transitions driven by QR Kitchen events. All checks go through `application::entitlements::authorize(...)` in the contracted order.
+The `cashier` role is assigned through `establishment_member_roles`. All checks go through `application::pos::access`, which applies the lifecycle gate and then `application::entitlements::authorize_with_catalog(...)` (or `authorize_existing_with_catalog(...)` for cash movements) in the contracted order.
 
 ## 12. Commercial capabilities
 
@@ -161,11 +168,11 @@ Granted by `pos` version 1 (R$ 69,90, `6990` centavos) and the `complete` bundle
 | Dependency | Status | Why |
 |---|---|---|
 | `identity`, `establishments`, `members`, `tenancy`, `i18n` | Implemented | Login, `TenantContext`, roles, translations. |
-| `catalog` | Partial | Products and prices; variations and add-on groups come with Commerce Core. |
+| `catalog` | Implemented | Products, prices, variations and add-on groups, read as the sale captures them. |
 | `commercial`, `entitlements` | Implemented | Catalog, contracts, `authorize(...)`. |
-| `events` | Partial | Outbox append; dispatcher ships with Commerce Core (phase 3). |
-| `orders`, `order_payments` | Planned (Commerce Core, phase 3) | Hard prerequisite: POS cannot ship before Commerce Core. |
-| Optional: `tables`, `kitchen`, `loyalty`, `analytics`, `connect` | Planned | Integrations in section 23. |
+| `events` | Implemented | Outbox append and the dispatcher with its receipts per consumer. |
+| `orders`, `order_payments` | Implemented (Commerce Core) | Every counter sale is one order with one payment. |
+| Optional: `tables`, `kitchen`, `loyalty`, `analytics`, `connect` | See each module | Integrations in section 23. |
 
 Printing uses `@media print` stylesheets under `static/css/`; no native drivers, no Node, no local agent in MVP.
 
@@ -173,7 +180,7 @@ Printing uses `@media print` stylesheets under `static/css/`; no native drivers,
 
 | Event | Emitted by | When |
 |---|---|---|
-| `PosSaleRegistered` | POS (aggregate `order`) | Sale registered in a session; payload `order_id`, `cash_session_id`, `total_centavos`. |
+| `PosSaleRegistered` | POS (aggregate `order`) | Sale registered in a session; payload `order_id`, `cash_session_id`, `total_centavos`, `tenders` (`method`, `amount_centavos` per method settled, without change). |
 | `CashRegisterOpened` | POS (aggregate `cash_session`) | Session created; `opening_float_centavos`. |
 | `CashRegisterClosed` | POS (aggregate `cash_session`) | `counting → closed`; `expected_centavos`, `counted_centavos`. |
 | `OrderCreated` | Commerce Core on POS request | Counter order created; `channel` = `counter`. |
@@ -188,41 +195,67 @@ All are appended in the same transaction as the state change. `OrderCreated`, `O
 
 | Event | Producer | Handling |
 |---|---|---|
-| `TableBillClosed` | `tables` | Attributes counter-confirmed payments of the closed bill (`session_id`, `total_centavos`) to the open cash session of the operator who settled it; if no session is open, the bill is listed as unattributed in the next closing report. Idempotent by `event_id`. |
+| `TableBillClosed` | `tables` | Attributes counter-confirmed payments of the closed bill (`session_id`, `total_centavos`) to the open cash session of the operator who settled it, when that session already existed; if none is open, or the drawer is already being counted, the bill is listed as unattributed in the next closing report. Idempotent by the dispatcher receipt of the consumer and by one attribution per table session. |
+| `PaymentRefunded` | `commerce.payments` | A refund of an attributed bill leaves the session of the bill while it is open, or the open session of whoever refunded. Cash also needs that person's operator profile and enough expected cash; otherwise the refund is listed as unattributed. A refund made before the attribution is already in its net amounts and is not counted again. Refunds of other orders are ignored. |
 
 ## 16. HTTP contracts
 
-All routes are **planned and not available**. No OpenAPI document is published.
+All routes below are in `development` (gated by `application::pos::access`; never exposed while lifecycle is `development`). No OpenAPI document is published.
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
-| `GET` | `/dashboard/pos` | `member` | Planned | Counter screen (Askama SSR + small vanilla JS module); `TenantContext`; `no-store`. |
-| `POST` | `/dashboard/pos/sessions` | `member` | Planned | Opens a cash session (`pos.cash_register.open`); `_csrf`. |
-
-Open decision: sale, payment, cancellation, movement, count, close, receipt and stock routes are not in the module contract yet and must be added to `contracts/modules/pos.json` (Axum 0.8 `{id}` syntax, for example `/dashboard/pos/sessions/{id}/close`) before implementation. Their operations already exist (`pos.sale.register`, `pos.sale.cancel`, `pos.cash_movement.register`, `pos.cash_register.close`). These are internal app routes, not QR Connect APIs.
+| `GET` | `/dashboard/pos` | `member` | `development` | Counter screen (Askama SSR + progressive `static/js/pos.js`); `TenantContext`; `no-store`. |
+| `POST` | `/dashboard/pos/settings` | `member` | `development` | Updates discount/withdrawal thresholds and printer width (`pos.discount.approve`). |
+| `POST` | `/dashboard/pos/operators` | `member` | `development` | Binds establishment member (`owner`/`manager`/`cashier`) to a POS operator code. |
+| `POST` | `/dashboard/pos/operators/{id}/toggle` | `member` | `development` | Activates or deactivates an operator. |
+| `POST` | `/dashboard/pos/registers` | `member` | `development` | Creates a cash register. |
+| `POST` | `/dashboard/pos/registers/{id}/toggle` | `member` | `development` | Activates or deactivates a register. |
+| `POST` | `/dashboard/pos/sessions` | `member` | `development` | Opens a cash session (`pos.cash_register.open`); `_csrf`. |
+| `GET` | `/dashboard/pos/sessions/{id}` | `member` | `development` | Session detail, reconciliation, movements, sales, and unattributed table bills and refunds. |
+| `POST` | `/dashboard/pos/sessions/{id}/movements` | `member` | `development` | Registers supply or withdrawal (`pos.cash_movement.register`; idempotent; manager re-auth above threshold). |
+| `POST` | `/dashboard/pos/sessions/{id}/count` | `member` | `development` | Moves `open → counting` (freezes sales and movements). |
+| `POST` | `/dashboard/pos/sessions/{id}/reopen` | `member` | `development` | Moves `counting → open` (`pos.cash_session.reopen`; `owner`/`manager`). |
+| `POST` | `/dashboard/pos/sessions/{id}/close` | `member` | `development` | Closes `counting → closed` with counted totals (`pos.cash_register.close`). |
+| `GET` | `/dashboard/pos/sessions/{id}/report` | `member` | `development` | Printable operational closing report (`58mm`/`80mm`, non-fiscal). |
+| `POST` | `/dashboard/pos/sales` | `member` | `development` | Registers counter sale (`pos.sale.register`; idempotent; draft `'counter'` catalog snapshot). |
+| `POST` | `/dashboard/pos/sales/{id}/advance` | `member` | `development` | Advances counter order (`placed → accepted → ready → completed`). |
+| `POST` | `/dashboard/pos/sales/{id}/cancel` | `member` | `development` | Cancels non-completed sale (`pos.sale.cancel`), refunds payment, reverses stock, issues cancellation receipt. |
+| `POST` | `/dashboard/pos/sales/{id}/refund` | `member` | `development` | Refunds a completed sale up to the balance of its payment (`pos.sale.refund`; `expected_payment_version`; cash requires an open session that holds the amount). |
+| `GET` | `/dashboard/pos/sales/{id}/ticket` | `member` | `development` | Printable non-fiscal pickup/production ticket (`58mm`/`80mm`). |
+| `GET` | `/dashboard/pos/receipts/{id}` | `member` | `development` | Printable non-fiscal receipt (`58mm`/`80mm`). |
+| `POST` | `/dashboard/pos/receipts/{id}/reprint` | `member` | `development` | Increments monotonic `reprint_count` and redirects to copy view. |
+| `GET` | `/dashboard/pos/stock` | `member` | `development` | Basic stock dashboard and movement history. |
+| `POST` | `/dashboard/pos/stock` | `member` | `development` | Creates stock item (`pos.stock.adjust`). |
+| `POST` | `/dashboard/pos/stock/{id}/movements` | `member` | `development` | Records `entry`, `adjustment`, or `loss` (`pos.stock.adjust`). |
+| `GET` | `/dashboard/pos/export` | `member` | `development` | Owner-only JSON export (`data.export`; no PII). |
 
 ## 17. Integration contracts
 
 - **Commerce Core port.** POS calls application functions to create a counter order (lines with catalog price snapshot, discounts), add payments, confirm, cancel and refund. Every call passes `establishment_id` from `TenantContext` and an idempotency key.
 - **Catalog port.** Read-only lookup of visible and available products by name or code, scoped to the establishment.
 - **Kitchen.** Kitchen reacts to `OrderAccepted` of counter orders (tickets created by the `system` role); `KitchenTicketStarted` and `KitchenTicketReady` move the order through `preparing` and `ready`. POS does not call Kitchen.
-- **Tables.** Through `TableBillClosed` only.
+- **Tables.** Through `TableBillClosed` and the `PaymentRefunded` of its orders only.
 - **Printing.** Receipt and ticket templates are Askama pages with print CSS; the browser print dialog is the only printer interface.
 - **Fiscal domain (future).** Will consume completed counter orders through events; POS data keeps line-level price, quantity and discount so a future fiscal module can operate without changing POS records.
 
 ## 18. Conceptual persistence model
 
-| Table (proposed) | Key / constraints | Notes |
+| Table | Key / constraints | Notes |
 |---|---|---|
-| `pos_operators` | `id`; unique `(establishment_id, account_id)` | FK to `establishment_members`. |
+| `pos_settings` | `establishment_id` PK | Approval thresholds and printer width. |
+| `pos_operators` | `id`; unique `(establishment_id, account_id)` | Account `RESTRICT`; the role is checked when the profile is saved. |
 | `pos_cash_registers` | `id`; unique `(establishment_id, name)` | |
 | `pos_cash_sessions` | `id`; partial unique `(establishment_id, cash_register_id) WHERE state <> 'closed'` | `state`, `version`, float, expected, counted, difference. |
-| `pos_cash_movements` | `id`; `(establishment_id, cash_session_id)` | Kind, `amount_centavos`, reason, operator; no UPDATE/DELETE. |
+| `pos_cash_session_transitions` | `(establishment_id, cash_session_id, version)` | Append-only state history. |
+| `pos_cash_movements` | `id`; `(establishment_id, cash_session_id)` | Kind, `amount_centavos`, reason, operator; form key unique per establishment on supplies and withdrawals; no UPDATE/DELETE. |
 | `pos_sales` | `order_id` PK; unique `(establishment_id, idempotency_key)` | Links Commerce Core order to session, operator, receipt. |
+| `pos_sale_line_discounts` | `(establishment_id, order_item_id)` | Gross, discount and net of each line. |
+| `pos_sale_tenders` / `pos_sale_tender_refunds` | `id`; `(establishment_id, order_id)` | How the payment was split and given back; immutable. |
 | `pos_receipts` | `id`; unique `(establishment_id, receipt_number)` | Immutable rendered snapshot, copy counter. |
 | `pos_receipt_sequences` | `establishment_id` PK | Incremented inside the sale transaction. |
 | `pos_stock_items` / `pos_stock_movements` | `id`; `(establishment_id, stock_item_id)` | Integer quantities in base units; movements append-only. |
-| `pos_processed_events` | `(consumer, event_id)` | Idempotent consumption. |
+| `pos_table_bill_attributions` | `id`; unique `(establishment_id, table_session_id)` | Closed table bills and the drawer that took them, if any. |
+| `pos_table_bill_refunds` | `payment_refund_id` PK | Refunds of attributed bills, whether the bill was already net of them, and the drawer that took each, if any. |
 
 Queries go in `src/infrastructure/database/queries/pos_*.rs`, one file per entity. Writes use `BEGIN IMMEDIATE`. Migrations follow ADR-010.
 
@@ -230,7 +263,7 @@ Queries go in `src/infrastructure/database/queries/pos_*.rs`, one file per entit
 
 - `TenantContext` on every route; no browser-supplied tenant ids; all FKs cross-verified.
 - `_csrf` on every `POST`; `authorize(...)` on every operation; manager approvals re-authenticated server-side, never trusted from the client.
-- Per-establishment and per-account rate limits on sale registration and movements.
+- Per-establishment and per-account rate limits on sale registration and movements, and a per-account limit on manager password attempts.
 - No card data, no PAN, no CVV ever entered or stored; external terminals are confirmed by method only.
 - Receipts and reports are tenant-private; printing pages carry `no-store`.
 - Audit: every movement, discount approval, cancellation and refund stores actor and timestamp; outbox rows double as audit trail.
@@ -240,7 +273,7 @@ Queries go in `src/infrastructure/database/queries/pos_*.rs`, one file per entit
 
 - POS stores no customer personal data in MVP: no names, CPF, phones or emails on sales or receipts.
 - Operator data is the member link only; event payloads carry identifiers and amounts only.
-- Deleting an establishment deletes POS data; `data.export` includes sessions, movements and receipts.
+- Deleting an establishment deletes POS data; `data.export` includes sessions with the three methods and notes, movements, sales, tenders and their refunds, receipts with their content, table bills and their refunds, and stock. An account with POS history cannot be deleted while the establishment exists.
 
 ## 21. Performance requirements
 
@@ -257,7 +290,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 
 | Module | Effect |
 |---|---|
-| QR Tables | Table bills settled at the counter enter the session via `TableBillClosed`. |
+| QR Tables | Table bills settled at the counter enter the session via `TableBillClosed`, and their later refunds leave it via `PaymentRefunded`. |
 | QR Kitchen | Counter orders produce kitchen tickets from `OrderAccepted`; printed tickets become optional; the order follows the Kitchen-driven `preparing → ready` path instead of the counter fast path. |
 | QR Loyalty | Loyalty credits points from `OrderCompleted` / `PaymentConfirmed`; reversals on refunds (`PaymentRefunded`). |
 | QR Analytics | Consumes `PosSaleRegistered` for the cash-session dimension, plus the order and payment events. |
@@ -277,12 +310,12 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 2. Cash session totals reconcile to the centavo (release gate).
 3. Fiscal issuance stays a separate future domain (release gate); no fiscal terms appear in POS UI or receipts.
 4. Every counter sale is a Commerce Core Order with channel `counter`; there is no POS order table.
-5. A double-submitted sale creates one order (idempotency key).
+5. A double-submitted sale creates one order, and a double-submitted supply or withdrawal one movement (idempotency key).
 6. Cross-tenant access to sessions, sales and receipts is impossible.
 7. After expiry, sales and new sessions are denied while movements, counting and closing of an already open session succeed.
 8. During an administrative or security suspension, sales and session openings are refused while closing and cancellation succeed.
 9. A counter sale without QR Kitchen reaches `completed` through `placed → accepted → ready → completed` performed by a `cashier`.
-10. Roles, capabilities and after-expiry behavior of the five POS operations match `authorization-rules.json` (parity test).
+10. Roles, capabilities and after-expiry behavior of the nine POS operations match `authorization-rules.json` (parity test).
 11. i18n parity and strict CSP hold; `cargo fmt`, `clippy -D warnings` and `cargo test --locked` pass.
 
 ## 26. Test scenarios
@@ -293,7 +326,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | POS-02 | Counted cash 500 centavos short | Difference −500 recorded; no auto-adjustment. |
 | POS-03 | Second session on the same register | Rejected by the partial unique constraint. |
 | POS-04 | Withdrawal after `open → counting` | Rejected. |
-| POS-05 | Sale split 1000 cash + 990 Pix on a 1990 total | Two confirmed payments; change computed in integers. |
+| POS-05 | Sale split 1000 cash + 990 Pix on a 1990 total | One confirmed payment of 1990 with two tenders; change computed in integers; `PosSaleRegistered` carries both amounts. |
 | POS-06 | `cashier` cancels an accepted order | Denied (`pos.sale.cancel` roles and state-machine actors). |
 | POS-07 | `manager` refunds a cash payment with no open session | Rejected; refund by another method allowed. |
 | POS-08 | Same sale submitted twice | One order, one receipt number. |
@@ -304,12 +337,17 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | POS-13 | `cashier` registers a sale without QR Kitchen and completes it | `placed → accepted → ready → completed`; `OrderCreated`, `PosSaleRegistered`, `PaymentConfirmed`, `OrderCompleted` emitted once each. |
 | POS-14 | Establishment suspended with a session open | Sale and new session refused; count, close and `pos.sale.cancel` succeed. |
 | POS-15 | `manager` cancels a ready counter order with a confirmed cash payment | `OrderCancelled` and `PaymentRefunded`; cash refund movement in the open session. |
+| POS-16 | Same supply or withdrawal form submitted twice | One movement, even when the drawer no longer holds the amount or is being counted. |
+| POS-17 | Pix refund today of a sale from a closed session | Lowers the Pix of today's session; the closed report does not change. |
+| POS-18 | Table bill refunded before, after, and long after its attribution | Leaves a drawer once, or is listed as unattributed; never both. |
+| POS-19 | Count form submitted with a blank method | Refused; the session stays in `counting`. |
+| POS-20 | Establishment that never had the module | No panel, no pages and no setup. |
 
 ## 27. Commercial launch requirements
 
 1. Contracted release gates: "receipts are labeled non-fiscal", "cash session totals reconcile to the centavo", "fiscal issuance stays a separate future domain".
 2. Commerce Core (`orders`, `order_payments`, dispatcher) in production.
-3. Remaining contract and code work: the open decisions in section 11 (refund of completed sales, discount approval, stock adjustment, session reopen) and the routes in section 16 added to the contracts with parity tests; `cashier` and `system` roles and the `complete_existing` expiry class implemented in `domain::entitlements`.
+3. Remaining product work: more than one unit of the same add-on option in one line (use another line meanwhile).
 4. Legal review of receipt wording and of marketing copy (no claim of fiscal compliance).
 5. Lifecycle `planned → development → internal_preview → beta → available`; immutable version content from `beta` (ADR-007).
 6. Tested on 58 mm and 80 mm thermal printers in Chrome and Firefox; i18n parity; HTTP, database and `PROJECT_STATE.md` docs updated.

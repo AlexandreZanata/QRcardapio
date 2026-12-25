@@ -185,3 +185,7 @@ QR Fleet reuses the bold-outline cream/cobalt/yellow/pink sticker style through 
 ## QR Loyalty
 
 QR Loyalty reuses the cream/cobalt/yellow/pink bold-outline sticker system through `static/icons/loyalty-scenes.svg` (`loyalty-card`, `loyalty-gift`, `loyalty-star`, `loyalty-trophy`) and `static/css/loyalty.css`. Animations (floating punch card, twinkling reward stars, and card arrival) are strictly gated behind `@media (prefers-reduced-motion: no-preference)`. External module `static/js/loyalty.js` injects client `idempotency_key` values on manual entry submissions and updates the live earning-rule preview without inline scripts. `/admin/affiliates/{id}` now also shares `.admin-hero-banner` with `admin-console` art and translated environment controls, completing consistent branding across all four admin pages.
+
+## QR POS
+
+QR POS uses `static/icons/pos-scenes.svg` (`pos-terminal`, `pos-drawer`, `pos-receipt`, `pos-stock`), `static/css/pos.css` (cream/ink/cobalt/yellow/pink bold outlines, responsive down to 360 px, 44 px `.pos-touch` targets, `:focus-visible` outlines, animations gated by `prefers-reduced-motion: no-preference`), `static/css/pos-print.css` (`@media print` layouts for 58 mm and 80 mm thermal printers), and progressive `static/js/pos.js` (extra sale lines, the add-ons of the chosen product, and a live integer-centavo preview of total and change; the server prices the sale again). All views remain usable without JavaScript and carry non-fiscal labels in `pt-BR`, `en`, and `es`.

@@ -1,0 +1,55 @@
+{% import "components/icons.html" as icons %}
+
+<section class="pos-card mb-4" aria-labelledby="pos-session-sales-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("store") }}
+    <h2 id="pos-session-sales-heading" data-i18n="pos.sales.session_heading">{{ page.t("pos.sales.session_heading") }}</h2>
+  </div>
+  {% if sales.is_empty() %}
+  <p class="field-hint" data-i18n="pos.sales.empty">{{ page.t("pos.sales.empty") }}</p>
+  {% else %}
+  <div class="pos-list">
+    {% for sale in sales %}
+    <article class="pos-sale-item">
+      <div class="pos-sale-top">
+        <strong>#{{ sale.order_number }} — {{ page.price(*sale.total_centavos) }}</strong>
+        <span class="pos-pill" data-i18n="{{ sale.order_state_key }}">{{ page.t(sale.order_state_key) }}</span>
+      </div>
+      <div class="inline-actions">
+        {% if !sale.sale_receipt_id.is_empty() %}
+        <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/receipts/{{ sale.sale_receipt_id }}" data-i18n="pos.action.receipt">{{ page.t("pos.action.receipt") }}</a>
+        {% endif %}
+        {% if !sale.cancel_receipt_id.is_empty() %}
+        <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/receipts/{{ sale.cancel_receipt_id }}" data-i18n="pos.action.cancel_receipt">{{ page.t("pos.action.cancel_receipt") }}</a>
+        {% endif %}
+        <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/sales/{{ sale.order_id }}/ticket" data-i18n="pos.action.ticket">{{ page.t("pos.action.ticket") }}</a>
+        {% if sale.can_cancel && access.cancel_sale %}
+        <form class="inline-actions" method="post" action="/dashboard/pos/sales/{{ sale.order_id }}/cancel">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="return_to" value="/dashboard/pos/sessions/{{ session_id }}">
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.action.cancel_sale">{{ page.t("pos.action.cancel_sale") }}</button>
+        </form>
+        {% endif %}
+        {% if sale.can_refund && access.refund_sale %}
+        <form class="inline-actions" method="post" action="/dashboard/pos/sales/{{ sale.order_id }}/refund">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="return_to" value="/dashboard/pos/sessions/{{ session_id }}">
+          <input type="hidden" name="expected_payment_version" value="{{ sale.payment_version }}">
+          {% if state == "open" %}
+          <input type="hidden" name="cash_session_id" value="{{ session_id }}">
+          {% endif %}
+          <select class="dashboard-control pos-touch" name="method" aria-label="{{ page.t("pos.refund.method_label") }}" data-i18n-aria="pos.refund.method_label">
+            <option value="cash" data-i18n="pos.method.cash">{{ page.t("pos.method.cash") }}</option>
+            <option value="pix" data-i18n="pos.method.pix">{{ page.t("pos.method.pix") }}</option>
+            <option value="card" data-i18n="pos.method.card">{{ page.t("pos.method.card") }}</option>
+          </select>
+          <input class="dashboard-compact-control pos-touch pos-inline-amount" name="amount" type="text" inputmode="decimal" maxlength="14" value="{{ sale.remaining_refundable }}" aria-label="{{ page.t("pos.movement.amount") }}" data-i18n-aria="pos.movement.amount" required>
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.action.refund_sale">{{ page.t("pos.action.refund_sale") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>

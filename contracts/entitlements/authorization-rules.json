@@ -437,25 +437,33 @@
     },
     {
       "operation": "pos.sale.register",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
         "cashier"
       ],
       "capability": "pos.sale.create",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "pos.cash_register.close",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
         "cashier"
       ],
       "capability": null,
-      "after_expiry": "allow"
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "connect.api.call",
@@ -642,18 +650,23 @@
     },
     {
       "operation": "pos.cash_register.open",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
         "cashier"
       ],
       "capability": "pos.cash_register.manage",
-      "after_expiry": "deny"
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
     },
     {
       "operation": "pos.cash_movement.register",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager",
@@ -661,17 +674,84 @@
       ],
       "capability": "pos.cash_register.manage",
       "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ],
       "notes": "Withdrawals (sangria) and supplies (suprimento) on an open session."
     },
     {
       "operation": "pos.sale.cancel",
-      "status": "planned",
+      "status": "implemented",
+      "lifecycle": "development",
       "roles": [
         "owner",
         "manager"
       ],
       "capability": null,
-      "after_expiry": "allow"
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "pos.sale.refund",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ],
+      "notes": "Refund of a completed counter sale; cash refunds require an open session."
+    },
+    {
+      "operation": "pos.discount.approve",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ],
+      "notes": "Approve discounts above the establishment basis-point threshold or 100% discounts."
+    },
+    {
+      "operation": "pos.stock.adjust",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": "pos.sale.create",
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ],
+      "notes": "Create stock items and record manual entries, adjustments and losses."
+    },
+    {
+      "operation": "pos.cash_session.reopen",
+      "status": "implemented",
+      "lifecycle": "development",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ],
+      "notes": "Reopen a counting cash session back to open; closed sessions never reopen."
     },
     {
       "operation": "connect.credential.issue",

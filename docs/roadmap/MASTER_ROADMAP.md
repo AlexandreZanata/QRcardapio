@@ -31,7 +31,7 @@ A new operational phase never starts while the previous phase has an open failur
 | 7 | QR Fleet | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 8 | QR Loyalty | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 9 | QR Analytics | **Planned** |
-| 10 | QR POS | **Planned** |
+| 10 | QR POS | **In development** (`development`, `tests/pos.rs`, ADR-016) |
 | 11 | QR Connect | **Planned** |
 | 12 | Advanced expansion | **Planned** |
 

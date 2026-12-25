@@ -1,0 +1,28 @@
+{% import "components/icons.html" as icons %}
+
+<section class="pos-card" aria-labelledby="pos-registers-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("store") }}
+    <h2 id="pos-registers-heading" data-i18n="pos.registers.heading">{{ page.t("pos.registers.heading") }}</h2>
+  </div>
+  {% if access.open_session %}
+  <form class="inline-actions mb-4" method="post" action="/dashboard/pos/registers">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input class="dashboard-control pos-touch" name="name" type="text" maxlength="60" placeholder="{{ page.t("pos.registers.name_label") }}" data-i18n-placeholder="pos.registers.name_label" aria-label="{{ page.t("pos.registers.name_label") }}" data-i18n-aria="pos.registers.name_label" required>
+    <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.registers.create">{{ page.t("pos.registers.create") }}</button>
+  </form>
+  {% endif %}
+  <div class="pos-list">
+    {% for r in registers %}
+    <div class="pos-list-item">
+      <span><strong>{{ r.name }}</strong></span>
+      {% if access.approve_discount %}
+      <form method="post" action="/dashboard/pos/registers/{{ r.id }}/toggle">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="{% if r.is_active %}pos.status.active{% else %}pos.status.inactive{% endif %}">{% if r.is_active %}{{ page.t("pos.status.active") }}{% else %}{{ page.t("pos.status.inactive") }}{% endif %}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>

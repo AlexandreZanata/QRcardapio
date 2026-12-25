@@ -22,6 +22,7 @@ pub mod ocr;
 pub mod ocr_parser;
 pub mod payer;
 pub mod payments;
+pub mod pos;
 pub mod product;
 pub mod publication;
 pub mod tables;

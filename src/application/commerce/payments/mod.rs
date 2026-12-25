@@ -3,6 +3,7 @@ mod transition;
 
 pub use compensation::compensate_cancelled_order_in;
 pub use transition::{cancel, confirm, refund};
+pub(crate) use transition::{confirm_in, refund_in};
 
 use chrono::{DateTime, Utc};
 use sqlx::{Sqlite, SqlitePool, Transaction};

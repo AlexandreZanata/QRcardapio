@@ -1,0 +1,28 @@
+{% extends "layouts/print.html" %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/css/pos-print.css">
+<div class="print-toolbar no-print">
+  <a class="btn btn-secondary btn-sm" href="/dashboard/pos" data-i18n="common.back">{{ page.t("common.back") }}</a>
+  <button type="button" class="btn btn-primary" data-action="print" data-i18n="print.button">{{ page.t("print.button") }}</button>
+</div>
+
+<main class="pos-thermal pos-thermal-{{ printer_width }}">
+  <h1 class="pos-thermal-title">{{ establishment_name }}</h1>
+  <p class="pos-thermal-banner"><span data-i18n="pos.ticket.heading">{{ page.t("pos.ticket.heading") }}</span> #{{ order_number }}</p>
+  <p class="pos-thermal-meta">{{ operator_code }} · {{ issued_at }}</p>
+  <hr class="pos-thermal-rule">
+  <ul class="pos-thermal-lines">
+    {% for line in lines %}
+    <li class="pos-thermal-strong">
+      <span>{{ line.quantity }}x {{ line.name }}</span>
+    </li>
+    {% if !line.addons.is_empty() %}
+    <li><span>+ {{ line.addons }}</span></li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+  <hr class="pos-thermal-rule">
+  <p class="pos-thermal-footer" data-i18n="pos.non_fiscal_label">{{ non_fiscal_label }}</p>
+</main>
+{% endblock %}

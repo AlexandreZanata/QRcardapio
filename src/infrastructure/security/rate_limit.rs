@@ -28,6 +28,11 @@ pub struct AppRateLimiters {
     pub delivery_order_phone: Arc<KeyedLimiter<String>>,
     pub delivery_track_ip: Arc<KeyedLimiter<IpAddr>>,
     pub delivery_cancel_ip: Arc<KeyedLimiter<IpAddr>>,
+    pub pos_sale_est: Arc<KeyedLimiter<String>>,
+    pub pos_sale_account: Arc<KeyedLimiter<String>>,
+    pub pos_movement_est: Arc<KeyedLimiter<String>>,
+    pub pos_movement_account: Arc<KeyedLimiter<String>>,
+    pub pos_approval_account: Arc<KeyedLimiter<String>>,
 }
 
 impl Default for AppRateLimiters {
@@ -88,6 +93,21 @@ impl AppRateLimiters {
             delivery_cancel_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(5).expect("non-zero"),
             ))),
+            pos_sale_est: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(120).expect("non-zero"),
+            ))),
+            pos_sale_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(60).expect("non-zero"),
+            ))),
+            pos_movement_est: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(60).expect("non-zero"),
+            ))),
+            pos_movement_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(30).expect("non-zero"),
+            ))),
+            pos_approval_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(5).expect("non-zero"),
+            ))),
         }
     }
 
@@ -125,5 +145,15 @@ impl AppRateLimiters {
         self.delivery_track_ip.shrink_to_fit();
         self.delivery_cancel_ip.retain_recent();
         self.delivery_cancel_ip.shrink_to_fit();
+        self.pos_sale_est.retain_recent();
+        self.pos_sale_est.shrink_to_fit();
+        self.pos_sale_account.retain_recent();
+        self.pos_sale_account.shrink_to_fit();
+        self.pos_movement_est.retain_recent();
+        self.pos_movement_est.shrink_to_fit();
+        self.pos_movement_account.retain_recent();
+        self.pos_movement_account.shrink_to_fit();
+        self.pos_approval_account.retain_recent();
+        self.pos_approval_account.shrink_to_fit();
     }
 }
