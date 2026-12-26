@@ -2,7 +2,7 @@
   "contract": "modules.pos",
   "contract_version": 1,
   "module": "pos",
-  "status": "development",
+  "status": "internal_preview",
   "phase": 10,
   "standalone": true,
   "core_dependencies": [
@@ -67,6 +67,7 @@
       "OrderCompleted"
     ],
     "consumes": [
+      "PaymentConfirmed",
       "PaymentRefunded",
       "TableBillClosed"
     ]
@@ -76,145 +77,145 @@
       "method": "GET",
       "path": "/dashboard/pos",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/settings",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/operators",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/operators/{id}/toggle",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/registers",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/registers/{id}/toggle",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sessions",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/pos/sessions/{id}",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sessions/{id}/movements",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sessions/{id}/count",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sessions/{id}/reopen",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sessions/{id}/close",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/pos/sessions/{id}/report",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sales",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sales/{id}/advance",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sales/{id}/cancel",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/sales/{id}/refund",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/pos/sales/{id}/ticket",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/pos/receipts/{id}",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/receipts/{id}/reprint",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/pos/stock",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/stock",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "POST",
       "path": "/dashboard/pos/stock/{id}/movements",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     },
     {
       "method": "GET",
       "path": "/dashboard/pos/export",
       "audience": "member",
-      "status": "development"
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new sales. Open cash sessions can be counted and closed; refunds and history stay available.",

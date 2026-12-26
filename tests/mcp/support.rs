@@ -75,6 +75,7 @@ pub(super) async fn setup_with_billing(
         payments: Default::default(),
         mcp_enabled: enabled,
         connect_webhook_key: None,
+        custom_domain_ipv4: None,
         google: None,
     };
     let pool = init_pool(&config).await.unwrap();

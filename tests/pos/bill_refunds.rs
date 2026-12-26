@@ -13,7 +13,7 @@ use crate::harness::*;
 use crate::table_bills::{PREVIEW, TABLE_BILLS, expected_cash, settle_table, with_tables};
 
 /// The production consumer with a catalog in which POS is already in preview.
-const REFUNDS: Consumer = Consumer {
+pub const REFUNDS: Consumer = Consumer {
     name: "pos.payment_refunded",
     event_types: &[EventType::PaymentRefunded],
     handle: |tx, event| Box::pin(handle_payment_refunded_with_catalog(tx, event, &PREVIEW)),
@@ -28,7 +28,7 @@ async fn dispatch(pos: &Pos, consumers: &[Consumer]) {
         .unwrap();
 }
 
-async fn refund_bill(pos: &Pos, member: &Member, bill: &str, amount_centavos: i64) {
+pub async fn refund_bill(pos: &Pos, member: &Member, bill: &str, amount_centavos: i64) {
     let order_id: String =
         sqlx::query_scalar("SELECT order_id FROM table_session_orders WHERE session_id = ?")
             .bind(bill)
@@ -68,7 +68,7 @@ async fn a_refund_after_the_attribution_leaves_the_drawer_once() {
     dispatch(&pos, &[TABLE_BILLS, REFUNDS]).await;
     let check = async || {
         assert_eq!(expected_cash(&pos, &session.id).await, 3_000);
-        let report = load_closing_report(&pos.pool, &pos.est, &session.id)
+        let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
             .await
             .unwrap();
         assert_eq!(report.cash.expected_centavos, 3_000);
@@ -107,7 +107,7 @@ async fn a_refund_already_netted_by_the_attribution_counts_once_in_any_order() {
             dispatch(&pos, &[consumer]).await;
         }
         assert_eq!(expected_cash(&pos, &session.id).await, 3_000, "{slug}");
-        let report = load_closing_report(&pos.pool, &pos.est, &session.id)
+        let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
             .await
             .unwrap();
         assert_eq!(report.totals.cash_net_centavos, 2_000, "{slug}");
@@ -138,7 +138,7 @@ async fn after_the_closing_the_refund_leaves_the_open_drawer_of_whoever_refunded
     refund_bill(&pos, &pos.owner, &bill, 1_500).await;
     dispatch(&pos, &[REFUNDS]).await;
     assert_eq!(expected_cash(&pos, &second.id).await, 500);
-    let closed = load_closing_report(&pos.pool, &pos.est, &first.id)
+    let closed = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &first.id)
         .await
         .unwrap();
     assert_eq!(closed.totals.cash_net_centavos, 3_500);
@@ -147,7 +147,7 @@ async fn after_the_closing_the_refund_leaves_the_open_drawer_of_whoever_refunded
     refund_bill(&pos, &pos.owner, &bill, 1_000).await;
     dispatch(&pos, &[REFUNDS]).await;
     assert_eq!(expected_cash(&pos, &second.id).await, 500);
-    let report = load_closing_report(&pos.pool, &pos.est, &second.id)
+    let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &second.id)
         .await
         .unwrap();
     assert_eq!(report.unattributed_refunds.len(), 1);
@@ -165,7 +165,7 @@ async fn cash_refunded_by_someone_without_a_profile_is_listed_and_not_guessed() 
     refund_bill(&pos, &manager, &bill, 500).await;
     dispatch(&pos, &[REFUNDS]).await;
     assert_eq!(expected_cash(&pos, &session.id).await, 4_500);
-    let report = load_closing_report(&pos.pool, &pos.est, &session.id)
+    let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
         .await
         .unwrap();
     assert_eq!(report.unattributed_refunds.len(), 1);

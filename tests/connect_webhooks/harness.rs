@@ -142,6 +142,7 @@ impl Hub {
             &tenant.owner_id,
             MemberRole::Owner,
             CreateWebhookInput {
+                form_id: None,
                 label: "Receiver",
                 url,
                 event_types: &event_types,

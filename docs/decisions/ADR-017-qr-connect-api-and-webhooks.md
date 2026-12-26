@@ -1,6 +1,6 @@
 # ADR-017 — QR Connect API, Scopes, Credentials, and Outbound Webhooks
 
-- **Status**: Accepted (development lifecycle)
+- **Status**: Accepted (`internal_preview` since 2026-12-26)
 - **Date**: 2026-12-25
 - **Scope**: Phase 11 — QR Connect (`docs/modules/CONNECT.md`, `contracts/modules/connect.json`)
 
@@ -47,12 +47,12 @@ QR Connect sells programmatic access to an establishment's data through a versio
 7. **API Isolation and OpenAPI Generation**
    - `/api/v1/openapi.json` is generated from the single `API_ROUTES` table that also mounts the Axum routes and selects the required scope, and is verified against the live router in `tests/connect.rs`.
    - `/api/v1/*` accepts `Authorization: Bearer` only, never reads or sets cookies, disables CORS, enforces per-credential (60/min) and per-establishment (120/min) GCRA rate limits (`429` + `Retry-After`) before authorization, logs metadata via a bounded batching channel, and returns `application/problem+json`. Calls answered `429` and calls with a revoked or expired credential spend no call limit, so each credential logs at most one of them a minute.
-   - An IP address with 30 failed authentications in a minute is answered `429` before the credential lookup. Only failures count, so integrations that share an address are not slowed down by valid traffic.
+   - An IP address with 30 failed authentications in a minute is answered `429` before the credential lookup. Only failures count, so integrations that share an address are not slowed down by valid traffic. A revoked or expired key with the right secret is not a guess: it spends its own per-credential limit, so an old key still in use does not block the other integrations of a shared address.
    - `last_used_at` is written at most once a minute per credential, so API reads stay out of the SQLite write lock.
    - Existing MCP code (`src/**/mcp*`) and grants (`menu.read`, `menu.write`) remain untouched.
 
 ## Consequences
 
-- Connect ships in `development` (`GrantPolicy::Never`), blocking customer use until moved to `internal_preview` in a subsequent release.
+- Connect shipped in `development` (`GrantPolicy::Never`) and moved to `internal_preview` on 2026-12-26: an operator grants it to each establishment.
 - No new crate dependencies were added.
 - Write APIs and `IdempotencyRecord` remain cleanly scoped to future phases.

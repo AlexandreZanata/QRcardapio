@@ -32,6 +32,7 @@ pub(super) struct SaleRecord<'a> {
 
 pub(super) struct SaleLink<'a> {
     pub idempotency_key: &'a str,
+    pub request_hash: &'a str,
     pub discount_reason: &'a str,
     pub discount_approved_by: Option<&'a str>,
 }
@@ -51,6 +52,7 @@ pub(super) async fn link_in(
             cash_session_id: sale.cash_session_id,
             operator_id: &sale.operator.id,
             idempotency_key: link.idempotency_key,
+            request_hash: link.request_hash,
             line_discount_total_centavos: sale.priced.line_discount_centavos,
             order_discount_centavos: sale.priced.order_discount_centavos,
             discount_reason: link.discount_reason,

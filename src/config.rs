@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
 mod billing;
@@ -65,6 +65,8 @@ pub struct Config {
     pub mcp_enabled: bool,
     pub google: Option<GoogleConfig>,
     pub connect_webhook_key: Option<ConnectWebhookKey>,
+    /// Public address that custom domains point to. It must not be behind a shared proxy.
+    pub custom_domain_ipv4: Option<Ipv4Addr>,
 }
 
 impl Config {
@@ -107,6 +109,7 @@ impl Config {
         let payments = PaymentsConfig::from_env(asaas.as_ref(), cookie_secure)?;
         let google = GoogleConfig::from_env(&public_base_url, cookie_secure)?;
         let connect_webhook_key = ConnectWebhookKey::from_env()?;
+        let custom_domain_ipv4 = custom_domain_ipv4_from_env()?;
         let mcp_enabled = parse_bool_env("MCP_ENABLED", false);
         if mcp_enabled {
             mcp::validate_origin(&public_base_url, cookie_secure)?;
@@ -128,6 +131,7 @@ impl Config {
             mcp_enabled,
             google,
             connect_webhook_key,
+            custom_domain_ipv4,
         })
     }
 
@@ -171,6 +175,17 @@ impl Config {
     pub fn public_storefront_url(&self, slug: &str) -> String {
         format!("{}/s/{slug}/", self.public_base_url.trim_end_matches('/'))
     }
+}
+
+fn custom_domain_ipv4_from_env() -> Result<Option<Ipv4Addr>, String> {
+    let raw = std::env::var("CUSTOM_DOMAIN_IPV4").unwrap_or_default();
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    raw.trim()
+        .parse()
+        .map(Some)
+        .map_err(|e| format!("invalid CUSTOM_DOMAIN_IPV4 '{raw}': {e}"))
 }
 
 fn parse_bool_env(name: &str, default: bool) -> bool {

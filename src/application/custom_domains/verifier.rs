@@ -1,8 +1,9 @@
 //! Hostile-target domain verifier behind a trait so tests never make network calls (ADR-018).
 //!
-//! Because `Cargo.toml` has no DNS TXT lookup crate, production verifies ownership through
-//! `/.well-known/qrcardapio-domain-verification` over HTTPS (falling back to HTTP), so the
-//! hostname needs its own web server while it is being verified. Strict SSRF protections:
+//! Production accepts either proof: a DNS TXT record ([`DnsTxtVerifier`]) or the token published at
+//! `/.well-known/qrcardapio-domain-verification` over HTTPS (falling back to HTTP) by the web server
+//! that answers for the hostname today. The web request goes to an address chosen by the owner, so
+//! it has strict SSRF protections:
 //! - Rejects any resolution containing a non-public IP address.
 //! - Pins the validated `SocketAddr` in `reqwest` to eliminate DNS rebinding.
 //! - Disables redirects and proxies; enforces short connect/read timeouts.
@@ -15,6 +16,7 @@ use std::time::Duration;
 
 use reqwest::redirect::Policy;
 
+use super::dns_txt::{DNS_UNAVAILABLE, DnsTxtVerifier, TXT_MISMATCH, TXT_MISSING};
 use crate::domain::custom_domain::{
     MAX_VERIFICATION_BODY_BYTES, WELL_KNOWN_VERIFICATION_PATH, is_public_routable_ip,
     verify_token_body,
@@ -26,14 +28,43 @@ pub trait DomainVerifier: Send + Sync {
     fn verify<'a>(&'a self, hostname: &'a str, expected_token: &'a str) -> BoxVerifyFuture<'a>;
 }
 
+const TOKEN_MISMATCH: &str = "domains.error.token_mismatch";
+
+/// Accepts the DNS record first, then the file on the owner's current web server.
+#[derive(Debug, Default)]
+pub struct OwnershipVerifier {
+    dns: DnsTxtVerifier,
+    http: WellKnownHttpVerifier,
+}
+
+impl DomainVerifier for OwnershipVerifier {
+    fn verify<'a>(&'a self, hostname: &'a str, expected_token: &'a str) -> BoxVerifyFuture<'a> {
+        Box::pin(async move {
+            let Err(dns) = self.dns.verify(hostname, expected_token).await else {
+                return Ok(());
+            };
+            let Err(http) = self.http.verify(hostname, expected_token).await else {
+                return Ok(());
+            };
+            Err(failure_to_show(dns, http))
+        })
+    }
+}
+
+/// An owner uses one of the two methods. The most specific failure tells which one to fix.
+fn failure_to_show(dns: &'static str, http: &'static str) -> &'static str {
+    match (dns, http) {
+        (TXT_MISMATCH, _) => dns,
+        (_, TOKEN_MISMATCH) => http,
+        (DNS_UNAVAILABLE, _) => dns,
+        _ => TXT_MISSING,
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct WellKnownHttpVerifier;
 
 impl WellKnownHttpVerifier {
-    pub fn new() -> Self {
-        Self
-    }
-
     async fn resolve_public_addr(hostname: &str, port: u16) -> Result<SocketAddr, &'static str> {
         let lookup = tokio::net::lookup_host((hostname, port));
         let mut addrs = tokio::time::timeout(Duration::from_secs(3), lookup)
@@ -90,11 +121,11 @@ impl WellKnownHttpVerifier {
             buf.extend_from_slice(&chunk);
         }
 
-        let body = std::str::from_utf8(&buf).map_err(|_| "domains.error.token_mismatch")?;
+        let body = std::str::from_utf8(&buf).map_err(|_| TOKEN_MISMATCH)?;
         if verify_token_body(expected_token, body) {
             Ok(())
         } else {
-            Err("domains.error.token_mismatch")
+            Err(TOKEN_MISMATCH)
         }
     }
 }
@@ -105,9 +136,34 @@ impl DomainVerifier for WellKnownHttpVerifier {
             match Self::fetch_and_check("https", 443, hostname, expected_token).await {
                 Ok(()) => Ok(()),
                 Err("domains.error.ssrf_blocked") => Err("domains.error.ssrf_blocked"),
+                // The file was read and is wrong. Port 80 often only redirects, which says less.
+                Err(TOKEN_MISMATCH) => Self::fetch_and_check("http", 80, hostname, expected_token)
+                    .await
+                    .map_err(|_| TOKEN_MISMATCH),
                 // The owner's current web server may only speak plain HTTP.
                 Err(_) => Self::fetch_and_check("http", 80, hostname, expected_token).await,
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shows_the_failure_of_the_method_the_owner_is_using() {
+        let mismatch = "domains.error.token_mismatch";
+        let no_server = "domains.error.verification_failed";
+        assert_eq!(failure_to_show(TXT_MISMATCH, mismatch), TXT_MISMATCH);
+        assert_eq!(failure_to_show(TXT_MISSING, mismatch), mismatch);
+        assert_eq!(failure_to_show(DNS_UNAVAILABLE, no_server), DNS_UNAVAILABLE);
+        for http in [
+            no_server,
+            "domains.error.dns_failed",
+            "domains.error.ssrf_blocked",
+        ] {
+            assert_eq!(failure_to_show(TXT_MISSING, http), TXT_MISSING);
+        }
     }
 }

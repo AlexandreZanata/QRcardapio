@@ -5,6 +5,8 @@
 mod credentials;
 #[path = "connect/fixtures.rs"]
 mod fixtures;
+#[path = "connect/forms.rs"]
+mod forms;
 #[path = "connect/limits.rs"]
 mod limits;
 #[path = "connect/logs.rs"]
@@ -89,11 +91,13 @@ fn scope_contract_matches_rust_enum() {
 }
 
 #[test]
-fn compose_passes_the_webhook_key_to_the_app() {
+fn compose_passes_the_optional_settings_to_the_app() {
     let compose =
         std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("compose.yaml"))
             .unwrap();
-    assert!(compose.contains(r#"CONNECT_WEBHOOK_MASTER_KEY: "${CONNECT_WEBHOOK_MASTER_KEY:-}""#));
+    for name in ["CONNECT_WEBHOOK_MASTER_KEY", "CUSTOM_DOMAIN_IPV4"] {
+        assert!(compose.contains(&format!(r#"{name}: "${{{name}:-}}""#)));
+    }
 }
 
 #[tokio::test]
@@ -124,6 +128,35 @@ async fn development_lifecycle_blocks_dashboard_and_api() {
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
     let json: Value = serde_json::from_str(&body_text(res).await).unwrap();
     assert_eq!(json["code"], "error.module_unavailable");
+}
+
+#[tokio::test]
+async fn the_page_opens_only_for_those_who_have_or_had_the_module() {
+    let (_dir, pool, app, cat, _logs) = setup(Lifecycle::InternalPreview, true).await;
+    let page = "/dashboard/integrations/credentials";
+    let (stranger, _est) = owner(&pool, "conn-never").await;
+    assert_eq!(
+        get(&app, &stranger, page).await.status(),
+        StatusCode::FORBIDDEN
+    );
+
+    let (former, est) = owner(&pool, "conn-former").await;
+    let by = &former.account.id;
+    grant_connect(&pool, &est, by, 30).await;
+    assert_eq!(get(&app, &former, page).await.status(), StatusCode::OK);
+    issue_token(&pool, &cat, &est, by, "ERP", &["catalog.read"]).await;
+
+    // Without the module, the owner still sees the credential to revoke it.
+    sqlx::query(
+        "UPDATE entitlement_grants SET revoked_at = datetime('now'), revoked_by_account_id = ?
+         WHERE establishment_id = ?",
+    )
+    .bind(by)
+    .bind(&est)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(get(&app, &former, page).await.status(), StatusCode::OK);
 }
 
 #[tokio::test]

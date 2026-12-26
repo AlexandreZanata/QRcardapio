@@ -133,15 +133,7 @@ pub async fn create_register(
     actor_role: MemberRole,
     name: &str,
 ) -> AppResult<PosCashRegister> {
-    authorize_op(
-        pool,
-        catalog,
-        enforcement,
-        establishment_id,
-        actor_role,
-        Operation::PosCashRegisterOpen,
-    )
-    .await?;
+    authorize_setup(pool, catalog, enforcement, establishment_id, actor_role).await?;
     let clean_name = normalize_label(name, 60, "pos.error.invalid_register_name")
         .map_err(AppError::Validation)?;
     let now = Utc::now().to_rfc3339();

@@ -17,6 +17,7 @@ use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::custom_domain::{
     WELL_KNOWN_VERIFICATION_PATH, is_loopback_or_private_ip, parse_host_header,
+    verification_txt_name, verification_txt_value,
 };
 use crate::domain::entitlements::Operation;
 use crate::error::{AppError, AppResult};
@@ -84,15 +85,27 @@ pub async fn domains_page(
     let (jar, flash) = take_flash(jar);
     let domains = rows
         .into_iter()
-        .map(|row| CustomDomainView {
-            verification_url: format!("https://{}{WELL_KNOWN_VERIFICATION_PATH}", row.hostname),
-            id: row.id,
-            hostname: row.hostname,
-            verification_token: row.verification_token,
-            status: row.status,
-            last_check_error: row.last_check_error,
-            verified_at: row.verified_at,
-            awaiting_traffic: row.served_at.is_none(),
+        .map(|row| {
+            let awaiting_traffic = row.served_at.is_none();
+            let (status_key, badge_class) = match row.status.as_str() {
+                "verified" if awaiting_traffic => ("domains.status.awaiting", "badge-warn"),
+                "verified" => ("domains.status.active", "badge-success"),
+                "revoked" => ("domains.status.revoked", "badge-danger"),
+                _ => ("domains.status.pending", "badge-warn"),
+            };
+            CustomDomainView {
+                verification_url: format!("https://{}{WELL_KNOWN_VERIFICATION_PATH}", row.hostname),
+                txt_name: verification_txt_name(&row.hostname),
+                txt_value: verification_txt_value(&row.verification_token),
+                id: row.id,
+                hostname: row.hostname,
+                verification_token: row.verification_token,
+                status: row.status,
+                status_key,
+                badge_class,
+                last_check_error: row.last_check_error,
+                awaiting_traffic,
+            }
         })
         .collect();
     let tpl = DomainsTemplate {
@@ -103,8 +116,9 @@ pub async fn domains_page(
         is_admin: tenant.auth.account.role == AccountRole::Admin,
         active_nav: "domains",
         csrf_token: tenant.auth.csrf_token,
-        well_known_path: WELL_KNOWN_VERIFICATION_PATH,
         domains,
+        target_ipv4: state.config.custom_domain_ipv4.map(|ip| ip.to_string()),
+        is_published: tenant.establishment.is_published,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }

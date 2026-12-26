@@ -70,13 +70,18 @@ pub async fn get_by_order<'e>(
     .await?)
 }
 
+/// Order registered with this key, and the hash of its request when one was stored.
 pub async fn find_by_idempotency_in(
     tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,
     idempotency_key: &str,
-) -> AppResult<Option<String>> {
-    Ok(sqlx::query_scalar(
-        "SELECT order_id FROM pos_sales WHERE establishment_id = ? AND idempotency_key = ?",
+) -> AppResult<Option<(String, Option<String>)>> {
+    Ok(sqlx::query_as(
+        "SELECT ps.order_id, r.request_hash
+         FROM pos_sales ps
+         LEFT JOIN pos_sale_requests r
+             ON r.establishment_id = ps.establishment_id AND r.order_id = ps.order_id
+         WHERE ps.establishment_id = ? AND ps.idempotency_key = ?",
     )
     .bind(establishment_id)
     .bind(idempotency_key)
@@ -122,6 +127,7 @@ pub struct NewPosSale<'a> {
     pub cash_session_id: &'a str,
     pub operator_id: &'a str,
     pub idempotency_key: &'a str,
+    pub request_hash: &'a str,
     pub line_discount_total_centavos: i64,
     pub order_discount_centavos: i64,
     pub discount_reason: &'a str,
@@ -149,6 +155,14 @@ pub async fn insert_in(tx: &mut Transaction<'_, Sqlite>, input: NewPosSale<'_>) 
     .bind(input.discount_approved_by_account_id)
     .bind(input.total_change_centavos)
     .bind(input.created_at)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO pos_sale_requests (order_id, establishment_id, request_hash) VALUES (?, ?, ?)",
+    )
+    .bind(input.order_id)
+    .bind(input.establishment_id)
+    .bind(input.request_hash)
     .execute(&mut **tx)
     .await?;
     Ok(())

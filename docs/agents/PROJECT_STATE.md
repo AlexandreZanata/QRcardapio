@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## Current Status — MVP Complete
 
@@ -15,7 +15,7 @@ All 5 implementation phases of the **QR Cardápio MVP** (including full native z
 
 ## Modular Platform Foundation — Phases 0, 1 and technical part of 2 (2026-11-24)
 
-QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery, Tables, Kitchen, Fleet, Loyalty and Analytics are in `internal_preview` with explicit operator grants. POS and Connect are in `development`.
+QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery, Tables, Kitchen, Fleet, Loyalty, Analytics, POS and Connect are in `internal_preview` with explicit operator grants.
 
 | Area | Status | Where |
 |---|---|---|
@@ -32,7 +32,7 @@ QR Cardápio is now a free **QR Core** plus independently sold modules. Only **Q
 | Rollback-tolerant migrator, idempotent expand migration | Implemented and tested | ADR-010, [RUNBOOK](../operations/RUNBOOK.md#rollback-of-the-commercial-foundation-release) |
 | `republish-all` no longer publishes pending drafts after deploys | Fixed | `application/publishing.rs` |
 | Subscription changes (add/remove modules, cycle change, proration, credits) | **Implemented and tested** (`tests/modular_billing.rs`, Stripe API mock; live API-key mode required for automated updates). Credits remain planned | [SUBSCRIPTION_RULES](../business/SUBSCRIPTION_RULES.md) |
-| Commerce Core, Delivery and later modules | Commerce Core consolidated. Delivery, QR Tables (`tests/tables.rs`), QR Kitchen (`tests/kitchen.rs`), QR Fleet (`tests/fleet.rs`), QR Loyalty (`tests/loyalty.rs`) and QR Analytics (`tests/analytics.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)) in `internal_preview`. QR POS (`tests/pos.rs`, [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md)) and QR Connect (`tests/connect.rs`, `tests/connect_webhooks.rs`, [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md)) in `development` | [Commerce Core](../architecture/COMMERCE_CORE.md), [MASTER_ROADMAP](../roadmap/MASTER_ROADMAP.md) |
+| Commerce Core, Delivery and later modules | Commerce Core consolidated. Delivery, QR Tables (`tests/tables.rs`), QR Kitchen (`tests/kitchen.rs`), QR Fleet (`tests/fleet.rs`), QR Loyalty (`tests/loyalty.rs`) and QR Analytics (`tests/analytics.rs`, [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)), QR POS (`tests/pos.rs`, [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md)) and QR Connect (`tests/connect.rs`, `tests/connect_webhooks.rs`, [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md)) in `internal_preview` | [Commerce Core](../architecture/COMMERCE_CORE.md), [MASTER_ROADMAP](../roadmap/MASTER_ROADMAP.md) |
 
 Contract drift is enforced by `tests/commercial_contracts.rs` (catalog, capabilities, lifecycle, authorization rules, events and schemas, module contracts, state machines, module docs, catalog doc).
 
@@ -239,14 +239,24 @@ Implementado de forma modular em `migrations/20261124000008_affiliate_program.sq
 
 ## Phase 12 — Advanced expansion (2026-12-25)
 
-- **Custom domains (`development`, ADR-018)**: add-on `custom_domain`, capability `branding.custom_domain`, operation `branding.custom_domain.configure` (owner only, `after_expiry: deny`), migration `20261225000034_custom_domains.sql`, event `CustomDomainChanged` v1, SSRF-hardened `WellKnownHttpVerifier` behind `DomainVerifier` trait, bounded in-memory `CustomDomainHostMap` (zero SQLite per public request), loopback-only `/internal/tls/ask`, `/dashboard/domains`, canonical URL that follows the domain that really serves the menu (`src/jobs.rs`, every 60 s). Gate aberto antes de `internal_preview`: sem consulta DNS TXT, um hostname sem servidor web próprio não pode ser verificado. `deploy/vps/qrcardapio.caddy.example` and `Caddyfile` untouched.
+- **Custom domains (`internal_preview` since 2026-12-26, ADR-018)**: add-on `custom_domain`, capability `branding.custom_domain`, operation `branding.custom_domain.configure` (owner only, `after_expiry: deny`), migration `20261225000034_custom_domains.sql`, event `CustomDomainChanged` v1, proof by DNS TXT record (`DnsTxtVerifier`, DNS over HTTPS) or by file (`WellKnownHttpVerifier`, SSRF-hardened) behind the `DomainVerifier` trait, bounded in-memory `CustomDomainHostMap` (zero SQLite per public request), loopback-only `/internal/tls/ask`, `/dashboard/domains`, canonical URL that follows the domain that really serves the menu (`src/jobs.rs`, every 60 s). Pendente para atender um domínio real: instalar o bloco `on_demand_tls` no Caddy da VPS e definir `CUSTOM_DOMAIN_IPV4` (ver o runbook). Antes de `beta`: piloto com domínio real e Stripe sandbox.
 - **Multi-unit management (ADR-019)**: migration `20261225000035_multi_unit.sql` (`session_active_units`), `TenantContext` via `application::units::active_unit`, CSRF rotation on every change of the active unit, `/dashboard/units` consolidated read-only overview, switching, explicit unit creation (owner only, at most 20), and explicit menu copy (owner on both units, clears `image_asset_id`, once per form, at most 5 000 menu rows in the target). Billing remains per establishment.
 - **Ephemeral courier location (QR Fleet `internal_preview` option, ADR-020)**: migration `20261225000036_courier_location.sql` (opt-in consent flag only), integer microdegrees stored strictly in RAM (`CourierLocationStore`, 300 s TTL, never in SQLite/WAL/backups/exports/events/logs), `Permissions-Policy` allows `geolocation=(self)` only on `/courier`, visible only to owner and manager via `/dashboard/fleet` and `GET /dashboard/fleet/locations`. Open gate: the shipped Caddy files overwrite `Permissions-Policy` on `/courier`, so the feature does not work behind them until the runbook change is applied.
 - **Deferred external items (ADR-021)**: online consumer payments, fiscal issuance, exclusive native apps, logistics integrations, and horizontal scaling remain **Planned** with no code, screens, or stubs.
 
+## QR POS — Preview readiness (2026-12-26)
+
+Fixes before the first real establishments, with the rules in [POS.md](../modules/POS.md) and [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md):
+
+- Migration `20261226000037_pos_sale_requests_and_bill_payments.sql`: content hash of each sale (`pos_sale_requests`) and one row per payment of an attributed table bill (`pos_table_bill_payments`, with a trigger and a backfill).
+- Consumer `pos.payment_confirmed`: a table payment confirmed after its bill was attributed enters one session, or the unattributed list of the next closing report. That report starts at the first session of the establishment and leaves out the days between two periods of the module. The payments a session took late have their own lines in its page and report.
+- The counter page lists every session still open or with a sale in progress, and pages the closed ones by 12 (`pos_session_pages`).
+- Known limits: the days of a pause of the module are whole days, as coverage periods are. An approver who signs in with Google and has no password does the operation from their own login.
+- Tests: `tests/pos/{screens,approval,sale_replay,late_payments,closing_report}.rs`.
+
 ## QR Connect — Phase 11 (2026-12-25)
 
-QR Connect moved one lifecycle step (`planned` → `development`, still gated by `GrantPolicy::Never`, sales disabled). Implemented behind [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md) with zero new dependencies:
+QR Connect is in `internal_preview` since 2026-12-26 (access only through an explicit operator grant, sales disabled). Implemented behind [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md) with zero new dependencies:
 
 - Contracts: `contracts/connect/scopes.json` (`catalog.read`, `orders.read`, `payments.read`), `contracts/modules/connect.json`, `contracts/entitlements/authorization-rules.json` (`integration_credential` role + `connect.integrations.view` + `connect.webhook.disable`).
 - Persistence: `migrations/20261225000033_qr_connect_foundation.sql` (5 `STRICT` tenant-cascading tables + member-removal revocation trigger; `connect_idempotency_records` deferred until the first non-GET `/api/v1/*` route).

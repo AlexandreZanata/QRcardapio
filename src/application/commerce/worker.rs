@@ -113,6 +113,13 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
+        name: "pos.payment_confirmed",
+        event_types: &[EventType::PaymentConfirmed],
+        handle: |tx, event| {
+            Box::pin(crate::application::pos::late_payments::handle_payment_confirmed(tx, event))
+        },
+    },
+    Consumer {
         name: "pos.payment_refunded",
         event_types: &[EventType::PaymentRefunded],
         handle: |tx, event| {

@@ -1,13 +1,13 @@
 # QR Connect
 
-> **Status: In development — not sellable, disabled behind lifecycle `development`.** Implemented behind `GrantPolicy::Never` (no customer access until `internal_preview`). The existing MCP connector (`/mcp`) is **not** part of Connect and stays available as described in [MCP.md](../architecture/MCP.md). Decision record: [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md).
+> **Status: Internal preview — not sellable, lifecycle `internal_preview`.** Access needs an explicit operator grant. The existing MCP connector (`/mcp`) is **not** part of Connect and stays available as described in [MCP.md](../architecture/MCP.md). Decision record: [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md).
 
 | Field | Value |
 |---|---|
 | Module code | `connect` (commercial name "QR Connect") |
-| Status | In development — gated behind lifecycle `development`, not sellable |
+| Status | Internal preview — explicit operator grant, not sellable |
 | Phase | 11 |
-| Lifecycle | `development` (sale: `never`, grants: `never`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
+| Lifecycle | `internal_preview` (sale: `never`, grants: `explicit_grant_only`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
 | Monthly price | R$ 24,90 (`monthly_price_centavos: 2490`, catalog version 1, effective 2026-11-24) |
 | Bundles | `complete` (QR Complete) only |
 | Affiliate eligible | Yes |
@@ -112,12 +112,12 @@ The six tools `get_account_settings`, `update_account_settings`, `get_menu_draft
 
 | Topic | Rule |
 |---|---|
-| Credential issue | `connect.credential.issue`: owner only, requires `connect.api.use`; label required; at least one scope; optional expiry. |
+| Credential issue | `connect.credential.issue`: owner only, requires `connect.api.use`; label required; at least one scope; optional expiry, valid until that day ends in Brasília (UTC-3). A form sent twice creates one credential, and the second answer does not show the key again. |
 | Credential limit | Bounded number of active credentials per establishment (design default 10, not contracted). |
 | Scopes | Naming follows the MCP convention `<resource>.read` / `<resource>.write`. Contracted in [contracts/connect/scopes.json](../../contracts/connect/scopes.json) with parity test against `domain::connect::ConnectScope`: `catalog.read`, `orders.read`, `payments.read` (read-only MVP, zero consumer PII). |
-| Revocation | `connect.credential.revoke`: owner only, no capability, `allow`; immediate; available after expiry and during suspension. Removing the creating member from `establishment_members` automatically revokes credentials they created (SQLite trigger + auth check). |
-| Webhook management | `connect.webhook.configure`: owner only, requires `connect.webhook.manage`. |
-| Rate limits | GCRA (`governor`) per credential (60/min) and per establishment (120/min), spent by refused calls too. After 30 failed authentications in a minute an IP address gets `429` before its token reaches SQLite; valid calls never count against it. All answer `429` with `Retry-After`. `usage_metering` counters wait for that service. |
+| Revocation | `connect.credential.revoke`: owner only, no capability, `allow`; immediate; available after expiry and during suspension; revoking twice changes nothing. Removing the creating member from `establishment_members` automatically revokes credentials they created (SQLite trigger + auth check). |
+| Webhook management | `connect.webhook.configure`: owner only, requires `connect.webhook.manage`. A creation form sent twice creates one endpoint and shows the same secret. |
+| Rate limits | GCRA (`governor`) per credential (60/min) and per establishment (120/min), spent by refused calls too. After 30 failed authentications in a minute an IP address gets `429` before its token reaches SQLite; valid calls never count against it, nor do calls with a revoked or expired key, which spend that key's own limit. All answer `429` with `Retry-After`. `usage_metering` counters wait for that service. |
 | Last use | `last_used_at` is written at most once a minute per credential, so reads do not take the SQLite write lock. |
 | Idempotency | Deferred with the first write route: `Idempotency-Key` up to 128 ASCII chars; records kept 7 days, aligned with the MCP `operation_key` window. |
 | Webhooks | HTTPS only; at-least-once delivery; receivers dedupe by `event_id`; ordering guaranteed only per aggregate and endpoint (later events wait while an earlier one is retried); exponential backoff counted from each response, up to 8 attempts or 24 hours, then dead letter; a delivery that could not leave in 24 hours (endpoint disabled, Connect expired, establishment suspended) also ends as dead letter. |
@@ -191,25 +191,25 @@ The consumer is idempotent by `event_id`; each `(endpoint_id, event_id)` pair pr
 
 ## 16. HTTP contracts
 
-All routes are implemented in `development` (blocked by `GrantPolicy::Never` until `internal_preview`). The OpenAPI 3.1 document, the router and the scope check all read `API_ROUTES`; its handlers are chosen by an exhaustive match.
+All routes are in `internal_preview` and need an operator grant. The OpenAPI 3.1 document, the router and the scope check all read `API_ROUTES`; its handlers are chosen by an exhaustive match.
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
-| `GET` | `/api/v1/openapi.json` | `integration_credential` | Development | OpenAPI 3.1 of implemented `/api/v1/*` routes only; `Authorization: Bearer` required. |
-| `GET` | `/api/v1/establishment` | `integration_credential` | Development | Establishment profile (`catalog.read`, no owner PII). |
-| `GET` | `/api/v1/catalog` | `integration_credential` | Development | Categories, cursor-paginated products, variations, add-ons (`catalog.read`). |
-| `GET` | `/api/v1/orders` | `integration_credential` | Development | Cursor-paginated orders (`orders.read`, optional `state`, no consumer PII). |
-| `GET` | `/api/v1/orders/{id}` | `integration_credential` | Development | Single order and items (`orders.read`, no consumer PII and no consumer tracking id). |
-| `GET` | `/api/v1/payments` | `integration_credential` | Development | Cursor-paginated payments (`payments.read`, optional `order_id`, no consumer PII). |
-| `GET` | `/api/v1/payments/{id}` | `integration_credential` | Development | Single payment (`payments.read`, no consumer PII). |
-| `GET` | `/dashboard/integrations/credentials` | `member` | Development | Askama SSR credentials, webhooks, request and delivery logs (`connect.integrations.view`). |
-| `POST` | `/dashboard/integrations/credentials` | `member` | Development | Issue credential (`connect.credential.issue`); secret shown once in `no-store` response. |
-| `POST` | `/dashboard/integrations/credentials/{id}/revoke` | `member` | Development | Revoke credential (`connect.credential.revoke`, `after_expiry: allow`). |
-| `POST` | `/dashboard/integrations/webhooks` | `member` | Development | Register HTTPS webhook (`connect.webhook.configure`); secret shown once. |
-| `POST` | `/dashboard/integrations/webhooks/{id}/rotate` | `member` | Development | Rotate the signing secret given as `secret_version`, with 24 h overlap (`connect.webhook.configure`). Safe to repeat. |
-| `POST` | `/dashboard/integrations/webhooks/{id}/enable` | `member` | Development | Re-validate and re-enable webhook (`connect.webhook.configure`). |
-| `POST` | `/dashboard/integrations/webhooks/{id}/disable` | `member` | Development | Disable webhook (`connect.webhook.disable`, `after_expiry: allow`). |
-| `POST` | `/dashboard/integrations/webhooks/{id}/delete` | `member` | Development | Delete webhook (`connect.webhook.disable`, `after_expiry: allow`). |
+| `GET` | `/api/v1/openapi.json` | `integration_credential` | Internal preview | OpenAPI 3.1 of implemented `/api/v1/*` routes only; `Authorization: Bearer` required. |
+| `GET` | `/api/v1/establishment` | `integration_credential` | Internal preview | Establishment profile (`catalog.read`, no owner PII). |
+| `GET` | `/api/v1/catalog` | `integration_credential` | Internal preview | Categories, cursor-paginated products, variations, add-ons (`catalog.read`). |
+| `GET` | `/api/v1/orders` | `integration_credential` | Internal preview | Cursor-paginated orders (`orders.read`, optional `state`, no consumer PII). |
+| `GET` | `/api/v1/orders/{id}` | `integration_credential` | Internal preview | Single order and items (`orders.read`, no consumer PII and no consumer tracking id). |
+| `GET` | `/api/v1/payments` | `integration_credential` | Internal preview | Cursor-paginated payments (`payments.read`, optional `order_id`, no consumer PII). |
+| `GET` | `/api/v1/payments/{id}` | `integration_credential` | Internal preview | Single payment (`payments.read`, no consumer PII). |
+| `GET` | `/dashboard/integrations/credentials` | `member` | Internal preview | Askama SSR credentials, webhooks, request and delivery logs (`connect.integrations.view`). |
+| `POST` | `/dashboard/integrations/credentials` | `member` | Internal preview | Issue credential (`connect.credential.issue`); secret shown once in `no-store` response. |
+| `POST` | `/dashboard/integrations/credentials/{id}/revoke` | `member` | Internal preview | Revoke credential (`connect.credential.revoke`, `after_expiry: allow`). |
+| `POST` | `/dashboard/integrations/webhooks` | `member` | Internal preview | Register HTTPS webhook (`connect.webhook.configure`); secret shown once. |
+| `POST` | `/dashboard/integrations/webhooks/{id}/rotate` | `member` | Internal preview | Rotate the signing secret given as `secret_version`, with 24 h overlap (`connect.webhook.configure`). Safe to repeat. |
+| `POST` | `/dashboard/integrations/webhooks/{id}/enable` | `member` | Internal preview | Re-validate and re-enable webhook (`connect.webhook.configure`). |
+| `POST` | `/dashboard/integrations/webhooks/{id}/disable` | `member` | Internal preview | Disable webhook (`connect.webhook.disable`, `after_expiry: allow`). |
+| `POST` | `/dashboard/integrations/webhooks/{id}/delete` | `member` | Internal preview | Delete webhook (`connect.webhook.disable`, `after_expiry: allow`). |
 
 Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `Authorization: Bearer <credential>` header only (never query strings or session cookies), cursor pagination, invalid or oversized query parameters answered with `422`, `X-Request-Id` on every response, `Cache-Control: no-store`, no `Set-Cookie`, CORS disabled.
 
@@ -231,7 +231,7 @@ Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `
 | `connect_webhook_deliveries` | unique `(endpoint_id, event_id)` | `aggregate_type`, `aggregate_id`, `envelope_json`, status, attempts, `next_attempt_at_ms`, `first_attempt_deadline_ms`, lease token/expiry, last status/error. |
 | `connect_request_logs` | `id`; index `(establishment_id, created_at_ms)` | Metadata only; batched insert via bounded channel; pruned after 30 days. |
 
-Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (`src/config/connect.rs`), establishment id, endpoint id, and `secret_version` so no plaintext secret is stored. `connect_idempotency_records` is intentionally omitted until a write endpoint is added (ADR-017). Migration: `migrations/20261225000033_qr_connect_foundation.sql`. Queries live in `src/infrastructure/database/queries/connect_*.rs`.
+Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (`src/config/connect.rs`), establishment id, endpoint id, and `secret_version` so no plaintext secret is stored. The version starts at the creation time in milliseconds, so an endpoint created again with the id of a deleted one never repeats its secret. `connect_idempotency_records` is intentionally omitted until a write endpoint is added (ADR-017). Migration: `migrations/20261225000033_qr_connect_foundation.sql`. Queries live in `src/infrastructure/database/queries/connect_*.rs`.
 
 ## 19. Security requirements
 

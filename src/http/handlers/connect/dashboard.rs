@@ -5,12 +5,14 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::application::connect::access::{module_is_available, staff_access};
 use crate::application::connect::credentials::{self, IssueCredentialInput};
 use crate::domain::account::AccountRole;
+use crate::domain::billing::billing_date;
 use crate::domain::connect::{ConnectScope, WEBHOOK_EVENTS};
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::billing_changes::{first_value, parse_form_pairs};
@@ -47,7 +49,8 @@ pub async fn credentials_page(
         tenant.role,
     )
     .await?;
-    if !access.view {
+    // `view` survives expiry, so alone it would also open the page to those who never had the module.
+    if !access.linked {
         return Err(AppError::Forbidden("error.permission_denied"));
     }
     let (jar, flash) = take_flash(jar);
@@ -84,6 +87,7 @@ pub async fn issue_credential_submit(
         &tenant.auth.account.id,
         tenant.role,
         IssueCredentialInput {
+            form_id: form_id(&pairs),
             label: &label,
             scopes: &scopes,
             expires_on: expires_on.as_deref(),
@@ -124,6 +128,11 @@ pub async fn issue_credential_submit(
     }
 }
 
+/// The hidden id of a creation form. A page opened before it existed sends none.
+pub(super) fn form_id(pairs: &[(String, String)]) -> Option<Uuid> {
+    first_value(pairs, "form_id").and_then(|raw| Uuid::parse_str(&raw).ok())
+}
+
 pub async fn revoke_credential_submit(
     State(state): State<AppState>,
     tenant: TenantContext,
@@ -154,6 +163,12 @@ pub async fn revoke_credential_submit(
         "connect.flash.credential_revoked",
         state.config.cookie_secure,
     ))
+}
+
+/// The day of a stored instant in the billing offset.
+fn billing_day(rfc3339: &str) -> Option<String> {
+    let at = DateTime::parse_from_rfc3339(rfc3339).ok()?;
+    Some(billing_date(at.to_utc()).to_string())
 }
 
 pub(super) async fn render_credentials_page(
@@ -195,7 +210,7 @@ pub(super) async fn render_credentials_page(
                 scopes,
                 status_key,
                 is_active: row.revoked_at.is_none() && !expired,
-                expires_at: row.expires_at,
+                expires_on: row.expires_at.as_deref().and_then(billing_day),
                 last_used_at: row.last_used_at,
             }
         })
@@ -280,6 +295,8 @@ pub(super) async fn render_credentials_page(
         is_admin: tenant.auth.account.role == AccountRole::Admin,
         active_nav: "connect",
         csrf_token: tenant.auth.csrf_token.clone(),
+        credential_form_id: Uuid::now_v7().to_string(),
+        webhook_form_id: Uuid::now_v7().to_string(),
         can_issue: access.issue,
         can_revoke: access.revoke,
         can_configure_webhook: access.configure_webhook,

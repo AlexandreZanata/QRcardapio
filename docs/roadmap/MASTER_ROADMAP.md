@@ -31,9 +31,9 @@ A new operational phase never starts while the previous phase has an open failur
 | 7 | QR Fleet | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 8 | QR Loyalty | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 9 | QR Analytics | **Internal preview** (enabled via explicit operator grant; sales disabled) |
-| 10 | QR POS | **In development** (`development`, `tests/pos.rs`, ADR-016) |
-| 11 | QR Connect | **In development** (gated behind lifecycle `development`; sales disabled) |
-| 12 | Advanced expansion | **In progress** (custom domains in `development`, multi-unit and ephemeral courier location implemented; external items remain **Planned** per [ADR-021](../decisions/ADR-021-external-expansion-items.md)) |
+| 10 | QR POS | **Internal preview** (enabled via explicit operator grant; sales disabled) |
+| 11 | QR Connect | **Internal preview** (enabled via explicit operator grant; sales disabled) |
+| 12 | Advanced expansion | **In progress** (custom domains in `internal_preview`, multi-unit and ephemeral courier location implemented; external items remain **Planned** per [ADR-021](../decisions/ADR-021-external-expansion-items.md)) |
 
 ```text
 0 -> 1 -> 2 -> 3 (Commerce Core) -> 4 Delivery -> 5 Tables -> 6 Kitchen -> 7 Fleet
@@ -139,7 +139,7 @@ QR Business becomes sellable only after phase 9 (its last module, Analytics) is 
 **Objective.** Capabilities that need external accounts, heavier infrastructure or regulatory work.
 
 **Implemented in this branch.**
-- Custom domains (`custom_domain` add-on moved from `planned` to `development`, [ADR-018](../decisions/ADR-018-custom-domains.md)): dashboard CRUD/verification behind `authorize_with_catalog`, SSRF-hardened `WellKnownHttpVerifier`, zero-DB in-memory `CustomDomainHostMap`, loopback-only `/internal/tls/ask`, `CustomDomainChanged` outbox audit.
+- Custom domains (`custom_domain` add-on in `internal_preview`, [ADR-018](../decisions/ADR-018-custom-domains.md)): dashboard CRUD/verification behind `authorize_with_catalog`, proof by DNS TXT record or by file with SSRF protection, zero-DB in-memory `CustomDomainHostMap`, loopback-only `/internal/tls/ask`, `CustomDomainChanged` outbox audit.
 - Multi-unit management (QR Core, [ADR-019](../decisions/ADR-019-multi-unit-management.md)): server-side `session_active_units`, consolidated read-only overview, explicit unit creation, and owner-checked menu copy without shared media.
 - Ephemeral courier location (QR Fleet `internal_preview` option, [ADR-020](../decisions/ADR-020-courier-location.md)): per-courier opt-in consent, foreground-only integer microdegrees in memory only (never in SQLite/WAL/backups/exports/events/logs), `Permissions-Policy` scoped to `/courier`.
 

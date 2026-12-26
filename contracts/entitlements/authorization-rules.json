@@ -442,7 +442,7 @@
     {
       "operation": "pos.sale.register",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -457,7 +457,7 @@
     {
       "operation": "pos.cash_register.close",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -472,7 +472,7 @@
     {
       "operation": "connect.api.call",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "integration_credential"
       ],
@@ -663,7 +663,7 @@
     {
       "operation": "pos.cash_register.open",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -678,7 +678,7 @@
     {
       "operation": "pos.cash_movement.register",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager",
@@ -694,7 +694,7 @@
     {
       "operation": "pos.sale.cancel",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -708,7 +708,7 @@
     {
       "operation": "pos.sale.refund",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -723,7 +723,7 @@
     {
       "operation": "pos.discount.approve",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -738,7 +738,7 @@
     {
       "operation": "pos.stock.adjust",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -753,7 +753,7 @@
     {
       "operation": "pos.cash_session.reopen",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -768,7 +768,7 @@
     {
       "operation": "connect.integrations.view",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner",
         "manager"
@@ -782,7 +782,7 @@
     {
       "operation": "connect.credential.issue",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner"
       ],
@@ -795,7 +795,7 @@
     {
       "operation": "connect.credential.revoke",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner"
       ],
@@ -808,7 +808,7 @@
     {
       "operation": "connect.webhook.configure",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner"
       ],
@@ -821,7 +821,7 @@
     {
       "operation": "connect.webhook.disable",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner"
       ],
@@ -834,7 +834,7 @@
     {
       "operation": "branding.custom_domain.configure",
       "status": "implemented",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "roles": [
         "owner"
       ],

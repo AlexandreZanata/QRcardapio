@@ -46,14 +46,21 @@
   });
 
   // The first submission makes the form obsolete, so a second click would only show an error.
+  // A form the server accepts twice gives the milliseconds to ignore clicks for: stopping a slow
+  // submission fires no event, and the page would stay dead.
   document.querySelectorAll("form[data-submit-once]").forEach((form) => {
-    form.addEventListener("submit", (event) => {
-      if (form.dataset.submitted) event.preventDefault();
-      form.dataset.submitted = "1";
-    });
-    window.addEventListener("pageshow", () => {
+    const release = () => {
       delete form.dataset.submitted;
+    };
+    form.addEventListener("submit", (event) => {
+      if (form.dataset.submitted) {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitted = "1";
+      if (form.dataset.submitOnce) setTimeout(release, Number(form.dataset.submitOnce));
     });
+    window.addEventListener("pageshow", release);
   });
 
   document.querySelectorAll("[data-character-count]").forEach((input) => {
@@ -77,7 +84,8 @@
         await navigator.clipboard.writeText(text);
         const label = btn.querySelector("[data-i18n]") || btn;
         const origKey = label.dataset.i18n || "common.copy";
-        const copiedText = (window.QRI18n && window.QRI18n.t("common.copied")) || "Copied!";
+        const copiedKey = btn.dataset.copiedKey || "common.copied";
+        const copiedText = (window.QRI18n && window.QRI18n.t(copiedKey)) || "Copied!";
         label.textContent = copiedText;
         setTimeout(() => {
           const origText = (window.QRI18n && window.QRI18n.t(origKey)) || origTextFallback(origKey);

@@ -164,7 +164,7 @@ async fn idempotent_enqueue_hmac_rotation_and_delivery_completed_null_order() {
         &tenant.id,
         MemberRole::Owner,
         &created.endpoint_id,
-        1,
+        created.secret_version,
         Utc::now(),
     )
     .await
@@ -259,15 +259,15 @@ async fn disable_and_delete_webhook_allowed_after_expiry() {
         .status(),
         StatusCode::SEE_OTHER
     );
-    assert_eq!(
-        post_form(
-            &app,
-            &owner_a,
-            &format!("/dashboard/integrations/webhooks/{wid}/delete"),
-            format!("_csrf={}", owner_a.csrf_token)
-        )
-        .await
-        .status(),
-        StatusCode::SEE_OTHER
-    );
+    let deleted = post_form(
+        &app,
+        &owner_a,
+        &format!("/dashboard/integrations/webhooks/{wid}/delete"),
+        format!("_csrf={}", owner_a.csrf_token),
+    )
+    .await;
+    // The integrations page closes with the last integration, so the message shows on a page
+    // that still opens.
+    assert_eq!(deleted.status(), StatusCode::SEE_OTHER);
+    assert_eq!(deleted.headers()["location"], "/dashboard");
 }

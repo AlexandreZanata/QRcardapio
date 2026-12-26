@@ -26,6 +26,7 @@ pub struct WebhookEndpointRow {
 pub struct NewWebhookEndpoint<'a> {
     pub id: &'a str,
     pub establishment_id: &'a str,
+    pub secret_version: i64,
     pub label: &'a str,
     pub url: &'a str,
     pub event_types_json: &'a str,
@@ -33,8 +34,28 @@ pub struct NewWebhookEndpoint<'a> {
     pub now: &'a str,
 }
 
-pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult<()> {
+/// Creates the endpoint and answers its secret version. The same form sent again answers the
+/// endpoint it already created, so the owner never holds a secret of a second one.
+pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult<i64> {
     let mut tx = begin_immediate(pool).await?;
+    let existing: Option<(String, String, String, String, i64)> = sqlx::query_as(
+        "SELECT establishment_id, label, url, event_types_json, secret_version
+         FROM connect_webhook_endpoints WHERE id = ?",
+    )
+    .bind(ep.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((establishment_id, label, url, event_types_json, secret_version)) = existing {
+        let same_form = establishment_id == ep.establishment_id
+            && label == ep.label
+            && url == ep.url
+            && event_types_json == ep.event_types_json;
+        return if same_form {
+            Ok(secret_version)
+        } else {
+            Err(AppError::Conflict("connect.error.webhook_already_created"))
+        };
+    }
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM connect_webhook_endpoints WHERE establishment_id = ?",
     )
@@ -51,13 +72,14 @@ pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult
             id, establishment_id, label, url, event_types_json,
             secret_version, enabled, consecutive_failures,
             created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 1, 1, 0, ?, ?, ?)",
+         ) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)",
     )
     .bind(ep.id)
     .bind(ep.establishment_id)
     .bind(ep.label)
     .bind(ep.url)
     .bind(ep.event_types_json)
+    .bind(ep.secret_version)
     .bind(ep.created_by)
     .bind(ep.now)
     .bind(ep.now)
@@ -65,7 +87,7 @@ pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult
     .await?;
 
     tx.commit().await?;
-    Ok(())
+    Ok(ep.secret_version)
 }
 
 pub async fn list_for_est(pool: &SqlitePool, est_id: &str) -> AppResult<Vec<WebhookEndpointRow>> {

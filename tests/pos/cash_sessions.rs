@@ -152,7 +152,7 @@ async fn closed_report_keeps_the_amounts_the_count_was_compared_with() {
     pos.refund(&pos.owner, &sale.order_id, TenderMethod::Pix, 400, None)
         .await
         .unwrap();
-    let report = load_closing_report(&pos.pool, &pos.est, &session.id)
+    let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
         .await
         .unwrap();
     assert_eq!(report.pix.expected_centavos, 1000);

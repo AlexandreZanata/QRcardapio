@@ -40,4 +40,14 @@
     {% endfor %}
   </div>
   {% endif %}
+  {% if previous_sessions.is_some() || next_sessions.is_some() %}
+  <nav class="inline-actions mt-4" aria-label="{{ page.t("pos.sessions.pagination") }}" data-i18n-aria="pos.sessions.pagination">
+    {% if let Some(previous) = previous_sessions %}
+    <a class="btn btn-secondary btn-sm pos-touch" rel="prev" href="/dashboard/pos?sessions_page={{ previous }}#pos-sessions-heading" data-i18n="pos.sessions.newer">{{ page.t("pos.sessions.newer") }}</a>
+    {% endif %}
+    {% if let Some(next) = next_sessions %}
+    <a class="btn btn-secondary btn-sm pos-touch" rel="next" href="/dashboard/pos?sessions_page={{ next }}#pos-sessions-heading" data-i18n="pos.sessions.older">{{ page.t("pos.sessions.older") }}</a>
+    {% endif %}
+  </nav>
+  {% endif %}
 </section>

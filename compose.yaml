@@ -20,6 +20,7 @@ services:
       ASAAS_API_KEY: "${ASAAS_API_KEY:-}"
       ASAAS_WEBHOOK_TOKEN: "${ASAAS_WEBHOOK_TOKEN:-}"
       CONNECT_WEBHOOK_MASTER_KEY: "${CONNECT_WEBHOOK_MASTER_KEY:-}"
+      CUSTOM_DOMAIN_IPV4: "${CUSTOM_DOMAIN_IPV4:-}"
     volumes:
       - db_data:/data/db
       - media_data:/data/media

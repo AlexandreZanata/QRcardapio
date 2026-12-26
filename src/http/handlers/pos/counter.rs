@@ -19,7 +19,7 @@ use crate::http::middleware::auth::TenantContext;
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::take_flash;
 use crate::infrastructure::database::queries::{
-    pos_operators, pos_registers, pos_sales, pos_sessions, pos_settings,
+    pos_operators, pos_registers, pos_sales, pos_session_pages, pos_sessions, pos_settings,
 };
 use crate::rendering::pos::{
     PosCounterTemplate, PosEligibleMemberView, PosOperatorRowView, PosRegisterView,
@@ -31,6 +31,7 @@ use crate::rendering::{PageMeta, render_html};
 pub struct CounterQuery {
     #[serde(default)]
     q: String,
+    sessions_page: Option<String>,
 }
 
 pub async fn counter_page(
@@ -58,7 +59,9 @@ pub async fn counter_page(
     let operators_db = pos_operators::list(&state.pool, &est.id).await?;
     let eligible_db = pos_operators::list_eligible_members(&state.pool, &est.id).await?;
     let open_db = pos_sessions::list_open(&state.pool, &est.id).await?;
-    let recent_db = pos_sessions::list_recent(&state.pool, &est.id, 12).await?;
+    let sessions_page = query.sessions_page.and_then(|page| page.parse().ok());
+    let sessions =
+        pos_session_pages::list_page(&state.pool, &est.id, sessions_page.unwrap_or(1)).await?;
     let has_actor_operator =
         pos_operators::get_by_account(&state.pool, &est.id, &tenant.auth.account.id)
             .await?
@@ -109,7 +112,9 @@ pub async fn counter_page(
             })
             .collect(),
         open_sessions: open_db.into_iter().map(map_session_card).collect(),
-        recent_sessions: recent_db.into_iter().map(map_session_card).collect(),
+        previous_sessions: (sessions.current > 1).then(|| sessions.current - 1),
+        next_sessions: (sessions.current < sessions.pages).then(|| sessions.current + 1),
+        recent_sessions: sessions.rows.into_iter().map(map_session_card).collect(),
         products,
         addon_groups,
         recent_sales: recent_sales_db
@@ -122,7 +127,7 @@ pub async fn counter_page(
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
 
-fn map_session_card(s: pos_sessions::PosCashSession) -> PosSessionCardView {
+pub(super) fn map_session_card(s: pos_sessions::PosCashSession) -> PosSessionCardView {
     PosSessionCardView {
         id: s.id,
         register_name: s.register_name,

@@ -36,6 +36,8 @@ pub struct AdvanceSaleForm {
 pub struct CancelSaleForm {
     _csrf: String,
     #[serde(default)]
+    cash_session_id: String,
+    #[serde(default)]
     reason: String,
     #[serde(default)]
     return_to: String,
@@ -76,7 +78,12 @@ pub async fn register_sale_submit(
     {
         return Err(AppError::RateLimited);
     }
-    check_approval_rate(&state, &tenant, form.filled("approver_password"))?;
+    check_approval_rate(
+        &state,
+        &tenant,
+        form.value("approver_email"),
+        form.value("approver_password"),
+    )?;
 
     let result = register_sale(&state, &tenant, locale, &form)
         .await
@@ -176,6 +183,7 @@ pub async fn cancel_sale_submit(
             actor_role: tenant.role,
             locale,
             reason,
+            cash_session_id: chosen_session(&form.cash_session_id),
         },
     )
     .await
@@ -204,7 +212,6 @@ pub async fn refund_sale_submit(
         "customer_request" => RefundReason::CustomerRequest,
         _ => RefundReason::Other,
     };
-    let session_id = form.cash_session_id.trim();
     let result = async {
         let amount_centavos = parse_amount(&form.amount).map_err(AppError::Validation)?;
         refund_sale(
@@ -220,7 +227,7 @@ pub async fn refund_sale_submit(
                 amount_centavos,
                 reason,
                 expected_payment_version: form.expected_payment_version,
-                cash_session_id: (!session_id.is_empty()).then_some(session_id),
+                cash_session_id: chosen_session(&form.cash_session_id),
             },
         )
         .await
@@ -228,6 +235,10 @@ pub async fn refund_sale_submit(
     .await
     .map(|_| (back.to_owned(), "pos.flash.sale_refunded"));
     redirect_outcome(&state, jar, back, result)
+}
+
+fn chosen_session(raw: &str) -> Option<&str> {
+    Some(raw.trim()).filter(|id| !id.is_empty())
 }
 
 fn safe_return(raw: &str) -> &str {

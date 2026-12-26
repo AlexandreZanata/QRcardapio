@@ -76,8 +76,26 @@ impl EstablishmentCoverage {
         environment: Option<&str>,
         establishment_id: &str,
     ) -> AppResult<Self> {
+        let rows = queries::coverage_rows(executor, environment, establishment_id).await?;
+        Ok(Self::from_rows(commercial_catalog, rows))
+    }
+
+    /// Coverage to look at past days with: a revoked grant still counts until the day it was
+    /// revoked. It never authorizes an operation.
+    pub async fn load_history(
+        pool: &SqlitePool,
+        commercial_catalog: &CommercialCatalog,
+        environment: Option<&str>,
+        establishment_id: &str,
+    ) -> AppResult<Self> {
+        let mut rows = queries::coverage_rows(pool, environment, establishment_id).await?;
+        rows.extend(queries::revoked_grant_rows(pool, establishment_id).await?);
+        Ok(Self::from_rows(commercial_catalog, rows))
+    }
+
+    fn from_rows(commercial_catalog: &CommercialCatalog, rows: Vec<queries::CoverageRow>) -> Self {
         let mut periods = Vec::new();
-        for row in queries::coverage_rows(executor, environment, establishment_id).await? {
+        for row in rows {
             let renewing = row.renewing;
             let (starts_on, ends_on) = (row.starts_on, row.ends_on);
             match (row.source.as_str(), row.capability) {
@@ -122,7 +140,7 @@ impl EstablishmentCoverage {
                 _ => {}
             }
         }
-        Ok(Self { periods })
+        Self { periods }
     }
 
     /// Resolves a capability, honoring the lifecycle of the module that owns it.

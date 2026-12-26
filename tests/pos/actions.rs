@@ -123,6 +123,7 @@ impl Pos {
                 actor_role: member.role,
                 locale: Locale::Es,
                 reason: CancelReason::ItemUnavailable,
+                cash_session_id: None,
             },
         )
         .await

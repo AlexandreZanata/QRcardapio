@@ -43,6 +43,24 @@ pub async fn coverage_rows<'e>(
     .await?)
 }
 
+/// Grants that were revoked, each ending after the day it was in the billing offset (UTC-3),
+/// or on its own end if earlier.
+pub async fn revoked_grant_rows<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+) -> AppResult<Vec<CoverageRow>> {
+    Ok(sqlx::query_as(
+        "SELECT 'grant' AS source, id AS source_id, grant_kind, offer_code, NULL AS capability,
+                starts_on, MIN(ends_on, date(revoked_at, '-3 hours', '+1 day')) AS ends_on,
+                0 AS renewing
+         FROM entitlement_grants
+         WHERE establishment_id = ? AND revoked_at IS NOT NULL",
+    )
+    .bind(establishment_id)
+    .fetch_all(executor)
+    .await?)
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct GrantRow {
     pub id: String,

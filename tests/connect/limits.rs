@@ -65,6 +65,32 @@ async fn failed_authentication_is_limited_per_address_before_the_database() {
 }
 
 #[tokio::test]
+async fn a_revoked_key_in_use_leaves_the_others_of_its_address_alone() {
+    let (_dir, pool, app, cat, _logs) = setup(Lifecycle::InternalPreview, true).await;
+    let mut tokens = Vec::new();
+    for slug in ["conn-old", "conn-other"] {
+        let (login, est) = owner(&pool, slug).await;
+        grant_connect(&pool, &est, &login.account.id, 30).await;
+        let owner_id = &login.account.id;
+        tokens.push(issue_token(&pool, &cat, &est, owner_id, "ERP", &["catalog.read"]).await);
+    }
+    let [(revoked_id, revoked), (_, active)] = &tokens[..] else {
+        unreachable!()
+    };
+    sqlx::query("UPDATE connect_credentials SET revoked_at = datetime('now') WHERE id = ?")
+        .bind(revoked_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Both are used by one integrator, so both calls come from the same address.
+    let refused = call_until_limited(&app, PROFILE, revoked, StatusCode::UNAUTHORIZED).await;
+    assert!(refused.headers().contains_key(header::RETRY_AFTER));
+    let ok = api_get(&app, PROFILE, Some(active)).await;
+    assert_eq!(ok.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn denied_calls_spend_the_credential_limit() {
     let (_dir, pool, app, cat, _logs) = setup(Lifecycle::InternalPreview, true).await;
     let (login, est) = owner(&pool, "conn-denied").await;

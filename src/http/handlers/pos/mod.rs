@@ -143,13 +143,15 @@ pub(super) fn redirect_outcome(
     ))
 }
 
-/// Limits manager password attempts per signed-in member, as the login page does per address.
+/// Limits approval attempts per signed-in member, as the login page does per address. An
+/// e-mail alone counts, because an approver without a password has an answer of their own.
 pub(super) fn check_approval_rate(
     state: &AppState,
     tenant: &TenantContext,
-    password: Option<&str>,
+    email: &str,
+    password: &str,
 ) -> AppResult<()> {
-    if password.is_some()
+    if (!email.trim().is_empty() || !password.is_empty())
         && state
             .rate_limiters
             .pos_approval_account

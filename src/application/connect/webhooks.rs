@@ -17,6 +17,8 @@ use crate::infrastructure::connect::{HostResolver, validate_and_resolve};
 use crate::infrastructure::database::queries::connect_webhooks::{self, NewWebhookEndpoint};
 
 pub struct CreateWebhookInput<'a> {
+    /// Identifies the form that was sent, so sending it again creates nothing.
+    pub form_id: Option<Uuid>,
     pub label: &'a str,
     pub url: &'a str,
     pub event_types: &'a [String],
@@ -64,14 +66,17 @@ pub async fn create_endpoint(
         .await
         .map_err(AppError::Validation)?;
 
-    let endpoint_id = Uuid::now_v7().to_string();
+    let endpoint_id = input.form_id.unwrap_or_else(Uuid::now_v7).to_string();
     let events_json = serde_json::to_string(&events)
         .map_err(|e| AppError::Internal(format!("serialize webhook events: {e}")))?;
-    connect_webhooks::insert(
+    let secret_version = connect_webhooks::insert(
         pool,
         &NewWebhookEndpoint {
             id: &endpoint_id,
             establishment_id,
+            // The id may come from a form whose endpoint was deleted. Starting at the current time
+            // keeps the new endpoint from repeating a secret of the deleted one.
+            secret_version: now.timestamp_millis(),
             label: &label,
             url: trimmed_url,
             event_types_json: &events_json,
@@ -81,11 +86,11 @@ pub async fn create_endpoint(
     )
     .await?;
 
-    let signing_secret = key.derive_endpoint_secret(establishment_id, &endpoint_id, 1);
+    let signing_secret = key.derive_endpoint_secret(establishment_id, &endpoint_id, secret_version);
     Ok(WebhookSecretResult {
         endpoint_id,
         label,
-        secret_version: 1,
+        secret_version,
         signing_secret,
     })
 }

@@ -235,12 +235,20 @@ pub async fn resolve_manager_approval(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or(AppError::Forbidden(err_key))?;
+    let approver = pos_operators::member_approver_role(pool, establishment_id, email).await?;
+    // A Google sign-up has no password to check. Only an owner or manager of this
+    // establishment gets this answer, so it says nothing about any other e-mail.
+    if approver
+        .as_ref()
+        .is_some_and(|(_, hash, _)| hash.is_empty())
+    {
+        return Err(AppError::Forbidden("pos.error.approver_without_password"));
+    }
     let password = approver_password
         .filter(|s| !s.is_empty())
         .ok_or(AppError::Forbidden(err_key))?;
 
     // An unknown approver costs the same Argon2id check as a wrong password.
-    let approver = pos_operators::member_approver_role(pool, establishment_id, email).await?;
     let stored_hash = approver.as_ref().map(|(_, hash, _)| hash.as_str());
     let valid = passwords.verify_password(password, stored_hash).await?;
     let Some((approver_id, _, role)) = approver.filter(|_| valid) else {

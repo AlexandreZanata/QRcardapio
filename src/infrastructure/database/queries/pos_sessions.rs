@@ -59,6 +59,7 @@ macro_rules! select_session {
          JOIN pos_operators o ON o.establishment_id = s.establishment_id AND o.id = s.opened_by_operator_id"
     };
 }
+pub(super) use select_session;
 
 pub async fn get<'e>(
     executor: impl SqliteExecutor<'e>,
@@ -72,24 +73,6 @@ pub async fn get<'e>(
     .bind(establishment_id)
     .bind(id)
     .fetch_optional(executor)
-    .await?)
-}
-
-pub async fn list_recent<'e>(
-    executor: impl SqliteExecutor<'e>,
-    establishment_id: &str,
-    limit: i64,
-) -> AppResult<Vec<PosCashSession>> {
-    Ok(sqlx::query_as(concat!(
-        select_session!(),
-        " WHERE s.establishment_id = ?
-          ORDER BY CASE s.state WHEN 'open' THEN 0 WHEN 'counting' THEN 1 ELSE 2 END,
-                   s.opened_at DESC
-          LIMIT ?"
-    ))
-    .bind(establishment_id)
-    .bind(limit)
-    .fetch_all(executor)
     .await?)
 }
 

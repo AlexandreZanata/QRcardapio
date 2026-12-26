@@ -7,9 +7,12 @@ pub struct CustomDomainView {
     pub hostname: String,
     pub verification_token: String,
     pub verification_url: String,
+    pub txt_name: String,
+    pub txt_value: String,
     pub status: String,
+    pub status_key: &'static str,
+    pub badge_class: &'static str,
     pub last_check_error: Option<String>,
-    pub verified_at: Option<String>,
     /// No visit has reached the platform through this hostname yet.
     pub awaiting_traffic: bool,
 }
@@ -24,6 +27,8 @@ pub struct DomainsTemplate {
     pub is_admin: bool,
     pub active_nav: &'static str,
     pub csrf_token: String,
-    pub well_known_path: &'static str,
     pub domains: Vec<CustomDomainView>,
+    /// Address the owner points a verified domain to.
+    pub target_ipv4: Option<String>,
+    pub is_published: bool,
 }

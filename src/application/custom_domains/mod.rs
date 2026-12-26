@@ -1,5 +1,6 @@
 //! Custom domain management use cases (add, verify, remove, ask, canonical origin).
 
+pub mod dns_txt;
 pub mod host_map;
 pub mod verifier;
 
@@ -17,7 +18,7 @@ use crate::infrastructure::database::queries::custom_domains::{self as queries, 
 use crate::infrastructure::security::generate_token_32;
 
 pub use host_map::{CustomDomainHostMap, is_establishment_domain_eligible};
-pub use verifier::{DomainVerifier, WellKnownHttpVerifier};
+pub use verifier::{DomainVerifier, OwnershipVerifier};
 
 pub async fn list_domains(
     pool: &SqlitePool,
@@ -78,9 +79,12 @@ pub async fn verify_domain(
         .await
     {
         Ok(()) => {
-            let updated = queries::mark_verified(pool, establishment_id, domain_id, &now).await?;
+            let proven = &row.verification_token;
+            let updated =
+                queries::mark_verified(pool, establishment_id, domain_id, proven, &now).await?;
+            // Another establishment proved the domain during this check, so the token changed.
             if !updated {
-                return Err(AppError::NotFound("error.not_found"));
+                return Err(AppError::Validation(dns_txt::TXT_MISMATCH));
             }
             let _ = host_map
                 .refresh(pool, catalog, enforcement, billing_now().date_naive())

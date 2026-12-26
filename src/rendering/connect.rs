@@ -25,7 +25,8 @@ pub struct CredentialView {
     pub scopes: Vec<String>,
     pub status_key: &'static str,
     pub is_active: bool,
-    pub expires_at: Option<String>,
+    /// Last day the credential works, in the billing offset.
+    pub expires_on: Option<String>,
     pub last_used_at: Option<String>,
 }
 
@@ -73,6 +74,8 @@ pub struct ConnectCredentialsTemplate {
     pub is_admin: bool,
     pub active_nav: &'static str,
     pub csrf_token: String,
+    pub credential_form_id: String,
+    pub webhook_form_id: String,
     pub can_issue: bool,
     pub can_revoke: bool,
     pub can_configure_webhook: bool,

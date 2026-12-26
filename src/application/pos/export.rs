@@ -10,8 +10,8 @@ use crate::domain::commercial::CommercialCatalog;
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::AppResult;
 use crate::infrastructure::database::queries::{
-    pos_movements, pos_receipts, pos_refunds, pos_sales, pos_sessions, pos_stock, pos_table_bills,
-    pos_tenders,
+    pos_bill_payments, pos_movements, pos_receipts, pos_refunds, pos_sales, pos_sessions,
+    pos_stock, pos_table_bills, pos_tenders,
 };
 
 pub async fn export_pos_data(
@@ -41,6 +41,7 @@ pub async fn export_pos_data(
     let tenders = pos_tenders::list_all_for_export(pool, establishment_id).await?;
     let tender_refunds = pos_tenders::list_refunds_for_export(pool, establishment_id).await?;
     let table_bills = pos_table_bills::list_all_for_export(pool, establishment_id).await?;
+    let bill_payments = pos_bill_payments::list_all_for_export(pool, establishment_id).await?;
     let bill_refunds = pos_refunds::list_bill_refunds_for_export(pool, establishment_id).await?;
 
     let sessions_json: Vec<_> = sessions
@@ -144,6 +145,21 @@ pub async fn export_pos_data(
             })
         })
         .collect();
+    let bill_payments_json: Vec<_> = bill_payments
+        .into_iter()
+        .map(|p| {
+            json!({
+                "payment_id": p.payment_id,
+                "table_session_id": p.table_session_id,
+                "order_id": p.order_id,
+                "cash_session_id": p.cash_session_id,
+                "method": p.method,
+                "amount_centavos": p.amount_centavos,
+                "already_in_bill": p.in_bill,
+                "confirmed_at": p.confirmed_at,
+            })
+        })
+        .collect();
     let bill_refunds_json: Vec<_> = bill_refunds
         .into_iter()
         .map(|r| {
@@ -212,6 +228,7 @@ pub async fn export_pos_data(
         "tender_refunds": tender_refunds_json,
         "receipts": receipts_json,
         "table_bills": table_bills_json,
+        "table_bill_payments": bill_payments_json,
         "table_bill_refunds": bill_refunds_json,
         "stock_items": stock_json,
         "stock_movements": stock_mov_json,
