@@ -39,6 +39,8 @@ Lifecycle filter applied on every read: `planned`, `development`, `retired` gran
 - **Scheduled**, **Expired**, **NotContracted** otherwise (all denied).
 - `usage_limit` is always `None`: no capability is metered yet.
 
+To read past days, `EstablishmentCoverage::load_history` also counts a revoked grant until the day it was revoked. The POS closing report uses it, and it never authorizes an operation.
+
 ## Implemented capabilities and operations
 
 | Operation | Roles | Capability | After expiry | Surfaces |

@@ -249,9 +249,10 @@ Implementado de forma modular em `migrations/20261124000008_affiliate_program.sq
 Fixes before the first real establishments, with the rules in [POS.md](../modules/POS.md) and [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md):
 
 - Migration `20261226000037_pos_sale_requests_and_bill_payments.sql`: content hash of each sale (`pos_sale_requests`) and one row per payment of an attributed table bill (`pos_table_bill_payments`, with a trigger and a backfill).
-- Consumer `pos.payment_confirmed`: a table payment confirmed after its bill was attributed enters one session, or the unattributed list of the next closing report. That report starts at the first session of the establishment.
-- Known limits: the counter page lists every session still open and the 12 latest closed ones, without paging. An approver who signs in with Google and has no password does the operation from their own login.
-- Tests: `tests/pos/{screens,approval,sale_replay,late_payments}.rs`.
+- Consumer `pos.payment_confirmed`: a table payment confirmed after its bill was attributed enters one session, or the unattributed list of the next closing report. That report starts at the first session of the establishment and leaves out the days between two periods of the module. The payments a session took late have their own lines in its page and report.
+- The counter page lists every session still open or with a sale in progress, and pages the closed ones by 12 (`pos_session_pages`).
+- Known limits: the days of a pause of the module are whole days, as coverage periods are. An approver who signs in with Google and has no password does the operation from their own login.
+- Tests: `tests/pos/{screens,approval,sale_replay,late_payments,closing_report}.rs`.
 
 ## QR Connect — Phase 11 (2026-12-25)
 
