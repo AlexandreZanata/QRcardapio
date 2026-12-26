@@ -98,7 +98,23 @@
           <input class="dashboard-control" id="rw-es" name="name_es" type="text" maxlength="80">
         </div>
       </div>
-      <input type="hidden" name="coupon_valid_days" value="30">
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-coupon-kind" data-i18n="loyalty_card.reward.coupon_kind_label">{{ page.t("loyalty_card.reward.coupon_kind_label") }}</label>
+          <select class="dashboard-control" id="rw-coupon-kind" name="coupon_discount_kind">
+            <option value="amount_centavos" data-i18n="delivery.coupons.kind_amount">{{ page.t("delivery.coupons.kind_amount") }}</option>
+            <option value="percent_bps" data-i18n="delivery.coupons.kind_percent">{{ page.t("delivery.coupons.kind_percent") }}</option>
+          </select>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-coupon-val" data-i18n="loyalty_card.reward.coupon_value_label">{{ page.t("loyalty_card.reward.coupon_value_label") }}</label>
+          <input class="dashboard-control" id="rw-coupon-val" name="coupon_discount_value" type="text" placeholder="10,00">
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="rw-valid-days" data-i18n="loyalty_card.reward.valid_days_label">{{ page.t("loyalty_card.reward.valid_days_label") }}</label>
+        <input class="dashboard-control" id="rw-valid-days" name="coupon_valid_days" type="number" min="1" max="365" value="30">
+      </div>
       <button class="btn panel-action panel-action-primary" type="submit" data-i18n="loyalty.reward.create">{{ page.t("loyalty.reward.create") }}</button>
     </form>
     <div class="loyalty-wallet-list">
@@ -106,7 +122,7 @@
       <div class="loyalty-wallet-item">
         <div>
           <strong>{{ r.name }}</strong>
-          <div class="field-hint">{{ r.kind }} · {{ r.cost_points }} pts</div>
+          <div class="field-hint">{{ r.kind }} · {{ r.cost_points }} pts{% if let Some(label) = r.coupon_label %} · {{ label }}{% endif %}</div>
         </div>
         <form method="post" action="/dashboard/loyalty/rewards/{{ r.id }}/toggle">
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">

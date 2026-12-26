@@ -223,6 +223,20 @@ mod tests {
         assert_eq!(validate_coupon_code(" bem10 ").unwrap(), "BEM10");
         assert!(validate_coupon_code("AB").is_err());
         assert!(validate_coupon_code("BEM-10").is_err());
+        let legacy = ValidatedCoupon::validate(CouponInput {
+            code: "BURGER25",
+            kind: CouponKind::AmountCentavos,
+            value: 500,
+            min_subtotal_centavos: 0,
+            valid_from: None,
+            valid_until: None,
+            max_redemptions: None,
+            max_per_customer: None,
+            allow_delivery: true,
+            allow_pickup: true,
+            is_active: false,
+        });
+        assert_eq!(legacy.unwrap().code, "BURGER25");
 
         let now = "2026-11-26T15:00:00Z".parse::<DateTime<Utc>>().unwrap();
         let coupon = Coupon {

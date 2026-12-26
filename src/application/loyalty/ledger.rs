@@ -7,18 +7,21 @@ use uuid::Uuid;
 
 use crate::domain::events::{EventType, NewEvent};
 use crate::domain::loyalty::{
-    DEFAULT_DAILY_MANUAL_CAP, DEFAULT_EXPIRATION_DAYS, DEFAULT_TIMEZONE, EntryKind, RewardKind,
-    allocate_fefo, generate_coupon_code, hash_coupon_code, local_date_for_tz,
-    validate_manual_points, validate_reason,
+    DEFAULT_DAILY_MANUAL_CAP, DEFAULT_EXPIRATION_DAYS, DEFAULT_TIMEZONE, EntryKind, ProgramStatus,
+    RewardKind, allocate_fefo, coupon_discount_from_values, derive_card_coupon_code,
+    generate_coupon_code, hash_coupon_code, local_date_for_tz, validate_manual_points,
+    validate_reason, verify_coupon_code,
 };
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::domain_events;
+use crate::infrastructure::database::queries::loyalty_card_links::{self, NewRedemptionSnapshot};
 use crate::infrastructure::database::queries::loyalty_ledger::{self, NewLedgerEntry};
 use crate::infrastructure::database::queries::loyalty_programs;
 use crate::infrastructure::database::queries::loyalty_wallets::{
     self, LoyaltyWalletRow, NewRedemption,
 };
+use crate::infrastructure::security::sha256_hex;
 
 pub async fn enroll_wallet(
     pool: &SqlitePool,
@@ -320,9 +323,28 @@ pub async fn append_manual_entry(
 }
 
 #[derive(Debug)]
+pub enum RedeemActor<'a> {
+    Staff {
+        account_id: &'a str,
+    },
+    ConsumerCard {
+        link_id: &'a str,
+        form_key: &'a str,
+        daily_limit: i64,
+    },
+}
+
+#[derive(Debug)]
 pub struct RedeemResult {
     pub redemption_id: String,
     pub one_time_code: Option<String>,
+    pub replayed: bool,
+    pub reward_name: String,
+    pub reward_name_en: String,
+    pub reward_name_es: String,
+    pub coupon_value_centavos: Option<i64>,
+    pub coupon_value_bps: Option<i64>,
+    pub expires_on: Option<String>,
 }
 
 pub async fn redeem_reward(
@@ -332,9 +354,101 @@ pub async fn redeem_reward(
     reward_id: &str,
     actor_account_id: &str,
 ) -> AppResult<RedeemResult> {
+    redeem_reward_as(
+        pool,
+        establishment_id,
+        wallet_id,
+        reward_id,
+        RedeemActor::Staff {
+            account_id: actor_account_id,
+        },
+    )
+    .await
+}
+
+pub async fn redeem_reward_as(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    wallet_id: &str,
+    reward_id: &str,
+    actor: RedeemActor<'_>,
+) -> AppResult<RedeemResult> {
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
     let mut tx = begin_immediate(pool).await?;
+
+    if let RedeemActor::ConsumerCard { link_id, .. } = &actor
+        && !loyalty_card_links::is_link_active_for_wallet_in(
+            &mut *tx,
+            establishment_id,
+            wallet_id,
+            link_id,
+        )
+        .await?
+    {
+        return Err(AppError::NotFound("loyalty_card.error.not_found"));
+    }
+
+    let card_idem_key = match &actor {
+        RedeemActor::Staff { .. } => None,
+        RedeemActor::ConsumerCard { form_key, .. } => {
+            let digest = sha256_hex(form_key);
+            Some(format!("card_redeem:{wallet_id}:{}", &digest[..32]))
+        }
+    };
+    if let Some(idem_key) = card_idem_key.as_deref()
+        && let Some(existing) =
+            loyalty_ledger::find_by_idempotency(&mut *tx, establishment_id, idem_key).await?
+    {
+        if existing.wallet_id != wallet_id {
+            return Err(AppError::Conflict("loyalty_card.error.form_key_reused"));
+        }
+        let Some(existing_red_id) = existing.redemption_id else {
+            return Err(AppError::Conflict("loyalty_card.error.form_key_reused"));
+        };
+        let red = loyalty_wallets::get_redemption(&mut *tx, establishment_id, &existing_red_id)
+            .await?
+            .ok_or(AppError::Conflict("loyalty_card.error.form_key_reused"))?;
+        if red.reward_id != reward_id {
+            return Err(AppError::Conflict("loyalty_card.error.form_key_reused"));
+        }
+        let snap = loyalty_card_links::get_redemption_snapshot(&mut *tx, establishment_id, &red.id)
+            .await?;
+        let one_time_code = match &actor {
+            RedeemActor::ConsumerCard { form_key, .. }
+                if red.fulfilled_at.is_none() && red.voided_at.is_none() =>
+            {
+                let candidate = derive_card_coupon_code(form_key, &red.id);
+                red.code_hash
+                    .as_deref()
+                    .is_some_and(|h| verify_coupon_code(establishment_id, &candidate, h))
+                    .then_some(candidate)
+            }
+            _ => None,
+        };
+        let (reward_name, reward_name_en, reward_name_es, coupon_value_centavos, coupon_value_bps) =
+            match snap {
+                Some(s) => (
+                    s.reward_name,
+                    s.reward_name_en,
+                    s.reward_name_es,
+                    s.coupon_value_centavos,
+                    s.coupon_value_bps,
+                ),
+                None => (red.reward_name, String::new(), String::new(), None, None),
+            };
+        return Ok(RedeemResult {
+            redemption_id: red.id,
+            one_time_code,
+            replayed: true,
+            reward_name,
+            reward_name_en,
+            reward_name_es,
+            coupon_value_centavos,
+            coupon_value_bps,
+            expires_on: red.code_expires_on,
+        });
+    }
 
     let reward = loyalty_programs::get_reward(&mut *tx, establishment_id, reward_id)
         .await?
@@ -347,6 +461,34 @@ pub async fn redeem_reward(
     let tz = program
         .as_ref()
         .map_or(DEFAULT_TIMEZONE, |p| p.timezone.as_str());
+    let local_today = local_date_for_tz(now_dt, tz);
+    let redeemed_on = local_today.format("%Y-%m-%d").to_string();
+
+    if let RedeemActor::ConsumerCard { daily_limit, .. } = &actor {
+        if program
+            .as_ref()
+            .is_none_or(|p| p.status != ProgramStatus::Active.as_str())
+        {
+            return Err(AppError::Forbidden("loyalty_card.error.program_paused"));
+        }
+        if reward.kind != RewardKind::Coupon.as_str()
+            || coupon_discount_from_values(reward.coupon_value_centavos, reward.coupon_value_bps)
+                .is_none()
+        {
+            return Err(AppError::Validation("loyalty_card.error.coupon_only"));
+        }
+        let used_today = loyalty_card_links::count_card_redemptions_on(
+            &mut *tx,
+            establishment_id,
+            wallet_id,
+            &redeemed_on,
+        )
+        .await?;
+        if used_today >= *daily_limit {
+            return Err(AppError::Conflict("loyalty_card.error.card_daily_limit"));
+        }
+    }
+
     expire_wallet_lots_in(&mut tx, establishment_id, wallet_id, now_dt, tz).await?;
 
     let wallet = loyalty_wallets::get_wallet(&mut *tx, establishment_id, wallet_id)
@@ -363,15 +505,28 @@ pub async fn redeem_reward(
     let entry_id = Uuid::now_v7().to_string();
     let (one_time_code, code_hash, code_expires_on) = if reward.kind == RewardKind::Coupon.as_str()
     {
-        let code = generate_coupon_code().map_err(|e| AppError::Internal(e.into()))?;
+        let code = match &actor {
+            RedeemActor::Staff { .. } => {
+                generate_coupon_code().map_err(|e| AppError::Internal(e.into()))?
+            }
+            RedeemActor::ConsumerCard { form_key, .. } => {
+                derive_card_coupon_code(form_key, &redemption_id)
+            }
+        };
         let hash = hash_coupon_code(establishment_id, &code);
-        let exp = (local_date_for_tz(now_dt, tz) + Duration::days(reward.coupon_valid_days))
+        let exp = (local_today + Duration::days(reward.coupon_valid_days))
             .format("%Y-%m-%d")
             .to_string();
         (Some(code), Some(hash), Some(exp))
     } else {
         (None, None, None)
     };
+    let (created_by, source) = match actor {
+        RedeemActor::Staff { account_id } => (Some(account_id), "staff"),
+        RedeemActor::ConsumerCard { .. } => (None, "card"),
+    };
+    let fallback_idem = format!("redemption:{redemption_id}");
+    let entry_idem = card_idem_key.as_deref().unwrap_or(&fallback_idem);
 
     loyalty_ledger::insert_entry_in(
         &mut tx,
@@ -383,7 +538,7 @@ pub async fn redeem_reward(
             kind: EntryKind::Redemption.as_str(),
             points: -reward.cost_points,
             source_event_id: None,
-            idempotency_key: Some(&format!("redemption:{redemption_id}")),
+            idempotency_key: Some(entry_idem),
             source_order_id: None,
             reverses_entry_id: None,
             redemption_id: Some(&redemption_id),
@@ -391,7 +546,7 @@ pub async fn redeem_reward(
             rule_version: program.as_ref().map(|p| p.rule_version),
             expires_on: None,
             reason: &reward.name,
-            created_by: Some(actor_account_id),
+            created_by,
             occurred_at: &now,
         },
     )
@@ -419,7 +574,26 @@ pub async fn redeem_reward(
             entry_id: &entry_id,
             code_hash: code_hash.as_deref(),
             code_expires_on: code_expires_on.as_deref(),
-            created_by: Some(actor_account_id),
+            created_by,
+            created_at: &now,
+        },
+    )
+    .await?;
+    loyalty_card_links::insert_redemption_snapshot_in(
+        &mut tx,
+        NewRedemptionSnapshot {
+            redemption_id: &redemption_id,
+            establishment_id,
+            wallet_id: &wallet.id,
+            reward_kind: &reward.kind,
+            reward_name: &reward.name,
+            reward_name_en: &reward.name_en,
+            reward_name_es: &reward.name_es,
+            cost_points: reward.cost_points,
+            coupon_value_centavos: reward.coupon_value_centavos,
+            coupon_value_bps: reward.coupon_value_bps,
+            source,
+            redeemed_on: &redeemed_on,
             created_at: &now,
         },
     )
@@ -452,6 +626,13 @@ pub async fn redeem_reward(
     Ok(RedeemResult {
         redemption_id,
         one_time_code,
+        replayed: false,
+        reward_name: reward.name,
+        reward_name_en: reward.name_en,
+        reward_name_es: reward.name_es,
+        coupon_value_centavos: reward.coupon_value_centavos,
+        coupon_value_bps: reward.coupon_value_bps,
+        expires_on: code_expires_on,
     })
 }
 
@@ -462,6 +643,13 @@ pub async fn fulfill_redemption(
 ) -> AppResult<()> {
     let now = Utc::now().to_rfc3339();
     let mut tx = begin_immediate(pool).await?;
+    if loyalty_card_links::is_redemption_used_in_order(&mut *tx, establishment_id, redemption_id)
+        .await?
+    {
+        return Err(AppError::Conflict(
+            "loyalty_card.error.redemption_used_in_order",
+        ));
+    }
     if !loyalty_wallets::mark_redemption_fulfilled_in(
         &mut tx,
         establishment_id,
@@ -487,6 +675,13 @@ pub async fn void_redemption(
     let red = loyalty_wallets::get_redemption(&mut *tx, establishment_id, redemption_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
+    if loyalty_card_links::is_redemption_used_in_order(&mut *tx, establishment_id, redemption_id)
+        .await?
+    {
+        return Err(AppError::Conflict(
+            "loyalty_card.error.redemption_used_in_order",
+        ));
+    }
     if !loyalty_wallets::mark_redemption_voided_in(&mut tx, establishment_id, redemption_id, &now)
         .await?
     {

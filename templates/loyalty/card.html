@@ -1,0 +1,192 @@
+{% import "components/lang_switcher.html" as lang_switcher %}
+<!doctype html>
+<html lang="{{ page.locale_code }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>{{ establishment_name }} — {{ page.t("loyalty_card.title") }}</title>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/language-picker.css">
+  <link rel="stylesheet" href="/static/css/loyalty-card.css">
+  <link rel="stylesheet" href="{{ theme_css_href }}">
+</head>
+<body class="lcard-body">
+  <a class="skip-link" href="#lcard-main" data-i18n="common.skip_to_content">{{ page.t("common.skip_to_content") }}</a>
+
+  <div class="lcard-shell">
+    <div class="lcard-topbar">
+      {% if let Some(store_url) = storefront_url %}
+      <a class="lcard-link-btn" href="{{ store_url }}" data-i18n="loyalty_card.open_storefront">{{ page.t("loyalty_card.open_storefront") }}</a>
+      {% endif %}
+      {% if issued_coupon.is_none() %}
+      {{ lang_switcher::seo_picker(page.locale_code, switcher_label, lang_pt_url, lang_en_url, lang_es_url, true) }}
+      {% endif %}
+    </div>
+
+    <header class="lcard-hero">
+      <div class="lcard-hero-copy">
+        <span class="lcard-brand-tag" data-i18n="loyalty_card.badge">{{ page.t("loyalty_card.badge") }}</span>
+        <h1>{{ establishment_name }}</h1>
+        <div class="lcard-balance-box">
+          <span class="lcard-balance-label" data-i18n="loyalty_card.balance_label">{{ page.t("loyalty_card.balance_label") }}</span>
+          <strong class="lcard-balance-value">{{ balance_points }} pts</strong>
+        </div>
+        {% if let (Some(exp_date), Some(exp_pts)) = (next_expiry_date.as_deref(), next_expiry_points) %}
+        <p class="lcard-expiry-note">
+          <span data-i18n="loyalty_card.next_expiry_prefix">{{ page.t("loyalty_card.next_expiry_prefix") }}</span>
+          <strong>{{ exp_pts }} pts</strong>
+          <span data-i18n="loyalty_card.next_expiry_on">{{ page.t("loyalty_card.next_expiry_on") }}</span>
+          <strong>{{ exp_date }}</strong>
+        </p>
+        {% endif %}
+      </div>
+      <svg class="lcard-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+        <use href="/static/icons/loyalty-scenes.svg#loyalty-card"></use>
+      </svg>
+    </header>
+
+    <main id="lcard-main" class="lcard-main">
+      {% if let Some(key) = notice_key %}
+      <p class="lcard-notice{% if notice_is_error %} is-error{% endif %}" role="alert" data-i18n="{{ key }}">{{ page.t(key) }}</p>
+      {% endif %}
+
+      {% if let Some(coupon) = issued_coupon %}
+      <section class="lcard-coupon-banner" role="status" aria-labelledby="lcard-issued-heading">
+        <h2 id="lcard-issued-heading" data-i18n="loyalty_card.issued_heading">{{ page.t("loyalty_card.issued_heading") }}</h2>
+        <p data-i18n="loyalty_card.issued_once_hint">{{ page.t("loyalty_card.issued_once_hint") }}</p>
+        <div class="lcard-issued-meta">
+          <strong>{{ coupon.reward_name }}</strong>
+          {% if let Some(label) = coupon.coupon_label %}
+          <span class="lcard-pill">{{ label }}</span>
+          {% endif %}
+        </div>
+        <code class="lcard-code-value">{{ coupon.code }}</code>
+        {% if let Some(exp) = coupon.expires_on %}
+        <p class="lcard-meta"><span data-i18n="loyalty_card.valid_until">{{ page.t("loyalty_card.valid_until") }}</span> {{ exp }}</p>
+        {% endif %}
+        {% if let Some(store_coupon_url) = coupon.storefront_coupon_url %}
+        <a class="lcard-btn lcard-btn-primary" href="{{ store_coupon_url }}" data-i18n="loyalty_card.use_in_store">{{ page.t("loyalty_card.use_in_store") }}</a>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      <section class="lcard-card" aria-labelledby="lcard-coupons-heading">
+        <div class="lcard-card-head">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
+          <h2 id="lcard-coupons-heading" data-i18n="loyalty_card.active_coupons_heading">{{ page.t("loyalty_card.active_coupons_heading") }}</h2>
+        </div>
+        {% if active_coupons.is_empty() %}
+        <p class="lcard-empty" data-i18n="loyalty_card.active_coupons_empty">{{ page.t("loyalty_card.active_coupons_empty") }}</p>
+        {% else %}
+        <ul class="lcard-list">
+          {% for c in active_coupons %}
+          <li class="lcard-item">
+            <div>
+              <strong>{{ c.reward_name }}</strong>
+              <div class="lcard-meta">
+                {% if let Some(label) = c.coupon_label %}{{ label }} · {% endif %}
+                <span data-i18n="loyalty_card.valid_until">{{ page.t("loyalty_card.valid_until") }}</span> {{ c.expires_on }}
+              </div>
+            </div>
+            <span class="lcard-pill lcard-pill-yellow" data-i18n="loyalty_card.coupon_ready">{{ page.t("loyalty_card.coupon_ready") }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        <p class="lcard-hint" data-i18n="loyalty_card.active_coupons_note">{{ page.t("loyalty_card.active_coupons_note") }}</p>
+        {% endif %}
+      </section>
+
+      <section class="lcard-card" aria-labelledby="lcard-rewards-heading">
+        <div class="lcard-card-head">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+          <h2 id="lcard-rewards-heading" data-i18n="loyalty_card.rewards_heading">{{ page.t("loyalty_card.rewards_heading") }}</h2>
+        </div>
+        {% if !module_redeem_allowed %}
+        <p class="lcard-hint" data-i18n="loyalty_card.redeem_unavailable">{{ page.t("loyalty_card.redeem_unavailable") }}</p>
+        {% else if !program_active %}
+        <p class="lcard-hint" data-i18n="loyalty_card.error.program_paused">{{ page.t("loyalty_card.error.program_paused") }}</p>
+        {% else if daily_remaining == 0 %}
+        <p class="lcard-hint" data-i18n="loyalty_card.error.card_daily_limit">{{ page.t("loyalty_card.error.card_daily_limit") }}</p>
+        {% endif %}
+
+        {% if rewards.is_empty() %}
+        <p class="lcard-empty" data-i18n="loyalty_card.rewards_empty">{{ page.t("loyalty_card.rewards_empty") }}</p>
+        {% else %}
+        <div class="lcard-reward-grid">
+          {% for r in rewards %}
+          <article class="lcard-reward">
+            <div>
+              <div class="lcard-reward-top">
+                <h3>{{ r.name }}</h3>
+                <span class="lcard-pill lcard-pill-cobalt">{{ r.cost_points }} pts</span>
+              </div>
+              {% if let Some(label) = r.coupon_label %}
+              <p class="lcard-meta">{{ label }} · {{ r.coupon_valid_days }} <span data-i18n="loyalty_card.days">{{ page.t("loyalty_card.days") }}</span></p>
+              {% endif %}
+              {% if r.missing_points > 0 %}
+              <p class="lcard-missing">
+                <span data-i18n="loyalty_card.missing_prefix">{{ page.t("loyalty_card.missing_prefix") }}</span>
+                <strong>{{ r.missing_points }} pts</strong>
+              </p>
+              {% else %}
+              <p class="lcard-ready" data-i18n="loyalty_card.enough_points">{{ page.t("loyalty_card.enough_points") }}</p>
+              {% endif %}
+            </div>
+
+            {% if !r.is_coupon %}
+            <p class="lcard-counter-note" data-i18n="loyalty_card.ask_at_counter">{{ page.t("loyalty_card.ask_at_counter") }}</p>
+            {% else if !r.is_coupon_redeemable %}
+            <p class="lcard-counter-note" data-i18n="loyalty_card.ask_at_counter">{{ page.t("loyalty_card.ask_at_counter") }}</p>
+            {% else if can_redeem && r.missing_points == 0 %}
+            <form class="lcard-redeem-form" method="post" action="/f/{{ card_token }}/redeem?lang={{ page.locale_code }}">
+              <input type="hidden" name="reward_id" value="{{ r.id }}">
+              <input type="hidden" name="form_key" value="{{ r.form_key }}">
+              <label class="lcard-confirm">
+                <input type="checkbox" name="confirm" value="1" required>
+                <span data-i18n="loyalty_card.confirm_exchange">{{ page.t("loyalty_card.confirm_exchange") }}</span>
+              </label>
+              <button class="lcard-btn lcard-btn-primary" type="submit" data-i18n="loyalty_card.redeem_button">{{ page.t("loyalty_card.redeem_button") }}</button>
+            </form>
+            {% endif %}
+          </article>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="lcard-card" aria-labelledby="lcard-history-heading">
+        <div class="lcard-card-head">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-trophy"></use></svg>
+          <h2 id="lcard-history-heading" data-i18n="loyalty_card.history_heading">{{ page.t("loyalty_card.history_heading") }}</h2>
+        </div>
+        {% if entries.is_empty() %}
+        <p class="lcard-empty" data-i18n="loyalty_card.history_empty">{{ page.t("loyalty_card.history_empty") }}</p>
+        {% else %}
+        <ul class="lcard-list">
+          {% for e in entries %}
+          <li class="lcard-item">
+            <div>
+              <strong data-i18n="{{ e.kind_key }}">{{ page.t(e.kind_key) }}</strong>
+              <div class="lcard-meta">
+                #{{ e.seq }} · {{ e.occurred_at }}
+                {% if let Some(exp) = e.expires_on %}
+                · <span data-i18n="loyalty_card.expires_label">{{ page.t("loyalty_card.expires_label") }}</span> {{ exp }}
+                {% endif %}
+              </div>
+            </div>
+            <span class="lcard-pts{% if e.is_positive %} is-pos{% else %} is-neg{% endif %}">{{ e.points_display }} pts</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </section>
+    </main>
+
+    <footer class="lcard-footer">
+      <p data-i18n="loyalty_card.privacy_footer">{{ page.t("loyalty_card.privacy_footer") }}</p>
+    </footer>
+  </div>
+</body>
+</html>

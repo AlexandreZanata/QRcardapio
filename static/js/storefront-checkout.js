@@ -18,16 +18,51 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   const cartItems = $id("sf-cart-items");
   const error = $id("sf-checkout-error");
   const coupon = $id("sf-coupon-input");
+  const couponBanner = $id("sf-coupon-banner");
+  const loyaltyWrap = $id("sf-loyalty-opt-in");
+  const loyaltyCheck = $id("sf-loyalty-opt-in-input");
   const mismatchNotice = $id("sf-idempotency-warning");
   const remember = $id("sf-remember-address");
   const forget = $id("sf-forget-address");
   const addressKey = "qrc:customer:" + data.establishment_id;
+  const couponKey = "qrc:coupon:" + data.establishment_id;
   let initializedAddress = false;
   let quote;
   let quoteController;
+  let unconfirmedAttempt = null;
   let busy = false;
   let mismatchedAttempt = false;
   let errorKey = "";
+
+  function readSessionCoupon() {
+    try {
+      const saved = sessionStorage.getItem(couponKey) || "";
+      return /^[A-Za-z0-9]{3,20}$/.test(saved) ? saved.toUpperCase() : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function writeSessionCoupon(code) {
+    try {
+      if (code && /^[A-Za-z0-9]{3,20}$/.test(code)) {
+        sessionStorage.setItem(couponKey, code.toUpperCase());
+      } else {
+        sessionStorage.removeItem(couponKey);
+      }
+    } catch {
+      // Storage can be blocked by browser settings.
+    }
+  }
+
+  function renderCouponBanner() {
+    if (!couponBanner) return;
+    const saved = readSessionCoupon();
+    couponBanner.hidden = !saved;
+    couponBanner.textContent = saved
+      ? t("storefront.coupon_loaded").replace("{code}", saved)
+      : "";
+  }
 
   function setError(key) {
     errorKey = key;
@@ -59,6 +94,15 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       });
     }
     box.hidden = !box.childElementCount;
+    if (data && loyaltyWrap && loyaltyCheck) {
+      const loyaltyActive = Boolean(data.loyalty_program_active);
+      loyaltyWrap.hidden = !loyaltyActive;
+      if (!loyaltyActive) loyaltyCheck.checked = false;
+    }
+    if (data && data.coupon?.status === "invalid") {
+      writeSessionCoupon("");
+      renderCouponBanner();
+    }
     setError(failure || (!data ? "" :
       data.issues?.[0] || (!data.open_now ? "delivery.closed" :
         data.lines?.some(line => !line.available) ? "storefront.cart_unavailable" :
@@ -119,13 +163,17 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   async function refreshQuote() {
     if (busy || section.hidden) return;
     abortQuote();
+    const payload = quotePayload();
+    if (unconfirmedAttempt && JSON.stringify(payload) === unconfirmedAttempt.quotePayloadJson) {
+      renderQuote(unconfirmedAttempt.quote, online() ? "storefront.unconfirmed_send" : "storefront.offline");
+      return;
+    }
     renderQuote(null);
     if (!cart.lines.length) return;
     if (!online()) {
       setError("storefront.offline");
       return;
     }
-    const payload = quotePayload();
     if (payload.fulfillment === "delivery" && !payload.zone_id) {
       setError("storefront.select_zone");
       return;
@@ -210,18 +258,28 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       setError("commerce.invalid_cash_change");
       return;
     }
-    const payload = quotePayload();
-    payload.catalog_version = quote.catalog_version;
-    payload.expected_total_centavos = quote.total_centavos;
-    payload.expected_totals = Object.fromEntries(TOTAL_FIELDS.map(key => [key, quote[key]]));
-    payload.customer = { name: value("customer_name"), phone: value("customer_phone") };
-    payload.address = payload.fulfillment === "delivery" ? {
-      neighborhood_zone_id: payload.zone_id,
-      ...Object.fromEntries(ADDRESS_FIELDS.map(key => [key, value(key)])),
-    } : null;
-    payload.payment = { method: payment.value, change_for_centavos: changeFor };
-    payload.note = value("note") || null;
-    payload.website = value("website");
+    const currentQuotePayload = quotePayload();
+    const currentQuotePayloadJson = JSON.stringify(currentQuotePayload);
+    let payload;
+    let attemptQuote = quote;
+    if (unconfirmedAttempt && unconfirmedAttempt.quotePayloadJson === currentQuotePayloadJson) {
+      payload = unconfirmedAttempt.orderPayload;
+      attemptQuote = unconfirmedAttempt.quote;
+    } else {
+      payload = currentQuotePayload;
+      payload.catalog_version = quote.catalog_version;
+      payload.expected_total_centavos = quote.total_centavos;
+      payload.expected_totals = Object.fromEntries(TOTAL_FIELDS.map(key => [key, quote[key]]));
+      payload.customer = { name: value("customer_name"), phone: value("customer_phone") };
+      payload.address = payload.fulfillment === "delivery" ? {
+        neighborhood_zone_id: payload.zone_id,
+        ...Object.fromEntries(ADDRESS_FIELDS.map(key => [key, value(key)])),
+      } : null;
+      payload.payment = { method: payment.value, change_for_centavos: changeFor };
+      payload.note = value("note") || null;
+      payload.website = value("website");
+      payload.loyalty_opt_in = Boolean(loyaltyWrap && loyaltyCheck && !loyaltyWrap.hidden && loyaltyCheck.checked);
+    }
 
     const triggeredFrom = document.activeElement;
     busy = true;
@@ -233,9 +291,15 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     busy = false;
     updateButton();
 
-    if (!result) {
+    if (!result || result.response.status >= 500) {
+      unconfirmedAttempt = {
+        quotePayloadJson: currentQuotePayloadJson,
+        quote: attemptQuote,
+        orderPayload: payload,
+      };
       setError("storefront.unconfirmed_send");
     } else {
+      unconfirmedAttempt = null;
       const { response, body } = result;
       if (response.status === 201) {
         if (remember.checked && payload.address) {
@@ -244,6 +308,8 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
             ...Object.fromEntries(ADDRESS_FIELDS.map(key => [key, payload.address[key]])),
           });
         }
+        writeSessionCoupon("");
+        renderCouponBanner();
         form.reset();
         prefillAddress();
         toggleChangeField();
@@ -256,7 +322,11 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       if (response.status === 409 && body.quote) {
         cart.renewKey();
         const invalidCoupon = body.quote.coupon?.status === "invalid";
-        if (invalidCoupon) coupon.value = "";
+        if (invalidCoupon) {
+          coupon.value = "";
+          writeSessionCoupon("");
+          renderCouponBanner();
+        }
         renderQuote(body.quote, invalidCoupon ? "storefront.invalid_coupon" : "commerce.checkout_repriced");
       } else if (body.code === "commerce.idempotency_mismatch") {
         mismatchedAttempt = true;
@@ -277,6 +347,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   form.addEventListener("submit", submit);
   $id("sf-prepare-new-attempt").addEventListener("click", () => {
     if (!mismatchedAttempt || busy) return;
+    unconfirmedAttempt = null;
     cart.renewKey();
     mismatchedAttempt = false;
     mismatchNotice.hidden = true;
@@ -301,11 +372,45 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     refreshQuote();
   });
   coupon.addEventListener("input", () => {
+    if (!coupon.value.trim()) {
+      writeSessionCoupon("");
+      renderCouponBanner();
+    }
     abortQuote();
     renderQuote(null);
   });
-  coupon.addEventListener("change", refreshQuote);
-  $id("sf-apply-coupon").addEventListener("click", refreshQuote);
+  coupon.addEventListener("change", () => {
+    const clean = coupon.value.trim().toUpperCase();
+    writeSessionCoupon(clean);
+    renderCouponBanner();
+    refreshQuote();
+  });
+  $id("sf-apply-coupon").addEventListener("click", () => {
+    const clean = coupon.value.trim().toUpperCase();
+    writeSessionCoupon(clean);
+    renderCouponBanner();
+    refreshQuote();
+  });
+
+  function readCouponHash() {
+    const hash = location.hash.startsWith("#") ? location.hash.slice(1) : "";
+    if (!hash) return false;
+    const raw = new URLSearchParams(hash).get("cupom");
+    if (!raw || !/^[A-Za-z0-9]{3,20}$/.test(raw)) return false;
+    const code = raw.toUpperCase();
+    coupon.value = code;
+    writeSessionCoupon(code);
+    history.replaceState(null, "", location.pathname + location.search);
+    renderCouponBanner();
+    refreshQuote();
+    return true;
+  }
+  if (!readCouponHash()) {
+    const saved = readSessionCoupon();
+    if (saved) coupon.value = saved;
+    renderCouponBanner();
+  }
+  window.addEventListener("hashchange", readCouponHash);
 
   return {
     get busy() { return busy; },
@@ -319,6 +424,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       const previousError = errorKey;
       const visibleQuote = quote;
       populateSelects();
+      renderCouponBanner();
       if (!initializedAddress) {
         prefillAddress();
         initializedAddress = true;

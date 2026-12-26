@@ -41,6 +41,8 @@ pub struct RedemptionRow {
     pub code_expires_on: Option<String>,
     pub fulfilled_at: Option<String>,
     pub voided_at: Option<String>,
+    pub order_number: Option<i64>,
+    pub order_business_date: Option<String>,
     pub created_at: String,
 }
 
@@ -225,6 +227,7 @@ pub async fn close_wallet_in(
     .bind(wallet_id)
     .execute(&mut **tx)
     .await?;
+    super::loyalty_card_links::revoke_for_wallet_in(tx, establishment_id, wallet_id, now).await?;
     Ok(())
 }
 
@@ -335,11 +338,24 @@ pub async fn get_redemption<'e>(
     redemption_id: &str,
 ) -> AppResult<Option<RedemptionRow>> {
     Ok(sqlx::query_as(
-        "SELECT r.id, r.wallet_id, r.reward_id, rw.name AS reward_name, rw.kind AS reward_kind,
-                r.entry_id, rw.cost_points, r.code_hash, r.code_expires_on,
-                r.fulfilled_at, r.voided_at, r.created_at
+        "SELECT r.id, r.wallet_id, r.reward_id,
+                COALESCE(s.reward_name, rw.name) AS reward_name,
+                COALESCE(s.reward_kind, rw.kind) AS reward_kind,
+                r.entry_id,
+                COALESCE(s.cost_points, rw.cost_points) AS cost_points,
+                r.code_hash, r.code_expires_on,
+                r.fulfilled_at, r.voided_at,
+                o.order_number,
+                o.business_date AS order_business_date,
+                r.created_at
          FROM loyalty_redemptions r
          JOIN loyalty_rewards rw ON rw.establishment_id = r.establishment_id AND rw.id = r.reward_id
+         LEFT JOIN loyalty_redemption_snapshots s
+           ON s.redemption_id = r.id AND s.establishment_id = r.establishment_id
+         LEFT JOIN loyalty_coupon_order_uses u
+           ON u.establishment_id = r.establishment_id AND u.redemption_id = r.id AND u.status = 'consumed'
+         LEFT JOIN orders o
+           ON o.establishment_id = u.establishment_id AND o.id = u.order_id
          WHERE r.establishment_id = ? AND r.id = ?",
     )
     .bind(establishment_id)
@@ -354,11 +370,24 @@ pub async fn list_redemptions_for_wallet<'e>(
     wallet_id: &str,
 ) -> AppResult<Vec<RedemptionRow>> {
     Ok(sqlx::query_as(
-        "SELECT r.id, r.wallet_id, r.reward_id, rw.name AS reward_name, rw.kind AS reward_kind,
-                r.entry_id, rw.cost_points, r.code_hash, r.code_expires_on,
-                r.fulfilled_at, r.voided_at, r.created_at
+        "SELECT r.id, r.wallet_id, r.reward_id,
+                COALESCE(s.reward_name, rw.name) AS reward_name,
+                COALESCE(s.reward_kind, rw.kind) AS reward_kind,
+                r.entry_id,
+                COALESCE(s.cost_points, rw.cost_points) AS cost_points,
+                r.code_hash, r.code_expires_on,
+                r.fulfilled_at, r.voided_at,
+                o.order_number,
+                o.business_date AS order_business_date,
+                r.created_at
          FROM loyalty_redemptions r
          JOIN loyalty_rewards rw ON rw.establishment_id = r.establishment_id AND rw.id = r.reward_id
+         LEFT JOIN loyalty_redemption_snapshots s
+           ON s.redemption_id = r.id AND s.establishment_id = r.establishment_id
+         LEFT JOIN loyalty_coupon_order_uses u
+           ON u.establishment_id = r.establishment_id AND u.redemption_id = r.id AND u.status = 'consumed'
+         LEFT JOIN orders o
+           ON o.establishment_id = u.establishment_id AND o.id = u.order_id
          WHERE r.establishment_id = ? AND r.wallet_id = ?
          ORDER BY r.created_at DESC, r.id DESC LIMIT 50",
     )
@@ -402,4 +431,24 @@ pub async fn mark_redemption_voided_in(
     .execute(&mut **tx)
     .await?;
     Ok(res.rows_affected() == 1)
+}
+
+/// Voids pending redemptions of a wallet during LGPD erasure without appending ledger reversals.
+pub async fn void_pending_redemptions_for_wallet_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    wallet_id: &str,
+    now: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE loyalty_redemptions SET voided_at = ?
+         WHERE establishment_id = ? AND wallet_id = ?
+           AND fulfilled_at IS NULL AND voided_at IS NULL",
+    )
+    .bind(now)
+    .bind(establishment_id)
+    .bind(wallet_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

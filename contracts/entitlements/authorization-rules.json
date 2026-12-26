@@ -694,12 +694,14 @@
       "roles": [
         "owner",
         "manager",
-        "cashier"
+        "cashier",
+        "consumer"
       ],
       "capability": "loyalty.reward.manage",
       "after_expiry": "deny",
       "surfaces": [
-        "dashboard"
+        "dashboard",
+        "loyalty_card"
       ]
     },
     {

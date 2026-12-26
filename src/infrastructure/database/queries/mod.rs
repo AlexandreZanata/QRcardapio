@@ -60,6 +60,7 @@ pub mod fleet_locations;
 pub mod google;
 pub mod kitchen_stations;
 pub mod kitchen_tickets;
+pub mod loyalty_card_links;
 pub mod loyalty_ledger;
 pub mod loyalty_programs;
 pub mod loyalty_wallets;

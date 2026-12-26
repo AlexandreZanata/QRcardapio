@@ -184,6 +184,41 @@
   border-radius: 12px;
 }
 
+.loyalty-card-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0.65rem 0;
+}
+
+.loyalty-card-link-row code {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 0.45rem 0.7rem;
+  background: #fff9ee;
+  border: 2px solid #161721;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.loyalty-qr-box {
+  display: inline-block;
+  margin-top: 0.45rem;
+  padding: 0.6rem;
+  background: #ffffff;
+  border: 2.5px solid #161721;
+  border-radius: 12px;
+  max-width: 240px;
+}
+
+.loyalty-qr-box svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .loyalty-card-float {
     transform-origin: center;
