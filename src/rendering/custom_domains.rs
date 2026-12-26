@@ -10,8 +10,9 @@ pub struct CustomDomainView {
     pub txt_name: String,
     pub txt_value: String,
     pub status: String,
+    pub status_key: &'static str,
+    pub badge_class: &'static str,
     pub last_check_error: Option<String>,
-    pub verified_at: Option<String>,
     /// No visit has reached the platform through this hostname yet.
     pub awaiting_traffic: bool,
 }

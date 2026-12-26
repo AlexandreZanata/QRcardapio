@@ -85,17 +85,27 @@ pub async fn domains_page(
     let (jar, flash) = take_flash(jar);
     let domains = rows
         .into_iter()
-        .map(|row| CustomDomainView {
-            verification_url: format!("https://{}{WELL_KNOWN_VERIFICATION_PATH}", row.hostname),
-            txt_name: verification_txt_name(&row.hostname),
-            txt_value: verification_txt_value(&row.verification_token),
-            id: row.id,
-            hostname: row.hostname,
-            verification_token: row.verification_token,
-            status: row.status,
-            last_check_error: row.last_check_error,
-            verified_at: row.verified_at,
-            awaiting_traffic: row.served_at.is_none(),
+        .map(|row| {
+            let awaiting_traffic = row.served_at.is_none();
+            let (status_key, badge_class) = match row.status.as_str() {
+                "verified" if awaiting_traffic => ("domains.status.awaiting", "badge-warn"),
+                "verified" => ("domains.status.active", "badge-success"),
+                "revoked" => ("domains.status.revoked", "badge-danger"),
+                _ => ("domains.status.pending", "badge-warn"),
+            };
+            CustomDomainView {
+                verification_url: format!("https://{}{WELL_KNOWN_VERIFICATION_PATH}", row.hostname),
+                txt_name: verification_txt_name(&row.hostname),
+                txt_value: verification_txt_value(&row.verification_token),
+                id: row.id,
+                hostname: row.hostname,
+                verification_token: row.verification_token,
+                status: row.status,
+                status_key,
+                badge_class,
+                last_check_error: row.last_check_error,
+                awaiting_traffic,
+            }
         })
         .collect();
     let tpl = DomainsTemplate {

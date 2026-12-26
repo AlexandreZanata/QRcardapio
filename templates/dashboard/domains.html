@@ -1,5 +1,25 @@
 {% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
 {% import "components/panel_controls.html" as controls %}
+
+{% macro step(number, label_key, state) %}
+<li class="domain-step domain-step-{{ state }}"{% if state == "current" %} aria-current="step"{% endif %}>
+  <span class="domain-step-mark" aria-hidden="true">{% if state == "done" %}{{ icons::panel("check") }}{% else %}{{ number }}{% endif %}</span>
+  <span data-i18n="{{ label_key }}">{{ page.t(label_key) }}</span>
+</li>
+{% endmacro %}
+
+{% macro field(name, id, label_key, value) %}
+<div class="domain-field">
+  <dt id="{{ name }}-label-{{ id }}" data-i18n="{{ label_key }}">{{ page.t(label_key) }}</dt>
+  <dd>
+    <code id="{{ name }}-{{ id }}">{{ value }}</code>
+    <button class="btn panel-action domain-copy" type="button" data-copy-target="{{ name }}-{{ id }}" data-copied-key="domains.copied" aria-describedby="{{ name }}-label-{{ id }}" hidden>
+      <span data-i18n="domains.copy">{{ page.t("domains.copy") }}</span>
+    </button>
+  </dd>
+</div>
+{% endmacro %}
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/domains.css">
@@ -43,66 +63,105 @@
     <p data-i18n="domains.empty">{{ page.t("domains.empty") }}</p>
   </div>
   {% else %}
-  <div class="expansion-grid">
+  <div class="domain-list">
     {% for d in domains %}
-    <article class="card expansion-card">
-      <div class="expansion-card-head">
-        <div>
-          <h3>{{ d.hostname }}</h3>
-          <span class="badge {% if d.status == "verified" %}badge-success{% else if d.status == "revoked" %}badge-danger{% else %}badge-warn{% endif %}" data-i18n="domains.status.{{ d.status }}">{{ page.t_ns("domains.status", d.status) }}</span>
+    <article class="card expansion-card domain-card" aria-labelledby="domain-{{ d.id }}">
+      <header class="domain-head">
+        {{ controls::tile("globe", "blue") }}
+        <div class="domain-title">
+          <h3 id="domain-{{ d.id }}">{% for label in d.hostname.split('.') %}{% if !loop.first %}.<wbr>{% endif %}{{ label }}{% endfor %}</h3>
+          <span class="badge {{ d.badge_class }}" data-i18n="{{ d.status_key }}">{{ page.t(d.status_key) }}</span>
         </div>
-      </div>
-
-      {% if d.status != "verified" %}
-      <div class="domain-token-box">
-        <p class="field-hint" data-i18n="domains.verify_instructions">{{ page.t("domains.verify_instructions") }}</p>
-        <h4 data-i18n="domains.dns_heading">{{ page.t("domains.dns_heading") }}</h4>
-        <p class="field-hint" data-i18n="domains.dns_instructions">{{ page.t("domains.dns_instructions") }}</p>
-        <p class="domain-mono"><strong data-i18n="domains.dns_type_label">{{ page.t("domains.dns_type_label") }}</strong>: <code>TXT</code></p>
-        <p class="domain-mono"><strong data-i18n="domains.dns_name_label">{{ page.t("domains.dns_name_label") }}</strong>: <code>{{ d.txt_name }}</code></p>
-        <p class="domain-mono"><strong data-i18n="domains.dns_value_label">{{ page.t("domains.dns_value_label") }}</strong>: <code>{{ d.txt_value }}</code></p>
-        <details>
-          <summary data-i18n="domains.file_heading">{{ page.t("domains.file_heading") }}</summary>
-          <p class="field-hint" data-i18n="domains.file_instructions">{{ page.t("domains.file_instructions") }}</p>
-          <p class="domain-mono"><strong>URL:</strong> <code>{{ d.verification_url }}</code></p>
-          <p class="domain-mono"><strong data-i18n="domains.token_label">{{ page.t("domains.token_label") }}</strong>: <code>{{ d.verification_token }}</code></p>
-        </details>
-        {% if let Some(err) = d.last_check_error %}
-        <p class="domain-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
-        {% endif %}
-      </div>
-      {% else if let Some(ts) = d.verified_at %}
-      <p class="field-hint">
-        <span data-i18n="domains.verified_at">{{ page.t("domains.verified_at") }}</span>:
-        <time datetime="{{ ts }}">{{ page.timestamp(ts) }}</time>
-      </p>
-      {% if d.awaiting_traffic %}
-      <div class="domain-token-box">
-        <p class="field-hint" data-i18n="domains.awaiting_traffic">{{ page.t("domains.awaiting_traffic") }}</p>
-        {% if let Some(ip) = target_ipv4 %}
-        <p class="domain-mono"><strong data-i18n="domains.dns_type_label">{{ page.t("domains.dns_type_label") }}</strong>: <code>A</code></p>
-        <p class="domain-mono"><strong data-i18n="domains.dns_name_label">{{ page.t("domains.dns_name_label") }}</strong>: <code>{{ d.hostname }}</code></p>
-        <p class="domain-mono"><strong data-i18n="domains.dns_value_label">{{ page.t("domains.dns_value_label") }}</strong>: <code>{{ ip }}</code></p>
-        <p class="field-hint" data-i18n="domains.target_hint">{{ page.t("domains.target_hint") }}</p>
-        {% else %}
-        <p class="field-hint" data-i18n="domains.target_support">{{ page.t("domains.target_support") }}</p>
-        {% endif %}
-      </div>
-      {% endif %}
-      {% endif %}
-
-      <div class="inline-actions">
-        {% if d.status != "verified" %}
-        <form method="post" action="/dashboard/domains/{{ d.id }}/verify">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-          <button class="btn panel-action panel-action-primary" type="submit" data-i18n="domains.verify_submit">{{ page.t("domains.verify_submit") }}</button>
-        </form>
-        {% endif %}
         <form method="post" action="/dashboard/domains/{{ d.id }}/remove">
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-          <button class="btn btn-danger" type="submit" data-i18n="domains.remove_submit">{{ page.t("domains.remove_submit") }}</button>
+          <button class="btn domain-remove" type="submit" aria-describedby="domain-{{ d.id }}">
+            {{ icons::panel("delete") }} <span data-i18n="domains.remove_submit">{{ page.t("domains.remove_submit") }}</span>
+          </button>
         </form>
+      </header>
+
+      {% if d.status == "verified" && !d.awaiting_traffic %}
+      <div class="domain-done">
+        <p data-i18n="domains.active_text">{{ page.t("domains.active_text") }}</p>
+        <a class="btn panel-action" href="https://{{ d.hostname }}/" target="_blank" rel="noopener">
+          {{ icons::panel("link") }} <span data-i18n="domains.open_address">{{ page.t("domains.open_address") }}</span>
+        </a>
       </div>
+      {% else %}
+      <ol class="domain-steps">
+        {{ step("1", "domains.step_added", "done") }}
+        {% if d.status == "verified" %}
+        {{ step("2", "domains.step_verify", "done") }}
+        {{ step("3", "domains.step_point", "current") }}
+        {% else %}
+        {{ step("2", "domains.step_verify", "current") }}
+        {{ step("3", "domains.step_point", "next") }}
+        {% endif %}
+      </ol>
+
+      {% if d.status == "verified" %}
+      <section class="domain-task" aria-labelledby="point-{{ d.id }}">
+        <h4 id="point-{{ d.id }}" data-i18n="domains.point_heading">{{ page.t("domains.point_heading") }}</h4>
+        {% if let Some(ip) = target_ipv4 %}
+        <p data-i18n="domains.point_instructions">{{ page.t("domains.point_instructions") }}</p>
+        <dl class="domain-record">
+          <div class="domain-field">
+            <dt data-i18n="domains.dns_type_label">{{ page.t("domains.dns_type_label") }}</dt>
+            <dd><code>A</code></dd>
+          </div>
+          {{ field("a-name", d.id, "domains.dns_name_label", d.hostname) }}
+          {{ field("a-value", d.id, "domains.dns_value_label", ip) }}
+        </dl>
+        <ul class="domain-notes">
+          <li data-i18n="domains.point_note_others">{{ page.t("domains.point_note_others") }}</li>
+          <li data-i18n="domains.point_note_proxy">{{ page.t("domains.point_note_proxy") }}</li>
+        </ul>
+        {% else %}
+        <p data-i18n="domains.target_support">{{ page.t("domains.target_support") }}</p>
+        {% endif %}
+        <div class="domain-action">
+          <a class="btn panel-action panel-action-primary" href="https://{{ d.hostname }}/" target="_blank" rel="noopener" data-i18n="domains.test_address">{{ page.t("domains.test_address") }}</a>
+          <p data-i18n="domains.awaiting_traffic">{{ page.t("domains.awaiting_traffic") }}</p>
+        </div>
+      </section>
+      {% else %}
+      <section class="domain-task" aria-labelledby="verify-{{ d.id }}">
+        <h4 id="verify-{{ d.id }}" data-i18n="domains.verify_heading">{{ page.t("domains.verify_heading") }}</h4>
+        {% if d.status == "revoked" %}
+        <p class="domain-alert" data-i18n="domains.revoked_hint">{{ page.t("domains.revoked_hint") }}</p>
+        {% endif %}
+        <p data-i18n="domains.dns_instructions">{{ page.t("domains.dns_instructions") }}</p>
+        <dl class="domain-record">
+          <div class="domain-field">
+            <dt data-i18n="domains.dns_type_label">{{ page.t("domains.dns_type_label") }}</dt>
+            <dd><code>TXT</code></dd>
+          </div>
+          {{ field("txt-name", d.id, "domains.dns_name_label", d.txt_name) }}
+          {{ field("txt-value", d.id, "domains.dns_value_label", d.txt_value) }}
+        </dl>
+        <ul class="domain-notes">
+          <li data-i18n="domains.dns_note_name">{{ page.t("domains.dns_note_name") }}</li>
+          <li data-i18n="domains.dns_note_wait">{{ page.t("domains.dns_note_wait") }}</li>
+        </ul>
+        {% if let Some(err) = d.last_check_error %}
+        <p class="domain-alert" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+        {% endif %}
+        <form class="domain-action" method="post" action="/dashboard/domains/{{ d.id }}/verify">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn panel-action panel-action-primary" type="submit" data-i18n="domains.verify_submit">{{ page.t("domains.verify_submit") }}</button>
+          <p data-i18n="domains.verify_hint">{{ page.t("domains.verify_hint") }}</p>
+        </form>
+        <details class="domain-alternative">
+          <summary data-i18n="domains.file_heading">{{ page.t("domains.file_heading") }}</summary>
+          <p data-i18n="domains.file_instructions">{{ page.t("domains.file_instructions") }}</p>
+          <dl class="domain-record">
+            {{ field("file-url", d.id, "domains.file_url_label", d.verification_url) }}
+            {{ field("file-token", d.id, "domains.token_label", d.verification_token) }}
+          </dl>
+        </details>
+      </section>
+      {% endif %}
+      {% endif %}
     </article>
     {% endfor %}
   </div>

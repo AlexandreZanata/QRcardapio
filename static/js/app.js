@@ -77,7 +77,8 @@
         await navigator.clipboard.writeText(text);
         const label = btn.querySelector("[data-i18n]") || btn;
         const origKey = label.dataset.i18n || "common.copy";
-        const copiedText = (window.QRI18n && window.QRI18n.t("common.copied")) || "Copied!";
+        const copiedKey = btn.dataset.copiedKey || "common.copied";
+        const copiedText = (window.QRI18n && window.QRI18n.t(copiedKey)) || "Copied!";
         label.textContent = copiedText;
         setTimeout(() => {
           const origText = (window.QRI18n && window.QRI18n.t(origKey)) || origTextFallback(origKey);

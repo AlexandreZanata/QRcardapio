@@ -122,7 +122,7 @@ async fn only_an_entitled_owner_with_csrf_manages_own_domains() {
     assert_eq!(d.statuses(&est_a).await, ["verified"]);
     let page = body_text(get(&d.app, &owner_a, "/dashboard/domains").await).await;
     assert!(page.contains("domains.awaiting_traffic"));
-    assert!(page.contains("<code>203.0.113.10</code>"));
+    assert!(page.contains(">203.0.113.10</code>") && page.contains("domains.status.awaiting"));
     // Without a configured address, the owner is told to ask for it.
     let mut unset = d.state.clone();
     std::sync::Arc::make_mut(&mut unset.config).custom_domain_ipv4 = None;
