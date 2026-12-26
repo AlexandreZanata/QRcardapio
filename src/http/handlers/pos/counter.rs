@@ -122,7 +122,7 @@ pub async fn counter_page(
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
 
-fn map_session_card(s: pos_sessions::PosCashSession) -> PosSessionCardView {
+pub(super) fn map_session_card(s: pos_sessions::PosCashSession) -> PosSessionCardView {
     PosSessionCardView {
         id: s.id,
         register_name: s.register_name,

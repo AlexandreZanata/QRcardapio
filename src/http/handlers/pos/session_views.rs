@@ -7,11 +7,13 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::counter::map_session_card;
 use super::{map_sale_view, resolve_width};
 use crate::app::AppState;
 use crate::application::pos::access::{may_move_cash, staff_access};
 use crate::application::pos::closing::{ClosingReport, MethodReconciliation, load_closing_report};
 use crate::domain::account::AccountRole;
+use crate::domain::commerce::state_machine::CashSessionState;
 use crate::domain::entitlements::MemberRole;
 use crate::domain::pos::print::short_reference;
 use crate::error::{AppError, AppResult};
@@ -20,8 +22,8 @@ use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::take_flash;
 use crate::infrastructure::database::queries::pos_movements::PosCashMovement;
 use crate::infrastructure::database::queries::pos_refunds::UnattributedRefund;
-use crate::infrastructure::database::queries::pos_settings;
 use crate::infrastructure::database::queries::pos_table_bills::TableBillAttribution;
+use crate::infrastructure::database::queries::{pos_sessions, pos_settings};
 use crate::rendering::pos::{
     PosMethodView, PosMovementView, PosReportTemplate, PosSessionTemplate, PosSummaryView,
     PosTableBillView, PosUnattributedRefundView,
@@ -62,6 +64,11 @@ pub async fn session_page(
         tenant.role,
     )
     .await?;
+    let open_sessions = if report.session.state == CashSessionState::Open.as_str() {
+        Vec::new()
+    } else {
+        pos_sessions::list_open(&state.pool, &est.id).await?
+    };
     let summary = summary_view(&report);
     let (jar, flash) = take_flash(jar);
     let tpl = PosSessionTemplate {
@@ -91,6 +98,7 @@ pub async fn session_page(
             .into_iter()
             .map(|sale| map_sale_view(sale, tenant.role))
             .collect(),
+        open_sessions: open_sessions.into_iter().map(map_session_card).collect(),
         attributed_bills: report.attributed_bills.into_iter().map(map_bill).collect(),
         unattributed_bills: report
             .unattributed_bills

@@ -75,20 +75,25 @@ pub async fn get<'e>(
     .await?)
 }
 
+/// Every session still to be closed, whatever its age, then the latest `closed_limit` closed.
 pub async fn list_recent<'e>(
     executor: impl SqliteExecutor<'e>,
     establishment_id: &str,
-    limit: i64,
+    closed_limit: i64,
 ) -> AppResult<Vec<PosCashSession>> {
     Ok(sqlx::query_as(concat!(
         select_session!(),
-        " WHERE s.establishment_id = ?
+        " WHERE s.establishment_id = ?1
+            AND (s.state <> 'closed' OR s.id IN (
+                SELECT id FROM pos_cash_sessions
+                WHERE establishment_id = ?1 AND state = 'closed'
+                ORDER BY opened_at DESC LIMIT ?2
+            ))
           ORDER BY CASE s.state WHEN 'open' THEN 0 WHEN 'counting' THEN 1 ELSE 2 END,
-                   s.opened_at DESC
-          LIMIT ?"
+                   s.opened_at DESC"
     ))
     .bind(establishment_id)
-    .bind(limit)
+    .bind(closed_limit)
     .fetch_all(executor)
     .await?)
 }

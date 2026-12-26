@@ -206,6 +206,8 @@ pub struct PosSessionTemplate {
     pub summary: PosSummaryView,
     pub movements: Vec<PosMovementView>,
     pub sales: Vec<PosSaleRowView>,
+    /// Drawers that can give cash back for a sale of this session, once it is no longer open.
+    pub open_sessions: Vec<PosSessionCardView>,
     pub attributed_bills: Vec<PosTableBillView>,
     pub unattributed_bills: Vec<PosTableBillView>,
     pub unattributed_refunds: Vec<PosUnattributedRefundView>,

@@ -114,14 +114,15 @@ POS **never**: issues fiscal documents, stores card data, talks to card terminal
 | Payment | Cash records tendered amount and change; Pix and external-card payments are confirmed by the operator (`pending → confirmed`, actors include `cashier`, `owner`, `manager`). Online gateway confirmation is not in MVP. |
 | Withdrawal | `pos.cash_movement.register`. Cannot exceed the expected cash of the drawer, a limit shared with cash refunds and cancellations; reason required; above threshold requires `owner`/`manager`. Idempotency key per submission. |
 | Supply | `pos.cash_movement.register`. Positive amount; reason required. Idempotency key per submission. |
-| Cancellation | `pos.sale.cancel` (`owner`/`manager`). Uses the shared `order` machine; `accepted`/`preparing`/`ready` → `cancelled`, with the compensations contracted per source state (refund confirmed payments, cancel kitchen tickets, cancel pending deliveries). The refund is what the payment still holds, spread over the tenders. A `completed` order cannot be cancelled; it is refunded. |
-| Refund | `pos.sale.refund` (`owner`/`manager`), only for a `completed` sale and up to the balance of its payment. It belongs to the named session, the open session of the sale, or the operator's own open session, never the register of someone else. Cash requires one of them and never exceeds its expected cash, and creates a cash movement under the operator's own profile. A Pix or card refund with no open session is listed as unattributed in the next closing report. The form carries the payment version, so a repeated submission does not refund twice. |
+| Cancellation | `pos.sale.cancel` (`owner`/`manager`). Uses the shared `order` machine; `accepted`/`preparing`/`ready` → `cancelled`, with the compensations contracted per source state (refund confirmed payments, cancel kitchen tickets, cancel pending deliveries). The refund is what the payment still holds, spread over the tenders, and follows the session rule of a refund. A `completed` order cannot be cancelled; it is refunded. |
+| Refund | `pos.sale.refund` (`owner`/`manager`), only for a `completed` sale and up to the balance of its payment. It belongs to the named session, the open session of the sale, or the operator's own open session, never the register of someone else unless it was named. On the page of a session that is no longer open, the refund and cancel forms list the open sessions of the establishment to choose from. Cash requires one of them and never exceeds its expected cash, and creates a cash movement under the operator's own profile. A Pix or card refund with no open session is listed as unattributed in the next closing report. The form carries the payment version, so a repeated submission does not refund twice. |
 | Counting | `open → counting` freezes sales and movements; counted amounts entered per method. The fields start blank and a blank one is refused. Pix and card totals are net of refunds and may be negative. |
 | Closing | `pos.cash_register.close`. `counting → closed` stores expected, counted and difference; emits `CashRegisterClosed`. Differences are recorded, never auto-corrected. |
 | Reopen | `counting → open` only by `owner`/`manager`. |
 | Stock | Sale creates `sale` movements; cancellation creates `sale reversal`. Negative stock is allowed with a warning so the counter never stops. Stock never edits the menu automatically. |
 | Receipt | Shows establishment, lines, discounts, payments, change, operator code, session (the last eight characters of its id, also on the session page and the closing report), add-ons, number, timestamp and "Documento sem valor fiscal" / "Non-fiscal document" / "Documento sin valor fiscal". No CPF field, no fiscal key, no SEFAZ QR Code. |
 | Closing report | Per-method expected vs counted, movements, sales count and totals, unattributed bills and refunds; labelled operational, non-fiscal. A sale cancelled in its own session counts neither as a sale nor as a refund, so sales less refunds add up to the methods. |
+| Unfinished work | The session page offers every step that is still allowed, also after the module ended: advance a sale in progress, count, close, cancel and refund. The counter lists every session not closed yet, whatever its age, and the 12 latest closed ones. |
 | Setup | Settings, operators and registers belong to `owner`/`manager` and need the module, or a cash session in the history: someone who left can still be deactivated after the module ended. The panel follows the same rule. |
 
 ## 10. State machines
@@ -211,7 +212,7 @@ All routes below are in `internal_preview` (gated by `application::pos::access`;
 | `POST` | `/dashboard/pos/registers` | `member` | `internal_preview` | Creates a cash register. |
 | `POST` | `/dashboard/pos/registers/{id}/toggle` | `member` | `internal_preview` | Activates or deactivates a register. |
 | `POST` | `/dashboard/pos/sessions` | `member` | `internal_preview` | Opens a cash session (`pos.cash_register.open`); `_csrf`. |
-| `GET` | `/dashboard/pos/sessions/{id}` | `member` | `internal_preview` | Session detail, reconciliation, movements, sales, and unattributed table bills and refunds. |
+| `GET` | `/dashboard/pos/sessions/{id}` | `member` | `internal_preview` | Session detail, reconciliation, movements, sales with their next steps, and unattributed table bills and refunds. |
 | `POST` | `/dashboard/pos/sessions/{id}/movements` | `member` | `internal_preview` | Registers supply or withdrawal (`pos.cash_movement.register`; idempotent; manager re-auth above threshold). |
 | `POST` | `/dashboard/pos/sessions/{id}/count` | `member` | `internal_preview` | Moves `open → counting` (freezes sales and movements). |
 | `POST` | `/dashboard/pos/sessions/{id}/reopen` | `member` | `internal_preview` | Moves `counting → open` (`pos.cash_session.reopen`; `owner`/`manager`). |
@@ -219,8 +220,8 @@ All routes below are in `internal_preview` (gated by `application::pos::access`;
 | `GET` | `/dashboard/pos/sessions/{id}/report` | `member` | `internal_preview` | Printable operational closing report (`58mm`/`80mm`, non-fiscal). |
 | `POST` | `/dashboard/pos/sales` | `member` | `internal_preview` | Registers counter sale (`pos.sale.register`; idempotent; draft `'counter'` catalog snapshot). |
 | `POST` | `/dashboard/pos/sales/{id}/advance` | `member` | `internal_preview` | Advances counter order (`placed → accepted → ready → completed`). |
-| `POST` | `/dashboard/pos/sales/{id}/cancel` | `member` | `internal_preview` | Cancels non-completed sale (`pos.sale.cancel`), refunds payment, reverses stock, issues cancellation receipt. |
-| `POST` | `/dashboard/pos/sales/{id}/refund` | `member` | `internal_preview` | Refunds a completed sale up to the balance of its payment (`pos.sale.refund`; `expected_payment_version`; cash requires an open session that holds the amount). |
+| `POST` | `/dashboard/pos/sales/{id}/cancel` | `member` | `internal_preview` | Cancels non-completed sale (`pos.sale.cancel`), refunds payment, reverses stock, issues cancellation receipt; optional `cash_session_id`, checked as in a refund. |
+| `POST` | `/dashboard/pos/sales/{id}/refund` | `member` | `internal_preview` | Refunds a completed sale up to the balance of its payment (`pos.sale.refund`; `expected_payment_version`; optional `cash_session_id` of this establishment; cash requires an open session that holds the amount). |
 | `GET` | `/dashboard/pos/sales/{id}/ticket` | `member` | `internal_preview` | Printable non-fiscal pickup/production ticket (`58mm`/`80mm`). |
 | `GET` | `/dashboard/pos/receipts/{id}` | `member` | `internal_preview` | Printable non-fiscal receipt (`58mm`/`80mm`). |
 | `POST` | `/dashboard/pos/receipts/{id}/reprint` | `member` | `internal_preview` | Increments monotonic `reprint_count` and redirects to copy view. |
@@ -343,6 +344,9 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | POS-19 | Count form submitted with a blank method | Refused; the session stays in `counting`. |
 | POS-20 | Establishment that never had the module | No panel, no pages and no setup. |
 | POS-21 | Same stock entry, adjustment or loss form submitted twice | One movement; the balance changes once. |
+| POS-22 | Grant revoked with a session open | The session page has no movement form, and still counts and closes. |
+| POS-23 | Cash refund or cancellation of a sale from a closed session, with the only register in use by someone else | Leaves the open session chosen on the page; a closed, foreign or short drawer is refused. |
+| POS-24 | Sale left in progress behind 20 newer sales | Completed from its session page. |
 
 ## 27. Commercial launch requirements
 

@@ -34,5 +34,7 @@ mod refund_sessions;
 mod refunds;
 #[path = "pos/sales.rs"]
 mod sales;
+#[path = "pos/screens.rs"]
+mod screens;
 #[path = "pos/table_bills.rs"]
 mod table_bills;

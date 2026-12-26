@@ -1,0 +1,6 @@
+<select class="dashboard-control pos-touch" name="cash_session_id" aria-label="{{ page.t("pos.refund.session_label") }}" data-i18n-aria="pos.refund.session_label">
+  <option value="" data-i18n="pos.refund.session_choose">{{ page.t("pos.refund.session_choose") }}</option>
+  {% for s in open_sessions %}
+  <option value="{{ s.id }}">{{ s.register_name }} · {{ s.opened_by_code }}</option>
+  {% endfor %}
+</select>

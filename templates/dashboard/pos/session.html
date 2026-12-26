@@ -74,15 +74,20 @@
       {% endif %}
       <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.movement.submit">{{ page.t("pos.movement.submit") }}</button>
     </form>
+  </section>
+  {% endif %}
 
-    {% if access.close_session %}
-    <hr class="pos-divider">
+  {% if state == "open" && access.close_session %}
+  <section class="pos-card" aria-labelledby="pos-count-heading">
+    <div class="pos-card-head">
+      {{ icons::panel("check") }}
+      <h2 id="pos-count-heading" data-i18n="pos.session.close_heading">{{ page.t("pos.session.close_heading") }}</h2>
+    </div>
     <form method="post" action="/dashboard/pos/sessions/{{ session_id }}/count">
       <input type="hidden" name="_csrf" value="{{ csrf_token }}">
       <input type="hidden" name="expected_version" value="{{ version }}">
       <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.session.start_counting">{{ page.t("pos.session.start_counting") }}</button>
     </form>
-    {% endif %}
   </section>
   {% endif %}
 
