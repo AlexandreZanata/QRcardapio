@@ -197,7 +197,7 @@ Migration `20261226000042_scheduled_orders_and_halves.sql` (expand-only, idempot
 
 - `delivery_schedule_settings`: per-establishment scheduling flag (`scheduling_enabled`, default `0`), `min_notice_minutes` (`30..=1440`, default `60`), `days_ahead` (`0..=14`, default `2`), `slot_interval_minutes` (`15|30|60`, default `30`), and nullable `max_orders_per_slot` (`1..=1000`).
 - `scheduled_orders`: `(order_id, establishment_id, scheduled_for)` in normalized UTC (`YYYY-MM-DDTHH:MM:00Z`), composite FK to `orders`, immutable via `BEFORE UPDATE` trigger.
-- `kitchen_ticket_releases`: `(ticket_id, establishment_id, release_at)` in UTC (`scheduled_for - default_prep_minutes`), composite FK to `kitchen_tickets`.
+- `kitchen_ticket_releases`: `(ticket_id, establishment_id, release_at)` in UTC (`scheduled_for - lead_minutes`, never before the acceptance minute; `lead_minutes` is `default_prep_minutes` plus the zone's `eta_max_minutes` for delivery orders), indexed by `(establishment_id, release_at)`, composite FK to `kitchen_tickets`.
 - `product_half_and_half`: `(establishment_id, product_id)` opt-in flag, composite FK to `products`; copied by `copy_menu_between_units`.
 - `half_and_half_settings`: `(establishment_id, pricing_rule)` (`highest` default | `average`).
 - `order_item_halves`: immutable two-row snapshot per half-and-half order item (`position IN (1, 2)`, `product_id`, copied `name`/`name_en`/`name_es`, `whole_price_centavos`), composite FK to `order_items`, immutable via `BEFORE UPDATE` and `BEFORE DELETE` triggers.
