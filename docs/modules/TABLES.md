@@ -185,7 +185,7 @@ Open decisions (no operation in the contract yet; each needs an `authorization-r
 - Session void (`open → voided`) and bill request (`open → bill_requested`).
 - Table, QR token and settings configuration (expected owner and manager, no capability, `allow`).
 
-The roles `waiter`, `cashier`, `consumer` and `system` are `planned`. The `establishment_members.member_role` CHECK accepts only `owner` and `manager` today, and no staff invitation flow exists yet. In `authorization-rules.json` the `consumer` role is scoped to `storefront`. For Tables, a consumer is a participant admitted to a single session. The evaluation order is the same five steps as every other module.
+Staff roles (`waiter`, `cashier`, `kitchen_operator`, `courier`) live in `establishment_member_roles` and are assigned via single-use link invitations (`/dashboard/team`, [ADR-022](../decisions/ADR-022-team-invitations.md)). In `authorization-rules.json` the `consumer` role is scoped to `storefront`. For Tables, a consumer is a participant admitted to a single session. The evaluation order is the same five steps as every other module.
 
 ## 12. Commercial capabilities
 
@@ -377,7 +377,7 @@ Release gates in `tables.json`:
 Prerequisites:
 
 - Commerce Core is complete (`orders`, `order_payments`, `notifications`, outbox dispatcher).
-- The planned roles `waiter`, `cashier`, `consumer` and `system` exist in `MemberRole` (or the equivalent actor model) and in the members schema, along with a staff invitation flow. `complete_existing` is modelled in `domain::entitlements`, which today has only `Deny` and `Allow`.
+- The roles `waiter`, `cashier`, `consumer`, and `system` exist in `ActorRole`/`MemberRole` and in the members schema, with link-based staff invitations in QR Core (`/dashboard/team`, [ADR-022](../decisions/ADR-022-team-invitations.md)). `complete_existing` is modelled in `domain::entitlements`.
 - The open decisions in section 11 (staff order progression, split, party transfer, code rotation, void, configuration) are added to `authorization-rules.json`, and the proposed routes in section 16 to `tables.json`, with parity tests.
 - The lifecycle follows `planned → development → internal_preview → beta → available`. The price is reviewed before the version is first sold and becomes hash-locked.
 - A load test confirms the targets in section 21 on the reference VPS, and an LGPD review is completed.

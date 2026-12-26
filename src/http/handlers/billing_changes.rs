@@ -7,10 +7,12 @@ use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
 use serde::{Deserialize, Serialize};
 
+use super::authorize_tenant;
 use crate::app::AppState;
 use crate::application::{billing_changes, commercial};
 use crate::domain::billing::BillingPlan;
 use crate::domain::commercial::{EffectiveMode, OfferRef};
+use crate::domain::entitlements::Operation;
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::billing::{authorize_mutation, billing_environment};
 use crate::http::handlers::dashboard::CsrfForm;
@@ -62,6 +64,7 @@ pub async fn quote(
     tenant: TenantContext,
     Query(query): Query<QuoteQuery>,
 ) -> AppResult<impl IntoResponse> {
+    authorize_tenant(&state, &tenant, Operation::ViewBilling).await?;
     let env = billing_environment(&state)?;
     let cycle = if query.plan.is_empty() {
         BillingPlan::Monthly

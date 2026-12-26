@@ -21,7 +21,7 @@ Give establishments with their own couriers a simple dispatch board, a courier w
 ## 2. Target audience
 
 - Restaurants, pizzerias, burger and açaí shops with one to fifteen own or freelance couriers.
-- Owners and managers who dispatch deliveries; couriers using the planned `courier` role.
+- Owners and managers who dispatch deliveries; couriers using the `courier` role (stored in `establishment_member_roles` and assigned by invitation link on `/dashboard/team` from an unlinked courier profile; see [ADR-022](../decisions/ADR-022-team-invitations.md)).
 - Establishments whose orders come from phone, counter or third-party marketplaces and who only need dispatch control.
 - Not targeted in the MVP: courier marketplaces, last-mile logistics companies, route optimization for large fleets.
 
@@ -114,7 +114,7 @@ QR Fleet implements the `delivery` machine of [`contracts/commerce/state-machine
 | `assigned` | `pending` | `owner`, `manager`, `courier` | none | Unassign or courier declines |
 | `assigned` | `picked_up` | `courier` | none | |
 | `picked_up` | `delivered` | `courier`, `owner`, `manager` | `DeliveryCompleted` | Requires proof when configured; owners and managers may record on the courier's behalf |
-| `picked_up` | `failed` | `courier` | `DeliveryFailed` | Requires an incident |
+| `picked_up` | `failed` | `courier`, `owner`, `manager` | `DeliveryFailed` | Requires an incident; owners and managers may record failure if the courier was removed or unavailable |
 | `failed` | `assigned` | `owner`, `manager` | `DeliveryAssigned` | Reassignment |
 | `failed` | `returned` | `courier`, `owner`, `manager` | none | |
 | `pending` | `cancelled` | `owner`, `manager`, `system` | none | `system` on `OrderCancelled` |
@@ -171,7 +171,7 @@ The `system` role (planned) covers idempotent outbox consumers acting for one es
 | `notifications` | planned | Web push to couriers on assignment (degrades to in-app refresh) |
 | `orders` | planned | Read port for `OrderReady` handling (fulfillment, address id, amount to collect) |
 
-Optional integrations: `delivery`, `analytics`, `connect`. Prerequisite: an expand migration for the planned `courier` role (today `member_role` and `MemberRole` allow only `owner` and `manager`).
+Optional integrations: `delivery`, `analytics`, `connect`. The `courier` role lives in `establishment_member_roles` and is linked to `fleet_couriers.account_id` via invitation links on `/dashboard/team` ([ADR-022](../decisions/ADR-022-team-invitations.md)). Removing a courier unlinks `account_id`, clears location-sharing consent, and keeps profile, delivery, and payout history.
 
 ## 14. Published events
 

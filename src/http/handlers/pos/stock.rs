@@ -86,7 +86,7 @@ pub async fn stock_page(
     let low_count = items.iter().filter(|i| i.is_low).count();
     let (jar, flash) = take_flash(jar);
     let tpl = PosStockTemplate {
-        page: PageMeta::new(locale, "pos.stock.heading", flash),
+        page: PageMeta::new(locale, "pos.stock.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

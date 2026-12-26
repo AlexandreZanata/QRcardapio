@@ -156,11 +156,15 @@ pub async fn portal_page(
     jar: CookieJar,
 ) -> AppResult<Response> {
     let env = active_billing_env(&state);
-    let est = match active_unit(&state.pool, &auth.session_id, &auth.account.id).await? {
-        ActiveUnit::Member(est, _) => Some(est),
-        ActiveUnit::Lost => return Ok(Redirect::to(PORTAL_PATH).into_response()),
-        ActiveUnit::None => None,
-    };
+    let (est, member_role) =
+        match active_unit(&state.pool, &auth.session_id, &auth.account.id).await? {
+            ActiveUnit::Member(est, role) => (
+                Some(est),
+                crate::domain::entitlements::MemberRole::parse(&role),
+            ),
+            ActiveUnit::Lost => return Ok(Redirect::to(PORTAL_PATH).into_response()),
+            ActiveUnit::None => (None, None),
+        };
     let data = service::load_affiliate_portal(&state.pool, &auth.account.id, env).await?;
     let (jar, flash) = take_flash(jar);
 
@@ -249,8 +253,12 @@ pub async fn portal_page(
         .map(|p| map_payout_view(p, locale))
         .collect();
 
+    let mut page = PageMeta::new(locale, "affiliate.page_title", flash);
+    if let Some(role) = member_role {
+        page = page.with_member_role(role);
+    }
     let tpl = AffiliatePortalTemplate {
-        page: PageMeta::new(locale, "affiliate.page_title", flash),
+        page,
         brand_name: est
             .as_ref()
             .map_or_else(|| "QR Cardápio".to_owned(), |e| e.name.clone()),

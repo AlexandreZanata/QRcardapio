@@ -92,7 +92,14 @@
           label.textContent = origText;
         }, 2000);
       } catch {
-        // Ignore clipboard errors on unsupported origins.
+        // Select the displayed text so the user can copy it manually when clipboard access fails.
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        const selection = window.getSelection();
+        if (selection) {
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
       }
     });
   });

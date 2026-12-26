@@ -113,6 +113,21 @@
           {% endif %}
           <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.action.deliver">{{ page.t("fleet.action.deliver") }}</button>
         </form>
+        <form method="post" action="/dashboard/fleet/deliveries/{{ d.id }}/transition" class="fleet-inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ d.version }}">
+          <input type="hidden" name="to" value="failed">
+          <select class="dashboard-control" name="incident_reason" required aria-label="{{ page.t("fleet.incident.label") }}" data-i18n-aria="fleet.incident.label">
+            <option value="customer_absent" data-i18n="fleet.incident.customer_absent">{{ page.t("fleet.incident.customer_absent") }}</option>
+            <option value="wrong_address" data-i18n="fleet.incident.wrong_address">{{ page.t("fleet.incident.wrong_address") }}</option>
+            <option value="refused" data-i18n="fleet.incident.refused">{{ page.t("fleet.incident.refused") }}</option>
+            <option value="damaged" data-i18n="fleet.incident.damaged">{{ page.t("fleet.incident.damaged") }}</option>
+            <option value="vehicle_problem" data-i18n="fleet.incident.vehicle_problem">{{ page.t("fleet.incident.vehicle_problem") }}</option>
+            <option value="other" data-i18n="fleet.incident.other">{{ page.t("fleet.incident.other") }}</option>
+          </select>
+          <input class="dashboard-control" name="incident_note" maxlength="240" placeholder="{{ page.t("fleet.placeholder.notes") }}" data-i18n-placeholder="fleet.placeholder.notes">
+          <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.fail">{{ page.t("fleet.action.fail") }}</button>
+        </form>
         {% endif %}
         {% if d.state == "failed" %}
         <form method="post" action="/dashboard/fleet/deliveries/{{ d.id }}/transition">

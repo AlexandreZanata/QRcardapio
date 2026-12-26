@@ -21,7 +21,7 @@ Offer a low-cost kitchen display system (KDS) that replaces paper production tic
 ## 2. Target audience
 
 - Small and medium restaurants, snack bars, burger shops, pizzerias, bakeries, cafés and açaí shops with one to six preparation stations.
-- Kitchen staff using the planned `kitchen_operator` role, plus owners and managers acting as expeditors.
+- Kitchen staff using the `kitchen_operator` role (stored in `establishment_member_roles` and assigned by invitation link on `/dashboard/team`; see [ADR-022](../decisions/ADR-022-team-invitations.md)), plus owners and managers acting as expeditors.
 - Establishments that receive orders outside QR Cardápio (phone, counter, third-party marketplaces) and want only the production screen.
 - Not targeted in the MVP: multi-unit central kitchens, chains needing production planning, hardware printer fleets.
 
@@ -135,7 +135,7 @@ Concurrency follows Commerce Core: `UPDATE ... WHERE id = ? AND establishment_id
 
 ## 11. Permissions
 
-Roles come from `contracts/entitlements/authorization-rules.json`. `kitchen_operator`, `waiter`, `courier`, `cashier` and `system` are planned roles.
+Roles come from `contracts/entitlements/authorization-rules.json`. `kitchen_operator`, `waiter`, `courier` and `cashier` live in `establishment_member_roles` and are assigned via invitation links on `/dashboard/team` ([ADR-022](../decisions/ADR-022-team-invitations.md)); `system` is an internal actor for outbox consumers.
 
 | Action | Operation | Roles | Capability | After expiry |
 |---|---|---|---|---|
@@ -173,7 +173,7 @@ The `preparation` machine narrows `kitchen.ticket.progress` further: `waiter` an
 | `events` | partial | Outbox append exists; consumption needs the dispatcher shipping with Commerce Core (phase 3) |
 | `orders` | planned | Read port for accepted order items |
 
-Optional integrations: `delivery`, `tables`, `pos`, `analytics`, `connect`. Prerequisites: planned roles require an expand migration, because `establishment_members.member_role` is constrained to `owner` and `manager`; the `system` actor must exist for outbox consumers; and the `complete_existing` expiry class must be modelled in `domain::entitlements`, which today has only `Deny` and `Allow`.
+Optional integrations: `delivery`, `tables`, `pos`, `analytics`, `connect`. Staff roles (`kitchen_operator`, `waiter`, `cashier`, `courier`) live in `establishment_member_roles` and are managed via `/dashboard/team` ([ADR-022](../decisions/ADR-022-team-invitations.md)).
 
 ## 14. Published events
 

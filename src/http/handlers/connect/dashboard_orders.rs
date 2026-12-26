@@ -165,7 +165,8 @@ pub async fn orders_page(
 
     let (jar, flash) = take_flash(jar);
     let tpl = ConnectExternalOrdersTemplate {
-        page: PageMeta::new(locale, "connect.orders.page_title", flash),
+        page: PageMeta::new(locale, "connect.orders.page_title", flash)
+            .with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,

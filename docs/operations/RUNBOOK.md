@@ -468,3 +468,15 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
 - **Pairing a tablet**: in `/dashboard/kitchen/settings`, add a screen (name up to 40 characters, one station or dispatch view) to generate a one-time 8-character code valid for 10 minutes. On the tablet, open `/kitchen/pair` and submit the code.
 - **Re-pairing or disconnecting**: click "New code" to replace an expired/unused code (pairing again automatically revokes the tablet's previous cookie, and reviving a disconnected screen checks the 20 active-screen limit), or "Disconnect" to revoke the tablet immediately (its next poll gets `401` and reloads to `/kitchen/pair`). Deactivating a non-default station is refused while it has open tickets and disconnects all of its screens; routing rules targeting an inactive station are ignored until it is reactivated with "Reactivate". Deleting a station without tickets also disconnects its screens.
 - **Rollback**: migration `20261226000041_kitchen_devices.sql` is expand-only and adds two standalone tables (`kitchen_devices`, `kitchen_ticket_transition_devices`); rolling back to the previous binary requires no schema changes (`ignore_missing = true`).
+
+## Team invitations (QR Core, ADR-022)
+
+- Owners and managers invite staff from `/dashboard/team` (couriers require an existing unlinked active profile in `/dashboard/fleet/couriers`). Each generated link is shown once; if lost before sending, revoke the pending invitation and generate a new one.
+- No e-mail sender is used: copy the link or click **Share on WhatsApp** to send it through any channel.
+- Removing a member takes effect on their next request (active unit reset with CSRF rotation). Removing a courier unlinks `fleet_couriers.account_id` and keeps delivery and payout history; removing a cashier keeps POS history.
+- The hourly maintenance task deletes invitations that were accepted, revoked, or expired more than 30 days ago. Rollback of `20261226000038_member_invitations.sql` is a symlink switch (`ignore_missing = true`).
+- **Open Caddy gate (manual)**: add `/invite/* /login /register` to the `@private_oauth` matcher in production Caddy (matching `Caddyfile` and `deploy/vps/qrcardapio.caddy.example`) because the deploy agent does not edit Caddy. Otherwise Caddy's deferred `Referrer-Policy` header overrides the app's `no-referrer` on invitation and auth pages. Verify after reload:
+
+  ```bash
+  curl -sI https://<host>/invite/x | grep -i referrer-policy  # no-referrer
+  ```

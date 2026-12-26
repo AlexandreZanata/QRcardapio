@@ -4,8 +4,10 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
+use super::authorize_tenant;
 use crate::app::AppState;
 use crate::domain::account::AccountRole;
+use crate::domain::entitlements::Operation;
 use crate::error::AppResult;
 use crate::http::middleware::auth::TenantContext;
 use crate::http::middleware::locale::RequestLocale;
@@ -54,6 +56,7 @@ pub async fn menu_editor_page(
     Query(query): Query<EditorPageQuery>,
     jar: CookieJar,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     render_editor(&state, locale, tenant, query, jar, None).await
 }
 
@@ -129,7 +132,7 @@ pub(super) async fn render_editor(
 
     let (jar, flash) = take_flash(jar);
     let tpl = MenuEditorTemplate {
-        page: PageMeta::new(locale, "menu_editor.page_title", flash),
+        page: PageMeta::new(locale, "menu_editor.page_title", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

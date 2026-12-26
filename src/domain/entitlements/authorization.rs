@@ -160,6 +160,8 @@ pub enum Operation {
     ConnectCredentialRevoke,
     ConnectWebhookConfigure,
     ConnectWebhookDisable,
+    MembersView,
+    MembersManage,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -228,7 +230,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 59] = [
+    pub const ALL: [Self; 61] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -288,6 +290,8 @@ impl Operation {
         Self::ConnectCredentialRevoke,
         Self::ConnectWebhookConfigure,
         Self::ConnectWebhookDisable,
+        Self::MembersView,
+        Self::MembersManage,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -351,6 +355,8 @@ impl Operation {
             Self::ConnectCredentialRevoke => "connect.credential.revoke",
             Self::ConnectWebhookConfigure => "connect.webhook.configure",
             Self::ConnectWebhookDisable => "connect.webhook.disable",
+            Self::MembersView => "members.view",
+            Self::MembersManage => "members.manage",
         }
     }
 
@@ -389,7 +395,9 @@ impl Operation {
             | Self::PosSaleRefund
             | Self::PosDiscountApprove
             | Self::PosStockAdjust
-            | Self::PosCashSessionReopen => OWNER_AND_MANAGER,
+            | Self::PosCashSessionReopen
+            | Self::MembersView
+            | Self::MembersManage => OWNER_AND_MANAGER,
             Self::PosSaleRegister
             | Self::PosCashRegisterOpen
             | Self::PosCashMovementRegister

@@ -92,7 +92,8 @@ pub(crate) async fn render_settings_page(
         .collect();
 
     let tpl = KitchenSettingsTemplate {
-        page: PageMeta::new(locale, "kitchen.settings.heading", flash),
+        page: PageMeta::new(locale, "kitchen.settings.heading", flash)
+            .with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,

@@ -327,6 +327,15 @@
       "aggregate": "custom_domain",
       "schema": "schemas/CustomDomainChanged.v1.json",
       "dedupe": null
+    },
+    {
+      "type": "MemberRoleChanged",
+      "version": 1,
+      "status": "implemented",
+      "producer": "core.team",
+      "aggregate": "member",
+      "schema": "schemas/MemberRoleChanged.v1.json",
+      "dedupe": null
     }
   ]
 }

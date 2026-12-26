@@ -16,7 +16,11 @@
       {% include "components/flash.html" %}
       {% if let Some(choice) = plan_choice %}{{ journey::plan_line(choice) }}{% endif %}
       <h1 id="journey-card-title" data-i18n="auth.login_heading">{{ page.t("auth.login_heading") }}</h1>
+      {% if has_invite %}
+      <p class="journey-card-lead" data-i18n="team.invite.auth_login_lead">{{ page.t("team.invite.auth_login_lead") }}</p>
+      {% else %}
       <p class="journey-card-lead" data-i18n="auth.login_subtitle">{{ page.t("auth.login_subtitle") }}</p>
+      {% endif %}
 
       {% if let Some(err) = error_key %}
       <div class="alert alert-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</div>

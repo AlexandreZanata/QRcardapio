@@ -72,7 +72,7 @@ pub async fn counter_page(
 
     let (jar, flash) = take_flash(jar);
     let tpl = PosCounterTemplate {
-        page: PageMeta::new(locale, "pos.counter.heading", flash),
+        page: PageMeta::new(locale, "pos.counter.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

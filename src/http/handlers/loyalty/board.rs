@@ -133,7 +133,7 @@ pub async fn board_page(
     let (jar, flash) = take_flash(jar);
 
     let tpl = LoyaltyBoardTemplate {
-        page: PageMeta::new(locale, "loyalty.board.heading", flash),
+        page: PageMeta::new(locale, "loyalty.board.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -272,7 +272,7 @@ pub(super) async fn render_wallet_page(
             });
 
     let tpl = LoyaltyWalletTemplate {
-        page: PageMeta::new(locale, "loyalty.wallet.heading", flash),
+        page: PageMeta::new(locale, "loyalty.wallet.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

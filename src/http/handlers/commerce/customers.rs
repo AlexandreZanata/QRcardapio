@@ -56,7 +56,8 @@ struct CustomerDetail {
 fn render(tenant: TenantContext, locale: Locale, view: CustomerView) -> AppResult<Response> {
     let mut response = render_html(
         &CustomerPage {
-            page: PageMeta::new(locale, "commerce.customer.title", None),
+            page: PageMeta::new(locale, "commerce.customer.title", None)
+                .with_member_role(tenant.role),
             brand_name: tenant.establishment.name,
             csrf_token: tenant.auth.csrf_token,
             is_admin: tenant.auth.account.role == AccountRole::Admin,

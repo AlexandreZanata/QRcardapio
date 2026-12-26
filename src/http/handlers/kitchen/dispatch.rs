@@ -157,7 +157,8 @@ pub async fn dispatch_page(
     let (jar, flash) = take_flash(jar);
 
     let tpl = KitchenDispatchTemplate {
-        page: PageMeta::new(locale, "kitchen.dispatch.heading", flash),
+        page: PageMeta::new(locale, "kitchen.dispatch.heading", flash)
+            .with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,

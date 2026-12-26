@@ -8,10 +8,12 @@ use serde::Deserialize;
 use super::affiliates::{
     build_clear_referral_cookie, capture_referral_redirect, referral_cookie_value,
 };
-use super::onboarding::PlanIntent;
+pub use super::auth_query::AuthQuery;
+use super::auth_query::with_invite_headers;
 use crate::app::AppState;
 use crate::application::affiliates::attribute_signup;
 use crate::application::auth::{login, logout, redeem_password_reset, register_owner};
+use crate::domain::team::is_valid_invite_token;
 use crate::error::AppResult;
 use crate::http::middleware::auth::{
     AuthContext, ClientIp, OptionalAuth, build_clear_session_cookie, build_session_cookie,
@@ -50,8 +52,10 @@ pub struct ResetForm {
 }
 
 #[derive(Deserialize)]
-pub struct CsrfOnlyForm {
+pub struct LogoutForm {
     pub _csrf: String,
+    #[serde(default)]
+    pub invite: String,
 }
 
 pub async fn login_page(
@@ -59,16 +63,14 @@ pub async fn login_page(
     RequestLocale(locale): RequestLocale,
     OptionalAuth(auth): OptionalAuth,
     jar: CookieJar,
-    Query(plan): Query<PlanIntent>,
+    Query(query): Query<AuthQuery>,
 ) -> AppResult<Response> {
-    let plan_suffix = plan.suffix(&state);
+    let (plan_suffix, has_invite) = query.return_suffix(&state);
     if auth.is_some() {
-        let destination = if plan_suffix.is_empty() {
-            "/dashboard".to_owned()
-        } else {
-            format!("/onboarding{plan_suffix}")
-        };
-        return Ok(Redirect::to(&destination).into_response());
+        return Ok(with_invite_headers(
+            Redirect::to(&query.signed_in_destination(&state)).into_response(),
+            has_invite,
+        ));
     }
     let (jar, flash) = take_flash(jar);
     let tpl = LoginTemplate {
@@ -79,12 +81,20 @@ pub async fn login_page(
             SeoMeta::noindex("auth.login_subtitle"),
         ),
         plan_suffix,
-        plan_choice: plan.journey(&state),
+        has_invite,
+        plan_choice: if has_invite {
+            None
+        } else {
+            query.plan.journey(&state)
+        },
         google_enabled: state.google.is_some(),
         email_value: String::new(),
         error_key: None,
     };
-    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+    Ok(with_invite_headers(
+        (jar, render_html(&tpl, StatusCode::OK)?).into_response(),
+        has_invite,
+    ))
 }
 
 pub async fn login_submit(
@@ -92,10 +102,15 @@ pub async fn login_submit(
     RequestLocale(locale): RequestLocale,
     ClientIp(ip): ClientIp,
     jar: CookieJar,
-    Query(plan): Query<PlanIntent>,
+    Query(query): Query<AuthQuery>,
     Form(form): Form<LoginForm>,
 ) -> AppResult<Response> {
-    let plan_suffix = plan.suffix(&state);
+    let (plan_suffix, has_invite) = query.return_suffix(&state);
+    let plan_choice = if has_invite {
+        None
+    } else {
+        query.plan.journey(&state)
+    };
     if state.rate_limiters.login_ip.check_key(&ip).is_err() {
         let tpl = LoginTemplate {
             page: PageMeta::with_seo(
@@ -105,28 +120,31 @@ pub async fn login_submit(
                 SeoMeta::noindex("auth.login_subtitle"),
             ),
             plan_suffix,
-            plan_choice: plan.journey(&state),
+            has_invite,
+            plan_choice,
             google_enabled: state.google.is_some(),
             email_value: form.email,
             error_key: Some("error.rate_limited".to_string()),
         };
-        return render_html(&tpl, StatusCode::TOO_MANY_REQUESTS);
+        return Ok(with_invite_headers(
+            render_html(&tpl, StatusCode::TOO_MANY_REQUESTS)?,
+            has_invite,
+        ));
     }
 
     match login(&state.pool, &state.passwords, &form.email, &form.password).await {
         Ok(success) => {
             let cookie =
                 build_session_cookie(success.raw_session_token, state.config.cookie_secure);
-            Ok(with_flash_redirect(
-                jar.add(cookie),
-                &if plan_suffix.is_empty() {
-                    "/dashboard".to_owned()
-                } else {
-                    format!("/onboarding{plan_suffix}")
-                },
-                false,
-                "flash.logged_in",
-                state.config.cookie_secure,
+            Ok(with_invite_headers(
+                with_flash_redirect(
+                    jar.add(cookie),
+                    &query.signed_in_destination(&state),
+                    false,
+                    "flash.logged_in",
+                    state.config.cookie_secure,
+                ),
+                has_invite,
             ))
         }
         Err(err) => {
@@ -138,12 +156,16 @@ pub async fn login_submit(
                     SeoMeta::noindex("auth.login_subtitle"),
                 ),
                 plan_suffix,
-                plan_choice: plan.journey(&state),
+                has_invite,
+                plan_choice,
                 google_enabled: state.google.is_some(),
                 email_value: form.email,
                 error_key: Some(err.i18n_key().to_string()),
             };
-            render_html(&tpl, StatusCode::UNAUTHORIZED)
+            Ok(with_invite_headers(
+                render_html(&tpl, StatusCode::UNAUTHORIZED)?,
+                has_invite,
+            ))
         }
     }
 }
@@ -151,7 +173,7 @@ pub async fn login_submit(
 #[derive(Deserialize)]
 pub struct RegisterPageQuery {
     #[serde(flatten)]
-    pub plan: PlanIntent,
+    pub auth: AuthQuery,
     #[serde(default, rename = "ref")]
     pub referral: Option<String>,
 }
@@ -164,40 +186,45 @@ pub async fn register_page(
     jar: CookieJar,
     Query(query): Query<RegisterPageQuery>,
 ) -> AppResult<Response> {
-    let plan_suffix = query.plan.suffix(&state);
+    let (plan_suffix, has_invite) = query.auth.return_suffix(&state);
     if auth.is_some() {
-        let destination = if plan_suffix.is_empty() {
-            "/dashboard".to_owned()
-        } else {
-            format!("/onboarding{plan_suffix}")
-        };
-        return Ok(Redirect::to(&destination).into_response());
+        return Ok(with_invite_headers(
+            Redirect::to(&query.auth.signed_in_destination(&state)).into_response(),
+            has_invite,
+        ));
     }
     if let Some(code) = query.referral.as_deref().filter(|s| !s.trim().is_empty()) {
         let target = format!("/register{plan_suffix}");
-        return capture_referral_redirect(&state, ip, jar, code, &target, false).await;
+        return Ok(with_invite_headers(
+            capture_referral_redirect(&state, ip, jar, code, &target, false).await?,
+            has_invite,
+        ));
     }
     let (jar, flash) = take_flash(jar);
     let referral_code = referral_cookie_value(&jar).unwrap_or_default().to_owned();
     let tpl = register_template(
         &state,
         locale,
-        &query.plan,
+        &query.auth,
         flash,
         String::new(),
         referral_code,
     );
-    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+    Ok(with_invite_headers(
+        (jar, render_html(&tpl, StatusCode::OK)?).into_response(),
+        has_invite,
+    ))
 }
 
 fn register_template(
     state: &AppState,
     locale: Locale,
-    plan: &PlanIntent,
+    query: &AuthQuery,
     flash: Option<FlashMessage>,
     email_value: String,
     referral_code_value: String,
 ) -> RegisterTemplate {
+    let (plan_suffix, has_invite) = query.return_suffix(state);
     RegisterTemplate {
         page: PageMeta::with_seo(
             locale,
@@ -205,8 +232,13 @@ fn register_template(
             flash,
             SeoMeta::noindex("auth.register_subtitle"),
         ),
-        plan_suffix: plan.suffix(state),
-        plan_choice: plan.journey(state),
+        plan_suffix,
+        has_invite,
+        plan_choice: if has_invite {
+            None
+        } else {
+            query.plan.journey(state)
+        },
         google_enabled: state.google.is_some(),
         email_value,
         referral_code_value,
@@ -219,10 +251,10 @@ pub async fn register_submit(
     RequestLocale(locale): RequestLocale,
     ClientIp(ip): ClientIp,
     jar: CookieJar,
-    Query(plan): Query<PlanIntent>,
+    Query(query): Query<AuthQuery>,
     Form(form): Form<RegisterForm>,
 ) -> AppResult<Response> {
-    let plan_suffix = plan.suffix(&state);
+    let (_, has_invite) = query.return_suffix(&state);
     // Honeypot field traps naive automated spam bots silently.
     if !form.website.trim().is_empty() {
         return Ok(Redirect::to("/login").into_response());
@@ -230,9 +262,12 @@ pub async fn register_submit(
 
     if state.rate_limiters.register_ip.check_key(&ip).is_err() {
         let mut tpl =
-            register_template(&state, locale, &plan, None, form.email, form.referral_code);
+            register_template(&state, locale, &query, None, form.email, form.referral_code);
         tpl.error_key = Some("error.rate_limited".to_string());
-        return render_html(&tpl, StatusCode::TOO_MANY_REQUESTS);
+        return Ok(with_invite_headers(
+            render_html(&tpl, StatusCode::TOO_MANY_REQUESTS)?,
+            has_invite,
+        ));
     }
 
     match register_owner(
@@ -267,19 +302,29 @@ pub async fn register_submit(
             } else {
                 jar
             };
-            Ok(with_flash_redirect(
-                jar.add(cookie),
-                &format!("/onboarding{plan_suffix}"),
-                false,
-                "flash.registered",
-                state.config.cookie_secure,
+            Ok(with_invite_headers(
+                with_flash_redirect(
+                    jar.add(cookie),
+                    &query.registered_destination(&state),
+                    false,
+                    if has_invite {
+                        "team.flash.registered"
+                    } else {
+                        "flash.registered"
+                    },
+                    state.config.cookie_secure,
+                ),
+                has_invite,
             ))
         }
         Err(err) => {
             let mut tpl =
-                register_template(&state, locale, &plan, None, form.email, form.referral_code);
+                register_template(&state, locale, &query, None, form.email, form.referral_code);
             tpl.error_key = Some(err.i18n_key().to_string());
-            render_html(&tpl, err.status_code())
+            Ok(with_invite_headers(
+                render_html(&tpl, err.status_code())?,
+                has_invite,
+            ))
         }
     }
 }
@@ -288,19 +333,29 @@ pub async fn logout_submit(
     State(state): State<AppState>,
     auth: AuthContext,
     jar: CookieJar,
-    Form(form): Form<CsrfOnlyForm>,
+    Form(form): Form<LogoutForm>,
 ) -> AppResult<Response> {
     verify_csrf(&auth, &form._csrf)?;
     if let Some(cookie) = jar.get(crate::http::middleware::auth::SESSION_COOKIE_NAME) {
         logout(&state.pool, cookie.value()).await?;
     }
     let cleared = build_clear_session_cookie(state.config.cookie_secure);
-    Ok(with_flash_redirect(
-        jar.add(cleared),
-        "/login",
-        false,
-        "flash.logged_out",
-        state.config.cookie_secure,
+    let trimmed_invite = form.invite.trim();
+    let has_invite = is_valid_invite_token(trimmed_invite);
+    let destination = if has_invite {
+        format!("/login?invite={trimmed_invite}")
+    } else {
+        "/login".to_owned()
+    };
+    Ok(with_invite_headers(
+        with_flash_redirect(
+            jar.add(cleared),
+            &destination,
+            false,
+            "flash.logged_out",
+            state.config.cookie_secure,
+        ),
+        has_invite,
     ))
 }
 

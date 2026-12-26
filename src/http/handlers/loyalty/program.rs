@@ -95,7 +95,7 @@ pub async fn program_page(
     let (jar, flash) = take_flash(jar);
 
     let tpl = LoyaltyProgramTemplate {
-        page: PageMeta::new(locale, "loyalty.program.heading", flash),
+        page: PageMeta::new(locale, "loyalty.program.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

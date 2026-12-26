@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
+use super::authorize_tenant;
 use super::menu_editor::{EditorPageQuery, render_editor};
 use super::product_multipart::{ParsedProductMultipart, parse_product_multipart};
 use crate::app::AppState;
@@ -13,6 +14,7 @@ use crate::application::menus::{
     update_product,
 };
 use crate::domain::account::AccountRole;
+use crate::domain::entitlements::Operation;
 use crate::domain::product::format_price_input;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
@@ -53,6 +55,7 @@ pub async fn new_product_page(
     Query(query): Query<NewProductQuery>,
     jar: CookieJar,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     if !query.standalone {
         return render_editor(
             &state,
@@ -73,7 +76,7 @@ pub async fn new_product_page(
     let product = ProductFields::new(&category_options, query.category_id.as_deref());
 
     let tpl = ProductFormTemplate {
-        page: PageMeta::new(locale, "product_form.new_title", None),
+        page: PageMeta::new(locale, "product_form.new_title", None).with_member_role(tenant.role),
         brand_name: tenant.establishment.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -98,6 +101,8 @@ pub async fn create_product_submit(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> AppResult<Response> {
+    // Check role before parsing the multipart body.
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let dialog_submission = prefers_dialog_response(&headers);
     let mut parsed = match checked_product_multipart(&state, &tenant, multipart).await {
         Ok(parsed) => parsed,
@@ -143,7 +148,8 @@ pub async fn create_product_submit(
             let cats = list_categories_for_est(&state.pool, &tenant.establishment.id).await?;
             let category_options = cats.into_iter().map(CategoryOptionView::from).collect();
             let tpl = ProductFormTemplate {
-                page: PageMeta::new(locale, "product_form.new_title", None),
+                page: PageMeta::new(locale, "product_form.new_title", None)
+                    .with_member_role(tenant.role),
                 brand_name: tenant.establishment.name.clone(),
                 has_establishment: true,
                 has_theme: true,
@@ -187,6 +193,7 @@ pub async fn edit_product_page(
     Query(editor): Query<EditorPageQuery>,
     Path(prod_id): Path<String>,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let prod = find_product_for_est(&state.pool, &tenant.establishment.id, &prod_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
@@ -201,7 +208,7 @@ pub async fn edit_product_page(
     };
 
     let tpl = ProductFormTemplate {
-        page: PageMeta::new(locale, "product_form.edit_title", None),
+        page: PageMeta::new(locale, "product_form.edit_title", None).with_member_role(tenant.role),
         brand_name: tenant.establishment.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -238,6 +245,8 @@ pub async fn update_product_submit(
     Path(prod_id): Path<String>,
     multipart: Multipart,
 ) -> AppResult<Response> {
+    // Check role before parsing the multipart body.
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let mut parsed = checked_product_multipart(&state, &tenant, multipart).await?;
 
     let res = update_product(
@@ -285,7 +294,8 @@ pub async fn update_product_submit(
             let cats = list_categories_for_est(&state.pool, &tenant.establishment.id).await?;
             let category_options = cats.into_iter().map(CategoryOptionView::from).collect();
             let tpl = ProductFormTemplate {
-                page: PageMeta::new(locale, "product_form.edit_title", None),
+                page: PageMeta::new(locale, "product_form.edit_title", None)
+                    .with_member_role(tenant.role),
                 brand_name: tenant.establishment.name.clone(),
                 has_establishment: true,
                 has_theme: true,
@@ -311,6 +321,7 @@ pub async fn toggle_product_submit(
     Form(form): Form<CsrfOnlyForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     toggle_product_availability(&state.pool, &tenant.establishment.id, &prod_id).await?;
     if let Err(error) = crate::application::kitchen::availability::refresh_boards(
         &state.pool,
@@ -333,6 +344,7 @@ pub async fn delete_product_submit(
     Form(form): Form<CsrfOnlyForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     delete_product(
         &state.pool,
         &state.assets,
@@ -366,6 +378,7 @@ pub async fn move_product_submit(
     Form(form): Form<MoveProductForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let move_up = form.direction == "up";
     move_product(&state.pool, &tenant.establishment.id, &prod_id, move_up).await?;
     Ok(Redirect::to(&editor.menu_url()).into_response())

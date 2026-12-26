@@ -40,20 +40,15 @@
 
   <section class="card kitchen-stack" aria-labelledby="kitchen-staff-heading">
     {{ controls::section_heading("kitchen-staff-heading", "kitchen.settings.staff_heading", "users", "pink") }}
-    <form method="post" action="/dashboard/kitchen/staff" class="kitchen-inline-form">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-      <input class="dashboard-control" name="email" type="email" required placeholder="{{ page.t("kitchen.settings.staff_email_placeholder") }}" data-i18n-placeholder="kitchen.settings.staff_email_placeholder">
-      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="kitchen.settings.assign_operator">{{ page.t("kitchen.settings.assign_operator") }}</button>
-    </form>
+    <div class="inline-actions">
+      <a class="btn panel-action panel-action-primary" href="/dashboard/team?role=kitchen_operator" data-i18n="team.invite_kitchen_link">{{ page.t("team.invite_kitchen_link") }}</a>
+      <a class="btn btn-secondary" href="/dashboard/team" data-i18n="team.manage_link">{{ page.t("team.manage_link") }}</a>
+    </div>
     {% if !staff.is_empty() %}
     <ul class="kitchen-list">
       {% for s in staff %}
       <li class="kitchen-list-row">
         <span><strong>{{ s.email }}</strong> · <span data-i18n="kitchen.role.operator">{{ page.t("kitchen.role.operator") }}</span></span>
-        <form method="post" action="/dashboard/kitchen/staff/{{ s.account_id }}/remove">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-          <button class="btn btn-secondary" type="submit" data-i18n="common.remove">{{ page.t("common.remove") }}</button>
-        </form>
       </li>
       {% endfor %}
     </ul>

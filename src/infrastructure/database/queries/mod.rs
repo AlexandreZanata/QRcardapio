@@ -105,6 +105,8 @@ pub mod sessions;
 pub mod table_sessions;
 pub mod table_tabs;
 pub mod tables;
+pub mod team;
+pub mod team_invitations;
 pub mod units;
 pub mod units_copy;
 mod units_copy_guard;

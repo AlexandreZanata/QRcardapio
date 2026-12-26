@@ -63,12 +63,6 @@ pub struct RoutingForm {
     category_id: String,
 }
 
-#[derive(Deserialize)]
-pub struct StaffForm {
-    _csrf: String,
-    email: String,
-}
-
 async fn ensure_configure(state: &AppState, tenant: &TenantContext) -> AppResult<()> {
     authorize_with_catalog(
         &state.pool,
@@ -227,43 +221,6 @@ pub async fn delete_routing_submit(
     verify_csrf(&tenant.auth, &form._csrf)?;
     ensure_configure(&state, &tenant).await?;
     stations::delete_routing_rule(&state.pool, &tenant.establishment.id, &id).await?;
-    Ok(with_flash_redirect(
-        jar,
-        "/dashboard/kitchen/settings",
-        false,
-        "kitchen.flash.saved",
-        state.config.cookie_secure,
-    ))
-}
-
-pub async fn assign_staff_submit(
-    State(state): State<AppState>,
-    tenant: TenantContext,
-    jar: CookieJar,
-    Form(form): Form<StaffForm>,
-) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    ensure_configure(&state, &tenant).await?;
-    stations::assign_kitchen_operator(&state.pool, &tenant.establishment.id, &form.email).await?;
-    Ok(with_flash_redirect(
-        jar,
-        "/dashboard/kitchen/settings",
-        false,
-        "kitchen.flash.saved",
-        state.config.cookie_secure,
-    ))
-}
-
-pub async fn remove_staff_submit(
-    State(state): State<AppState>,
-    tenant: TenantContext,
-    Path(account_id): Path<String>,
-    jar: CookieJar,
-    Form(form): Form<CsrfForm>,
-) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    ensure_configure(&state, &tenant).await?;
-    stations::remove_kitchen_operator(&state.pool, &tenant.establishment.id, &account_id).await?;
     Ok(with_flash_redirect(
         jar,
         "/dashboard/kitchen/settings",

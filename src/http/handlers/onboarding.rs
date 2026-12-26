@@ -6,14 +6,16 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
 use crate::app::AppState;
-use crate::application::establishments::{CreateEstablishmentInput, create_establishment};
+use crate::application::establishments::{
+    CreateEstablishmentInput, create_establishment_for_session,
+};
 use crate::domain::billing::BillingPlan;
 use crate::domain::establishment::AccentColor;
 use crate::error::AppResult;
 use crate::http::middleware::auth::{AuthContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
-use crate::infrastructure::database::queries::find_establishment_for_account;
+use crate::infrastructure::database::queries::find_owned_establishment_for_account;
 use crate::rendering::dashboard::OnboardingTemplate;
 use crate::rendering::journey::JourneyPlan;
 use crate::rendering::{PageMeta, render_html};
@@ -109,7 +111,7 @@ pub async fn onboarding_page(
     Query(intent): Query<OnboardingIntent>,
 ) -> AppResult<Response> {
     let continuation_suffix = intent.suffix(&state);
-    if find_establishment_for_account(&state.pool, &auth.account.id)
+    if find_owned_establishment_for_account(&state.pool, &auth.account.id)
         .await?
         .is_some()
     {
@@ -145,8 +147,9 @@ pub async fn onboarding_submit(
     verify_csrf(&auth, &form._csrf)?;
     let continuation_suffix = intent.suffix(&state);
 
-    let res = create_establishment(
+    let res = create_establishment_for_session(
         &state.pool,
+        &auth.session_id,
         &auth.account.id,
         CreateEstablishmentInput {
             name: &form.name,

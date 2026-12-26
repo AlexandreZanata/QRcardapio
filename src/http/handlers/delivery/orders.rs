@@ -301,7 +301,8 @@ pub async fn orders_page(
 
     let (jar, flash) = take_flash(jar);
     let tpl = DeliveryOrdersTemplate {
-        page: PageMeta::new(locale, "delivery.orders.page_title", flash),
+        page: PageMeta::new(locale, "delivery.orders.page_title", flash)
+            .with_member_role(tenant.role),
         brand_name: est.name.clone(),
         csrf_token: tenant.auth.csrf_token,
         is_admin: tenant.auth.account.role == AccountRole::Admin,

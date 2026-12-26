@@ -124,8 +124,8 @@ async fn tables_end_to_end_join_rotate_lockout_order_split_transfer_close() {
     let (_other_owner, other_est_id) = owner(&pool, "outro-mesas").await;
     grant_tables(&pool, &est_id, "ops-tables@example.test").await;
 
-    // Assign waiter account via settings endpoint (establishment_member_roles).
-    let waiter_auth = register_owner(
+    // Assign waiter account via the team invitation flow.
+    let mut waiter_auth = register_owner(
         &pool,
         &PasswordService::new(),
         "garcom@example.test",
@@ -135,17 +135,16 @@ async fn tables_end_to_end_join_rotate_lockout_order_split_transfer_close() {
     )
     .await
     .unwrap();
-    let assign_resp = post_form(
-        &app,
+    assign_role_via_invite(
+        &pool,
+        &est_id,
         &owner_auth,
-        "/dashboard/tables/staff",
-        format!(
-            "_csrf={}&email=garcom%40example.test&role=waiter",
-            owner_auth.csrf_token
-        ),
+        MemberRole::Owner,
+        &mut waiter_auth,
+        "waiter",
+        None,
     )
     .await;
-    assert_eq!(assign_resp.status(), StatusCode::SEE_OTHER);
 
     // Seed product (R$ 10,00 = 1000 centavos) & publish "table" catalog snapshot (no QR Menu required!).
     let product_id = seed_product(&pool, &est_id, "Suco Natural", 1000).await;

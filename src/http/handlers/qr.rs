@@ -4,8 +4,10 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
 
+use super::authorize_tenant;
 use crate::app::AppState;
 use crate::domain::account::AccountRole;
+use crate::domain::entitlements::Operation;
 use crate::error::AppResult;
 use crate::http::middleware::auth::TenantContext;
 use crate::http::middleware::locale::RequestLocale;
@@ -21,13 +23,14 @@ pub async fn qr_page(
     tenant: TenantContext,
     jar: CookieJar,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let est = &tenant.establishment;
     let public_url = state.config.public_menu_url(&est.slug);
     let qr_svg = generate_inline_svg(&public_url)?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = QrTemplate {
-        page: PageMeta::new(locale, "qr.page_title", flash),
+        page: PageMeta::new(locale, "qr.page_title", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -46,6 +49,7 @@ pub async fn qr_print_page(
     RequestLocale(locale): RequestLocale,
     tenant: TenantContext,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let est = &tenant.establishment;
     let public_url = state.config.public_menu_url(&est.slug);
     let qr_svg = generate_inline_svg(&public_url)?;
@@ -71,6 +75,7 @@ pub async fn download_qr_svg(
     State(state): State<AppState>,
     tenant: TenantContext,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let public_url = state.config.public_menu_url(&tenant.establishment.slug);
     let svg = generate_svg(&public_url)?;
     let mut res = (StatusCode::OK, svg).into_response();
@@ -93,6 +98,7 @@ pub async fn download_qr_png(
     State(state): State<AppState>,
     tenant: TenantContext,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let public_url = state.config.public_menu_url(&tenant.establishment.slug);
     let png = generate_png(&public_url)?;
     let mut res = (StatusCode::OK, png).into_response();

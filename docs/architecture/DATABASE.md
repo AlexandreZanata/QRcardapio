@@ -186,3 +186,7 @@ Migration `20261226000041_kitchen_devices.sql` (expand-only, idempotent, `STRICT
 
 - `kitchen_devices`: screen name (1..=40 chars), `mode` (`station`/`dispatch`), nullable `station_id` (`CHECK` enforces station iff mode is `station`, composite FK to `kitchen_stations`), `pairing_code_hash` (partial unique while unused), `pairing_code_expires_at`, `pairing_code_used_at`, `token_hash` (partial unique when present), `token_expires_at`, `paired_at`, `last_seen_at`, and `revoked_at`.
 - `kitchen_ticket_transition_devices`: side table linking `transition_id` (FK `kitchen_ticket_transitions`) to `(device_id, establishment_id)` and storing `device_name_snapshot` (1..=40 chars), keeping `actor_account_id` `NULL` and preserving compatibility with older binaries.
+
+## Team invitations (QR Core, ADR-022)
+
+Migration `20261226000038_member_invitations.sql` (expand-only, idempotent, `STRICT`) adds `member_invitations` (SHA-256 `token_hash` unique, `role` in `manager|cashier|waiter|kitchen_operator|courier`, optional `label` up to 60 chars, composite FK `(courier_id, establishment_id)` to `fleet_couriers` with `CHECK ((role = 'courier') = (courier_id IS NOT NULL))`, partial pending index, and cleanup index) and `google_oauth_flow_invitations` (`state_hash` PK cascading from `google_oauth_flows`, storing only `token_hash`). The hourly maintenance job deletes invitations accepted, revoked, or expired more than 30 days ago.

@@ -45,11 +45,6 @@ pub fn router() -> Router<AppState> {
             "/dashboard/tables/catalog/publish",
             post(settings::publish_catalog_submit),
         )
-        .route("/dashboard/tables/staff", post(settings::assign_staff_submit))
-        .route(
-            "/dashboard/tables/staff/{account_id}/remove",
-            post(settings::remove_staff_submit),
-        )
         .route("/dashboard/tables", post(settings::create_table_submit))
         .route("/dashboard/tables/{id}", post(settings::update_table_submit))
         .route(

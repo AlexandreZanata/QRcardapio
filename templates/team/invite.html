@@ -1,0 +1,98 @@
+{% extends "layouts/journey.html" %}
+
+{% block journey_head %}
+<link rel="stylesheet" href="/static/css/team.css">
+{% endblock %}
+
+{% block journey_main %}
+<div class="journey-container journey-shell">
+  <div class="team-invite-shell">
+    <section class="team-invite-card" aria-labelledby="team-invite-title">
+      {% include "components/flash.html" %}
+      {% if mode == "invalid" %}
+      <h1 id="team-invite-title" data-i18n="team.invite.invalid_heading">{{ page.t("team.invite.invalid_heading") }}</h1>
+      <p data-i18n="team.invite.invalid_body">{{ page.t("team.invite.invalid_body") }}</p>
+      <div class="team-invite-actions">
+        <a class="btn btn-secondary" href="/" data-i18n="seo.home">{{ page.t("seo.home") }}</a>
+      </div>
+      {% else if mode == "blocked" %}
+      <h1 id="team-invite-title" data-i18n="team.invite.heading">{{ page.t("team.invite.heading") }}</h1>
+      {% if !establishment_name.is_empty() %}
+      <p><strong>{{ establishment_name }}</strong></p>
+      {% endif %}
+      {% if let Some(key) = message_key %}
+      <div class="alert alert-error" role="alert" data-i18n="{{ key }}">{{ page.t(key) }}</div>
+      {% endif %}
+      {% if let Some(email) = signed_in_email %}
+      <p class="field-hint">
+        <span data-i18n="team.invite.signed_in_as">{{ page.t("team.invite.signed_in_as") }}</span>
+        <strong>{{ email }}</strong>
+      </p>
+      {% endif %}
+      <div class="team-invite-actions">
+        <a class="btn btn-secondary" href="/dashboard" data-i18n="nav.overview">{{ page.t("nav.overview") }}</a>
+        {% if signed_in_email.is_some() %}
+        <form method="post" action="/logout">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          {% if !token.is_empty() %}
+          <input type="hidden" name="invite" value="{{ token }}">
+          {% endif %}
+          <button class="btn btn-secondary" type="submit" data-i18n="team.invite.switch_account">{{ page.t("team.invite.switch_account") }}</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <h1 id="team-invite-title" data-i18n="team.invite.heading">{{ page.t("team.invite.heading") }}</h1>
+      <p>
+        <span data-i18n="team.invite.invited_to">{{ page.t("team.invite.invited_to") }}</span>
+        <strong>{{ establishment_name }}</strong>
+      </p>
+      <div class="team-invite-role">
+        <span data-i18n="team.invite.role_label">{{ page.t("team.invite.role_label") }}</span>
+        <span class="badge" data-i18n="units.role.{{ role }}">{{ page.t_ns("units.role", role) }}</span>
+      </div>
+      <p class="field-hint" data-i18n="team.role_desc.{{ role }}">{{ page.t_ns("team.role_desc", role) }}</p>
+
+      {% if mode == "change_role" %}
+      <div class="alert alert-warn" role="status">
+        <span data-i18n="team.invite.role_change_notice">{{ page.t("team.invite.role_change_notice") }}</span>
+        {% if let Some(cur) = current_role %}
+        (<strong data-i18n="units.role.{{ cur }}">{{ page.t_ns("units.role", cur) }}</strong>
+        →
+        <strong data-i18n="units.role.{{ role }}">{{ page.t_ns("units.role", role) }}</strong>)
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if mode == "signed_out" %}
+      <p class="field-hint" data-i18n="team.invite.signed_out_hint">{{ page.t("team.invite.signed_out_hint") }}</p>
+      <div class="team-invite-actions">
+        <a class="btn landing-button landing-button-blue" href="/login?invite={{ token }}" data-i18n="nav.login">{{ page.t("nav.login") }}</a>
+        <a class="btn btn-secondary" href="/register?invite={{ token }}" data-i18n="auth.create_one">{{ page.t("auth.create_one") }}</a>
+      </div>
+      {% else %}
+      {% if let Some(email) = signed_in_email %}
+      <p class="field-hint">
+        <span data-i18n="team.invite.signed_in_as">{{ page.t("team.invite.signed_in_as") }}</span>
+        <strong>{{ email }}</strong>
+      </p>
+      {% endif %}
+      <div class="team-invite-actions">
+        <form method="post" action="/invite/{{ token }}/accept" data-submit-once>
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn landing-button landing-button-blue" type="submit" data-i18n="team.invite.accept_submit">{{ page.t("team.invite.accept_submit") }}</button>
+        </form>
+        {% if signed_in_email.is_some() %}
+        <form method="post" action="/logout">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="invite" value="{{ token }}">
+          <button class="btn btn-secondary" type="submit" data-i18n="team.invite.switch_account">{{ page.t("team.invite.switch_account") }}</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

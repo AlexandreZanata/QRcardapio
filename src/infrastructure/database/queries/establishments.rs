@@ -20,6 +20,25 @@ pub async fn is_establishment_owner(
     .await?)
 }
 
+pub async fn find_owned_establishment_for_account<'e>(
+    executor: impl SqliteExecutor<'e>,
+    account_id: &str,
+) -> AppResult<Option<Establishment>> {
+    let row = sqlx::query(
+        "SELECT e.*
+         FROM establishments e
+         INNER JOIN establishment_members m ON m.establishment_id = e.id
+         WHERE m.account_id = ? AND m.member_role = 'owner'
+         ORDER BY m.created_at ASC
+         LIMIT 1",
+    )
+    .bind(account_id)
+    .fetch_optional(executor)
+    .await?;
+
+    Ok(row.map(|r| row_to_establishment(&r)))
+}
+
 pub async fn find_establishment_for_account<'e>(
     executor: impl SqliteExecutor<'e>,
     account_id: &str,
@@ -102,11 +121,23 @@ pub async fn create_establishment_with_member(
     pool: &SqlitePool,
     mut est: Establishment,
     account_id: &str,
+    activate_session: Option<(&str, &str)>,
     alternatives: impl Iterator<Item = String> + Send,
 ) -> AppResult<Establishment> {
     let mut tx = begin_immediate(pool).await?;
     // Check inside the write transaction so parallel onboarding from one account is idempotent.
-    if let Some(existing) = find_establishment_for_account(&mut *tx, account_id).await? {
+    // Only owned establishments prevent creating an own restaurant (managers and staff may own one).
+    if let Some(existing) = find_owned_establishment_for_account(&mut *tx, account_id).await? {
+        if let Some((session_id, csrf_token)) = activate_session {
+            super::session_units::activate(
+                &mut tx,
+                session_id,
+                &existing.id,
+                csrf_token,
+                &est.created_at,
+            )
+            .await?;
+        }
         tx.commit().await?;
         return Ok(existing);
     }
@@ -130,6 +161,11 @@ pub async fn create_establishment_with_member(
     .bind(&est.created_at)
     .execute(&mut *tx)
     .await?;
+
+    if let Some((session_id, csrf_token)) = activate_session {
+        super::session_units::activate(&mut tx, session_id, &est.id, csrf_token, &est.created_at)
+            .await?;
+    }
 
     tx.commit().await?;
     Ok(est)

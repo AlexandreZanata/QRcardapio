@@ -22,7 +22,7 @@ use qrcardapio::application::fleet::deliveries::{
 };
 use qrcardapio::domain::commerce::state_machine::{Actor, DeliveryState};
 use qrcardapio::domain::commercial::{CommercialCatalog, Lifecycle, catalog};
-use qrcardapio::domain::entitlements::OperationalStatus;
+use qrcardapio::domain::entitlements::{MemberRole, OperationalStatus};
 use qrcardapio::domain::fleet::{DeliverySource, PayoutKind};
 use qrcardapio::infrastructure::database::init_pool;
 use qrcardapio::infrastructure::database::queries::{
@@ -88,7 +88,7 @@ fn post_form(uri: &str, cookie: &str, pairs: &[(&str, &str)]) -> Request<Body> {
 async fn fleet_external_delivery_proof_payout_ledger_and_pwa_isolation() {
     let (_dir, pool, app) = setup(Lifecycle::InternalPreview).await;
     let (owner_sess, est_id) = owner(&pool, "fleet-owner").await;
-    let (courier_sess, _) = owner(&pool, "fleet-courier").await;
+    let (mut courier_sess, _) = owner(&pool, "fleet-courier").await;
     let (other_courier_sess, other_est) = owner(&pool, "fleet-other").await;
 
     sqlx::query("DELETE FROM establishment_members WHERE account_id = ?")
@@ -107,7 +107,6 @@ async fn fleet_external_delivery_proof_payout_ledger_and_pwa_isolation() {
         &pool,
         CourierInput {
             establishment_id: &est_id,
-            email: Some(&courier_sess.account.email),
             display_name: "Carlos Moto",
             phone: "11999990000",
             vehicle_kind: "motorcycle",
@@ -116,6 +115,16 @@ async fn fleet_external_delivery_proof_payout_ledger_and_pwa_isolation() {
     )
     .await
     .unwrap();
+    assign_role_via_invite(
+        &pool,
+        &est_id,
+        &owner_sess,
+        MemberRole::Owner,
+        &mut courier_sess,
+        "courier",
+        Some(&courier_id),
+    )
+    .await;
     couriers::set_availability(
         &pool,
         &est_id,
@@ -395,7 +404,7 @@ async fn fleet_external_delivery_proof_payout_ledger_and_pwa_isolation() {
 async fn fleet_failure_requires_incident_and_emits_delivery_failed() {
     let (_dir, pool, _app) = setup(Lifecycle::InternalPreview).await;
     let (owner_sess, est_id) = owner(&pool, "fleet-fail-owner").await;
-    let (courier_sess, _) = owner(&pool, "fleet-fail-courier").await;
+    let (mut courier_sess, _) = owner(&pool, "fleet-fail-courier").await;
     sqlx::query("DELETE FROM establishment_members WHERE account_id = ?")
         .bind(&courier_sess.account.id)
         .execute(&pool)
@@ -405,7 +414,6 @@ async fn fleet_failure_requires_incident_and_emits_delivery_failed() {
         &pool,
         CourierInput {
             establishment_id: &est_id,
-            email: Some(&courier_sess.account.email),
             display_name: "Ana Bike",
             phone: "",
             vehicle_kind: "bicycle",
@@ -414,6 +422,16 @@ async fn fleet_failure_requires_incident_and_emits_delivery_failed() {
     )
     .await
     .unwrap();
+    assign_role_via_invite(
+        &pool,
+        &est_id,
+        &owner_sess,
+        MemberRole::Owner,
+        &mut courier_sess,
+        "courier",
+        Some(&courier_id),
+    )
+    .await;
     let (del_id, _) = deliveries::register_delivery(
         &pool,
         RegisterDeliveryInput {

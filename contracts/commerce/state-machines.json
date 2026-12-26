@@ -440,7 +440,9 @@
           "from": "picked_up",
           "to": "failed",
           "actors": [
-            "courier"
+            "courier",
+            "owner",
+            "manager"
           ],
           "event": "DeliveryFailed"
         },

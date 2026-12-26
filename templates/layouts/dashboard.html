@@ -48,13 +48,18 @@
         {% if has_establishment %}
         <span class="sidebar-label" data-i18n="nav.workspace">{{ page.t("nav.workspace") }}</span>
         {{ sidebar_link("/dashboard", "nav.overview", "home", "overview") }}
+        {% if page.can_manage_team %}
         {{ sidebar_link("/dashboard/menu", "nav.menu", "menu", "menu") }}
         {{ sidebar_link("/dashboard/ocr", "nav.ocr", "scan", "ocr") }}
         {{ sidebar_link("/dashboard/qr", "nav.qr", "qr", "qr") }}
         {{ sidebar_link("/dashboard/hours", "commerce.hours.title", "settings", "hours") }}
         {{ sidebar_link("/dashboard/customers", "commerce.customer.title", "users", "customers") }}
         {{ sidebar_link("/dashboard/settings", "nav.settings", "settings", "settings") }}
+        {% endif %}
         {{ sidebar_link("/dashboard/units", "units.nav", "store", "units") }}
+        {% if page.can_manage_team %}
+        {{ sidebar_link("/dashboard/team", "team.nav", "users", "team") }}
+        {% endif %}
         {{ sidebar_link("/dashboard/affiliate", "nav.affiliates", "link", "affiliate") }}
         {% else if active_nav != "admin" && active_nav != "admin_affiliates" %}
         {{ sidebar_link("/onboarding", "nav.setup", "store", "") }}
