@@ -926,6 +926,8 @@ async fn card_redeem_rules_idempotency_origin_daily_limit_concurrency_and_denial
     .await;
     assert_eq!(redir_bad.status(), StatusCode::SEE_OTHER);
     assert_eq!(redir_bad.headers()[header::LOCATION], format!("/f/{token}"));
+    let not_a_token = get_card(&app, "/f/x%0Ay/redeem", Ipv4Addr::new(10, 1, 0, 10)).await;
+    assert_eq!(not_a_token.status(), StatusCode::NOT_FOUND);
 
     // Reusing key1 for another reward returns 409.
     assert_eq!(

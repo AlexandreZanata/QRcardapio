@@ -106,8 +106,16 @@ async fn staff_external_orders_actions_roles_ordering_time_and_aria() {
     )
     .await;
 
-    // Pin o_flow to 2026-12-27T00:30:00Z -> 2026-12-26 21:30 in São Paulo.
-    sqlx::query("UPDATE orders SET placed_at = '2026-12-27T00:30:00Z' WHERE id = ?")
+    // Yesterday at 00:30 UTC is 21:30 of the day before in São Paulo. The page lists 7 days.
+    let placed = (Utc::now() - Duration::days(1))
+        .date_naive()
+        .and_hms_opt(0, 30, 0)
+        .unwrap()
+        .and_utc();
+    let placed_utc = placed.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let placed_local = placed - Duration::hours(3);
+    sqlx::query("UPDATE orders SET placed_at = ? WHERE id = ?")
+        .bind(&placed_utc)
         .bind(&o_flow)
         .execute(&pool)
         .await
@@ -128,14 +136,14 @@ async fn staff_external_orders_actions_roles_ordering_time_and_aria() {
         assert!(html.contains("Sem guardanapo"));
         assert!(html.contains("Cortar ao meio"));
         assert!(html.contains("Troco para"));
-        assert!(html.contains("26/12/2026 21:30"));
-        assert!(html.contains(r#"datetime="2026-12-27T00:30:00Z""#));
+        assert!(html.contains(&placed_local.format("%d/%m/%Y 21:30").to_string()));
+        assert!(html.contains(&format!(r#"datetime="{placed_utc}""#)));
         assert!(html.contains(r#"data-i18n-aria="connect.orders.reason""#));
         assert!(html.contains(r#"data-i18n-aria="connect.orders.payment""#));
     }
     let en_html =
         body_text(get(&app, &owner_a, "/dashboard/integrations/orders?lang=en").await).await;
-    assert!(en_html.contains("2026-12-26 21:30"));
+    assert!(en_html.contains(&placed_local.format("%Y-%m-%d 21:30").to_string()));
 
     // Placed-state forms per role: waiter must NOT get reject; owner & cashier DO get reject.
     let waiter_placed = body_text(get(&app, &waiter, "/dashboard/integrations/orders").await).await;
@@ -434,7 +442,8 @@ async fn staff_confirm_cancel_refund_keeps_old_refund_due_and_works_after_expiry
     let due_html = body_text(get(&app, &owner_a, "/dashboard/integrations/orders").await).await;
     assert!(due_html.contains("REF-DUE-99"));
     assert!(due_html.contains("delivery.orders.refund_due_warning"));
-    assert!(due_html.contains("45,00"));
+    let warning = due_html.split("connect-refund-warning").nth(1).unwrap();
+    assert!(warning.split("</p>").next().unwrap().contains("45,00"));
     assert!(due_html.contains(&format!(
         "/dashboard/integrations/orders/{order_id}/payments/{payment_id}/refund"
     )));

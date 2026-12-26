@@ -294,6 +294,30 @@ async fn snapshot_immutability_legacy_fallback_concurrency_replay_and_panel_lock
     assert_eq!(q_big["delivery_fee_centavos"], 500);
     assert_eq!(q_big["total_centavos"], 500);
 
+    // An item that ran out leaves no subtotal: the answer says nothing about a valid code.
+    let mut gone = shop.quote(version, Some(&zone), Some(&big_code));
+    gone["lines"][0]["product_id"] = json!("sold-out");
+    let q_gone = expect_json(
+        post_json(&app, &shop.api("quotes"), &gone, ORIGIN, None).await,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(q_gone["lines"][0]["available"], false);
+    assert!(q_gone["coupon"].is_null());
+    let refused = expect_json(
+        post_json(
+            &app,
+            &shop.api("orders"),
+            &checkout(&gone, &q_big, Some(&zone)),
+            ORIGIN,
+            Some(Uuid::new_v4()),
+        )
+        .await,
+        StatusCode::CONFLICT,
+    )
+    .await;
+    assert!(refused["quote"]["coupon"].is_null());
+
     // 2. Snapshot immutability: mutate reward value & cost after issuing coupon.
     let rw_bps = make_coupon_reward(&h.pool, &shop.id, "Half Off", 100, None, Some(5_000)).await;
     let red_bps = ledger::redeem_reward(

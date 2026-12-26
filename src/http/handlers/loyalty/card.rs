@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::application::loyalty::card as card_app;
-use crate::domain::loyalty::{EntryKind, RewardKind};
+use crate::domain::loyalty::{EntryKind, RewardKind, is_valid_card_token};
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::delivery::api::enforce_same_origin;
 use crate::http::middleware::auth::ClientIp;
@@ -51,12 +51,15 @@ pub struct CardLangQuery {
 pub async fn redeem_get_redirect(
     Path(token): Path<String>,
     Query(query): Query<CardLangQuery>,
-) -> Response {
+) -> AppResult<Response> {
+    if !is_valid_card_token(&token) {
+        return Err(AppError::NotFound("loyalty_card.error.not_found"));
+    }
     let target = match query.lang.as_deref() {
         Some(lang @ ("pt-BR" | "en" | "es")) => format!("/f/{token}?lang={lang}"),
         _ => format!("/f/{token}"),
     };
-    Redirect::to(&target).into_response()
+    Ok(Redirect::to(&target).into_response())
 }
 
 /// Allows literal `Origin: null` from our `no-referrer` card form when `Sec-Fetch-Site` is

@@ -61,7 +61,8 @@ async fn write_scopes_stored_separately_and_form_leaves_them_unchecked() {
     }
     assert!(html.contains("rascunho inteiro") || html.contains("entire draft"));
     assert!(
-        html.contains("qualquer pedido externo") || html.contains("any external order"),
+        html.contains("cancelar qualquer pedido externo")
+            || html.contains("cancel any external order"),
         "orders.write consent hint must state scope covers any external order"
     );
     assert!(

@@ -319,7 +319,7 @@ The registry defines dedupe keys only for implemented events; the "Design" keys 
 
 Static files published next to `index.html` under `/s/{slug}/`: `manifest.webmanifest` (`max-age=300`), `sw.js` (`no-cache`), `theme-{hash8}.css` and `media/*` (immutable), `icon-192.png`, `icon-512.png`.
 
-The staff app has its own manifest and notification worker. Device subscriptions use the same establishment membership records as owners and managers. Cashiers and waiters can work in the browser order center and enable its sound alert. The worker handles Web Push and opens the order center from a notification. Dashboard requests require a connection and use `Cache-Control: no-store`. [Physical-device qualification](../operations/RUNBOOK.md#qr-delivery-physical-device-qualification)
+The staff app has its own manifest and notification worker. Device subscriptions use the same establishment membership records as owners and managers. Cashiers and waiters can work in the browser order center and enable its sound alert. The worker handles Web Push and opens the page named in the notification: the Delivery order center, or the external orders page of QR Connect for an `external` order. Dashboard requests require a connection and use `Cache-Control: no-store`. [Physical-device qualification](../operations/RUNBOOK.md#qr-delivery-physical-device-qualification)
 
 ### 16.2 Quote and order bodies
 
@@ -402,7 +402,7 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 - No tracking cookies, third-party analytics, fingerprinting or geolocation on storefronts.
 - Device storage of customer data happens only after opt-in and can be cleared from the storefront.
 - The existing owner-only customer export includes Delivery order and item notes and the customer’s phone block, when present in the establishment. Erasure removes the notes and phone block, clears personal address fields and detaches the customer link in one transaction. De-identified financial records remain available.
-- Events, push payloads and logs carry no PII; push payloads carry order number and state only.
+- Events, push payloads and logs carry no PII; push payloads carry the order number, the state and a fixed panel path only.
 
 ## 21. Performance requirements
 

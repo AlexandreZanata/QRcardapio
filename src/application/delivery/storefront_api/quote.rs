@@ -158,11 +158,12 @@ pub(super) async fn evaluate_coupon(
     let Some(raw) = raw_code.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok((None, None));
     };
+    // An item ran out: there is nothing to discount yet, and that says nothing about the code.
+    let Some(sub) = subtotal else {
+        return Ok((None, None));
+    };
     let rejected = (None, Some(StorefrontCouponResult { status: "invalid" }));
     let Ok(code) = validate_coupon_code(raw) else {
-        return Ok(rejected);
-    };
-    let Some(sub) = subtotal else {
         return Ok(rejected);
     };
     // A Delivery coupon with the same text always wins over a loyalty code.

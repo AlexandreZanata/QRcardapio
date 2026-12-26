@@ -1,7 +1,11 @@
 //! Validation rules and request hashing for QR Connect write endpoints.
 
+use std::fmt;
+use std::marker::PhantomData;
+
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::domain::commerce::order::{CancelReason, Fulfillment, RejectReason};
@@ -33,17 +37,40 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
+/// A value that must be written as a JSON object. Without it, a derived struct also accepts an
+/// array and fills the fields by position. The entries reach `T` one by one, so `T` still refuses
+/// unknown and repeated keys.
+struct ObjectOnly<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for ObjectOnly<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
+            type Value = T;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map))
+            }
+        }
+
+        deserializer
+            .deserialize_map(ObjectVisitor(PhantomData))
+            .map(ObjectOnly)
+    }
+}
+
 /// Refuses non-object JSON values (such as positional arrays) before delegating to `T`.
 pub fn deserialize_object_only<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
 {
-    let value = Value::deserialize(deserializer)?;
-    if !value.is_object() {
-        return Err(serde::de::Error::custom("expected JSON object"));
-    }
-    T::deserialize(value).map_err(serde::de::Error::custom)
+    ObjectOnly::deserialize(deserializer).map(|object| object.0)
 }
 
 /// Refuses non-array JSON values and array elements that are not JSON objects.
@@ -52,18 +79,8 @@ where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
 {
-    let value = Value::deserialize(deserializer)?;
-    let Value::Array(items) = value else {
-        return Err(serde::de::Error::custom("expected JSON array"));
-    };
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-        if !item.is_object() {
-            return Err(serde::de::Error::custom("expected JSON object element"));
-        }
-        out.push(T::deserialize(item).map_err(serde::de::Error::custom)?);
-    }
-    Ok(out)
+    let items = Vec::<ObjectOnly<T>>::deserialize(deserializer)?;
+    Ok(items.into_iter().map(|object| object.0).collect())
 }
 
 /// Accepts 1 to 128 visible ASCII bytes (`0x21..=0x7E`), rejecting whitespace and control chars.
@@ -267,5 +284,50 @@ mod tests {
         );
         assert!(validate_description_text("Bad\u{0007}bell", PRODUCT_DESC_MAX, "err").is_err());
         assert!(validate_optional_text("Line 1\nLine 2", MAX_EXTERNAL_NOTE_LEN, "err").is_err());
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Payment {
+        method: String,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct Order {
+        #[serde(deserialize_with = "deserialize_object_only")]
+        payment: Payment,
+        #[serde(deserialize_with = "deserialize_object_vec")]
+        lines: Vec<Payment>,
+    }
+
+    #[test]
+    fn nested_values_must_be_objects_without_repeated_or_unknown_keys() {
+        let order: Order =
+            serde_json::from_str(r#"{"payment":{"method":"cash"},"lines":[{"method":"pix"}]}"#)
+                .unwrap();
+        assert_eq!(
+            (
+                order.payment.method.as_str(),
+                order.lines[0].method.as_str()
+            ),
+            ("cash", "pix")
+        );
+        for payment in [
+            r#"["cash"]"#,
+            "null",
+            r#"{"method":"cash","method":"pix"}"#,
+            r#"{"method":"cash","extra":1}"#,
+        ] {
+            let in_payment = format!(r#"{{"payment":{payment},"lines":[]}}"#);
+            let in_line = format!(r#"{{"payment":{{"method":"cash"}},"lines":[{payment}]}}"#);
+            assert!(
+                serde_json::from_str::<Order>(&in_payment).is_err(),
+                "{in_payment}"
+            );
+            assert!(
+                serde_json::from_str::<Order>(&in_line).is_err(),
+                "{in_line}"
+            );
+        }
     }
 }

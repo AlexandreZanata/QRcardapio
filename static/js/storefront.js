@@ -4,11 +4,12 @@ const i18nEl = $id("qr-storefront-i18n");
 
 if (dataEl && i18nEl) {
   const assetVersion = new URL(import.meta.url).search;
-  const [{ createCart, readLocal, writeLocal, showProductOptions }, { setupCheckout }, { setupTracking }] =
+  const [{ createCart, readLocal, writeLocal, showProductOptions }, { setupCheckout }, { setupTracking }, { createCheckoutMemory }] =
     await Promise.all([
       import("./storefront-cart.js" + assetVersion),
       import("./storefront-checkout.js" + assetVersion),
       import("./storefront-tracking.js" + assetVersion),
+      import("./storefront-memory.js" + assetVersion),
     ]);
 
   const data = JSON.parse(dataEl.textContent);
@@ -159,8 +160,13 @@ if (dataEl && i18nEl) {
   const tracking = setupTracking({ $id, t, localized, money, request, orders, show });
   const checkout = setupCheckout({
     data, $id, t, money, localized, request, cart, readLocal, writeLocal,
+    memory: createCheckoutMemory(data.establishment_id),
     productFor: id => productIndex.get(id),
     configuration: () => ({ mode, catalogVersion: data.catalog_version }),
+    // `updateMode` runs right after the first language is applied and shows the choice.
+    chooseMode(choice) {
+      if ([...modeButtons].some(button => button.dataset.sfMode === choice)) mode = choice;
+    },
     online: () => navigator.onLine,
     cartChanged: refreshCartUi,
     complete(order) {

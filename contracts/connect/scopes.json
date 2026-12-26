@@ -37,7 +37,7 @@
       "id": "orders.write",
       "category": "orders",
       "access": "write",
-      "summary": "Create external orders without consumer personal data and advance any external order of the establishment."
+      "summary": "Create external orders without consumer personal data and accept, advance, complete or cancel any external order of the establishment."
     }
   ]
 }
