@@ -42,7 +42,7 @@
   {{ controls::section_heading("team-invite-heading", "team.invite_form.heading", "add", "yellow") }}
   <p class="field-hint">
     <span data-i18n="team.invite_form.hint">{{ page.t("team.invite_form.hint") }}</span>
-    ({{ pending_count }} / {{ max_pending }})
+    <strong>{{ pending_count }} / {{ max_pending }}</strong>
   </p>
   <form method="post" action="/dashboard/team/invitations" class="team-form-grid" data-submit-once>
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">

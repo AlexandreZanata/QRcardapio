@@ -91,7 +91,10 @@ pub(crate) async fn render_settings_page(
         .map(|row| device_to_view(row, &tz, now))
         .collect();
 
+    let base = state.config.public_base_url.trim_end_matches('/');
+    let host = base.split_once("://").map_or(base, |(_, host)| host);
     let tpl = KitchenSettingsTemplate {
+        pair_url: format!("{host}/kitchen/pair"),
         page: PageMeta::new(locale, "kitchen.settings.heading", flash)
             .with_member_role(tenant.role),
         brand_name: tenant.establishment.name,

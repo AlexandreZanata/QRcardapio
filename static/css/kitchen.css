@@ -47,6 +47,8 @@
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
+.kitchen-station-card .badge { justify-self: start; }
+
 .kitchen-station-card:hover {
   transform: translate(-1px, -1px);
   box-shadow: 5px 5px 0 #161721;
@@ -109,12 +111,28 @@
 .kitchen-inline-form {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
+  gap: 0.75rem;
+  align-items: flex-end;
 }
+
+.kitchen-field {
+  display: grid;
+  gap: 0.35rem;
+  flex: 1 1 13rem;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.kitchen-field-small { flex: 0 1 9.5rem; }
+.kitchen-field .dashboard-control { height: 46px; font-weight: 400; }
+.kitchen-inline-form .btn { min-height: 46px; }
+.kitchen-check { min-height: 46px; }
+.kds-device-row .kitchen-inline-form .dashboard-control { flex: 1 1 11rem; width: auto; min-width: 0; }
 
 .kitchen-stack {
   display: grid;
+  align-content: start;
   gap: 0.5rem;
 }
 
@@ -424,6 +442,8 @@
   font-weight: 600;
 }
 
+[data-kds-board] .badge { white-space: nowrap; }
+
 .kds-pairing-banner {
   display: grid;
   gap: 0.4rem;
@@ -434,6 +454,8 @@
   box-shadow: 4px 4px 0 #161721;
   color: #161721;
 }
+
+.kds-pairing-banner .field-hint { color: #161721; }
 
 .kds-pairing-code {
   font-family: var(--font-mono, monospace);

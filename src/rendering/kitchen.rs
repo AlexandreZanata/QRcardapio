@@ -78,6 +78,8 @@ pub struct KitchenSettingsTemplate {
     pub devices: Vec<KitchenDeviceView>,
     pub device_count: usize,
     pub device_limit: i64,
+    /// Address typed on the tablet.
+    pub pair_url: String,
     pub one_time_code: Option<OneTimePairingCodeView>,
     pub error_key: Option<&'static str>,
 }

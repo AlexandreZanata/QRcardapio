@@ -37,6 +37,7 @@
 
 .team-invite-created h2 { margin: 0; font-size: 1.15rem; }
 .team-invite-created p { margin: 0; max-width: 64ch; }
+.team-invite-created .field-hint { color: #161721; }
 
 .team-link-box {
   display: flex;
@@ -78,6 +79,8 @@
 }
 
 .team-field .dashboard-control,
+.team-form-grid .btn { height: 46px; }
+
 .team-section .btn,
 .team-inline-form .dashboard-control,
 .team-inline-form .btn {
@@ -153,6 +156,9 @@
   border-radius: 1.25rem;
   box-shadow: 6px 6px 0 #161721;
 }
+
+.team-invite-card h1 { margin: 0; font-size: 1.6rem; line-height: 1.2; }
+.team-invite-card p { margin: 0; }
 
 .team-invite-role {
   display: flex;

@@ -94,6 +94,11 @@
   grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
 }
 
+[id^="sf-"] button,
+button[id^="sf-"],
+.sf-add-btn,
+.cat-pill { font-family: inherit; }
+
 .sf-field {
   display: grid;
   gap: 0.25rem;
@@ -106,7 +111,9 @@
   padding: 0.6rem;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+  background: #fff;
   font: inherit;
+  font-weight: 400;
   width: 100%;
 }
 
