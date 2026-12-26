@@ -8,6 +8,7 @@ const load = name => import("data:text/javascript;base64," +
   readFileSync(join(process.argv[2], name)).toString("base64"));
 const { createCart, readLocal, writeLocal, combineHalfPrice, validHalfCandidates, showProductOptions } = await load("storefront-cart.js");
 const { createCheckoutMemory } = await load("storefront-memory.js");
+const { createSchedule } = await load("storefront-schedule.js");
 const { setupCheckout } = await load("storefront-checkout.js");
 
 const CODE = "ABCD2345";
@@ -121,11 +122,11 @@ function openPage(server, tab = { local: new Storage(), session: new Storage() }
       establishment_id: "est", zones: [{ id: "zone", neighborhood: "Centro", city: "Cuiabá", fee_centavos: 0 }],
       payments: { accept_cash: true, accept_card_on_delivery: true },
     },
-    $id, t: key => key, money: String, localized: item => item.name, productFor: () => undefined, cart,
+    $id, t: key => key, locale: () => "pt-BR", money: String, localized: item => item.name, productFor: () => undefined, cart,
     request: server.request, configuration: () => ({ mode: page.mode, catalogVersion: 7 }),
     chooseMode: mode => { page.mode = mode; }, online: () => true, cartChanged() {},
     complete: order => page.completed.push(order.order_id),
-    memory: createCheckoutMemory("est"), readLocal, writeLocal,
+    memory: createCheckoutMemory("est"), readLocal, writeLocal, createSchedule,
   });
   checkout.localize();
   checkout.setMode();
@@ -428,10 +429,10 @@ for (const hash of ["", "#cupom=" + CODE]) {
       schedule: { scheduling_enabled: true },
       payments: { accept_cash: true },
     },
-    $id, t: key => key, money: String, localized: item => item.name, productFor: () => undefined,
+    $id, t: key => key, locale: () => "pt-BR", money: String, localized: item => item.name, productFor: () => undefined,
     cart, request: server.request, configuration: () => ({ mode: "pickup", catalogVersion: 7 }),
     chooseMode() {}, online: () => true, cartChanged() {}, complete: o => completed.push(o.order_id),
-    memory: createCheckoutMemory("est-sched"), readLocal, writeLocal,
+    memory: createCheckoutMemory("est-sched"), readLocal, writeLocal, createSchedule,
   });
   checkout.localize();
   $id("sf-when-scheduled").checked = true;
@@ -449,7 +450,14 @@ for (const hash of ["", "#cupom=" + CODE]) {
 }
 
 // Helper for scheduling scenarios (points 9-13).
-function openScheduledPage(server, { tab = { local: new Storage(), session: new Storage() }, mode = "pickup", isOnline = () => true, catalogVersion = 7 } = {}) {
+function openScheduledPage(server, {
+  tab = { local: new Storage(), session: new Storage() },
+  mode = "pickup",
+  isOnline = () => true,
+  catalogVersion = 7,
+  t = key => key,
+  locale = "pt-BR",
+} = {}) {
   globalThis.localStorage = tab.local;
   globalThis.sessionStorage = tab.session;
   globalThis.location = { hash: "", pathname: "/s/loja/", search: "" };
@@ -480,7 +488,7 @@ function openScheduledPage(server, { tab = { local: new Storage(), session: new 
   form.elements = { namedItem: name => form.fields.find(field => field.name === name) };
   form.reset = () => form.fields.forEach(field => { field.value = ""; field.checked = false; });
   $id("sf-checkout-section").hidden = true;
-  const page = { tab, form, $id, mode, completed: [] };
+  const page = { tab, form, $id, mode, locale, completed: [] };
   const cart = createCart("est-sched-x", catalogVersion);
   const checkout = setupCheckout({
     data: {
@@ -489,11 +497,11 @@ function openScheduledPage(server, { tab = { local: new Storage(), session: new 
       schedule: { scheduling_enabled: true },
       payments: { accept_cash: true },
     },
-    $id, t: key => key, money: String, localized: item => item.name, productFor: () => undefined,
+    $id, t, locale: () => page.locale, money: String, localized: item => item.name, productFor: () => undefined,
     cart, request: server.request, configuration: () => ({ mode: page.mode, catalogVersion }),
     chooseMode: m => { page.mode = m; }, online: isOnline, cartChanged() {},
     complete: o => page.completed.push(o.order_id),
-    memory: createCheckoutMemory("est-sched-x"), readLocal, writeLocal,
+    memory: createCheckoutMemory("est-sched-x"), readLocal, writeLocal, createSchedule,
   });
   checkout.localize();
   page.cart = cart;
@@ -503,7 +511,7 @@ function openScheduledPage(server, { tab = { local: new Storage(), session: new 
     form.elements.namedItem("customer_phone").value = "92999990000";
     form.elements.namedItem("payment_method").value = "cash";
   };
-  page.open = async () => { $id("sf-checkout-section").hidden = false; checkout.open(); await settle(); await settle(); };
+  page.open = async () => { $id("sf-checkout-section").hidden = false; checkout.open(); await settle(); await settle(); await settle(); };
   page.send = async () => { await form.fire("submit"); await settle(); await settle(); };
   return page;
 }
@@ -661,11 +669,13 @@ function openScheduledPage(server, { tab = { local: new Storage(), session: new 
 // and submit() refuses to send when scheduled time is empty or differs from quote.scheduled_for.
 {
   let resolveSlots;
+  let holdNextSlots = false;
   let orderPosts = 0;
   const server = {
     request: async (path, payload) => {
       if (path.startsWith("/slots?mode=")) {
-        return new Promise(resolve => { resolveSlots = resolve; });
+        if (holdNextSlots) return new Promise(resolve => { resolveSlots = resolve; });
+        return { response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots: [] } };
       }
       if (path === "/quotes") {
         return {
@@ -688,6 +698,7 @@ function openScheduledPage(server, { tab = { local: new Storage(), session: new 
   await page.open();
   assert.equal(page.$id("sf-place-order-btn").disabled, false);
 
+  holdNextSlots = true;
   page.$id("sf-when-scheduled").checked = true;
   page.$id("sf-when-asap").checked = false;
   page.$id("sf-when-scheduled").fire("change");
@@ -802,5 +813,539 @@ function openScheduledPage(server, { tab = { local: new Storage(), session: new 
   assert.equal(page.$id("sf-when-asap").checked, true);
   assert.equal(page.$id("sf-when-scheduled").checked, false);
   assert.equal(page.$id("sf-checkout-error").textContent, "storefront.closed_choose_schedule");
+}
+
+// Review 2, Point 1: a time picked while /slots loads (on reopen, mode change, or reconnect)
+// must stay selected and the order must carry the newly picked time.
+for (const trigger of ["open", "setMode", "reconnect"]) {
+  const s18 = "2026-12-26T22:00:00Z";
+  const s19 = "2026-12-26T23:00:00Z";
+  const list = [
+    { scheduled_for: s18, local_date: "2026-12-26", local_time: "18:00" },
+    { scheduled_for: s19, local_date: "2026-12-26", local_time: "19:00" },
+  ];
+  let holdNext = false;
+  let releaseHeld;
+  let slotStatus = 200;
+  const sent = [];
+  const server = {
+    request: async (path, payload) => {
+      if (path.startsWith("/slots?mode=")) {
+        if (holdNext) {
+          holdNext = false;
+          return new Promise(resolve => { releaseHeld = resolve; });
+        }
+        if (slotStatus !== 200) return { response: { ok: false, status: slotStatus }, body: {} };
+        return { response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots: list } };
+      }
+      if (path === "/quotes") {
+        return {
+          response: { ok: true, status: 200 },
+          body: {
+            catalog_version: 7, open_now: true, scheduling_enabled: true,
+            scheduled_for: payload.scheduled_for || null,
+            issues: [], lines: [{ available: true }],
+            items_subtotal_centavos: 5000, discount_centavos: 0, delivery_fee_centavos: 0, total_centavos: 5000,
+          },
+        };
+      }
+      sent.push(payload);
+      return { response: { ok: true, status: 201 }, body: { order_id: "held-" + trigger } };
+    },
+  };
+  const page = openScheduledPage(server);
+  page.cart.update([line("pizza")]);
+  page.fill();
+  await page.open();
+  page.$id("sf-when-scheduled").checked = true;
+  page.$id("sf-when-asap").checked = false;
+  page.$id("sf-when-scheduled").fire("change");
+  await settle(); await settle();
+  page.$id("sf-schedule-time").value = s18;
+  page.$id("sf-schedule-time").fire("change");
+  await settle();
+
+  if (trigger === "reconnect") {
+    slotStatus = 500;
+    page.checkout.setMode();
+    await settle(); await settle();
+    slotStatus = 200;
+    // Restore the two options so the customer can pick 19:00 while reconnect reloads.
+    page.$id("sf-schedule-time").replaceChildren();
+    page.$id("sf-schedule-time").add(new Option("18:00", s18));
+    page.$id("sf-schedule-time").add(new Option("19:00", s19));
+    page.$id("sf-schedule-time").value = s18;
+  }
+  holdNext = true;
+  if (trigger === "open") page.checkout.open();
+  if (trigger === "setMode") page.checkout.setMode();
+  if (trigger === "reconnect") page.checkout.reconnect();
+  await settle();
+  page.$id("sf-schedule-time").value = s19;
+  page.$id("sf-schedule-time").fire("change");
+  await settle();
+  releaseHeld({ response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots: list } });
+  await settle(); await settle();
+  assert.equal(page.$id("sf-schedule-time").value, s19, `${trigger} reverted time`);
+  assert.equal(page.$id("sf-place-order-btn").disabled, false, `${trigger} disabled submit`);
+  await page.send();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].scheduled_for, s19, `${trigger} sent wrong slot`);
+}
+
+// Review 2, Point 2: after an unconfirmed send at 18:00, choosing 19:00 and changing mode keeps
+// 19:00 (or asks the customer when 19:00 is unavailable), never reverting silently to 18:00.
+for (const deliveryHas19 of [true, false]) {
+  const s18 = "2026-12-26T22:00:00Z";
+  const s19 = "2026-12-26T23:00:00Z";
+  let loseOnce = true;
+  const sent = [];
+  const server = {
+    request: async (path, payload) => {
+      if (path.startsWith("/slots?mode=")) {
+        const isDelivery = path.includes("mode=delivery");
+        const slots = isDelivery && !deliveryHas19
+          ? [{ scheduled_for: s18, local_date: "2026-12-26", local_time: "18:00" }]
+          : [
+            { scheduled_for: s18, local_date: "2026-12-26", local_time: "18:00" },
+            { scheduled_for: s19, local_date: "2026-12-26", local_time: "19:00" },
+          ];
+        return { response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots } };
+      }
+      if (path === "/quotes") {
+        return {
+          response: { ok: true, status: 200 },
+          body: {
+            catalog_version: 7, open_now: true, scheduling_enabled: true,
+            scheduled_for: payload.scheduled_for || null,
+            issues: [], lines: [{ available: true }],
+            items_subtotal_centavos: 5000, discount_centavos: 0, delivery_fee_centavos: 0, total_centavos: 5000,
+          },
+        };
+      }
+      sent.push(payload);
+      if (loseOnce) { loseOnce = false; throw new Error("network lost"); }
+      return { response: { ok: true, status: 201 }, body: { order_id: "after-pick" } };
+    },
+  };
+  const page = openScheduledPage(server, { mode: "pickup" });
+  page.cart.update([line("pizza")]);
+  page.fill();
+  await page.open();
+  page.$id("sf-when-scheduled").checked = true;
+  page.$id("sf-when-asap").checked = false;
+  page.$id("sf-when-scheduled").fire("change");
+  await settle(); await settle();
+  await page.send();
+  assert.equal(page.$id("sf-checkout-error").textContent, "storefront.unconfirmed_send");
+
+  page.$id("sf-schedule-time").value = s19;
+  page.$id("sf-schedule-time").fire("change");
+  await settle();
+  page.mode = "delivery";
+  page.$id("sf-zone-select").value = "zone";
+  page.checkout.setMode();
+  await settle(); await settle();
+  if (deliveryHas19) {
+    assert.equal(page.$id("sf-schedule-time").value, s19);
+    assert.equal(page.$id("sf-place-order-btn").disabled, false);
+  } else {
+    assert.equal(page.$id("sf-schedule-time").value, "");
+    assert.equal(page.$id("sf-checkout-error").textContent, "delivery.slot_unavailable");
+    assert.equal(page.$id("sf-place-order-btn").disabled, true);
+  }
+}
+
+// Review 2, Point 3: closed store in delivery mode without a zone opens with "Agendar", times,
+// and note (via /slots open_now), independent of the zone check. Same on setMode().
+{
+  const slot = "2026-12-27T01:00:00Z";
+  let quotesCalled = 0;
+  let slotsCalls = 0;
+  const server = {
+    request: async path => {
+      if (path.startsWith("/slots?mode=")) {
+        slotsCalls += 1;
+        return {
+          response: { ok: true, status: 200 },
+          body: {
+            open_now: false, today: "2026-12-26",
+            slots: [{ scheduled_for: slot, local_date: "2026-12-26", local_time: "21:00" }],
+          },
+        };
+      }
+      quotesCalled += 1;
+      throw new Error("quotes must not be called without a zone");
+    },
+  };
+  const page = openScheduledPage(server, { mode: "delivery" });
+  page.cart.update([line("pizza")]);
+  await page.open();
+  assert.equal(slotsCalls, 1);
+  assert.equal(quotesCalled, 0);
+  assert.equal(page.$id("sf-when-scheduled").checked, true);
+  assert.equal(page.$id("sf-when-asap").checked, false);
+  assert.equal(page.$id("sf-schedule-time").value, slot);
+  assert.equal(page.$id("sf-schedule-note").hidden, false);
+  assert.equal(page.$id("sf-schedule-note").textContent, "storefront.closed_can_schedule");
+  assert.equal(page.$id("sf-checkout-error").textContent, "storefront.select_zone");
+
+  // Also test setMode() switching from an open pickup mode to a closed delivery mode with no zone.
+  const other = openScheduledPage({
+    request: async path => {
+      if (path.startsWith("/slots?mode=pickup")) {
+        return { response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots: [{ scheduled_for: slot, local_date: "2026-12-26", local_time: "21:00" }] } };
+      }
+      if (path.startsWith("/slots?mode=delivery")) {
+        return { response: { ok: true, status: 200 }, body: { open_now: false, today: "2026-12-26", slots: [{ scheduled_for: slot, local_date: "2026-12-26", local_time: "21:00" }] } };
+      }
+      return {
+        response: { ok: true, status: 200 },
+        body: {
+          catalog_version: 7, open_now: true, scheduling_enabled: true, scheduled_for: null,
+          issues: [], lines: [{ available: true }],
+          items_subtotal_centavos: 5000, discount_centavos: 0, delivery_fee_centavos: 0, total_centavos: 5000,
+        },
+      };
+    },
+  }, { mode: "pickup" });
+  other.cart.update([line("pizza")]);
+  await other.open();
+  assert.equal(other.$id("sf-when-asap").checked, true);
+  other.mode = "delivery";
+  other.checkout.setMode();
+  await settle(); await settle();
+  assert.equal(other.$id("sf-when-scheduled").checked, true);
+  assert.equal(other.$id("sf-schedule-time").value, slot);
+  assert.equal(other.$id("sf-schedule-note").textContent, "storefront.closed_can_schedule");
+}
+
+// Review 2, Point 4: changing day twice without touching time keeps automatic first time and
+// enabled button; changing day after an own choice picks the same clock time or first time with
+// no error; automatic time disappearing on mode change picks first time with no error; lost answer
+// on automatic time still pins and retries that time.
+{
+  const d1a = "2026-12-26T22:00:00Z";
+  const d1b = "2026-12-26T23:00:00Z";
+  const d2a = "2026-12-27T22:00:00Z";
+  const d2b = "2026-12-27T23:00:00Z";
+  let modeList = [
+    { scheduled_for: d1a, local_date: "2026-12-26", local_time: "18:00" },
+    { scheduled_for: d1b, local_date: "2026-12-26", local_time: "19:00" },
+    { scheduled_for: d2a, local_date: "2026-12-27", local_time: "18:00" },
+    { scheduled_for: d2b, local_date: "2026-12-27", local_time: "19:00" },
+  ];
+  let loseOnce = false;
+  const sent = [];
+  const server = {
+    request: async (path, payload) => {
+      if (path.startsWith("/slots?mode=")) {
+        return { response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots: modeList } };
+      }
+      if (path === "/quotes") {
+        return {
+          response: { ok: true, status: 200 },
+          body: {
+            catalog_version: 7, open_now: true, scheduling_enabled: true,
+            scheduled_for: payload.scheduled_for || null,
+            issues: [], lines: [{ available: true }],
+            items_subtotal_centavos: 5000, discount_centavos: 0, delivery_fee_centavos: 0, total_centavos: 5000,
+          },
+        };
+      }
+      sent.push(payload);
+      if (loseOnce) { loseOnce = false; throw new Error("lost"); }
+      return { response: { ok: true, status: 201 }, body: { order_id: "auto-retry" } };
+    },
+  };
+  const page = openScheduledPage(server);
+  page.cart.update([line("pizza")]);
+  page.fill();
+  await page.open();
+  page.$id("sf-when-scheduled").checked = true;
+  page.$id("sf-when-asap").checked = false;
+  page.$id("sf-when-scheduled").fire("change");
+  await settle(); await settle();
+  assert.equal(page.$id("sf-schedule-time").value, d1a);
+
+  // Change day twice without touching the time field.
+  page.$id("sf-schedule-date").value = "2026-12-27";
+  page.$id("sf-schedule-date").fire("change");
+  await settle();
+  assert.equal(page.$id("sf-schedule-time").value, d2a);
+  assert.equal(page.$id("sf-place-order-btn").disabled, false);
+  page.$id("sf-schedule-date").value = "2026-12-26";
+  page.$id("sf-schedule-date").fire("change");
+  await settle();
+  assert.equal(page.$id("sf-schedule-time").value, d1a);
+  assert.equal(page.$id("sf-place-order-btn").disabled, false);
+  await page.checkout.refreshQuote();
+  assert.equal(page.$id("sf-checkout-error").textContent, "");
+
+  // Automatic time disappears on change of mode -> first time of new list, no error.
+  modeList = [{ scheduled_for: d1b, local_date: "2026-12-26", local_time: "19:00" }];
+  page.checkout.setMode();
+  await settle(); await settle();
+  assert.equal(page.$id("sf-schedule-time").value, d1b);
+  assert.equal(page.$id("sf-checkout-error").textContent, "");
+  assert.equal(page.$id("sf-place-order-btn").disabled, false);
+
+  // With an own choice, changing day picks the same clock time when available, else first time.
+  modeList = [
+    { scheduled_for: d1a, local_date: "2026-12-26", local_time: "18:00" },
+    { scheduled_for: d1b, local_date: "2026-12-26", local_time: "19:00" },
+    { scheduled_for: d2a, local_date: "2026-12-27", local_time: "18:00" },
+    { scheduled_for: d2b, local_date: "2026-12-27", local_time: "19:00" },
+  ];
+  page.checkout.setMode();
+  await settle(); await settle();
+  page.$id("sf-schedule-time").value = d1b;
+  page.$id("sf-schedule-time").fire("change");
+  await settle();
+  page.$id("sf-schedule-date").value = "2026-12-27";
+  page.$id("sf-schedule-date").fire("change");
+  await settle();
+  assert.equal(page.$id("sf-schedule-time").value, d2b);
+  assert.equal(page.$id("sf-checkout-error").textContent, "");
+  await page.checkout.refreshQuote();
+  assert.equal(page.$id("sf-checkout-error").textContent, "");
+
+  // Missing same clock time on day 2 falls back to first time of day 2 without error.
+  modeList = [
+    { scheduled_for: d1a, local_date: "2026-12-26", local_time: "18:00" },
+    { scheduled_for: d1b, local_date: "2026-12-26", local_time: "19:00" },
+    { scheduled_for: d2a, local_date: "2026-12-27", local_time: "18:00" },
+  ];
+  page.checkout.setMode();
+  await settle(); await settle();
+  page.$id("sf-schedule-date").value = "2026-12-26";
+  page.$id("sf-schedule-date").fire("change");
+  await settle();
+  page.$id("sf-schedule-time").value = d1b;
+  page.$id("sf-schedule-time").fire("change");
+  await settle();
+  page.$id("sf-schedule-date").value = "2026-12-27";
+  page.$id("sf-schedule-date").fire("change");
+  await settle();
+  assert.equal(page.$id("sf-schedule-time").value, d2a);
+  assert.equal(page.$id("sf-checkout-error").textContent, "");
+
+  // Lost answer on an automatic time still pins and retries that exact slot.
+  const autoPage = openScheduledPage(server);
+  autoPage.cart.update([line("pizza")]);
+  autoPage.fill();
+  await autoPage.open();
+  autoPage.$id("sf-when-scheduled").checked = true;
+  autoPage.$id("sf-when-asap").checked = false;
+  autoPage.$id("sf-when-scheduled").fire("change");
+  await settle(); await settle();
+  loseOnce = true;
+  await autoPage.send();
+  assert.equal(autoPage.$id("sf-checkout-error").textContent, "storefront.unconfirmed_send");
+  modeList = [{ scheduled_for: d2a, local_date: "2026-12-27", local_time: "18:00" }];
+  autoPage.checkout.setMode();
+  await settle(); await settle();
+  assert.equal(autoPage.$id("sf-schedule-time").value, d1a);
+  assert.equal(autoPage.$id("sf-place-order-btn").disabled, false);
+}
+
+// Review 2, Point 5: closed store with empty /slots list or failed /slots hides the friendly note,
+// and ASAP on a closed store with confirmed empty list says delivery.closed.
+{
+  let slotAnswer = { response: { ok: true, status: 200 }, body: { open_now: false, today: "2026-12-26", slots: [] } };
+  const server = {
+    request: async path => {
+      if (path.startsWith("/slots?mode=")) return slotAnswer;
+      return {
+        response: { ok: true, status: 200 },
+        body: {
+          catalog_version: 7, open_now: false, scheduling_enabled: true, scheduled_for: null,
+          issues: [], lines: [{ available: true }],
+          items_subtotal_centavos: 5000, discount_centavos: 0, delivery_fee_centavos: 0, total_centavos: 5000,
+        },
+      };
+    },
+  };
+  const page = openScheduledPage(server);
+  page.cart.update([line("pizza")]);
+  await page.open();
+  assert.equal(page.$id("sf-when-asap").checked, true);
+  assert.equal(page.$id("sf-checkout-error").textContent, "delivery.closed");
+  assert.equal(page.$id("sf-schedule-note").hidden, true);
+  page.$id("sf-when-scheduled").checked = true;
+  page.$id("sf-when-asap").checked = false;
+  page.$id("sf-when-scheduled").fire("change");
+  await settle(); await settle();
+  assert.equal(page.$id("sf-schedule-note").hidden, true);
+  assert.equal(page.$id("sf-schedule-empty").textContent, "storefront.no_slots");
+  assert.equal(page.$id("sf-place-order-btn").disabled, true);
+
+  slotAnswer = { response: { ok: false, status: 500 }, body: {} };
+  page.checkout.reconnect();
+  await settle(); await settle();
+  assert.equal(page.$id("sf-schedule-note").hidden, true);
+  assert.equal(page.$id("sf-schedule-empty").textContent, "error.internal");
+}
+
+// Review 2, Point 6: day option labels use today from server response + Intl weekday in page
+// locale (pt-BR and en) and preserve selection across localize().
+{
+  const dict = {
+    "pt-BR": { "storefront.today": "Hoje", "storefront.tomorrow": "Amanhã" },
+    en: { "storefront.today": "Today", "storefront.tomorrow": "Tomorrow" },
+  };
+  const server = {
+    request: async (path, payload) => {
+      if (path.startsWith("/slots?mode=")) {
+        return {
+          response: { ok: true, status: 200 },
+          body: {
+            open_now: true, today: "2026-12-26",
+            slots: [
+              { scheduled_for: "2026-12-26T22:00:00Z", local_date: "2026-12-26", local_time: "18:00" },
+              { scheduled_for: "2026-12-27T22:00:00Z", local_date: "2026-12-27", local_time: "18:00" },
+              { scheduled_for: "2026-12-28T22:00:00Z", local_date: "2026-12-28", local_time: "18:00" },
+            ],
+          },
+        };
+      }
+      return {
+        response: { ok: true, status: 200 },
+        body: {
+          catalog_version: 7, open_now: true, scheduling_enabled: true,
+          scheduled_for: payload.scheduled_for || null,
+          issues: [], lines: [{ available: true }],
+          items_subtotal_centavos: 5000, discount_centavos: 0, delivery_fee_centavos: 0, total_centavos: 5000,
+        },
+      };
+    },
+  };
+  let page;
+  page = openScheduledPage(server, { locale: "pt-BR", t: key => dict[page?.locale || "pt-BR"]?.[key] || key });
+  page.cart.update([line("pizza")]);
+  await page.open();
+  page.$id("sf-when-scheduled").checked = true;
+  page.$id("sf-when-asap").checked = false;
+  page.$id("sf-when-scheduled").fire("change");
+  await settle(); await settle();
+  const monPt = new Intl.DateTimeFormat("pt-BR", { weekday: "short", timeZone: "UTC" })
+    .format(new Date(Date.UTC(2026, 11, 28, 12, 0, 0)));
+  assert.deepEqual(
+    page.$id("sf-schedule-date").options.map(o => o.text),
+    ["Hoje · 26/12", "Amanhã · 27/12", `${monPt} · 28/12`],
+  );
+  page.$id("sf-schedule-date").value = "2026-12-28";
+  page.$id("sf-schedule-date").fire("change");
+  await settle();
+  page.locale = "en";
+  page.checkout.localize();
+  const monEn = new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" })
+    .format(new Date(Date.UTC(2026, 11, 28, 12, 0, 0)));
+  assert.deepEqual(
+    page.$id("sf-schedule-date").options.map(o => o.text),
+    ["Today · 26/12", "Tomorrow · 27/12", `${monEn} · 28/12`],
+  );
+  assert.equal(page.$id("sf-schedule-date").value, "2026-12-28");
+  assert.equal(page.$id("sf-schedule-time").value, "2026-12-28T22:00:00Z");
+}
+
+// Review 2, Point 7: two days, time chosen by hand on day 2, only that time removed from /slots:
+// both setMode() and open() keep day 2, empty time, show delivery.slot_unavailable, and disable submit.
+{
+  const d1a = "2026-12-26T22:00:00Z";
+  const d2a = "2026-12-27T22:00:00Z";
+  const d2b = "2026-12-27T23:00:00Z";
+  const full = [
+    { scheduled_for: d1a, local_date: "2026-12-26", local_time: "18:00" },
+    { scheduled_for: d2a, local_date: "2026-12-27", local_time: "18:00" },
+    { scheduled_for: d2b, local_date: "2026-12-27", local_time: "19:00" },
+  ];
+  const withoutD2a = [
+    { scheduled_for: d1a, local_date: "2026-12-26", local_time: "18:00" },
+    { scheduled_for: d2b, local_date: "2026-12-27", local_time: "19:00" },
+  ];
+  for (const check of ["setMode", "open"]) {
+    let list = full;
+    const server = {
+      request: async (path, payload) => {
+        if (path.startsWith("/slots?mode=")) {
+          return { response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots: list } };
+        }
+        return {
+          response: { ok: true, status: 200 },
+          body: {
+            catalog_version: 7, open_now: true, scheduling_enabled: true,
+            scheduled_for: payload.scheduled_for || null,
+            issues: [], lines: [{ available: true }],
+            items_subtotal_centavos: 5000, discount_centavos: 0, delivery_fee_centavos: 0, total_centavos: 5000,
+          },
+        };
+      },
+    };
+    const page = openScheduledPage(server);
+    page.cart.update([line("pizza")]);
+    page.fill();
+    await page.open();
+    page.$id("sf-when-scheduled").checked = true;
+    page.$id("sf-when-asap").checked = false;
+    page.$id("sf-when-scheduled").fire("change");
+    await settle(); await settle();
+    page.$id("sf-schedule-date").value = "2026-12-27";
+    page.$id("sf-schedule-date").fire("change");
+    await settle();
+    page.$id("sf-schedule-time").value = d2a;
+    page.$id("sf-schedule-time").fire("change");
+    await settle();
+    assert.equal(page.$id("sf-schedule-time").value, d2a);
+
+    list = withoutD2a;
+    if (check === "setMode") {
+      page.checkout.setMode();
+      await settle(); await settle();
+    } else {
+      await page.open();
+    }
+    assert.equal(page.$id("sf-schedule-date").value, "2026-12-27", `${check} lost day 2`);
+    assert.equal(page.$id("sf-schedule-time").value, "", `${check} replaced missing slot`);
+    assert.equal(page.$id("sf-checkout-error").textContent, "delivery.slot_unavailable", `${check} missing error`);
+    assert.equal(page.$id("sf-place-order-btn").disabled, true, `${check} left submit enabled`);
+  }
+}
+// Another mode, before any choice of time: the price of the first mode is not valid while /slots loads.
+{
+  let release;
+  let hold = false;
+  const server = {
+    request: async (path, payload) => {
+      if (path.startsWith("/slots?mode=")) {
+        if (hold) return new Promise(resolve => { release = resolve; });
+        return { response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots: [] } };
+      }
+      const total = payload.fulfillment === "delivery" ? 5800 : 5000;
+      return {
+        response: { ok: true, status: 200 },
+        body: {
+          catalog_version: 7, open_now: true, scheduled_for: null, issues: [], lines: [{ available: true }],
+          items_subtotal_centavos: 5000, discount_centavos: 0,
+          delivery_fee_centavos: total - 5000, total_centavos: total,
+        },
+      };
+    },
+  };
+  const page = openScheduledPage(server);
+  page.cart.update([line("pizza")]);
+  await page.open();
+  assert.equal(page.$id("sf-place-order-btn").disabled, false);
+  hold = true;
+  page.mode = "delivery";
+  page.$id("sf-zone-select").value = "zone";
+  page.checkout.setMode();
+  await settle();
+  assert.equal(page.$id("sf-place-order-btn").disabled, true);
+  assert.equal(page.$id("sf-quote-box").hidden, true);
+  release({ response: { ok: true, status: 200 }, body: { open_now: true, today: "2026-12-26", slots: [] } });
+  await settle(); await settle();
+  assert.equal(page.$id("sf-place-order-btn").disabled, false);
+  assert.equal(page.$id("sf-quote-box").hidden, false);
 }
 console.log("storefront checkout: ok");

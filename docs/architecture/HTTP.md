@@ -218,7 +218,7 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 
 | Method | Path | Auth & Guards | Behavior |
 |---|---|---|---|
-| `GET` | `/api/storefront/v1/{slug}/slots?mode=` | Public (`delivery.order.place`), `no-store`, `delivery_quote_ip` | Computes available future time slots in the establishment's time zone, omitting full slots and respecting pauses. |
+| `GET` | `/api/storefront/v1/{slug}/slots?mode=` | Public (`delivery.order.place`), `no-store`, `delivery_quote_ip` | Returns `time_zone`, `today` (local calendar `YYYY-MM-DD`), `open_now` (for `mode`), `scheduling_enabled`, and available future slots, omitting full slots and respecting pauses. |
 | `POST` | `/dashboard/products/{id}/half-and-half` | `TenantContext` + `menu.draft.edit` + CSRF | Toggles `product_half_and_half` for the product and marks the draft as unpublished. |
 
 `POST /api/storefront/v1/{slug}/quotes` and `POST /api/storefront/v1/{slug}/orders` accept optional `scheduled_for` (RFC 3339) and optional line `half` (`{product_id, variation_id}`). `GET /api/storefront/v1/{slug}/orders/{order_id}` and Connect `GET /api/v1/orders*` expose nullable `scheduled_for`. `GET /dashboard/delivery/orders.csv` appends `scheduled_for` as the last column.

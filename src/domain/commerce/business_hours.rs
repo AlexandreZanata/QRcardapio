@@ -200,6 +200,11 @@ impl Schedule {
         Some((date, minute))
     }
 
+    /// Computes the calendar date in the establishment's time zone, independent of any cutoff.
+    pub fn local_date_at(&self, instant: DateTime<Utc>) -> Option<NaiveDate> {
+        self.local_date_minute(instant).map(|(date, _)| date)
+    }
+
     /// Computes the business date in the establishment's time zone using the 04:00 local cutoff,
     /// regardless of whether the establishment is open or paused at `instant`.
     pub fn business_date_at(&self, instant: DateTime<Utc>) -> Option<NaiveDate> {

@@ -43,6 +43,8 @@ pub struct StorefrontQuoteInput {
 #[derive(Debug, Serialize)]
 pub struct StorefrontSlotsResponse {
     pub time_zone: String,
+    pub today: String,
+    pub open_now: bool,
     pub scheduling_enabled: bool,
     pub slots: Vec<ScheduleSlot>,
 }

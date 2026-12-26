@@ -48,6 +48,7 @@ Increments of 2026-12-26, with no change of price or lifecycle:
 | Catalog and external orders by API ([ADR-023](../decisions/ADR-023-connect-write-api.md)) | QR Connect | **Implemented and tested**, `internal_preview` |
 | Loyalty points in the Delivery checkout and balance page ([ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md)) | QR Loyalty and QR Delivery | **Implemented and tested**, `internal_preview` |
 | Paired screens, sold-out button and dispatch view ([ADR-025](../decisions/ADR-025-kitchen-devices-and-dispatch.md)) | QR Kitchen | **Implemented and tested**, `internal_preview` |
+| Scheduled orders and half-and-half items ([ADR-026](../decisions/ADR-026-scheduled-orders-and-halves.md)) | QR Delivery and QR Kitchen | **Implemented and tested**, `internal_preview` |
 
 Phases 4 to 11 run one at a time. Each module reaches `available` and is consolidated before the next module's production code starts.
 

@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS kitchen_ticket_releases (
 CREATE INDEX IF NOT EXISTS idx_kitchen_ticket_releases_est_at
     ON kitchen_ticket_releases(establishment_id, release_at);
 
+CREATE INDEX IF NOT EXISTS idx_kitchen_ticket_releases_at
+    ON kitchen_ticket_releases(release_at);
+
 CREATE TABLE IF NOT EXISTS product_half_and_half (
     establishment_id TEXT NOT NULL,
     product_id TEXT NOT NULL,

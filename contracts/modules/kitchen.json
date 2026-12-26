@@ -55,6 +55,8 @@
     ],
     "consumes": [
       "OrderAccepted",
+      "OrderPreparing",
+      "OrderReady",
       "OrderCancelled"
     ]
   },

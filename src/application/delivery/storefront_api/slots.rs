@@ -31,6 +31,11 @@ pub async fn slots(
     if !schedule.settings.serves(mode) {
         return Err(AppError::Validation("delivery.mode_unavailable"));
     }
+    let open_now = schedule.service_at(now, mode).is_some();
+    let today = schedule
+        .local_date_at(now)
+        .ok_or_else(|| AppError::Internal("invalid establishment time zone".into()))?
+        .to_string();
     let slots = if settings.scheduling_enabled {
         let counts = delivery_schedule::active_slot_counts_from(&mut *tx, &est.id, now).await?;
         available_slots(&schedule, &settings, mode, now, &counts)
@@ -41,6 +46,8 @@ pub async fn slots(
 
     Ok(StorefrontSlotsResponse {
         time_zone: schedule.settings.time_zone,
+        today,
+        open_now,
         scheduling_enabled: settings.scheduling_enabled,
         slots,
     })

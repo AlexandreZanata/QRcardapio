@@ -202,7 +202,7 @@ pub async fn map_ticket_releases_for_orders<'e>(
     let mut qb: sqlx::QueryBuilder<Sqlite> = sqlx::QueryBuilder::new(
         "SELECT t.order_id, MIN(r.release_at)
          FROM kitchen_tickets t
-         INNER JOIN kitchen_ticket_releases r
+         CROSS JOIN kitchen_ticket_releases r
            ON r.establishment_id = t.establishment_id AND r.ticket_id = t.id
          WHERE t.establishment_id = ",
     );

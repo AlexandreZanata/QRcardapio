@@ -85,7 +85,7 @@
       <form class="commerce-stack" method="post" action="/dashboard/products/{{ id }}/half-and-half">
         {{ fields::csrf() }}
         {{ fields::check("commerce.catalog.half_and_half_enabled", "enabled", *half_and_half) }}
-        <p data-i18n="commerce.catalog.half_and_half_hint">{{ page.t("commerce.catalog.half_and_half_hint") }}</p>
+        <p class="field-hint" data-i18n="commerce.catalog.half_and_half_hint">{{ page.t("commerce.catalog.half_and_half_hint") }}</p>
         <div>{{ fields::submit("commerce.action.save") }}</div>
       </form>
     </section>

@@ -4,13 +4,19 @@ const i18nEl = $id("qr-storefront-i18n");
 
 if (dataEl && i18nEl) {
   const assetVersion = new URL(import.meta.url).search;
-  const [{ createCart, readLocal, writeLocal, showProductOptions }, { setupCheckout }, { setupTracking }, { createCheckoutMemory }] =
-    await Promise.all([
-      import("./storefront-cart.js" + assetVersion),
-      import("./storefront-checkout.js" + assetVersion),
-      import("./storefront-tracking.js" + assetVersion),
-      import("./storefront-memory.js" + assetVersion),
-    ]);
+  const [
+    { createCart, readLocal, writeLocal, showProductOptions },
+    { setupCheckout },
+    { createSchedule },
+    { setupTracking },
+    { createCheckoutMemory },
+  ] = await Promise.all([
+    import("./storefront-cart.js" + assetVersion),
+    import("./storefront-checkout.js" + assetVersion),
+    import("./storefront-schedule.js" + assetVersion),
+    import("./storefront-tracking.js" + assetVersion),
+    import("./storefront-memory.js" + assetVersion),
+  ]);
 
   const data = JSON.parse(dataEl.textContent);
   const bundle = JSON.parse(i18nEl.textContent);
@@ -162,7 +168,7 @@ if (dataEl && i18nEl) {
 
   const tracking = setupTracking({ $id, t, localized, money, request, orders, show });
   const checkout = setupCheckout({
-    data, $id, t, money, localized, request, cart, readLocal, writeLocal,
+    data, $id, t, locale: () => locale, money, localized, request, cart, readLocal, writeLocal, createSchedule,
     memory: createCheckoutMemory(data.establishment_id),
     productFor: id => productIndex.get(id),
     configuration: () => ({ mode, catalogVersion: data.catalog_version }),

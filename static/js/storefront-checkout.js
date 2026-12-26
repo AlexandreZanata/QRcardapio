@@ -8,7 +8,10 @@ function parseCentavos(value) {
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
 
-export function setupCheckout({ data, $id, t, money, localized, productFor, cart, request, configuration, chooseMode, online, complete, cartChanged, memory, readLocal, writeLocal }) {
+export function setupCheckout({
+  data, $id, t, locale, money, localized, productFor, cart, request, configuration,
+  chooseMode, online, complete, cartChanged, memory, readLocal, writeLocal, createSchedule,
+}) {
   const form = $id("sf-checkout-form");
   const section = $id("sf-checkout-section");
   const zone = $id("sf-zone-select");
@@ -21,38 +24,16 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   const couponBanner = $id("sf-coupon-banner");
   const loyaltyWrap = $id("sf-loyalty-opt-in");
   const loyaltyCheck = $id("sf-loyalty-opt-in-input");
-  const scheduleSection = $id("sf-schedule-section");
-  const whenAsap = $id("sf-when-asap");
-  const whenScheduled = $id("sf-when-scheduled");
-  const scheduleFields = $id("sf-schedule-fields");
-  const scheduleDate = $id("sf-schedule-date");
-  const scheduleTime = $id("sf-schedule-time");
-  const scheduleNote = $id("sf-schedule-note");
-  const scheduleEmpty = $id("sf-schedule-empty");
   const mismatchNotice = $id("sf-idempotency-warning");
   const remember = $id("sf-remember-address");
   const forget = $id("sf-forget-address");
   const addressKey = "qrc:customer:" + data.establishment_id;
-  const schedulingEnabled = Boolean(data.schedule?.scheduling_enabled);
   let initializedAddress = false;
-  let restoredSlot = "";
-  let lastChosenSlot = "";
-  let lastChosenDate = "";
-  let hasChosenSlot = false;
-  let userChoseWhen = false;
-  let storeKnownClosed = false;
-  let slots = [];
-  let slotsErrorKey = "";
-  let refusedSlotError = "";
-  let missingSlotPrompt = false;
-  let slotsController;
   let quote;
   let quoteController;
   let busy = false;
   let mismatchedAttempt = false;
   let errorKey = "";
-
-  const isScheduled = () => Boolean(schedulingEnabled && whenScheduled?.checked);
 
   function activePinnedSlot() {
     const attempt = memory.attempt;
@@ -62,143 +43,21 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     return null;
   }
 
-  function effectiveSlots(pinnedSlot = activePinnedSlot()) {
-    if (!pinnedSlot?.scheduled_for) return slots;
-    if (slots.some(slot => slot.scheduled_for === pinnedSlot.scheduled_for)) return slots;
-    return [...slots, pinnedSlot].sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for));
+  function abortQuote() {
+    quoteController?.abort();
+    quoteController = undefined;
+    quote = undefined;
+    updateButton();
   }
 
-  function formatDateLabel(isoDate) {
-    const parts = String(isoDate || "").split("-");
-    return parts.length === 3 ? `${parts[2]}/${parts[1]}` : isoDate;
-  }
-
-  function renderScheduleNote() {
-    if (!scheduleNote) return;
-    const show = Boolean(schedulingEnabled && isScheduled() && storeKnownClosed);
-    scheduleNote.hidden = !show;
-    scheduleNote.dataset.i18n = show ? "storefront.closed_can_schedule" : "";
-    scheduleNote.textContent = show ? t("storefront.closed_can_schedule") : "";
-  }
-
-  function renderScheduleEmpty(hasSlots) {
-    if (!scheduleEmpty) return;
-    const key = slotsErrorKey || "storefront.no_slots";
-    scheduleEmpty.dataset.i18n = key;
-    scheduleEmpty.textContent = t(key);
-    scheduleEmpty.hidden = !isScheduled() || hasSlots;
-  }
-
-  function renderScheduleTimes(preferredSlot = "", options = {}) {
-    if (!scheduleTime || !scheduleDate) return;
-    const { keepMissingSelection = false, pinnedSlot = activePinnedSlot() } = options;
-    const available = effectiveSlots(pinnedSlot);
-    const chosenDate = scheduleDate.value;
-    const matching = available.filter(slot => slot.local_date === chosenDate);
-    scheduleTime.replaceChildren();
-    if (pinnedSlot && matching.some(slot => slot.scheduled_for === pinnedSlot.scheduled_for)) {
-      matching.forEach(slot => scheduleTime.add(new Option(slot.local_time, slot.scheduled_for)));
-      scheduleTime.value = pinnedSlot.scheduled_for;
-      missingSlotPrompt = false;
-    } else if (preferredSlot && matching.some(slot => slot.scheduled_for === preferredSlot)) {
-      matching.forEach(slot => scheduleTime.add(new Option(slot.local_time, slot.scheduled_for)));
-      scheduleTime.value = preferredSlot;
-      missingSlotPrompt = false;
-    } else if (preferredSlot || keepMissingSelection || hasChosenSlot) {
-      scheduleTime.add(new Option(t("storefront.choose_slot"), ""));
-      matching.forEach(slot => scheduleTime.add(new Option(slot.local_time, slot.scheduled_for)));
-      scheduleTime.value = "";
-      missingSlotPrompt = true;
-      if (!refusedSlotError) refusedSlotError = "delivery.slot_unavailable";
-    } else {
-      matching.forEach(slot => scheduleTime.add(new Option(slot.local_time, slot.scheduled_for)));
-      scheduleTime.value = matching.length ? matching[0].scheduled_for : "";
-      missingSlotPrompt = false;
-    }
-  }
-
-  function renderScheduleDates(preferredSlot = "", options = {}) {
-    if (!scheduleDate || !scheduleFields || !scheduleEmpty) return;
-    const { keepMissingSelection = false, pinnedSlot = activePinnedSlot() } = options;
-    const available = effectiveSlots(pinnedSlot);
-    const matchedDate = preferredSlot
-      ? available.find(slot => slot.scheduled_for === preferredSlot)?.local_date || ""
-      : "";
-    const dates = [...new Set(available.map(slot => slot.local_date))];
-    scheduleDate.replaceChildren();
-    dates.forEach(date => scheduleDate.add(new Option(formatDateLabel(date), date)));
-    const hasSlots = dates.length > 0;
-    scheduleFields.hidden = !isScheduled() || !hasSlots;
-    renderScheduleEmpty(hasSlots);
-    renderScheduleNote();
-    if (hasSlots) {
-      const nextDate = pinnedSlot?.local_date && dates.includes(pinnedSlot.local_date)
-        ? pinnedSlot.local_date
-        : matchedDate || (dates.includes(lastChosenDate) ? lastChosenDate
-          : dates.includes(scheduleDate.value) ? scheduleDate.value : dates[0]);
-      scheduleDate.value = nextDate;
-      renderScheduleTimes(preferredSlot, { keepMissingSelection, pinnedSlot });
-    } else if (scheduleTime) {
-      scheduleTime.replaceChildren();
-      scheduleTime.value = "";
-      if (keepMissingSelection || preferredSlot || hasChosenSlot) missingSlotPrompt = true;
-    }
-  }
-
-  async function loadSlots(preferredSlot = "", options = {}) {
-    if (!schedulingEnabled || !scheduleSection) return;
-    slotsController?.abort();
-    if (isScheduled()) {
-      abortQuote();
-      renderQuote(null);
-    }
-    const controller = new AbortController();
-    slotsController = controller;
-    const mode = configuration().mode;
-    const pinnedSlot = activePinnedSlot();
-    slotsErrorKey = "";
-    if (!online()) {
-      slots = [];
-      slotsErrorKey = "storefront.offline";
-      renderScheduleDates(preferredSlot, { ...options, pinnedSlot });
-      if (isScheduled()) refreshQuote();
-      return;
-    }
-    try {
-      const { response, body } = await request(
-        "/slots?mode=" + encodeURIComponent(mode),
-        undefined,
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted) return;
-      if (response.ok && Array.isArray(body.slots)) {
-        slots = body.slots;
-        slotsErrorKey = "";
-      } else {
-        slots = [];
-        slotsErrorKey = body.code || (response.status === 429 ? "error.rate_limited" : "error.internal");
-      }
-    } catch {
-      if (controller.signal.aborted) return;
-      slots = [];
-      slotsErrorKey = online() ? "error.internal" : "storefront.offline";
-    }
-    if (controller.signal.aborted) return;
-    renderScheduleDates(preferredSlot, { ...options, pinnedSlot });
-    if (isScheduled()) refreshQuote();
-  }
-
-  function updateScheduleVisibility() {
-    if (!scheduleSection) return;
-    scheduleSection.hidden = !schedulingEnabled;
-    const hasSlots = effectiveSlots().length > 0;
-    if (scheduleFields && scheduleEmpty) {
-      const active = isScheduled();
-      scheduleFields.hidden = !active || !hasSlots;
-      renderScheduleEmpty(hasSlots);
-    }
-    renderScheduleNote();
-  }
+  const schedule = createSchedule({
+    data, $id, t, locale, request, configuration, online,
+    getPinnedSlot: activePinnedSlot,
+    onBeforeLoad: () => { abortQuote(); renderQuote(null); },
+    onLoaded: () => { if (schedule.isScheduled() || !section.hidden) refreshQuote(); },
+    onSelectionChanged: () => refreshQuote(),
+    onSelectionCleared: () => { abortQuote(); renderQuote(null); },
+  });
 
   // A store published before the loyalty checkout has no banner and no opt-in until it is published again.
   function renderCouponBanner() {
@@ -231,40 +90,46 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     form.inert = busy;
   }
 
-  function renderQuote(data, failure = "") {
-    if (data && typeof data.open_now === "boolean") storeKnownClosed = !data.open_now;
-    const schedulingOk = isScheduled()
-      ? Boolean(scheduleTime?.value && data?.scheduled_for === scheduleTime.value)
-      : Boolean(data?.open_now);
-    const valid = data && schedulingOk && data.lines?.every(line => line.available) &&
-      !data.issues?.length && TOTAL_FIELDS.every(key => Number.isSafeInteger(data[key]));
-    quote = valid ? data : undefined;
+  function renderQuote(quoteData, failure = "") {
+    if (quoteData && typeof quoteData.open_now === "boolean") {
+      schedule.setStoreKnownClosed(!quoteData.open_now);
+    }
+    const selectedSlot = schedule.selectedSlot();
+    const schedulingOk = schedule.isScheduled()
+      ? Boolean(selectedSlot && quoteData?.scheduled_for === selectedSlot)
+      : Boolean(quoteData?.open_now);
+    const valid = quoteData && schedulingOk && quoteData.lines?.every(line => line.available) &&
+      !quoteData.issues?.length && TOTAL_FIELDS.every(key => Number.isSafeInteger(quoteData[key]));
+    quote = valid ? quoteData : undefined;
     box.replaceChildren();
-    if (data && Number.isSafeInteger(data.total_centavos)) {
+    if (quoteData && Number.isSafeInteger(quoteData.total_centavos)) {
       TOTAL_FIELDS.forEach((key, index) => {
         const row = document.createElement("div");
         row.className = "sf-cart-row";
         const label = document.createElement("span");
         label.textContent = t("storefront.quote_" + key.replace("_centavos", ""));
         const value = document.createElement(index === 3 ? "strong" : "span");
-        value.textContent = money(data[key]);
+        value.textContent = money(quoteData[key]);
         row.append(label, value);
         box.append(row);
       });
     }
     box.hidden = !box.childElementCount;
-    if (data && loyaltyWrap) {
-      loyaltyWrap.hidden = !data.loyalty_program_active;
+    if (quoteData && loyaltyWrap) {
+      loyaltyWrap.hidden = !quoteData.loyalty_program_active;
       if (loyaltyWrap.hidden) loyaltyCheck.checked = false;
     }
-    renderScheduleNote();
-    setError(failure || (!data ? "" :
-      data.issues?.[0] || (!schedulingOk
-        ? (isScheduled()
-          ? (refusedSlotError || slotsErrorKey || "delivery.slot_unavailable")
-          : (schedulingEnabled ? "storefront.closed_choose_schedule" : "delivery.closed"))
-        : data.lines?.some(line => !line.available) ? "storefront.cart_unavailable" :
-          data.coupon?.status === "invalid" ? "storefront.invalid_coupon" : "")));
+    schedule.renderNote();
+    const closedKey = schedule.enabled && !schedule.emptyConfirmed()
+      ? "storefront.closed_choose_schedule"
+      : "delivery.closed";
+    const missingSlotKey = schedule.errorKey() ||
+      (schedule.hasSlots() ? "storefront.choose_slot" : "storefront.no_slots");
+    setError(failure || (!quoteData ? "" :
+      quoteData.issues?.[0] || (!schedulingOk
+        ? (schedule.isScheduled() ? missingSlotKey : closedKey)
+        : quoteData.lines?.some(line => !line.available) ? "storefront.cart_unavailable" :
+          quoteData.coupon?.status === "invalid" ? "storefront.invalid_coupon" : "")));
     updateButton();
   }
 
@@ -313,9 +178,8 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       coupon_code: coupon.value.trim() || null,
       lines: cart.lines,
     };
-    if (isScheduled() && scheduleTime?.value) {
-      payload.scheduled_for = scheduleTime.value;
-    }
+    const selectedSlot = schedule.selectedSlot();
+    if (selectedSlot) payload.scheduled_for = selectedSlot;
     return payload;
   }
 
@@ -340,41 +204,13 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     }
     chooseMode(attempt.quote_mode);
     for (const [name, value] of Object.entries(attempt.form)) {
-      if (name === "when") {
-        userChoseWhen = true;
-        if (whenScheduled) whenScheduled.checked = value === "scheduled";
-        if (whenAsap) whenAsap.checked = value !== "scheduled";
-        continue;
-      }
-      if (name === "scheduled_for" && value) {
-        restoredSlot = value;
-        lastChosenSlot = value;
-        hasChosenSlot = true;
-      }
-      if (name === "schedule_date" && value) {
-        lastChosenDate = value;
-      }
+      if (name === "when" || name === "scheduled_for" || name === "schedule_date") continue;
       const field = form.elements.namedItem(name);
       if (field?.type === "checkbox") field.checked = true;
       else if (field) field.value = value;
     }
-    if (attempt.slot?.scheduled_for) {
-      restoredSlot = attempt.slot.scheduled_for;
-      lastChosenSlot = attempt.slot.scheduled_for;
-      lastChosenDate = attempt.slot.local_date || lastChosenDate;
-      hasChosenSlot = true;
-      userChoseWhen = true;
-      renderScheduleDates(restoredSlot, { pinnedSlot: attempt.slot });
-    }
-    updateScheduleVisibility();
+    schedule.restoreAttempt(attempt);
     toggleChangeField();
-  }
-
-  function abortQuote() {
-    quoteController?.abort();
-    quoteController = undefined;
-    quote = undefined;
-    updateButton();
   }
 
   async function refreshQuote() {
@@ -396,9 +232,8 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       setError("storefront.select_zone");
       return;
     }
-    if (isScheduled() && !payload.scheduled_for) {
-      const hasSlots = effectiveSlots().length > 0;
-      setError(refusedSlotError || slotsErrorKey || (hasSlots ? "delivery.slot_unavailable" : "storefront.no_slots"));
+    if (schedule.isScheduled() && !payload.scheduled_for) {
+      setError(schedule.errorKey() || (schedule.hasSlots() ? "storefront.choose_slot" : "storefront.no_slots"));
       return;
     }
     const controller = new AbortController();
@@ -406,13 +241,16 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     try {
       const { response, body } = await request("/quotes", payload, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      if (response.ok && typeof body.open_now === "boolean") storeKnownClosed = !body.open_now;
-      if (response.ok && !isScheduled() && body.open_now === false && schedulingEnabled && !userChoseWhen && whenScheduled) {
-        whenScheduled.checked = true;
-        if (whenAsap) whenAsap.checked = false;
-        updateScheduleVisibility();
-        loadSlots(lastChosenSlot, { keepMissingSelection: hasChosenSlot });
-        return;
+      if (response.ok && typeof body.open_now === "boolean") {
+        schedule.setStoreKnownClosed(!body.open_now);
+      }
+      if (response.ok && !schedule.isScheduled() && body.open_now === false) {
+        const outcome = schedule.tryAutoSwitchClosed();
+        if (outcome === "loading") return;
+        if (outcome === "switched") {
+          refreshQuote();
+          return;
+        }
       }
       const repriced = body.catalog_version !== payload.catalog_version && response.ok;
       renderQuote(response.ok ? body : null, response.ok
@@ -429,12 +267,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     ["zone_id", "street", "number", "city", "uf"].forEach(name => {
       form.elements.namedItem(name).required = isDelivery;
     });
-    if (isScheduled()) {
-      const preferred = activePinnedSlot()?.scheduled_for || restoredSlot || scheduleTime?.value || lastChosenSlot;
-      loadSlots(preferred, { keepMissingSelection: hasChosenSlot });
-    } else {
-      refreshQuote();
-    }
+    if (!schedule.onModeChange(section.hidden)) refreshQuote();
   }
 
   function populateSelects() {
@@ -486,9 +319,8 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   async function submit(event) {
     event.preventDefault();
     if (!quote || busy || !online() || mismatchedAttempt) return;
-    if (isScheduled() && (!scheduleTime?.value || quote.scheduled_for !== scheduleTime.value)) {
-      return;
-    }
+    const selectedSlot = schedule.selectedSlot();
+    if (schedule.isScheduled() && (!selectedSlot || quote.scheduled_for !== selectedSlot)) return;
     const fields = new FormData(form);
     const value = name => String(fields.get(name) || "").trim();
     const change = payment.value === "cash" ? value("change_for") : "";
@@ -499,13 +331,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     }
     const payload = quotePayload();
     const pending = pendingAttempt(payload);
-    const chosenSlot = isScheduled() && scheduleTime?.value
-      ? (effectiveSlots(activePinnedSlot()).find(slot => slot.scheduled_for === scheduleTime.value) || {
-        scheduled_for: scheduleTime.value,
-        local_date: scheduleDate?.value || "",
-        local_time: Array.from(scheduleTime.options || []).find(opt => opt.value === scheduleTime.value)?.text || "",
-      })
-      : null;
+    const chosenSlot = schedule.captureForSubmit();
     // A send without an answer goes again with its own key and prices. The form is read again: with
     // the same details the server repeats its answer, and a correction is never dropped in silence.
     const attempt = {
@@ -555,16 +381,10 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
           });
         }
         dropCoupon();
-        refusedSlotError = "";
-        missingSlotPrompt = false;
-        hasChosenSlot = false;
-        lastChosenSlot = "";
-        lastChosenDate = "";
-        userChoseWhen = false;
         form.reset();
         coupon.value = memory.coupon;
         prefillAddress();
-        updateScheduleVisibility();
+        schedule.reset();
         toggleChangeField();
         abortQuote();
         cart.update([]);
@@ -585,13 +405,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
         return;
       } else {
         setError(body.code || "storefront.unconfirmed_send");
-        if (body.code === "delivery.slot_unavailable") {
-          refusedSlotError = "delivery.slot_unavailable";
-          hasChosenSlot = true;
-          lastChosenSlot = scheduleTime?.value || lastChosenSlot;
-          lastChosenDate = scheduleDate?.value || lastChosenDate;
-          loadSlots(lastChosenSlot, { keepMissingSelection: true });
-        }
+        if (body.code === "delivery.slot_unavailable") schedule.markRefused();
       }
     }
     if (form.contains(triggeredFrom) && document.activeElement === document.body) {
@@ -610,57 +424,11 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   });
   zone.addEventListener("change", () => {
     const selected = data.zones.find(item => item.id === zone.value);
-    if (selected) {
-      form.elements.namedItem("city").value = selected.city;
-    }
+    if (selected) form.elements.namedItem("city").value = selected.city;
     refreshQuote();
   });
   payment.addEventListener("change", toggleChangeField);
-  whenAsap?.addEventListener("change", () => {
-    userChoseWhen = true;
-    refusedSlotError = "";
-    missingSlotPrompt = false;
-    updateScheduleVisibility();
-    refreshQuote();
-  });
-  whenScheduled?.addEventListener("change", () => {
-    userChoseWhen = true;
-    updateScheduleVisibility();
-    abortQuote();
-    renderQuote(null);
-    loadSlots(activePinnedSlot()?.scheduled_for || lastChosenSlot || scheduleTime?.value || "", {
-      keepMissingSelection: hasChosenSlot,
-    });
-  });
-  scheduleDate?.addEventListener("change", () => {
-    lastChosenDate = scheduleDate.value;
-    refusedSlotError = "";
-    renderScheduleTimes(lastChosenSlot, { keepMissingSelection: false });
-    if (scheduleTime?.value) {
-      lastChosenSlot = scheduleTime.value;
-      refreshQuote();
-    } else {
-      abortQuote();
-      renderQuote(null);
-    }
-  });
-  scheduleTime?.addEventListener("change", () => {
-    if (scheduleTime.value) {
-      hasChosenSlot = true;
-      lastChosenSlot = scheduleTime.value;
-      lastChosenDate = scheduleDate?.value || lastChosenDate;
-      refusedSlotError = "";
-      missingSlotPrompt = false;
-      slotsErrorKey = "";
-      refreshQuote();
-    } else {
-      hasChosenSlot = true;
-      lastChosenSlot = "";
-      abortQuote();
-      renderQuote(null);
-      updateButton();
-    }
-  });
+  schedule.bindEvents();
   remember.addEventListener("change", () => {
     if (!remember.checked) removeAddress();
   });
@@ -700,32 +468,19 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   return {
     get busy() { return busy; },
     open() {
-      updateScheduleVisibility();
       renderCart();
-      if (isScheduled()) {
-        const preferred = activePinnedSlot()?.scheduled_for || restoredSlot || scheduleTime?.value || lastChosenSlot;
-        restoredSlot = "";
-        loadSlots(preferred, { keepMissingSelection: hasChosenSlot });
-      } else {
-        refreshQuote();
-      }
+      if (!schedule.onOpen()) refreshQuote();
     },
     setMode,
     refreshQuote,
     reconnect() {
-      if (isScheduled() && (slotsErrorKey || !effectiveSlots().length)) {
-        loadSlots(activePinnedSlot()?.scheduled_for || scheduleTime?.value || lastChosenSlot, {
-          keepMissingSelection: hasChosenSlot,
-        });
-      } else {
-        refreshQuote();
-      }
+      if (!schedule.reconnect()) refreshQuote();
     },
     localize() {
       const previousError = errorKey;
       const visibleQuote = quote;
       populateSelects();
-      updateScheduleVisibility();
+      schedule.refreshLabels();
       renderCouponBanner();
       if (!initializedAddress) {
         initializedAddress = true;
@@ -733,9 +488,6 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
         restoreAttempt();
       }
       if (!section.hidden) {
-        if (missingSlotPrompt && scheduleTime?.options?.[0]?.value === "") {
-          scheduleTime.options[0].text = t("storefront.choose_slot");
-        }
         renderCart();
         renderQuote(visibleQuote, previousError);
       }

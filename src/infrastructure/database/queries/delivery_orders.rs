@@ -333,25 +333,7 @@ pub async fn list_orders_for_center(
     rows.into_iter().map(Order::try_from).collect()
 }
 
-pub async fn center_etag_summary(
-    pool: &SqlitePool,
-    est_id: &str,
-    state_filter: Option<&str>,
-    date_filter: Option<&str>,
-    now_iso: &str,
-    default_prep_minutes: i64,
-) -> AppResult<String> {
-    let prep_modifier = format!("-{default_prep_minutes} minutes");
-    let (
-        count,
-        order_versions,
-        orders_updated_at,
-        pay_ver,
-        customer_links,
-        customers_updated_at,
-        unreleased_scheduled,
-    ): (i64, i64, String, i64, i64, String, i64) = sqlx::query_as(
-        "WITH center_orders AS MATERIALIZED (
+pub const CENTER_ETAG_SQL: &str = "WITH center_orders AS MATERIALIZED (
             SELECT id, establishment_id, state, version, updated_at
             FROM (
                 SELECT id, establishment_id, state, version, updated_at
@@ -400,20 +382,38 @@ pub async fn center_etag_summary(
                    AND COALESCE(
                        (SELECT MIN(r.release_at)
                         FROM kitchen_tickets t
-                        INNER JOIN kitchen_ticket_releases r
+                        CROSS JOIN kitchen_ticket_releases r
                           ON r.establishment_id = t.establishment_id AND r.ticket_id = t.id
                         WHERE t.establishment_id = o.establishment_id AND t.order_id = o.id),
                        strftime('%Y-%m-%dT%H:%M:%SZ', s.scheduled_for, ?5)
                    ) > ?4)
-         FROM center_orders",
-    )
-    .bind(est_id)
-    .bind(state_filter)
-    .bind(date_filter)
-    .bind(now_iso)
-    .bind(prep_modifier)
-    .fetch_one(pool)
-    .await?;
+         FROM center_orders";
+
+pub async fn center_etag_summary(
+    pool: &SqlitePool,
+    est_id: &str,
+    state_filter: Option<&str>,
+    date_filter: Option<&str>,
+    now_iso: &str,
+    default_prep_minutes: i64,
+) -> AppResult<String> {
+    let prep_modifier = format!("-{default_prep_minutes} minutes");
+    let (
+        count,
+        order_versions,
+        orders_updated_at,
+        pay_ver,
+        customer_links,
+        customers_updated_at,
+        unreleased_scheduled,
+    ): (i64, i64, String, i64, i64, String, i64) = sqlx::query_as(CENTER_ETAG_SQL)
+        .bind(est_id)
+        .bind(state_filter)
+        .bind(date_filter)
+        .bind(now_iso)
+        .bind(prep_modifier)
+        .fetch_one(pool)
+        .await?;
     Ok(format!(
         "\"oc-{count}-{order_versions}-{orders_updated_at}-{pay_ver}-{customer_links}-{customers_updated_at}-{unreleased_scheduled}\""
     ))

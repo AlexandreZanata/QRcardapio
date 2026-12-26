@@ -170,10 +170,16 @@ pub async fn orders_page(
             matches!(order.state, OrderState::Placed | OrderState::Accepted) && rel > now
         });
         let effective_at = match release_at {
-            Some(rel) => order
-                .preparing_at
-                .filter(|&prep_at| prep_at < rel)
-                .unwrap_or(rel),
+            Some(rel) => [
+                order.preparing_at,
+                order.ready_at,
+                order.completed_at,
+                order.rejected_at,
+                order.cancelled_at,
+            ]
+            .into_iter()
+            .flatten()
+            .fold(rel, std::cmp::min),
             None => order.placed_at,
         };
         let meta = delivery_orders::get_metadata(&state.pool, &est.id, &order.id).await?;

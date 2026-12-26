@@ -320,6 +320,8 @@ async fn closed_store_pause_midnight_and_timezone_slots() {
     .unwrap();
     assert!(slots.scheduling_enabled);
     assert_eq!(slots.time_zone, "America/Manaus");
+    assert_eq!(slots.today, "2026-12-26");
+    assert!(!slots.open_now);
     assert!(
         !slots
             .slots
@@ -355,6 +357,27 @@ async fn closed_store_pause_midnight_and_timezone_slots() {
     .await
     .unwrap();
     assert!(paused.slots.is_empty());
+    assert!(!paused.open_now);
+    assert_eq!(paused.today, "2026-12-26");
+
+    // Unpause during an open instant after midnight UTC (2026-12-27T02:10Z = 2026-12-26 22:10 Manaus).
+    // Verify today follows local calendar date, not UTC date, and open_now is true.
+    business_hours::set_pause(&h.pool, &shop.id, false, None)
+        .await
+        .unwrap();
+    let open_instant: DateTime<Utc> = "2026-12-27T02:10:00Z".parse().unwrap();
+    let open_slots = storefront_api::slots(
+        &h.pool,
+        &preview_catalog(),
+        Enforcement::NotEnforced,
+        shop.slug,
+        "pickup",
+        open_instant,
+    )
+    .await
+    .unwrap();
+    assert!(open_slots.open_now);
+    assert_eq!(open_slots.today, "2026-12-26");
 }
 
 #[tokio::test]
@@ -999,7 +1022,8 @@ async fn kitchen_release_clamps_past_nominal_release_to_current_minute() {
         .await,
     )
     .await;
-    assert!(board_html.contains("0 min"));
+    // The minute can turn between the worker batch and the page.
+    assert!(board_html.contains(">0 min") || board_html.contains(">1 min"));
     assert!(!board_html.contains("kds-ticket-delay-warn"));
     assert!(!board_html.contains("kds-ticket-delay-critical"));
 }
@@ -1332,6 +1356,8 @@ fn delivery_openapi_contract_covers_slots_scheduling_and_half_fields() {
     }
     let schemas = &doc["components"]["schemas"];
     for (schema, field) in [
+        ("SlotsResponse", "today"),
+        ("SlotsResponse", "open_now"),
         ("LineInput", "half"),
         ("QuoteRequest", "scheduled_for"),
         ("QuoteResponse", "scheduling_enabled"),
@@ -1345,4 +1371,262 @@ fn delivery_openapi_contract_covers_slots_scheduling_and_half_fields() {
             "missing {schema}.properties.{field}"
         );
     }
+    let slots_required = doc["components"]["schemas"]["SlotsResponse"]["required"]
+        .as_array()
+        .unwrap();
+    for field in ["today", "open_now"] {
+        assert!(
+            slots_required.iter().any(|v| v == field),
+            "SlotsResponse.required missing {field}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn slots_route_returns_today_and_open_now() {
+    let h = harness(false).await;
+    let app = preview_router(&h).await;
+    let shop = Shop::create(&h, "sched-open-now", 0).await;
+    grant_preview(&h, &shop).await;
+    configure_overnight_manaus(&h.pool, &shop.id, None).await;
+    business_hours::set_pause(&h.pool, &shop.id, true, None)
+        .await
+        .unwrap();
+    shop.publish(&app).await;
+    enable_scheduling(&h, &app, &shop, 30, None).await;
+
+    let resp = get_public(
+        &app,
+        &format!("/api/storefront/v1/{}/slots?mode=pickup", shop.slug),
+        None,
+    )
+    .await;
+    let payload: serde_json::Value = expect_json(resp, StatusCode::OK).await;
+    assert_eq!(payload["open_now"], json!(false));
+    assert!(payload["today"].as_str().is_some_and(|s| s.len() == 10));
+    assert_eq!(payload["scheduling_enabled"], json!(true));
+}
+
+#[tokio::test]
+async fn cancelled_scheduled_order_does_not_rank_above_newer_normal_order() {
+    let h = harness(false).await;
+    let app = preview_router(&h).await;
+    let shop = Shop::create(&h, "sched-cancel-sort", 0).await;
+    grant_preview(&h, &shop).await;
+    shop.publish(&app).await;
+    enable_scheduling(&h, &app, &shop, 30, None).await;
+
+    let now = Utc::now();
+    let tomorrow_ts = ((now.timestamp() + 24 * 3600 + 1799) / 1800) * 1800;
+    let tomorrow_dt = DateTime::from_timestamp(tomorrow_ts, 0).unwrap();
+    let tomorrow_iso = normalize_slot_utc(tomorrow_dt);
+    let (sched_receipt, sched_order) = place_scheduled_order_api(
+        &h,
+        &AppRateLimiters::new(),
+        &shop,
+        &tomorrow_iso,
+        "+5511999990091",
+        now,
+    )
+    .await;
+    let cancelled_at = normalize_slot_utc(now + Duration::seconds(5));
+    sqlx::query(
+        "UPDATE orders SET state = 'cancelled', cancelled_at = ?, updated_at = ?, version = 2
+         WHERE id = ? AND establishment_id = ?",
+    )
+    .bind(&cancelled_at)
+    .bind(&cancelled_at)
+    .bind(&sched_order.id)
+    .bind(&shop.id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+
+    // Place a normal order shortly after the scheduled order was cancelled.
+    let normal_pub = Uuid::new_v4().simple().to_string();
+    let normal_placed = normalize_slot_utc(now + Duration::seconds(15));
+    sqlx::query(
+        "INSERT INTO orders (
+            id, public_id, establishment_id, order_number, business_date, channel, fulfillment,
+            state, version, catalog_channel, catalog_version, items_subtotal_centavos,
+            discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
+            acceptance_deadline_at, updated_at
+         ) VALUES (?, ?, ?, 777, date('now'), 'pickup', 'pickup', 'placed', 1, 'storefront', 1,
+                   1000, 0, 0, 1000, ?, ?, ?)",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(&normal_pub)
+    .bind(&shop.id)
+    .bind(&normal_placed)
+    .bind(&normal_placed)
+    .bind(&normal_placed)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+
+    let html = body(get(&app, &shop.owner, "/dashboard/delivery/orders?fragment=1").await).await;
+    assert!(!html.contains("data-delivery-scheduled-group"));
+    let normal_pos = html.find(&normal_pub).expect("normal order present");
+    let sched_pos = html
+        .find(&sched_receipt.order_id)
+        .expect("cancelled scheduled order present");
+    assert!(
+        normal_pos < sched_pos,
+        "newer normal order must appear above cancelled future scheduled order"
+    );
+}
+
+#[tokio::test]
+async fn center_etag_and_worker_release_queries_use_expected_indexes() {
+    let h = harness(false).await;
+    let etag_plan_sql = format!("EXPLAIN QUERY PLAN {}", delivery_orders::CENTER_ETAG_SQL);
+    let etag_rows: Vec<(i64, i64, i64, String)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(etag_plan_sql))
+            .bind("est-plan")
+            .bind(Option::<String>::None)
+            .bind(Option::<String>::None)
+            .bind("2026-12-26T12:00:00Z")
+            .bind("-30 minutes")
+            .fetch_all(&h.pool)
+            .await
+            .unwrap();
+    let etag_plan: Vec<&str> = etag_rows.iter().map(|r| r.3.as_str()).collect();
+    assert!(
+        etag_plan
+            .iter()
+            .any(|d| d.contains("t USING INDEX idx_kitchen_tickets_order_station")),
+        "expected kitchen_tickets lookup by idx_kitchen_tickets_order_station, got {etag_plan:?}"
+    );
+    assert!(
+        etag_plan
+            .iter()
+            .any(|d| d.contains("r USING INDEX sqlite_autoindex_kitchen_ticket_releases_1")),
+        "expected kitchen_ticket_releases lookup by PK, got {etag_plan:?}"
+    );
+    assert!(
+        !etag_plan
+            .iter()
+            .any(|d| d.contains("idx_kitchen_ticket_releases_est_at")),
+        "subquery must not walk idx_kitchen_ticket_releases_est_at: {etag_plan:?}"
+    );
+
+    let worker_plan_sql = format!(
+        "EXPLAIN QUERY PLAN {}",
+        kitchen_dispatch::ALL_TICKET_RELEASES_SQL
+    );
+    let worker_rows: Vec<(i64, i64, i64, String)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(worker_plan_sql))
+            .bind("2026-12-26T12:00:00Z")
+            .fetch_all(&h.pool)
+            .await
+            .unwrap();
+    let worker_plan: Vec<&str> = worker_rows.iter().map(|r| r.3.as_str()).collect();
+    assert!(
+        worker_plan
+            .iter()
+            .any(|d| d.contains("r USING INDEX idx_kitchen_ticket_releases_at")),
+        "expected worker release query driven by idx_kitchen_ticket_releases_at, got {worker_plan:?}"
+    );
+    assert!(
+        worker_plan
+            .iter()
+            .any(|d| d.contains("t USING INDEX sqlite_autoindex_kitchen_tickets_")),
+        "expected worker release query joining kitchen_tickets by key, got {worker_plan:?}"
+    );
+    assert!(
+        !worker_plan.iter().any(|d| d.contains("SCAN t")),
+        "worker release query must not scan kitchen_tickets: {worker_plan:?}"
+    );
+}
+
+#[tokio::test]
+async fn worker_release_refresh_raises_revision_when_release_passes_between_refreshes() {
+    let h = harness(false).await;
+    let app = preview_router(&h).await;
+    let shop = Shop::create(&h, "sched-rev-pass", 0).await;
+    grant_preview(&h, &shop).await;
+    grant_kitchen(&h.pool, &shop.id, &shop.owner.account.id).await;
+    shop.publish(&app).await;
+    enable_scheduling(&h, &app, &shop, 30, None).await;
+    let station_id = create_default_station(&h.pool, &shop.id, "Forno").await;
+
+    let now = Utc::now();
+    let aligned_ts = ((now.timestamp() + 90 * 60 + 1799) / 1800) * 1800;
+    let slot_dt = DateTime::from_timestamp(aligned_ts, 0).unwrap();
+    let (_, order) = place_scheduled_order_api(
+        &h,
+        &AppRateLimiters::new(),
+        &shop,
+        &normalize_slot_utc(slot_dt),
+        "+5511999990092",
+        now,
+    )
+    .await;
+    delivery_order_ops::transition_staff_order(
+        &h.pool,
+        &preview_catalog(),
+        Enforcement::NotEnforced,
+        &shop.id,
+        MemberRole::Owner,
+        &shop.owner.account.id,
+        &order.id,
+        "accepted",
+        order.version,
+        None,
+        None,
+        now,
+    )
+    .await
+    .unwrap();
+    dispatch_batch(&h.pool, CONSUMERS, now).await.unwrap();
+
+    let stored_release: String = sqlx::query_scalar(
+        "SELECT r.release_at
+         FROM kitchen_tickets t
+         CROSS JOIN kitchen_ticket_releases r
+           ON r.establishment_id = t.establishment_id AND r.ticket_id = t.id
+         WHERE t.establishment_id = ? AND t.order_id = ?",
+    )
+    .bind(&shop.id)
+    .bind(&order.id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    let release_dt: DateTime<Utc> = stored_release.parse().unwrap();
+
+    let revs = KitchenRevisions::new();
+    // First refresh sees release_at strictly after before_refresh.
+    let before_refresh = release_dt - Duration::minutes(30);
+    qrcardapio::application::kitchen::revisions::refresh_from_db_at(&h.pool, &revs, before_refresh)
+        .await
+        .unwrap();
+    let etag_before = revs
+        .station_etag_at(&shop.id, &station_id, before_refresh.timestamp())
+        .unwrap();
+
+    // Second refresh runs after release_at passed; the SQL query omits it, yet
+    // the revision watermark must advance once to release_at.
+    let after_refresh = release_dt + Duration::minutes(1);
+    let remaining =
+        kitchen_dispatch::list_all_ticket_releases(&h.pool, &normalize_slot_utc(after_refresh))
+            .await
+            .unwrap();
+    assert!(remaining.is_empty());
+    qrcardapio::application::kitchen::revisions::refresh_from_db_at(&h.pool, &revs, after_refresh)
+        .await
+        .unwrap();
+    let etag_after = revs
+        .station_etag_at(&shop.id, &station_id, after_refresh.timestamp())
+        .unwrap();
+    assert_ne!(etag_before, etag_after);
+
+    // Further refreshes keep the exact same ETag (raised once).
+    let later = after_refresh + Duration::minutes(5);
+    qrcardapio::application::kitchen::revisions::refresh_from_db_at(&h.pool, &revs, later)
+        .await
+        .unwrap();
+    let etag_later = revs
+        .station_etag_at(&shop.id, &station_id, later.timestamp())
+        .unwrap();
+    assert_eq!(etag_after, etag_later);
 }

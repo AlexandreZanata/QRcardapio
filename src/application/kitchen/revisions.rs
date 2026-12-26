@@ -287,11 +287,21 @@ pub fn parse_release_timestamps(raw: &[String]) -> Vec<i64> {
 /// Refreshes in-memory station, dispatch, and scheduled-ticket release revisions from SQLite
 /// after an outbox worker batch committed changes.
 pub async fn refresh_from_db(pool: &SqlitePool, revisions: &KitchenRevisions) -> AppResult<()> {
+    refresh_from_db_at(pool, revisions, Utc::now()).await
+}
+
+/// Same as [`refresh_from_db`], using an explicit instant so tests can advance the clock cleanly.
+pub async fn refresh_from_db_at(
+    pool: &SqlitePool,
+    revisions: &KitchenRevisions,
+    now: DateTime<Utc>,
+) -> AppResult<()> {
     let rows = kitchen_dispatch::list_all_station_revisions(pool).await?;
     for (est_id, station_id, rev) in rows {
         revisions.set(&est_id, &station_id, rev);
     }
-    let releases = kitchen_dispatch::list_all_ticket_releases(pool).await?;
+    let now_iso = crate::domain::delivery::schedule::normalize_slot_utc(now);
+    let releases = kitchen_dispatch::list_all_ticket_releases(pool, &now_iso).await?;
     let mut per_station: HashMap<(String, String), Vec<i64>> = HashMap::new();
     let mut per_est: HashMap<String, Vec<i64>> = HashMap::new();
     for (est_id, station_id, iso) in releases {
@@ -304,7 +314,7 @@ pub async fn refresh_from_db(pool: &SqlitePool, revisions: &KitchenRevisions) ->
             per_est.entry(est_id).or_default().push(ts);
         }
     }
-    revisions.replace_all_releases(&per_station, &per_est, Utc::now().timestamp());
+    revisions.replace_all_releases(&per_station, &per_est, now.timestamp());
     Ok(())
 }
 

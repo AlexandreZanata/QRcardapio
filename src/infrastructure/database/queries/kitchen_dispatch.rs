@@ -81,19 +81,23 @@ pub async fn list_all_station_revisions(
     )
 }
 
-/// Lists `(establishment_id, station_id, release_at)` for all open scheduled tickets.
+pub const ALL_TICKET_RELEASES_SQL: &str = "SELECT t.establishment_id, t.station_id, r.release_at
+     FROM kitchen_ticket_releases r
+     CROSS JOIN kitchen_tickets t
+       ON t.id = r.ticket_id AND t.establishment_id = r.establishment_id
+     WHERE r.release_at > ?
+       AND t.status IN ('queued', 'in_progress', 'ready')";
+
+/// Lists `(establishment_id, station_id, release_at)` for open scheduled tickets whose
+/// release moment is still strictly after `now_iso`.
 pub async fn list_all_ticket_releases(
     pool: &SqlitePool,
+    now_iso: &str,
 ) -> AppResult<Vec<(String, String, String)>> {
-    Ok(sqlx::query_as(
-        "SELECT t.establishment_id, t.station_id, r.release_at
-         FROM kitchen_ticket_releases r
-         INNER JOIN kitchen_tickets t
-           ON t.id = r.ticket_id AND t.establishment_id = r.establishment_id
-         WHERE t.status IN ('queued', 'in_progress', 'ready')",
-    )
-    .fetch_all(pool)
-    .await?)
+    Ok(sqlx::query_as(ALL_TICKET_RELEASES_SQL)
+        .bind(now_iso)
+        .fetch_all(pool)
+        .await?)
 }
 
 pub async fn list_station_ticket_releases(
