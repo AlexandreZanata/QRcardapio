@@ -7,7 +7,7 @@ use axum::response::Response;
 use axum_extra::extract::CookieJar;
 use chrono::Utc;
 
-use super::dashboard::{PAGE_PATH, render_credentials_page};
+use super::dashboard::{PAGE_PATH, form_id, render_credentials_page};
 use crate::app::AppState;
 use crate::application::connect::webhooks::{self, CreateWebhookInput};
 use crate::error::{AppError, AppResult};
@@ -49,6 +49,7 @@ pub async fn create_webhook_submit(
         &tenant.auth.account.id,
         tenant.role,
         CreateWebhookInput {
+            form_id: form_id(&pairs),
             label: &label,
             url: &url,
             event_types: &event_types,

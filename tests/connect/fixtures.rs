@@ -158,6 +158,7 @@ pub async fn issue_token(
         owner_id,
         MemberRole::Owner,
         IssueCredentialInput {
+            form_id: None,
             label,
             scopes: &scopes,
             expires_on: None,

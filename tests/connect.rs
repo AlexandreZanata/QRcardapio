@@ -5,6 +5,8 @@
 mod credentials;
 #[path = "connect/fixtures.rs"]
 mod fixtures;
+#[path = "connect/forms.rs"]
+mod forms;
 #[path = "connect/limits.rs"]
 mod limits;
 #[path = "connect/logs.rs"]
@@ -89,11 +91,13 @@ fn scope_contract_matches_rust_enum() {
 }
 
 #[test]
-fn compose_passes_the_webhook_key_to_the_app() {
+fn compose_passes_the_optional_settings_to_the_app() {
     let compose =
         std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("compose.yaml"))
             .unwrap();
-    assert!(compose.contains(r#"CONNECT_WEBHOOK_MASTER_KEY: "${CONNECT_WEBHOOK_MASTER_KEY:-}""#));
+    for name in ["CONNECT_WEBHOOK_MASTER_KEY", "CUSTOM_DOMAIN_IPV4"] {
+        assert!(compose.contains(&format!(r#"{name}: "${{{name}:-}}""#)));
+    }
 }
 
 #[tokio::test]

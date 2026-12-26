@@ -1,5 +1,5 @@
-//! Phase 12 custom domains integration tests (ADR-018). No test touches the network: domain
-//! verification goes through `FakeVerifier`.
+//! Phase 12 custom domains integration tests (ADR-018). No test leaves the machine: domain
+//! verification goes through `FakeVerifier`, or through a DNS server on the loopback address.
 
 #[path = "custom_domains/ask.rs"]
 mod ask;
@@ -101,6 +101,7 @@ impl Domains {
         let dir = TempDir::new().unwrap();
         let mut cfg = config(&dir, true);
         cfg.mcp_enabled = mcp_enabled;
+        cfg.custom_domain_ipv4 = Some("203.0.113.10".parse().unwrap());
         let pool = init_pool(&cfg).await.unwrap();
         let verifier = FakeVerifier::allow();
         let state = AppState::new(cfg, pool.clone())

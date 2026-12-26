@@ -45,6 +45,17 @@ pub struct NewCredential<'a> {
 
 pub async fn insert(pool: &SqlitePool, cred: &NewCredential<'_>) -> AppResult<()> {
     let mut tx = begin_immediate(pool).await?;
+    // The secret was shown only in the first answer, so a repeated form cannot show it again.
+    let already_issued: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM connect_credentials WHERE id = ?)")
+            .bind(cred.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if already_issued {
+        return Err(AppError::Conflict(
+            "connect.error.credential_already_issued",
+        ));
+    }
     let active_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM connect_credentials
          WHERE establishment_id = ?
@@ -205,6 +216,8 @@ pub async fn has_integrations(pool: &SqlitePool, est_id: &str) -> AppResult<bool
     .await?)
 }
 
+/// Revokes the credential, or leaves an already revoked one as it is. Answers whether the
+/// establishment has it.
 pub async fn revoke(
     pool: &SqlitePool,
     est_id: &str,
@@ -214,11 +227,12 @@ pub async fn revoke(
 ) -> AppResult<bool> {
     let res = sqlx::query(
         "UPDATE connect_credentials
-         SET revoked_at = ?, revoked_by = ?
-         WHERE id = ? AND establishment_id = ? AND revoked_at IS NULL",
+         SET revoked_by = CASE WHEN revoked_at IS NULL THEN ? ELSE revoked_by END,
+             revoked_at = COALESCE(revoked_at, ?)
+         WHERE id = ? AND establishment_id = ?",
     )
-    .bind(now)
     .bind(revoked_by)
+    .bind(now)
     .bind(credential_id)
     .bind(est_id)
     .execute(pool)

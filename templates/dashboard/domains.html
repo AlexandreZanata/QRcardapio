@@ -77,7 +77,17 @@
         <time datetime="{{ ts }}">{{ page.timestamp(ts) }}</time>
       </p>
       {% if d.awaiting_traffic %}
-      <p class="field-hint" data-i18n="domains.awaiting_traffic">{{ page.t("domains.awaiting_traffic") }}</p>
+      <div class="domain-token-box">
+        <p class="field-hint" data-i18n="domains.awaiting_traffic">{{ page.t("domains.awaiting_traffic") }}</p>
+        {% if let Some(ip) = target_ipv4 %}
+        <p class="domain-mono"><strong data-i18n="domains.dns_type_label">{{ page.t("domains.dns_type_label") }}</strong>: <code>A</code></p>
+        <p class="domain-mono"><strong data-i18n="domains.dns_name_label">{{ page.t("domains.dns_name_label") }}</strong>: <code>{{ d.hostname }}</code></p>
+        <p class="domain-mono"><strong data-i18n="domains.dns_value_label">{{ page.t("domains.dns_value_label") }}</strong>: <code>{{ ip }}</code></p>
+        <p class="field-hint" data-i18n="domains.target_hint">{{ page.t("domains.target_hint") }}</p>
+        {% else %}
+        <p class="field-hint" data-i18n="domains.target_support">{{ page.t("domains.target_support") }}</p>
+        {% endif %}
+      </div>
       {% endif %}
       {% endif %}
 

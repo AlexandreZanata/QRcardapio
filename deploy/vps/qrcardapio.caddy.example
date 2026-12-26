@@ -1,5 +1,14 @@
 # Example isolated Caddy site block for QR Cardapio behind Cloudflare (SSL Full)
 # with a local self-signed origin certificate and atomic `/opt/qrcardapio/current` symlink.
+#
+# The global options of the main Caddyfile must identify the visitor, because the application limits
+# requests by `{client_ip}`. Without them it sees the address of a Cloudflare server instead:
+#
+#	servers {
+#		trusted_proxies static <ranges of https://www.cloudflare.com/ips/>
+#		trusted_proxies_strict
+#		client_ip_headers CF-Connecting-IP
+#	}
 
 (qrcardapio_tls) {
 	tls /etc/caddy/qrcardapio.com.br/origin.crt /etc/caddy/qrcardapio.com.br/origin.key

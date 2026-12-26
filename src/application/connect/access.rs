@@ -2,7 +2,9 @@
 
 use sqlx::SqlitePool;
 
-use crate::application::entitlements::{Enforcement, authorize_with_catalog};
+use crate::application::entitlements::{
+    Enforcement, authorize_with_catalog, resolve_capability_with_catalog,
+};
 use crate::domain::billing::billing_now;
 use crate::domain::commercial::{CommercialCatalog, GrantPolicy};
 use crate::domain::entitlements::{Capability, MemberRole, Operation};
@@ -12,7 +14,7 @@ use crate::infrastructure::database::queries::connect_credentials::has_integrati
 #[derive(Debug, Clone, Default)]
 pub struct ConnectStaffAccess {
     pub view: bool,
-    /// Whether the overview links to the page: Connect can be set up, or something exists to see.
+    /// Whether the page opens: the establishment holds Connect, or has integrations from before.
     pub linked: bool,
     pub issue: bool,
     pub revoke: bool,
@@ -51,8 +53,17 @@ pub async fn staff_access(
     let revoke = check(Operation::ConnectCredentialRevoke).await?.is_ok();
     let configure_webhook = check(Operation::ConnectWebhookConfigure).await?.is_ok();
     let disable_webhook = check(Operation::ConnectWebhookDisable).await?.is_ok();
-    let linked =
-        view && (issue || configure_webhook || has_integrations(pool, establishment_id).await?);
+    let entitled = resolve_capability_with_catalog(
+        pool,
+        catalog,
+        enforcement,
+        establishment_id,
+        Capability::ConnectApiUse,
+        today,
+    )
+    .await?
+    .is_allowed();
+    let linked = view && (entitled || has_integrations(pool, establishment_id).await?);
     Ok(ConnectStaffAccess {
         view,
         linked,

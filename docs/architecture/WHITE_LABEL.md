@@ -5,7 +5,7 @@
 | Status | Architecture strategy. Brand theming of the public menu is implemented. Everything else in this document is **planned**. |
 | White-label PWA | Phase 4, together with the QR Delivery storefront (`/s/{slug}`) |
 | Native apps | Not started. Kotlin Multiplatform later. Native development is out of scope until phase 12 (`native_apps` add-on, `custom_quote`). |
-| Custom domains | Add-on `custom_domain`, capability `branding.custom_domain`, operation `branding.custom_domain.configure` (owner only, `after_expiry: deny`), R$ 14,90 per month (`1490` centavos), `development` ([ADR-018](../decisions/ADR-018-custom-domains.md)), not affiliate eligible |
+| Custom domains | Add-on `custom_domain`, capability `branding.custom_domain`, operation `branding.custom_domain.configure` (owner only, `after_expiry: deny`), R$ 14,90 per month (`1490` centavos), `internal_preview` ([ADR-018](../decisions/ADR-018-custom-domains.md)), not affiliate eligible |
 | Related contracts | [modules.json](../../contracts/commercial/modules.json), [addons.json](../../contracts/commercial/addons.json), [capabilities.json](../../contracts/entitlements/capabilities.json), [authorization-rules.json](../../contracts/entitlements/authorization-rules.json), [delivery.json](../../contracts/modules/delivery.json), [components.json](../../contracts/core/components.json). See also the [module catalog](../business/MODULE_CATALOG.md). |
 
 White-label means that each establishment's public experience looks like its own brand, while every establishment runs on the same binary, the same database and the same deploy. Personalization is configuration plus snapshot data. It is never a per-establishment codebase.
@@ -97,11 +97,11 @@ There is no native work now. The PWA must reach feature parity for consumers bef
 | `/s/{slug}` | Ordering storefront (QR Delivery) | Development | A separate snapshot directory and a separate `CatalogPublished` channel (`storefront`). |
 | `/t/{table_token}` | Table entry (QR Tables) | Planned | An opaque token, independent of the slug. `noindex`. |
 | `{slug}.qrcardapio.com.br` | Establishment subdomain | Planned | Alias of the path routes over the same snapshots. Needs a wildcard certificate (DNS-01). |
-| Custom domain | `branding.custom_domain` add-on | Development | See below and [ADR-018](../decisions/ADR-018-custom-domains.md). Domain registration is not included. |
+| Custom domain | `branding.custom_domain` add-on | Internal preview | See below and [ADR-018](../decisions/ADR-018-custom-domains.md). Domain registration is not included. |
 
 ### Custom domains
 
-1. **Verification**: the owner adds the domain in `/dashboard/domains` through `branding.custom_domain.configure` (owner only; denied in `development`, after expiry, and during suspension). The platform issues a 32-byte random token and verifies `/.well-known/qrcardapio-domain-verification` over HTTPS (falling back to HTTP) with SSRF protections behind `DomainVerifier` (no DNS TXT crate is in `Cargo.toml`; see [ADR-018](../decisions/ADR-018-custom-domains.md)). A verified domain belongs to exactly one establishment (proof of control takes it over), capped at 5 per establishment. A hostname without its own web server cannot be verified until DNS TXT lookup exists. Platform apex/subdomains, punycode (`xn--`), internal suffixes, IP literals, and lookalike names are refused.
+1. **Verification**: the owner adds the domain in `/dashboard/domains` through `branding.custom_domain.configure` (owner only; denied without a grant, after expiry, and during suspension). The platform issues a 32-byte random token and accepts it in a TXT record at `_qrcardapio.{hostname}` or in the file `/.well-known/qrcardapio-domain-verification` of the current site (see [ADR-018](../decisions/ADR-018-custom-domains.md)). Then the page shows the A record that points the domain to `CUSTOM_DOMAIN_IPV4`. A verified domain belongs to exactly one establishment (proof of control takes it over), capped at 5 per establishment. Platform apex/subdomains, punycode (`xn--`), internal suffixes, IP literals, and lookalike names are refused.
 2. **TLS with Caddy on-demand certificates**: `on_demand_tls` uses `GET /internal/tls/ask?domain={host}`. It rejects any request with `X-Forwarded-For`, `Forwarded`, or `CF-Connecting-IP`, requires a loopback or private socket peer (`ConnectInfo`), is rate limited (60/min per verified hostname, one shared budget for all other names), and answers `200` only when verified, holding `branding.custom_domain`, and operationally `active` (otherwise `403`).
 3. **Host routing without the database**: the application keeps a bounded in-memory `CustomDomainHostMap` (capped at 10 000 entries, refreshed on verification/removal and every 60 s). Matched hosts serve snapshots from disk with zero SQLite queries.
 4. **Surface**: a custom domain serves only that establishment's public snapshot and its public APIs. Login, dashboard, admin, MCP and webhooks always stay on the platform origin.
@@ -236,7 +236,7 @@ The certificate check reads SQLite only at issuance or renewal, never per reques
 | Two establishments with the same image and color share no file path or cache entry | Planned isolation test |
 | A cart saved for establishment A is ignored on establishment B's storefront, on the same origin | Planned browser test |
 | The service worker for `/s/{slug}/` intercepts nothing outside its scope and never caches `/api/*` | Planned browser test |
-| The custom-domain `ask` endpoint refuses unverified, unentitled or suspended domains, and is unreachable from the internet | `tests/custom_domains.rs` (implemented; Caddy staging review pending) |
+| The custom-domain `ask` endpoint refuses unverified, unentitled or suspended domains, and is unreachable from the internet | `tests/custom_domains.rs` (implemented; the Caddy block was rehearsed locally and is not installed in production) |
 | A tampered client price, availability or `catalog_version` is rejected or re-quoted by the backend | Planned contract tests for Delivery and Tables |
 | A failure before the HTML rename leaves the previous snapshot serving | `tests/publishing_and_qr.rs` (implemented for QR Menu) |
 | Previous immutable artifacts remain fetchable for at least 360 s after republication | Planned (current cleanup deletes them immediately) |

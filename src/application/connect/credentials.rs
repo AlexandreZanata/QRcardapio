@@ -39,6 +39,8 @@ pub enum CredentialCheck {
 }
 
 pub struct IssueCredentialInput<'a> {
+    /// Identifies the form that was sent, so sending it again creates nothing.
+    pub form_id: Option<Uuid>,
     pub label: &'a str,
     pub scopes: &'a [String],
     pub expires_on: Option<&'a str>,
@@ -82,7 +84,7 @@ pub async fn issue_credential(
     let scopes = validate_scopes(input.scopes)?;
     let expires_at = parse_optional_expiry_date(input.expires_on, now)?;
     let generated = GeneratedCredential::generate()?;
-    let id = Uuid::now_v7().to_string();
+    let id = input.form_id.unwrap_or_else(Uuid::now_v7).to_string();
     let now_str = now.to_rfc3339();
 
     connect_credentials::insert(
@@ -139,7 +141,7 @@ pub async fn revoke_credential(
         return Err(denial.into_error());
     }
 
-    let revoked = connect_credentials::revoke(
+    let found = connect_credentials::revoke(
         pool,
         establishment_id,
         credential_id,
@@ -147,7 +149,7 @@ pub async fn revoke_credential(
         &now.to_rfc3339(),
     )
     .await?;
-    if !revoked {
+    if !found {
         return Err(AppError::NotFound("error.not_found"));
     }
     Ok(())

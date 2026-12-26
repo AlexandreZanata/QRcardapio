@@ -148,6 +148,7 @@ async fn coverage_ends_at_midnight_in_the_billing_offset() {
             &login.account.id,
             MemberRole::Owner,
             IssueCredentialInput {
+                form_id: None,
                 label: "Night",
                 scopes: &["catalog.read".to_owned()],
                 expires_on: None,
@@ -181,6 +182,7 @@ async fn concurrent_issues_never_exceed_the_active_limit() {
                 &owner_id,
                 MemberRole::Owner,
                 IssueCredentialInput {
+                    form_id: None,
                     label: "Racer",
                     scopes: &["catalog.read".to_owned()],
                     expires_on: None,

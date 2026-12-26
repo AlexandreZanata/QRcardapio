@@ -30,6 +30,7 @@ async fn edit_during_publish_stays_private_on_republish_all_even_with_equal_time
         asaas: None,
         mcp_enabled: false,
         connect_webhook_key: None,
+        custom_domain_ipv4: None,
         google: None,
         bind_addr: "127.0.0.1:0".parse().unwrap(),
         public_base_url: "https://qrcardapio.com.br".into(),

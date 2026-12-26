@@ -353,6 +353,10 @@ async fn sold_catalog_versions_and_lifecycles_cannot_change_silently() {
             .contains("cannot move from planned to available"),
         "{error}"
     );
+    let resumed = catalog_with(|m| m["modules"][7]["lifecycle"] = "development".into());
+    commercial_catalog::sync_registry(&h.pool, &resumed)
+        .await
+        .unwrap();
     let delivery_development =
         catalog_with(|m| m["modules"][1]["lifecycle"] = "development".into());
     commercial_catalog::sync_registry(&h.pool, &delivery_development)

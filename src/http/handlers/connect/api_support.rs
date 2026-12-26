@@ -27,6 +27,7 @@ use crate::http::middleware::auth::ClientIp;
 use crate::http::middleware::locale::RequestLocale;
 use crate::i18n::{Catalog, Locale};
 use crate::infrastructure::database::queries::connect_logs::NewRequestLog;
+use crate::infrastructure::security::rate_limit::KeyedLimiter;
 
 const PROBLEM_JSON: &str = "application/problem+json";
 const RATE_LIMITED: &str = "error.rate_limited";
@@ -217,6 +218,8 @@ impl ApiCall {
 
 /// Resolves the Bearer credential. An address with too many recent failures is refused before
 /// its token reaches SQLite. The owner sees in the log that a revoked or expired key is in use.
+/// Such a key carries the right secret, so it is not a guess: it spends its own limit and leaves
+/// the other integrations of the same address alone.
 async fn authenticate(
     state: &AppState,
     headers: &HeaderMap,
@@ -233,12 +236,22 @@ async fn authenticate(
     match authenticate_credential(&state.pool, token, Utc::now()).await? {
         CredentialCheck::Active(cred) => return Ok(cred),
         CredentialCheck::Inactive(cred) => {
-            call.record_refusal(state, &cred, &Refusal::UNAUTHORIZED);
+            let refusal = within_limit(&state.rate_limiters.connect_credential, &cred.id)
+                .err()
+                .unwrap_or(Refusal::UNAUTHORIZED);
+            call.record_refusal(state, &cred, &refusal);
+            return Err(refusal);
         }
         CredentialCheck::Unknown => {}
     }
     failures.record_failure(ip);
     Err(Refusal::UNAUTHORIZED)
+}
+
+fn within_limit(limiter: &KeyedLimiter<String>, key: &String) -> Result<(), Refusal> {
+    limiter.check_key(key).map_err(|not_until| {
+        Refusal::rate_limited(not_until.wait_time_from(DefaultClock::default().now()))
+    })
 }
 
 /// Applies the limits first, so refused calls spend them too, then authorizes the operation and
@@ -252,10 +265,7 @@ async fn admit(state: &AppState, guard: &ApiGuard) -> Result<(), Refusal> {
             &guard.cred.establishment_id,
         ),
     ] {
-        if let Err(not_until) = limiter.check_key(key) {
-            let wait = not_until.wait_time_from(DefaultClock::default().now());
-            return Err(Refusal::rate_limited(wait));
-        }
+        within_limit(limiter, key)?;
     }
     authorize_with_catalog(
         &state.pool,

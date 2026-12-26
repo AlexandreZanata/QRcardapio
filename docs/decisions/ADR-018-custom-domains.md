@@ -1,35 +1,36 @@
 # ADR-018 — Custom domains (add-on `custom_domain`)
 
-- **Status** Accepted (implementation in `development`, not sellable)
+- **Status** Accepted (`internal_preview` since 2026-12-26, not sellable; access only through an operator grant)
 - **Date** 2026-12-25
 - **Related contracts** [addons.json](../../contracts/commercial/addons.json), [capabilities.json](../../contracts/entitlements/capabilities.json), [authorization-rules.json](../../contracts/entitlements/authorization-rules.json), [registry.json](../../contracts/events/registry.json), [CustomDomainChanged.v1.json](../../contracts/events/schemas/CustomDomainChanged.v1.json)
 - **Related docs** [WHITE_LABEL.md](../architecture/WHITE_LABEL.md)
 
 ## Context
 
-Phase 12 introduces custom domains so an establishment can serve its published static menu from an owned hostname (for example `cardapio.restaurante.com.br`) while keeping login, dashboard, admin, MCP, and billing webhooks strictly on the platform origin. The add-on `custom_domain` (`branding.custom_domain`, operation `branding.custom_domain.configure`, owner only, `after_expiry: deny`, R$ 14,90/month in catalog version 1) moves one lifecycle step from `planned` to `development`.
+Phase 12 introduces custom domains so an establishment can serve its published static menu from an owned hostname (for example `cardapio.restaurante.com.br`) while keeping login, dashboard, admin, MCP, and billing webhooks strictly on the platform origin. The add-on `custom_domain` (`branding.custom_domain`, operation `branding.custom_domain.configure`, owner only, `after_expiry: deny`, R$ 14,90/month in catalog version 1) moves one lifecycle step from `planned` to `development`, and on 2026-12-26 one more to `internal_preview`, after DNS verification was added.
 
 Three technical constraints govern this repository:
 
-1. No new dependencies may be added to `Cargo.toml` (there is no DNS client crate for TXT queries).
+1. No new dependencies may be added to `Cargo.toml` (there is no DNS client crate for TXT queries, so TXT records are read over HTTPS with the existing HTTP client).
 2. Public requests must serve published snapshots from disk with zero SQLite queries.
 3. On-demand TLS (Caddy `ask`) must never become an unauthenticated certificate-issuance or SSRF vector.
 
 ## Decision
 
-1. **Lifecycle gate**: `custom_domain` moves from `planned` to `development`. All dashboard routes (`/dashboard/domains*`) call `authorize_with_catalog(..., Operation::ConfigureCustomDomain, ...)` using `state.commercial_catalog`, so no establishment can use the feature while it remains in `development`.
+1. **Lifecycle gate**: all dashboard routes (`/dashboard/domains*`) call `authorize_with_catalog(..., Operation::ConfigureCustomDomain, ...)` using `state.commercial_catalog`, so an establishment needs an explicit grant while the add-on is in `internal_preview`.
 2. **Hostname validation and ownership**:
    - Hostnames are normalized (ASCII lowercase, trailing dot stripped, 4–253 chars, valid LDH labels, must contain a dot).
    - Schemes, paths, ports, userinfo, IP literals, punycode (`xn--`), internal/reserved suffixes (`.localhost`, `.local`, `.internal`, `.arpa`, `.invalid`, `.home.arpa`), platform domains (`qrcardapio.com.br`, `qrcardapio.com`, `qrcardapio.net`, `qrcardapio.app`, and the host from `PUBLIC_BASE_URL`), and hyphen/confusable lookalikes containing `qrcardapio`, `qcardapio` or `qrcardapo` are rejected.
    - A hostname is exclusive only among `verified` rows (partial unique index), so a pending row cannot squat somebody else's domain; one establishment cannot list it twice. Whoever proves control takes it over: the previous verified row becomes `revoked` in the same transaction, with a `CustomDomainChanged` event for its owner. Each establishment is capped at 5 configured domains.
    - Each domain receives a 32-byte CSPRNG `verification_token` (URL-safe base64).
-3. **Verification method (no DNS crate)**:
+3. **Verification methods (no DNS crate)**:
    - Verification sits behind the `DomainVerifier` trait on `AppState` so tests inject deterministic fakes without network access.
-   - Because `Cargo.toml` has no DNS TXT lookup crate, production uses `WellKnownHttpVerifier` against `/.well-known/qrcardapio-domain-verification`.
-   - It tries HTTPS (port 443) first and falls back to HTTP (port 80).
-   - **Limitation: a hostname without its own web server cannot be verified.** The token must be published by the server that currently answers for the hostname. The platform deliberately does not serve it, otherwise anyone could verify a domain that merely points here. An owner who only has DNS (no website), or who already pointed the domain to the platform, is stuck until DNS TXT lookup exists. This is an open gate before `internal_preview`.
-   - Hostile-target SSRF protections apply to every attempt: resolve via `tokio::net::lookup_host` (3 s timeout), reject if empty or if *any* returned IP is non-public (loopback, private, link-local, CGNAT, multicast, unspecified, documentation, benchmarking, reserved, `0.0.0.0/8`, anything outside IPv6 global unicast, 6to4, Teredo, or IPv4-mapped equivalents), pin the validated socket address in `reqwest` (preventing DNS rebinding), disable redirects and proxies, enforce 3 s connect / 5 s total timeouts, cap the body at 256 bytes, require HTTP `200`, and compare the trimmed body with `constant_time_eq`.
-   - When a DNS resolver dependency is approved in a later phase, `_qrcardapio.{domain}` TXT verification can be added as another `DomainVerifier` strategy without changing the database schema or handlers.
+   - Production uses `OwnershipVerifier`, which accepts either proof and tries DNS first.
+   - **DNS (recommended)**: `DnsTxtVerifier` looks for a TXT record named `_qrcardapio.{hostname}` with the value `qrcardapio-verification={token}`. It asks Cloudflare's public resolver over HTTPS (`https://cloudflare-dns.com/dns-query`, JSON answer), accepts only TXT records whose own name matches (a CNAME of that name is not followed), caps the answer at 64 KiB, disables redirects and proxies, uses 3 s connect / 5 s total timeouts and compares in constant time. The resolver receives the hostname and nothing about the establishment.
+   - **File**: `WellKnownHttpVerifier` reads the token from `/.well-known/qrcardapio-domain-verification` on the server that currently answers for the hostname. It tries HTTPS (port 443) first and falls back to HTTP (port 80).
+   - The platform deliberately does not serve the file, otherwise anyone could verify a domain that merely points here. An owner without a website, or who already pointed the domain to the platform, uses the DNS record.
+   - Hostile-target SSRF protections apply to every file attempt: resolve via `tokio::net::lookup_host` (3 s timeout), reject if empty or if *any* returned IP is non-public (loopback, private, link-local, CGNAT, multicast, unspecified, documentation, benchmarking, reserved, `0.0.0.0/8`, anything outside IPv6 global unicast, 6to4, Teredo, or IPv4-mapped equivalents), pin the validated socket address in `reqwest` (preventing DNS rebinding), disable redirects and proxies, enforce 3 s connect / 5 s total timeouts, cap the body at 256 bytes, require HTTP `200`, and compare the trimmed body with `constant_time_eq`.
+   - After verification the page shows the A record to create, with the address of `CUSTOM_DOMAIN_IPV4`, until the first visit arrives. The platform hostname is behind the Cloudflare proxy, which does not know customers' names, so a CNAME to it cannot work: the record must reach the origin server directly, and this reveals its address to the owners of the add-on. When the variable is unset, the page tells the owner to ask support.
 4. **Zero-DB host-based routing**:
    - A bounded in-memory `CustomDomainHostMap` (capped at 10 000 entries) maps every verified hostname to its establishment slug and marks the entitled, published and operationally active ones.
    - The map is refreshed on domain verification/removal and every 60 s by `src/jobs.rs`, so expiry or suspension evicts routes automatically.
@@ -47,17 +48,23 @@ Three technical constraints govern this repository:
    - `published_canonical_origins` records the custom origin written into each live menu. The 60 s job re-renders a live menu when that origin is no longer the right one (first visit through the domain, removal, takeover, suspension, expiry). A menu with a pending draft is skipped, because re-rendering would publish the draft: its canonical changes at the owner's next publication.
    - Accepted limit: a forged `Host` header can set `served_at` early, but only for a hostname whose control was already proven by its owner.
 
-## Release gates (before moving past `development`)
+## Release gates
 
-- DNS TXT verification exists (see the limitation above). Required before `internal_preview`.
+Met for `internal_preview`:
+
+- DNS TXT verification exists.
 - `tests/custom_domains.rs` passes: hostname normalization, platform/lookalike refusal, uniqueness, token generation, fake verifier success/failure, SSRF IP classifier, lifecycle denial in `development`, manager/expiry/suspension denials, CSRF, cross-tenant `404`, internal `ask` reachability, gating and per-name budget, host-based snapshot serving with SQLite closed, platform-surface blocking on custom hosts, canonical URL following the domain that really serves the menu, and outbox event privacy.
 - `tests/commercial_contracts.rs` and `tests/i18n.rs` pass.
-- Caddy `on_demand_tls` block reviewed on staging with `/internal/*` unreachable from the internet and `X-QR-Custom-Site` set on the on-demand site only.
-- Manual pilot verifying real domain onboarding, HTTP/HTTPS well-known verification, ACME rate limits, and renewal revocation after expiry/suspension.
-- Stripe billing flow for `addon:custom_domain` validated in sandbox before `beta` (ADR-014).
+- The Caddy `on_demand_tls` block of the runbook was rehearsed on 2026-12-26 with the real binary and a Caddy v2.10.2 container with an internal certificate authority: a certificate only for the verified name, the menu served, platform routes and `/internal/*` answered `404`, the canonical URL moved after the first visit and returned after the grant was revoked, and a removed name with a cached certificate answered `404`.
+
+Open, required before `beta`:
+
+- The block above is not installed on the production Caddy, which other sites share. No custom domain can be served until an operator installs it and sets `CUSTOM_DOMAIN_IPV4`.
+- Manual pilot with a real domain and public certificates: onboarding by DNS and by file, ACME rate limits, and refused renewal after expiry or suspension.
+- Stripe billing flow for `addon:custom_domain` validated in sandbox (ADR-014).
 
 ## Consequences
 
 - No new crates or runtime processes are required.
 - Public menu serving stays zero-DB on custom domains as well as `/c/{slug}`.
-- DNS TXT verification remains deferred until a DNS crate is approved; HTTP/HTTPS well-known verification is secure against SSRF and rebinding.
+- DNS verification depends on a public resolver outside the platform. When it does not answer, the owner sees that reason and tries again, or uses the file.

@@ -1,9 +1,10 @@
 //! Pure domain rules for QR Connect credentials, scopes, webhooks, and retry schedules.
 
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::domain::billing::{billing_date, end_of_billing_day};
 use crate::domain::events::EventType;
 use crate::error::{AppError, AppResult};
 
@@ -152,7 +153,8 @@ pub fn validate_scopes(raw: &[String]) -> AppResult<Vec<ConnectScope>> {
     Ok(scopes)
 }
 
-/// Parses an optional `YYYY-MM-DD` expiry date (end of that UTC day, must be in the future).
+/// Parses an optional `YYYY-MM-DD` expiry date. The credential works until that day ends in the
+/// billing offset, like grants and coverage.
 pub fn parse_optional_expiry_date(
     raw: Option<&str>,
     now: DateTime<Utc>,
@@ -162,14 +164,10 @@ pub fn parse_optional_expiry_date(
     };
     let date = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
         .map_err(|_| AppError::Validation("connect.error.invalid_expiry"))?;
-    let end_of_day = date
-        .and_hms_opt(23, 59, 59)
-        .ok_or(AppError::Validation("connect.error.invalid_expiry"))?;
-    let dt = Utc.from_utc_datetime(&end_of_day);
-    if dt <= now {
+    if date < billing_date(now) {
         return Err(AppError::Validation("connect.error.invalid_expiry"));
     }
-    Ok(Some(dt.to_rfc3339()))
+    Ok(Some(end_of_billing_day(date).to_rfc3339()))
 }
 
 pub fn validate_webhook_event_types(raw: &[String]) -> AppResult<Vec<String>> {

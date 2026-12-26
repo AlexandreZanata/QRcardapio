@@ -125,7 +125,10 @@
   const categoryFilters = Array.from(document.querySelectorAll("[data-cat-filter]"));
   const sections = Array.from(document.querySelectorAll("[data-cat-section]"));
   const hasAnyItems = Boolean(document.querySelector("[data-menu-item]"));
-  const menuPath = window.location.pathname.replace(/\/$/, "");
+  // A custom domain serves the same menu at "/" and at "/c/{slug}", so the key comes from the
+  // product addresses, which are equal on both.
+  const firstProduct = document.querySelector("[data-menu-product-link]");
+  const menuPath = (firstProduct || window.location).pathname.replace(/\/[^/]+\/[^/]+$/, "");
   const returnKey = "qr_menu_return:" + menuPath;
   let activeCategory = "all";
 

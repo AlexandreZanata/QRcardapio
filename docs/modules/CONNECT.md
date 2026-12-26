@@ -112,12 +112,12 @@ The six tools `get_account_settings`, `update_account_settings`, `get_menu_draft
 
 | Topic | Rule |
 |---|---|
-| Credential issue | `connect.credential.issue`: owner only, requires `connect.api.use`; label required; at least one scope; optional expiry. |
+| Credential issue | `connect.credential.issue`: owner only, requires `connect.api.use`; label required; at least one scope; optional expiry, valid until that day ends in Brasília (UTC-3). A form sent twice creates one credential, and the second answer does not show the key again. |
 | Credential limit | Bounded number of active credentials per establishment (design default 10, not contracted). |
 | Scopes | Naming follows the MCP convention `<resource>.read` / `<resource>.write`. Contracted in [contracts/connect/scopes.json](../../contracts/connect/scopes.json) with parity test against `domain::connect::ConnectScope`: `catalog.read`, `orders.read`, `payments.read` (read-only MVP, zero consumer PII). |
-| Revocation | `connect.credential.revoke`: owner only, no capability, `allow`; immediate; available after expiry and during suspension. Removing the creating member from `establishment_members` automatically revokes credentials they created (SQLite trigger + auth check). |
-| Webhook management | `connect.webhook.configure`: owner only, requires `connect.webhook.manage`. |
-| Rate limits | GCRA (`governor`) per credential (60/min) and per establishment (120/min), spent by refused calls too. After 30 failed authentications in a minute an IP address gets `429` before its token reaches SQLite; valid calls never count against it. All answer `429` with `Retry-After`. `usage_metering` counters wait for that service. |
+| Revocation | `connect.credential.revoke`: owner only, no capability, `allow`; immediate; available after expiry and during suspension; revoking twice changes nothing. Removing the creating member from `establishment_members` automatically revokes credentials they created (SQLite trigger + auth check). |
+| Webhook management | `connect.webhook.configure`: owner only, requires `connect.webhook.manage`. A creation form sent twice creates one endpoint and shows the same secret. |
+| Rate limits | GCRA (`governor`) per credential (60/min) and per establishment (120/min), spent by refused calls too. After 30 failed authentications in a minute an IP address gets `429` before its token reaches SQLite; valid calls never count against it, nor do calls with a revoked or expired key, which spend that key's own limit. All answer `429` with `Retry-After`. `usage_metering` counters wait for that service. |
 | Last use | `last_used_at` is written at most once a minute per credential, so reads do not take the SQLite write lock. |
 | Idempotency | Deferred with the first write route: `Idempotency-Key` up to 128 ASCII chars; records kept 7 days, aligned with the MCP `operation_key` window. |
 | Webhooks | HTTPS only; at-least-once delivery; receivers dedupe by `event_id`; ordering guaranteed only per aggregate and endpoint (later events wait while an earlier one is retried); exponential backoff counted from each response, up to 8 attempts or 24 hours, then dead letter; a delivery that could not leave in 24 hours (endpoint disabled, Connect expired, establishment suspended) also ends as dead letter. |

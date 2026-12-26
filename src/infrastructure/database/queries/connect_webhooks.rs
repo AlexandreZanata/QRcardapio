@@ -33,8 +33,28 @@ pub struct NewWebhookEndpoint<'a> {
     pub now: &'a str,
 }
 
-pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult<()> {
+/// Creates the endpoint and answers its secret version. The same form sent again answers the
+/// endpoint it already created, so the owner never holds a secret of a second one.
+pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult<i64> {
     let mut tx = begin_immediate(pool).await?;
+    let existing: Option<(String, String, String, String, i64)> = sqlx::query_as(
+        "SELECT establishment_id, label, url, event_types_json, secret_version
+         FROM connect_webhook_endpoints WHERE id = ?",
+    )
+    .bind(ep.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((establishment_id, label, url, event_types_json, secret_version)) = existing {
+        let same_form = establishment_id == ep.establishment_id
+            && label == ep.label
+            && url == ep.url
+            && event_types_json == ep.event_types_json;
+        return if same_form {
+            Ok(secret_version)
+        } else {
+            Err(AppError::Conflict("connect.error.webhook_already_created"))
+        };
+    }
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM connect_webhook_endpoints WHERE establishment_id = ?",
     )
@@ -65,7 +85,7 @@ pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult
     .await?;
 
     tx.commit().await?;
-    Ok(())
+    Ok(1)
 }
 
 pub async fn list_for_est(pool: &SqlitePool, est_id: &str) -> AppResult<Vec<WebhookEndpointRow>> {

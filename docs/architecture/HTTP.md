@@ -156,8 +156,8 @@ Public `GET /c/{slug}` and `GET /c/{slug}/index.html` remain zero-SQLite respons
 
 | Method | Path | Protection | Status / Notes |
 |---|---|---|---|
-| `GET`/`POST` | `/dashboard/domains` | `TenantContext` + `branding.custom_domain.configure` (+ CSRF on POST) | `development` (returns `403` while in development) |
-| `POST` | `/dashboard/domains/{id}/verify`, `/remove` | `TenantContext` + `branding.custom_domain.configure` + CSRF | `development`; rate limited per establishment |
+| `GET`/`POST` | `/dashboard/domains` | `TenantContext` + `branding.custom_domain.configure` (+ CSRF on POST) | `internal_preview` (`403` without a grant) |
+| `POST` | `/dashboard/domains/{id}/verify`, `/remove` | `TenantContext` + `branding.custom_domain.configure` + CSRF | `internal_preview`; `verify` reads a DNS TXT record, then the file of the current site; rate limited per establishment |
 | `GET` | `/internal/tls/ask?domain={host}` | Loopback/private socket peer, no proxy headers, 60/min per verified hostname (all other names share one budget) | Caddy `on_demand_tls` gate (`200` / `403`, `no-store`) |
 | `GET`/`POST` | `/dashboard/units` | `TenantContext` (+ owner, CSRF & 10/min limit on POST) | Consolidated read-only overview & explicit extra unit creation (at most 20 owned units) |
 | `POST` | `/dashboard/units/switch` | `AuthContext` + CSRF + server membership check | Persists active unit in `session_active_units` and rotates the session CSRF token |

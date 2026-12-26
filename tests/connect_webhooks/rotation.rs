@@ -1,4 +1,5 @@
-//! A repeated rotation must not drop the secret that the receiver still uses.
+//! A repeated rotation must not drop the secret that the receiver still uses, and a repeated
+//! creation must not add a second endpoint.
 
 use axum::Router;
 use axum::http::StatusCode;
@@ -81,4 +82,41 @@ async fn repeating_a_rotation_changes_nothing_and_shows_the_same_secret() {
     let late = rotate(&app, &tenant, id, "&secret_version=2").await;
     assert_eq!(late, (StatusCode::SEE_OTHER, None));
     assert_eq!(versions().await, (3, Some(2)));
+}
+
+#[tokio::test]
+async fn a_creation_form_sent_twice_shows_the_same_secret() {
+    let hub = Hub::new("93.184.216.34").await;
+    let tenant = hub.tenant("wh-twice").await;
+    let app = hub.app();
+    let page = body_text(get(&app, &tenant.login, CREDENTIALS).await).await;
+    let form = &page[page
+        .find(r#"action="/dashboard/integrations/webhooks""#)
+        .unwrap()..];
+    let marker = r#"name="form_id" value=""#;
+    let at = form.find(marker).unwrap() + marker.len();
+    let form_id = form[at..at + 36].to_owned();
+    let send = async |label: &str| {
+        let body = format!(
+            "_csrf={}&form_id={form_id}&label={label}&url=https://hooks.example.test/ev&event_types=OrderCreated",
+            tenant.login.csrf_token
+        );
+        let response = post_form(&app, &tenant.login, WEBHOOKS, body).await;
+        let status = response.status();
+        let html = body_text(response).await;
+        let secret = html.find("whsec_").map(|at| html[at..at + 70].to_owned());
+        (status, secret)
+    };
+
+    let (first, second) = tokio::join!(send("ERP"), send("ERP"));
+    assert_eq!(first.0, StatusCode::CREATED);
+    assert!(first.1.is_some());
+    assert_eq!(first, second);
+    // Another endpoint needs a new form.
+    assert_eq!(send("Other").await, (StatusCode::SEE_OTHER, None));
+    let endpoints: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM connect_webhook_endpoints")
+        .fetch_one(&hub.pool)
+        .await
+        .unwrap();
+    assert_eq!(endpoints, 1);
 }

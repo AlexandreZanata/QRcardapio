@@ -351,15 +351,22 @@ QR Analytics is in `internal_preview` (sales disabled; access only through an ex
 
 ## Phase 12 — Custom domains, multi-unit, and courier location
 
-### Custom domains (`development`, ADR-018)
+### Custom domains (`internal_preview`, ADR-018)
 
-The add-on `custom_domain` is in `development` and gated by `authorize_with_catalog`. Do not enable on-demand TLS in production until the release gates in ADR-018 pass. `deploy/vps/qrcardapio.caddy.example` and `Caddyfile` are unchanged for existing hosts.
+The add-on `custom_domain` is sold to nobody yet: access needs `qrcardapio operator grant ... --offer custom_domain --kind internal_preview`. To serve a real domain, an operator does two things once:
 
-**A hostname without its own web server cannot be verified** until DNS TXT lookup exists. The token is read from `/.well-known/qrcardapio-domain-verification` on the server that currently answers for the hostname; the platform does not serve it. The owner verifies first and only then points DNS to the platform. This gate is open and blocks `internal_preview`.
+1. Install the on-demand block below in the host Caddy (shared with other sites: `caddy validate` first, then reload). `deploy/vps/qrcardapio.caddy.example` and `Caddyfile` do not include it.
+2. Set `CUSTOM_DOMAIN_IPV4` to the public IPv4 of the server in the server environment (`.env` with Docker Compose) and restart. Ports 80 and 443 must accept connections that do not come from Cloudflare.
+
+What the owner does at `/dashboard/domains`:
+
+1. Adds the domain and creates the TXT record shown (`_qrcardapio.{hostname}`, value `qrcardapio-verification={token}`), or publishes the token as a file on the current site.
+2. Presses verify. The platform asks Cloudflare's public resolver (DNS over HTTPS), so the server needs outbound HTTPS to `cloudflare-dns.com`. A new record can take a few minutes to appear.
+3. Creates the A record shown, with `CUSTOM_DOMAIN_IPV4`, and deletes other A, AAAA or CNAME records of the same name. A CNAME to `qrcardapio.com.br` does not work: that name is behind the Cloudflare proxy, which does not know the customer's name. For the same reason, an owner who uses Cloudflare leaves the proxy off for this record.
 
 A hostname held by the wrong establishment is recovered by its real owner: they add it, publish their token and verify, which revokes the previous row.
 
-Documented Caddy `on_demand_tls` example (documentation only — block `/internal/*` on the public platform block):
+Caddy `on_demand_tls` block (also block `/internal/*` on the platform site):
 
 ```caddyfile
 {
@@ -435,6 +442,7 @@ QR POS is in `internal_preview` (sales disabled; access only through an explicit
 
 QR Connect is in `internal_preview` (sales disabled; access only through an explicit operator grant, `--offer connect --kind internal_preview`). Without a grant, `/dashboard/integrations/credentials` is denied and no credential can be issued. Webhooks also need the signing master key below; the API works without it.
 
+- **Address of the caller**: the limit of failed authentications is per address, read from `X-Forwarded-For`. Behind Cloudflare, the global options of Caddy need `servers { trusted_proxies static <Cloudflare ranges>; trusted_proxies_strict; client_ip_headers CF-Connecting-IP }`; otherwise every caller shares the address of a Cloudflare server and one client can block the others. The production Caddy has these options (checked on 2026-12-26).
 - **Optional signing master key**: set `CONNECT_WEBHOOK_MASTER_KEY` to 64 hexadecimal characters (32 random bytes, e.g. `openssl rand -hex 32`) in the server environment (`.env` with Docker Compose) to enable webhook creation, rotation, re-enabling, and outbound delivery. When unset, webhooks remain unavailable with a dashboard notice; credential management stays unaffected once Connect is active.
 - **Rotation and revocation**: rotating `CONNECT_WEBHOOK_MASTER_KEY` invalidates previously derived endpoint signing secrets (owners must rotate individual endpoints afterwards). Removing an owner from `establishment_members` immediately revokes all active API credentials they created.
 - **Incident response**: suspend an affected establishment with `qrcardapio operator suspend` to pause API calls and webhook deliveries immediately; owners can still revoke credentials and disable or delete webhooks while suspended or expired.

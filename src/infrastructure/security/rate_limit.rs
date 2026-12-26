@@ -9,7 +9,7 @@ use governor::{Quota, RateLimiter};
 
 use super::failure_limit::FailureLimiter;
 
-type KeyedLimiter<K> = RateLimiter<K, DashMapStateStore<K>, DefaultClock>;
+pub type KeyedLimiter<K> = RateLimiter<K, DashMapStateStore<K>, DefaultClock>;
 
 /// Bounded per-IP, per-account, and per-phone GCRA rate limiters for abuse-sensitive endpoints.
 #[derive(Clone)]

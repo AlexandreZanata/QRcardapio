@@ -27,4 +27,6 @@ pub struct DomainsTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub domains: Vec<CustomDomainView>,
+    /// Address the owner points a verified domain to.
+    pub target_ipv4: Option<String>,
 }
