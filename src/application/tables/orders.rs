@@ -106,6 +106,9 @@ pub async fn place_order(
     .await?
     .map_err(Denial::into_error)?;
 
+    if req.items.iter().any(|item| item.half.is_some()) {
+        return Err(AppError::Validation("commerce.invalid_checkout"));
+    }
     if req.items.is_empty() {
         return Err(AppError::Validation("error.tables_empty_order"));
     }

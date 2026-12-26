@@ -69,6 +69,11 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
     const details = document.createElement("p");
     details.textContent = t("commerce.hours." + view.fulfillment) + " · " + money(view.totals.total_centavos);
     content.append(details);
+    if (view.scheduled_for) {
+      const when = document.createElement("p");
+      when.textContent = t("storefront.scheduled_for_label") + ": " + (view.scheduled_local || view.scheduled_for);
+      content.append(when);
+    }
     const items = document.createElement("ul");
     for (const item of view.items) {
       const line = document.createElement("li");

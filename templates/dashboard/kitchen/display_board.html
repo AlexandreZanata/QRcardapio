@@ -10,6 +10,12 @@
     <div class="kds-ticket-head">
       <div>
         <h2>{{ ticket.label }}</h2>
+        {% if let Some(sched_label) = ticket.scheduled_label %}
+        <span class="badge badge-warn" data-kds-scheduled-badge>
+          <span data-i18n="kitchen.scheduled_badge">{{ page.t("kitchen.scheduled_badge") }}</span>
+          {% if let Some(sched_iso) = ticket.scheduled_for %}<time datetime="{{ sched_iso }}">{{ sched_label }}</time>{% else %}{{ sched_label }}{% endif %}
+        </span>
+        {% endif %}
         <span class="badge badge-neutral" data-i18n="{{ ticket.source_key }}">{{ page.t(ticket.source_key) }}</span>
         <span class="badge {% if ticket.status == "ready" %}badge-success{% else if ticket.status == "in_progress" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="{{ ticket.status_key }}">{{ page.t(ticket.status_key) }}</span>
       </div>
@@ -19,7 +25,7 @@
           <use href="/static/icons/kitchen-scenes.svg#kitchen-bell"></use>
         </svg>
         {% endif %}
-        <span class="kds-timer" data-created-at="{{ ticket.created_at }}">{{ ticket.elapsed_minutes }} min</span>
+        <span class="kds-timer" data-created-at="{{ ticket.timer_start }}">{{ ticket.elapsed_minutes }} min</span>
       </div>
     </div>
 
@@ -92,7 +98,24 @@
           </form>
           {% endif %}
           {% if can_toggle_availability && item.can_mark_sold_out %}
-            {% if let Some(pid) = item.product_id %}
+            {% if !item.halves.is_empty() %}
+            <details class="kds-confirm" data-soldout-confirm="{{ item.id }}">
+              <summary class="btn btn-secondary kds-soldout-trigger" data-i18n="kitchen.sold_out.button">{{ page.t("kitchen.sold_out.button") }}</summary>
+              <div class="kds-confirm-body">
+                <span class="field-hint" data-i18n="kitchen.sold_out.choose_half">{{ page.t("kitchen.sold_out.choose_half") }}</span>
+                {% for half in item.halves %}
+                  {% if half.can_mark_sold_out %}
+                  <form method="post" action="{{ action_prefix }}/products/{{ half.product_id }}/availability">
+                    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+                    <input type="hidden" name="available" value="0">
+                    <input type="hidden" name="return_to" value="{{ return_to }}">
+                    <button class="btn kds-btn-danger" type="submit" data-half-product-id="{{ half.product_id }}">{{ half.name }}</button>
+                  </form>
+                  {% endif %}
+                {% endfor %}
+              </div>
+            </details>
+            {% else if let Some(pid) = item.product_id %}
             <details class="kds-confirm" data-soldout-confirm="{{ item.id }}">
               <summary class="btn btn-secondary kds-soldout-trigger" data-i18n="kitchen.sold_out.button">{{ page.t("kitchen.sold_out.button") }}</summary>
               <form method="post" action="{{ action_prefix }}/products/{{ pid }}/availability" class="kds-confirm-body">
@@ -112,6 +135,32 @@
   </article>
   {% endfor %}
 </div>
+{% endif %}
+
+{% if !upcoming_tickets.is_empty() %}
+<section class="card kitchen-section" aria-labelledby="kds-upcoming-heading" data-kds-upcoming>
+  <h2 id="kds-upcoming-heading" data-i18n="kitchen.upcoming.heading">{{ page.t("kitchen.upcoming.heading") }}</h2>
+  <ul class="kitchen-list">
+    {% for up in upcoming_tickets %}
+    <li class="kitchen-list-row">
+      <div>
+        <strong>{{ up.label }}</strong>
+        {% if let Some(sched_label) = up.scheduled_label %}
+        <span class="badge badge-warn" data-kds-scheduled-badge>
+          <span data-i18n="kitchen.scheduled_badge">{{ page.t("kitchen.scheduled_badge") }}</span>
+          {% if let Some(sched_iso) = up.scheduled_for %}<time datetime="{{ sched_iso }}">{{ sched_label }}</time>{% else %}{{ sched_label }}{% endif %}
+        </span>
+        {% endif %}
+        {% if !up.items_summary.is_empty() %}<span> · {{ up.items_summary }}</span>{% endif %}
+      </div>
+      <span class="badge badge-warn">
+        <span data-i18n="kitchen.upcoming.releases_at">{{ page.t("kitchen.upcoming.releases_at") }}</span>
+        <time datetime="{{ up.release_at }}">{{ up.release_label }}</time>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
 {% endif %}
 
 {% if can_toggle_availability && !sold_out_products.is_empty() %}

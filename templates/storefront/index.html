@@ -144,6 +144,32 @@
             </label>
           </div>
 
+          <fieldset id="sf-schedule-section" class="sf-stack" hidden>
+            <legend data-i18n="storefront.when_heading">{{ self.t("storefront.when_heading") }}</legend>
+            <div class="sf-address-memory">
+              <label class="sf-option">
+                <input type="radio" name="when" id="sf-when-asap" value="asap" checked>
+                <span data-i18n="storefront.when_asap">{{ self.t("storefront.when_asap") }}</span>
+              </label>
+              <label class="sf-option">
+                <input type="radio" name="when" id="sf-when-scheduled" value="scheduled">
+                <span data-i18n="storefront.when_scheduled">{{ self.t("storefront.when_scheduled") }}</span>
+              </label>
+            </div>
+            <div id="sf-schedule-fields" class="sf-field-row" hidden>
+              <label class="sf-field">
+                <span data-i18n="storefront.schedule_date">{{ self.t("storefront.schedule_date") }}</span>
+                <select name="schedule_date" id="sf-schedule-date"></select>
+              </label>
+              <label class="sf-field">
+                <span data-i18n="storefront.schedule_time">{{ self.t("storefront.schedule_time") }}</span>
+                <select name="scheduled_for" id="sf-schedule-time"></select>
+              </label>
+            </div>
+            <p id="sf-schedule-note" class="sf-payment-hint" role="status" hidden></p>
+            <p id="sf-schedule-empty" class="sf-payment-hint" data-i18n="storefront.no_slots" hidden>{{ self.t("storefront.no_slots") }}</p>
+          </fieldset>
+
           <div id="sf-delivery-fields" class="sf-stack">
             <label class="sf-field">
               <span data-i18n="storefront.select_zone">{{ self.t("storefront.select_zone") }}</span>

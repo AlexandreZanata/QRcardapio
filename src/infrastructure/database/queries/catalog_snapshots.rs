@@ -1,6 +1,6 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
-use super::{menu_options, publications};
+use super::{menu_options, product_half_and_half, publications};
 use crate::domain::commerce::catalog_snapshot::{AvailabilityTarget, CatalogContent};
 use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
@@ -179,7 +179,9 @@ pub(crate) async fn capture_in(
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
     menu_options::attach_catalog_options(conn, &mut menu).await?;
-    let content = CatalogContent::build(menu.clone());
+    let mut content = CatalogContent::build(menu.clone());
+    content.half_and_half_pricing =
+        product_half_and_half::get_pricing_rule(&mut *conn, est_id).await?;
     Ok((menu, content))
 }
 

@@ -8,8 +8,10 @@ use crate::config::Config;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::business_hours::CommercialSettings;
 use crate::domain::commerce::customer::normalize_phone;
+use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::coupon::{Coupon, CouponInput, ValidatedCoupon};
+use crate::domain::delivery::schedule::DeliveryScheduleSettings;
 use crate::domain::delivery::storefront::{
     StorefrontSettings, StorefrontSettingsInput, StorefrontStatus, ValidatedStorefrontSettings,
 };
@@ -18,11 +20,14 @@ use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::loyalty::is_loyalty_coupon_code_format;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::{
-    business_hours, delivery_coupons, delivery_orders, delivery_storefronts, delivery_zones,
+    business_hours, delivery_coupons, delivery_orders, delivery_schedule, delivery_storefronts,
+    delivery_zones, product_half_and_half,
 };
 
 pub struct DeliverySettingsView {
     pub storefront: StorefrontSettings,
+    pub schedule_settings: DeliveryScheduleSettings,
+    pub half_and_half_pricing: HalfAndHalfPricingRule,
     pub commercial: CommercialSettings,
     pub zones: Vec<DeliveryZone>,
     pub coupons: Vec<Coupon>,
@@ -33,15 +38,29 @@ pub async fn load_settings_view(
     est_id: &str,
 ) -> AppResult<DeliverySettingsView> {
     let storefront = delivery_storefronts::get_or_default(pool, est_id).await?;
+    let schedule_settings = delivery_schedule::get_settings_or_default(pool, est_id).await?;
+    let half_and_half_pricing = product_half_and_half::get_pricing_rule(pool, est_id).await?;
     let schedule = business_hours::load(pool, est_id).await?;
     let zones = delivery_zones::list_for_establishment(pool, est_id).await?;
     let coupons = delivery_coupons::list_for_establishment(pool, est_id).await?;
     Ok(DeliverySettingsView {
         storefront,
+        schedule_settings,
+        half_and_half_pricing,
         commercial: schedule.settings,
         zones,
         coupons,
     })
+}
+
+pub async fn authorize_settings_access(
+    pool: &SqlitePool,
+    catalog: &CommercialCatalog,
+    enforcement: Enforcement,
+    est_id: &str,
+    role: MemberRole,
+) -> AppResult<()> {
+    authorize_settings(pool, catalog, enforcement, est_id, role).await
 }
 
 async fn authorize_settings(
@@ -75,11 +94,24 @@ pub async fn save_settings(
     est_id: &str,
     role: MemberRole,
     input: StorefrontSettingsInput<'_>,
+    schedule_settings: Option<DeliveryScheduleSettings>,
+    half_and_half_pricing: Option<HalfAndHalfPricingRule>,
 ) -> AppResult<StorefrontSettings> {
     authorize_settings(pool, catalog, enforcement, est_id, role).await?;
     let validated = ValidatedStorefrontSettings::validate(input)?;
+    if let Some(sched) = &schedule_settings {
+        sched.validate()?;
+    }
     let now = Utc::now().to_rfc3339();
-    let updated = delivery_storefronts::upsert_settings(pool, est_id, &validated, &now).await?;
+    let mut tx = crate::infrastructure::database::begin_immediate(pool).await?;
+    let updated = delivery_storefronts::upsert_settings(&mut *tx, est_id, &validated, &now).await?;
+    if let Some(sched) = &schedule_settings {
+        delivery_schedule::upsert_settings_in(&mut tx, est_id, sched, &now).await?;
+    }
+    if let Some(rule) = half_and_half_pricing {
+        product_half_and_half::set_pricing_rule_in(&mut tx, est_id, rule, &now).await?;
+    }
+    tx.commit().await?;
     if updated.status == StorefrontStatus::Published {
         publish_storefront(
             pool,

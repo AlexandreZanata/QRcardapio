@@ -22,6 +22,7 @@ if (dataEl && i18nEl) {
   const modal = $id("sf-product-modal");
   const sections = { catalog, checkout: $id("sf-checkout-section"), tracking: $id("sf-tracking-section") };
   const productIndex = new Map(data.categories.flatMap(category => category.products.map(product => [product.id, product])));
+  const categoryProductsIndex = new Map(data.categories.flatMap(category => category.products.map(product => [product.id, category.products])));
   const modeButtons = document.querySelectorAll("[data-sf-mode]");
   const categoryControls = document.querySelectorAll("[data-sf-cat]");
   const formatter = new Map();
@@ -86,7 +87,8 @@ if (dataEl && i18nEl) {
   function refreshCartUi() {
     const quantity = cart.lines.reduce((total, line) => total + line.quantity, 0);
     $id("sf-cart-bar").hidden = quantity < 1 || screen !== "catalog";
-    $id("sf-cart-summary").textContent = String(quantity);
+    const key = quantity === 1 ? "storefront.cart_count_one" : "storefront.cart_count_other";
+    $id("sf-cart-summary").textContent = t(key).replace("{count}", String(quantity));
     $id("sf-order-history").hidden = screen !== "catalog" || !orders().length;
   }
 
@@ -152,6 +154,7 @@ if (dataEl && i18nEl) {
     });
     $id("sf-privacy-notice").textContent = t("storefront.privacy_notice").replace("{establishment}", data.name);
     window.dispatchEvent(new CustomEvent("qr:langchange", { detail: { locale, dict: bundle[locale] } }));
+    refreshCartUi();
     checkout.localize();
     tracking.localize();
     filter();
@@ -179,7 +182,9 @@ if (dataEl && i18nEl) {
 
   function addLine(line) {
     const sameOptions = item => item.variation_id === line.variation_id &&
-      item.product_id === line.product_id && JSON.stringify(item.options) === JSON.stringify(line.options);
+      item.product_id === line.product_id &&
+      JSON.stringify(item.half || null) === JSON.stringify(line.half || null) &&
+      JSON.stringify(item.options) === JSON.stringify(line.options);
     const index = cart.lines.findIndex(sameOptions);
     if (index >= 0 && cart.lines[index].quantity < 99) {
       cart.update(cart.lines.map((item, i) => i === index ? { ...item, quantity: item.quantity + 1 } : item));
@@ -201,8 +206,11 @@ if (dataEl && i18nEl) {
     button.addEventListener("click", () => {
       const product = productIndex.get(button.dataset.sfOpenProduct);
       if (!product?.is_available) return;
-      if (product.variations.length || product.addon_groups.length) {
-        showProductOptions(modal, product, { t, localized, money }, addLine);
+      if (product.variations.length || product.addon_groups.length || product.half_and_half) {
+        showProductOptions(modal, product, { t, localized, money }, addLine, {
+          categoryProducts: categoryProductsIndex.get(product.id) || [],
+          halfPricingRule: data.half_and_half_pricing || "highest",
+        });
       } else {
         addLine({ product_id: product.id, variation_id: null, quantity: 1, options: [] });
       }
@@ -246,7 +254,13 @@ if (dataEl && i18nEl) {
   refreshCartUi();
   updateConnectivity();
   window.addEventListener("offline", updateConnectivity);
-  window.addEventListener("online", updateConnectivity);
+  window.addEventListener("online", () => {
+    const closed = !data.schedule.delivery && !data.schedule.pickup;
+    offlineBanner.hidden = navigator.onLine && !closed;
+    offlineBanner.dataset.i18n = closed ? "delivery.ordering_unavailable" : "storefront.offline";
+    offlineBanner.textContent = t(offlineBanner.dataset.i18n);
+    checkout.reconnect();
+  });
   document.querySelectorAll("[data-lang-btn]").forEach(choice => choice.addEventListener("click", event => {
     event.preventDefault();
     const selected = choice.dataset.langBtn;

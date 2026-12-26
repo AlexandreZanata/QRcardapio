@@ -120,6 +120,7 @@ pub async fn catalog(harness: &Harness, est: &str, time: DateTime<Utc>) -> NewOr
                 option_id,
                 quantity: 2,
             }],
+            half: None,
         }],
         discount: Some(Discount::BasisPoints(500)),
         delivery_fee_centavos: 500,

@@ -73,6 +73,7 @@ pub struct SnapshotProduct {
 pub struct ProductCatalogOptions {
     pub variations: Vec<ProductVariation>,
     pub addon_groups: Vec<CatalogAddonGroup>,
+    pub half_and_half: bool,
 }
 
 #[derive(Debug, Clone)]

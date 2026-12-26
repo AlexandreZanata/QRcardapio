@@ -73,6 +73,10 @@ pub fn router() -> Router<AppState> {
             "/dashboard/products/{id}/addon-groups",
             post(catalog::set_link),
         )
+        .route(
+            "/dashboard/products/{id}/half-and-half",
+            post(catalog::set_half_and_half),
+        )
 }
 
 async fn allowed(state: &AppState, tenant: &TenantContext, operation: Operation) -> AppResult<()> {

@@ -18,6 +18,7 @@ pub struct OrderExportRow {
     pub payment_state: String,
     pub neighborhood_label: String,
     pub placed_at: String,
+    pub scheduled_for: String,
 }
 
 pub async fn load(
@@ -32,8 +33,11 @@ pub async fn load(
                 o.state, o.items_subtotal_centavos, o.discount_centavos, o.delivery_fee_centavos,
                 o.total_centavos, COALESCE(p.method, '') AS payment_method,
                 COALESCE(p.state, '') AS payment_state,
-                COALESCE(m.neighborhood_label, '') AS neighborhood_label, o.placed_at
+                COALESCE(m.neighborhood_label, '') AS neighborhood_label, o.placed_at,
+                COALESCE(s.scheduled_for, '') AS scheduled_for
          FROM orders o
+         LEFT JOIN scheduled_orders s
+              ON s.establishment_id = o.establishment_id AND s.order_id = o.id
          LEFT JOIN order_payments p ON p.establishment_id = o.establishment_id AND p.order_id = o.id
               AND p.id = (
                   SELECT latest.id FROM order_payments latest

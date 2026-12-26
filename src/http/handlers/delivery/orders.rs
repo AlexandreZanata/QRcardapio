@@ -4,7 +4,7 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, ETAG,
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -14,6 +14,10 @@ use crate::application::delivery::orders as order_ops;
 use crate::domain::account::AccountRole;
 use crate::domain::commerce::order::Fulfillment;
 use crate::domain::commerce::state_machine::{OrderPaymentState, OrderState};
+use crate::domain::delivery::schedule::{
+    format_scheduled_local, normalize_slot_utc, ticket_release_at,
+};
+use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::MemberRole;
 use crate::domain::product::parse_price_centavos;
 use crate::error::{AppError, AppResult};
@@ -22,7 +26,8 @@ use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{check_etag_not_modified, take_flash, with_flash_redirect};
 use crate::i18n::{format_price, pick_localized_text};
 use crate::infrastructure::database::queries::{
-    delivery_exports, delivery_orders, order_customers, order_payments,
+    business_hours, delivery_exports, delivery_orders, delivery_schedule, delivery_storefronts,
+    order_customers, order_payments,
 };
 use crate::rendering::delivery::{
     DeliveryOrderListTemplate, DeliveryOrdersTemplate, OrderCenterCardView, OrderCenterItemView,
@@ -90,6 +95,14 @@ pub async fn orders_page(
 
     let state_filter = order_state_filter(query.state.as_deref())?;
     let date_filter = date_filter(query.date.as_deref())?;
+    let now = Utc::now();
+    let storefront = delivery_storefronts::get_or_default(&state.pool, &est.id).await?;
+    let prep = if storefront.default_prep_minutes > 0 {
+        storefront.default_prep_minutes
+    } else {
+        DEFAULT_PREP_MINUTES
+    };
+    let now_iso = normalize_slot_utc(now);
 
     let fragment_etag = if query.fragment.as_deref() == Some("1") {
         let revision = delivery_orders::center_etag_summary(
@@ -97,6 +110,8 @@ pub async fn orders_page(
             &est.id,
             state_filter.as_deref(),
             date_filter.as_deref(),
+            &now_iso,
+            prep,
         )
         .await?;
         let scope = format!(
@@ -123,9 +138,43 @@ pub async fn orders_page(
         date_filter.as_deref(),
     )
     .await?;
+    let order_ids: Vec<String> = raw_orders.iter().map(|o| o.id.clone()).collect();
+    let scheduled_map = delivery_schedule::map_for_orders(&state.pool, &est.id, &order_ids).await?;
+    let scheduled_ids: Vec<String> = scheduled_map.keys().cloned().collect();
+    let ticket_releases =
+        delivery_schedule::map_ticket_releases_for_orders(&state.pool, &est.id, &scheduled_ids)
+            .await?;
+    let time_zone = if scheduled_map.is_empty() {
+        String::new()
+    } else {
+        business_hours::load(&state.pool, &est.id)
+            .await?
+            .settings
+            .time_zone
+    };
 
-    let mut cards = Vec::with_capacity(raw_orders.len());
+    let mut scheduled_pairs: Vec<(DateTime<Utc>, OrderCenterCardView)> = Vec::new();
+    let mut main_pairs: Vec<(DateTime<Utc>, OrderCenterCardView)> = Vec::new();
     for order in raw_orders {
+        let scheduled_at = scheduled_map.get(&order.id).copied();
+        let scheduled_for = scheduled_at.map(normalize_slot_utc);
+        let scheduled_label = scheduled_at.map(|dt| format_scheduled_local(dt, &time_zone));
+        let release_at = scheduled_at.map(|dt| {
+            ticket_releases
+                .get(&order.id)
+                .copied()
+                .unwrap_or_else(|| ticket_release_at(dt, prep))
+        });
+        let is_future_scheduled = release_at.is_some_and(|rel| {
+            matches!(order.state, OrderState::Placed | OrderState::Accepted) && rel > now
+        });
+        let effective_at = match release_at {
+            Some(rel) => order
+                .preparing_at
+                .filter(|&prep_at| prep_at < rel)
+                .unwrap_or(rel),
+            None => order.placed_at,
+        };
         let meta = delivery_orders::get_metadata(&state.pool, &est.id, &order.id).await?;
         let payment = order_payments::latest_for_order(&state.pool, &est.id, &order.id).await?;
         let raw_items = delivery_orders::list_order_items(&state.pool, &est.id, &order.id).await?;
@@ -232,11 +281,13 @@ pub async fn orders_page(
                 .as_ref()
                 .is_some_and(|p| p.state == OrderPaymentState::Pending);
 
-        cards.push(OrderCenterCardView {
+        let card = OrderCenterCardView {
             id: order.id.clone(),
             public_id: order.public_id.clone(),
             order_number: order.order_number,
             business_date: order.business_date.to_string(),
+            scheduled_for,
+            scheduled_label,
             channel: order.channel.as_str().to_owned(),
             fulfillment: order.fulfillment.as_str().to_owned(),
             state: order.state.as_str().to_owned(),
@@ -281,13 +332,24 @@ pub async fn orders_page(
                 .as_ref()
                 .is_some_and(|p| p.state == OrderPaymentState::Pending),
             can_refund,
-        });
+        };
+        if is_future_scheduled && let Some(dt) = scheduled_at {
+            scheduled_pairs.push((dt, card));
+        } else {
+            main_pairs.push((effective_at, card));
+        }
     }
+    scheduled_pairs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    main_pairs.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.id.cmp(&a.1.id)));
+    let scheduled_orders: Vec<OrderCenterCardView> =
+        scheduled_pairs.into_iter().map(|(_, card)| card).collect();
+    let cards: Vec<OrderCenterCardView> = main_pairs.into_iter().map(|(_, card)| card).collect();
 
     if let Some(etag) = fragment_etag {
         let tpl = DeliveryOrderListTemplate {
             page: PageMeta::new(locale, "delivery.orders.page_title", None),
             csrf_token: tenant.auth.csrf_token,
+            scheduled_orders,
             orders: cards,
         };
         let html = askama::Template::render(&tpl)
@@ -311,6 +373,7 @@ pub async fn orders_page(
         active_nav: "delivery_orders",
         state_filter: state_filter.unwrap_or_default(),
         date_filter: date_filter.unwrap_or_default(),
+        scheduled_orders,
         orders: cards,
         can_settings: access.storefront_management,
         push_key: state

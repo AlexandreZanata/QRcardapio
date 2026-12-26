@@ -107,6 +107,12 @@
       "status": "internal_preview"
     },
     {
+      "method": "GET",
+      "path": "/api/storefront/v1/{slug}/slots",
+      "audience": "consumer",
+      "status": "internal_preview"
+    },
+    {
       "method": "POST",
       "path": "/api/storefront/v1/{slug}/quotes",
       "audience": "consumer",

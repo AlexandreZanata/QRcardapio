@@ -2,7 +2,9 @@ use askama::Template;
 
 use super::PageMeta;
 use crate::domain::commerce::business_hours::CommercialSettings;
+use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
 use crate::domain::delivery::coupon::Coupon;
+use crate::domain::delivery::schedule::DeliveryScheduleSettings;
 use crate::domain::delivery::storefront::StorefrontSettings;
 use crate::domain::delivery::zone::DeliveryZone;
 
@@ -19,6 +21,8 @@ pub struct DeliverySettingsTemplate {
     pub slug: String,
     pub storefront_url: String,
     pub storefront: StorefrontSettings,
+    pub schedule_settings: DeliveryScheduleSettings,
+    pub half_and_half_pricing: HalfAndHalfPricingRule,
     pub commercial: CommercialSettings,
     pub zones: Vec<DeliveryZone>,
     pub coupons: Vec<Coupon>,
@@ -39,6 +43,8 @@ pub struct OrderCenterCardView {
     pub public_id: String,
     pub order_number: i64,
     pub business_date: String,
+    pub scheduled_for: Option<String>,
+    pub scheduled_label: Option<String>,
     pub channel: String,
     pub fulfillment: String,
     pub state: String,
@@ -87,6 +93,7 @@ pub struct DeliveryOrdersTemplate {
     pub can_settings: bool,
     pub push_key: Option<String>,
     pub push_scope: String,
+    pub scheduled_orders: Vec<OrderCenterCardView>,
     pub orders: Vec<OrderCenterCardView>,
 }
 
@@ -95,5 +102,6 @@ pub struct DeliveryOrdersTemplate {
 pub struct DeliveryOrderListTemplate {
     pub page: PageMeta,
     pub csrf_token: String,
+    pub scheduled_orders: Vec<OrderCenterCardView>,
     pub orders: Vec<OrderCenterCardView>,
 }

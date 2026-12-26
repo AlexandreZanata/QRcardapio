@@ -193,6 +193,7 @@ async fn quoting_uses_the_base_price_when_the_last_active_variation_is_unavailab
             variation_id: None,
             quantity: 1,
             addons: vec![],
+            half: None,
         }],
     };
     assert!(

@@ -20,7 +20,8 @@ pub(super) async fn ensure_copy_fits(
               + (SELECT COUNT(*) FROM product_variations WHERE establishment_id IN (?1, ?2))
               + (SELECT COUNT(*) FROM addon_groups WHERE establishment_id IN (?1, ?2))
               + (SELECT COUNT(*) FROM addon_options WHERE establishment_id IN (?1, ?2))
-              + (SELECT COUNT(*) FROM product_addon_groups WHERE establishment_id IN (?1, ?2))",
+              + (SELECT COUNT(*) FROM product_addon_groups WHERE establishment_id IN (?1, ?2))
+              + (SELECT COUNT(*) FROM product_half_and_half WHERE establishment_id IN (?1, ?2))",
     )
     .bind(source)
     .bind(target)

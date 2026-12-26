@@ -11,7 +11,9 @@ use crate::application::tables::{
     TABLE_CATALOG_CHANNEL, access, orders as table_orders, sessions as table_sessions_app,
 };
 use crate::domain::account::AccountRole;
-use crate::domain::commerce::order::{CancelReason, OrderAction, OrderItemSelection, RejectReason};
+use crate::domain::commerce::order::{
+    CancelReason, OrderAction, OrderHalfSelection, OrderItemSelection, RejectReason,
+};
 use crate::domain::commerce::order_payment::{OfflineMethod, RefundReason};
 use crate::domain::entitlements::Operation;
 use crate::domain::product::parse_price_centavos;
@@ -375,6 +377,12 @@ pub struct StaffOrderForm {
     quantity: i64,
     #[serde(default)]
     note: String,
+    #[serde(default)]
+    half: Option<String>,
+    #[serde(default)]
+    half_product_id: Option<String>,
+    #[serde(default)]
+    half_variation_id: Option<String>,
 }
 
 pub async fn place_order_submit(
@@ -386,6 +394,17 @@ pub async fn place_order_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     let qty = if form.quantity <= 0 { 1 } else { form.quantity };
+    let half = if form.half.is_some()
+        || form.half_product_id.is_some()
+        || form.half_variation_id.is_some()
+    {
+        Some(OrderHalfSelection {
+            product_id: form.half_product_id.or(form.half).unwrap_or_default(),
+            variation_id: form.half_variation_id,
+        })
+    } else {
+        None
+    };
     table_orders::place_order(
         &state.pool,
         &state.commercial_catalog,
@@ -402,6 +421,7 @@ pub async fn place_order_submit(
                 variation_id: None,
                 quantity: qty,
                 addons: Vec::new(),
+                half,
             }],
             note: &form.note,
             idempotency_key: None,

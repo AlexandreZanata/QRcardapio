@@ -5,6 +5,7 @@ use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
 
 use super::catalog_options::{AddonGroup, AddonOption, ProductVariation};
+use super::half_and_half::HalfAndHalfPricingRule;
 
 const SCHEMA_VERSION: u8 = 1;
 
@@ -25,6 +26,8 @@ pub enum AvailabilityTarget<'a> {
 pub struct CatalogContent {
     schema_version: u8,
     pub categories: Vec<CatalogCategory>,
+    #[serde(default, skip_serializing_if = "HalfAndHalfPricingRule::is_default")]
+    pub half_and_half_pricing: HalfAndHalfPricingRule,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +53,8 @@ pub struct CatalogProduct {
     pub description_es: String,
     pub price_centavos: i64,
     pub is_available: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half_and_half: bool,
     pub variations: Vec<ProductVariation>,
     pub addon_groups: Vec<CatalogAddonGroup>,
 }
@@ -99,6 +104,7 @@ impl CatalogContent {
                         CatalogProduct {
                             variations: item.catalog_options.variations,
                             addon_groups: item.catalog_options.addon_groups,
+                            half_and_half: item.catalog_options.half_and_half,
                             id: product.id,
                             name: product.name,
                             name_en: product.name_en,
@@ -126,6 +132,7 @@ impl CatalogContent {
         Self {
             schema_version: SCHEMA_VERSION,
             categories,
+            half_and_half_pricing: HalfAndHalfPricingRule::default(),
         }
     }
 

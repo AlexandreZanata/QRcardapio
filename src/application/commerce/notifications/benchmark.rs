@@ -38,6 +38,7 @@ pub(super) async fn checkout_fixture(pool: &SqlitePool) -> CheckoutCart {
             variation_id: None,
             quantity: 1,
             addons: Vec::new(),
+            half: None,
         }],
     }
 }

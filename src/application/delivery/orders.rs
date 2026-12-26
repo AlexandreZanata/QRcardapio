@@ -21,7 +21,7 @@ use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::{
-    delivery_exports::OrderExportRow, delivery_orders, order_payments, orders,
+    delivery_exports::OrderExportRow, delivery_orders, delivery_schedule, order_payments, orders,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -63,16 +63,21 @@ pub async fn transition_staff_order(
     let action = match (order.state, target) {
         (OrderState::Placed, OrderState::Accepted) => {
             let delivery = order.fulfillment == Fulfillment::Delivery;
-            let (default_prep, zone_eta) = if prep_minutes.is_none() || delivery {
-                delivery_orders::acceptance_estimates(pool, est_id, &order.id, delivery).await?
+            let scheduled_for = delivery_schedule::get_for_order(pool, est_id, &order.id).await?;
+            let promised_at = if let (Some(sched), None) = (scheduled_for, prep_minutes) {
+                sched
             } else {
-                (None, 0)
+                let (default_prep, zone_eta) = if prep_minutes.is_none() || delivery {
+                    delivery_orders::acceptance_estimates(pool, est_id, &order.id, delivery).await?
+                } else {
+                    (None, 0)
+                };
+                let prep = prep_minutes
+                    .or(default_prep)
+                    .unwrap_or(DEFAULT_PREP_MINUTES)
+                    .clamp(1, 240);
+                now + Duration::minutes(prep + zone_eta)
             };
-            let prep = prep_minutes
-                .or(default_prep)
-                .unwrap_or(DEFAULT_PREP_MINUTES)
-                .clamp(1, 240);
-            let promised_at = now + Duration::minutes(prep + zone_eta);
             OrderAction::Accept { promised_at }
         }
         (OrderState::Placed, OrderState::Rejected) => {
@@ -248,7 +253,7 @@ async fn storefront_order(pool: &SqlitePool, est_id: &str, order_id: &str) -> Ap
 
 pub fn render_orders_csv(rows: &[OrderExportRow]) -> String {
     let mut out = String::from(
-        "order_number,business_date,public_id,channel,fulfillment,state,items_subtotal_centavos,discount_centavos,delivery_fee_centavos,total_centavos,payment_method,payment_state,neighborhood_label,placed_at\r\n",
+        "order_number,business_date,public_id,channel,fulfillment,state,items_subtotal_centavos,discount_centavos,delivery_fee_centavos,total_centavos,payment_method,payment_state,neighborhood_label,placed_at,scheduled_for\r\n",
     );
     for order in rows {
         let fields = [
@@ -266,6 +271,7 @@ pub fn render_orders_csv(rows: &[OrderExportRow]) -> String {
             order.payment_state.clone(),
             order.neighborhood_label.clone(),
             order.placed_at.clone(),
+            order.scheduled_for.clone(),
         ];
         for (idx, field) in fields.iter().enumerate() {
             if idx > 0 {

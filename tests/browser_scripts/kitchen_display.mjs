@@ -193,3 +193,113 @@ for (const answer of [{ status: 401 }, { ...V2, redirected: true }]) {
   await seen.advance(1500);
   assert.equal(seen.page.removedFlash, true);
 }
+
+// Focus inside the half-and-half sold-out chooser follows the exact product button across
+// refreshes, and falls back to summary if that product button disappeared.
+{
+  class FakeEl {
+    constructor(tagName, attrs = {}, panel = null) {
+      this.tagName = tagName.toUpperCase();
+      this.attrs = attrs;
+      this.panel = panel;
+      this.focused = 0;
+    }
+    getAttribute(name) { return Object.hasOwn(this.attrs, name) ? this.attrs[name] : null; }
+    closest(selector) { return selector === "details[data-soldout-confirm]" ? this.panel : null; }
+    focus() { this.focused += 1; }
+  }
+  const makeDom = (buttons) => {
+    const panel = new FakeEl("details", { "data-soldout-confirm": "item-1" });
+    panel.open = true;
+    const summary = new FakeEl("summary", {}, panel);
+    const byPid = new Map(buttons.map(pid => [pid, new FakeEl("button", { "data-half-product-id": pid }, panel)]));
+    return {
+      panel,
+      summary,
+      byPid,
+      querySelector(selector) {
+        if (selector === 'details[data-soldout-confirm="item-1"]') return panel;
+        if (selector === 'details[data-soldout-confirm="item-1"] summary') return summary;
+        const m = selector.match(/^details\[data-soldout-confirm="item-1"\] button\[data-half-product-id="([^"]+)"\]$/);
+        if (m) return byPid.get(m[1]) ?? null;
+        return null;
+      },
+      contains(el) { return el === summary || [...byPid.values()].includes(el); },
+    };
+  };
+  let dom = makeDom(["p-cal", "p-por"]);
+  let active = dom.byPid.get("p-por");
+  let nextButtons = ["p-cal", "p-por"];
+  let now = Date.parse("2026-12-26T12:00:00Z");
+  let timers = [];
+  let nextId = 1;
+  let seq = 0;
+  const region = {
+    querySelectorAll: sel => sel === "details[data-soldout-confirm][open]" ? [dom.panel] : [],
+    querySelector: sel => dom.querySelector(sel),
+    contains: el => dom.contains(el),
+    set innerHTML(_) { dom = makeDom(nextButtons); },
+  };
+  const board = {
+    getAttribute: name => ({ "data-poll-url": "/board", "data-etag-prefix": "krev-", "data-revision": "1" })[name] ?? null,
+    querySelector: sel => sel === "[data-kds-tickets-region]" ? region : null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  class FakeDate extends Date { static now() { return now; } }
+  vm.runInNewContext(source, {
+    AbortController,
+    AbortSignal: {},
+    CSS: { escape: value => value },
+    Date: FakeDate,
+    FormData: class { *[Symbol.iterator]() {} },
+    HTMLElement: FakeEl,
+    HTMLFormElement: Form,
+    URLSearchParams,
+    document: {
+      hidden: false,
+      get activeElement() { return active; },
+      querySelector: () => board,
+      addEventListener() {},
+    },
+    window: { location: { reload() {} } },
+    setTimeout: (run, ms) => { timers.push({ id: nextId, at: now + ms, run }); return nextId++; },
+    setInterval: (run, ms) => { timers.push({ id: nextId, at: now + ms, run, every: ms }); return nextId++; },
+    clearTimeout: id => { timers = timers.filter(t => t.id !== id); },
+    fetch: () => {
+      seq += 1;
+      return Promise.resolve({
+        status: 200,
+        ok: true,
+        redirected: false,
+        headers: { get: () => `"krev-${seq + 1}"` },
+        text: () => Promise.resolve(`v${seq + 1}`),
+      });
+    },
+  });
+  const advance = async (ms) => {
+    const end = now + ms;
+    for (;;) {
+      const due = timers.filter(t => t.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+      if (!due) break;
+      now = due.at;
+      if (due.every) due.at += due.every;
+      else timers = timers.filter(t => t !== due);
+      due.run();
+      await settle();
+    }
+    now = end;
+    await settle();
+  };
+  // First refresh keeps both buttons: focus restores to p-por, NOT p-cal.
+  await advance(1600);
+  assert.equal(dom.byPid.get("p-por").focused, 1);
+  assert.equal(dom.byPid.get("p-cal").focused, 0);
+  assert.equal(dom.summary.focused, 0);
+  // Second refresh drops p-por: focus falls back to summary, NOT p-cal.
+  active = dom.byPid.get("p-por");
+  nextButtons = ["p-cal"];
+  await advance(1600);
+  assert.equal(dom.summary.focused, 1);
+  assert.equal(dom.byPid.get("p-cal").focused, 0);
+}

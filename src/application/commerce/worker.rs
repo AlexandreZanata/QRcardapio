@@ -35,6 +35,13 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
+        name: "kitchen.tickets.started_early",
+        event_types: &[EventType::OrderPreparing, EventType::OrderReady],
+        handle: |tx, event| {
+            Box::pin(crate::application::kitchen::tickets::handle_order_started_early(tx, event))
+        },
+    },
+    Consumer {
         name: "kitchen.tickets.cancelled",
         event_types: &[EventType::OrderCancelled],
         handle: |tx, event| {

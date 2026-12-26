@@ -480,3 +480,9 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
   ```bash
   curl -sI https://<host>/invite/x | grep -i referrer-policy  # no-referrer
   ```
+
+## Scheduled orders and half-and-half items (ADR-026)
+
+- **Enable scheduling**: in `/dashboard/delivery/settings`, check "Aceitar pedidos agendados", configure minimum notice (`30..=1440` min), days ahead (`0..=14`), interval (`15`, `30`, or `60` min), and optional max orders per slot (blank = unlimited). Saving rebuilds a derived storefront snapshot when published.
+- **Enable half-and-half**: in `/dashboard/delivery/settings`, choose `highest` (default) or `average` pricing. On each product's options page (`/dashboard/products/{id}/options`), check "Pode ser meio a meio" and republish the storefront. Static `/c/{slug}` menus stay unchanged for menus without the mark.
+- **Rollback**: migration `20261226000042_scheduled_orders_and_halves.sql` is expand-only (`ignore_missing = true`). Snapshot JSON fields use `#[serde(default, skip_serializing_if = ...)]` with no `deny_unknown_fields`, so rolling back the binary leaves existing snapshots decodable and preserves legacy snapshot hashes.

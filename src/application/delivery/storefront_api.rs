@@ -12,27 +12,30 @@ use crate::domain::commerce::checkout::{
     CheckoutCart, CheckoutOutcome, CheckoutRequest, CheckoutTarget,
 };
 use crate::domain::commerce::customer::{CustomerProfile, PostalAddress};
-use crate::domain::commerce::order::{OrderAddonSelection, OrderItemSelection};
+use crate::domain::commerce::order::{OrderAddonSelection, OrderHalfSelection, OrderItemSelection};
 use crate::domain::commerce::order_payment::{OfflineMethod, OfflinePaymentChoice};
 use crate::domain::commerce::pricing::MAX_LINE_QUANTITY;
 use crate::domain::commercial::CommercialCatalog;
+use crate::domain::delivery::schedule::{scheduled_acceptance_deadline, validate_requested_slot};
 use crate::domain::delivery::storefront::StorefrontStatus;
 use crate::domain::delivery::zone::normalize_neighborhood_key;
 use crate::domain::entitlements::{ActorRole, Operation};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
 use crate::infrastructure::database::queries::{
-    business_hours, delivery_coupons, delivery_orders, delivery_storefronts,
+    business_hours, delivery_coupons, delivery_orders, delivery_schedule, delivery_storefronts,
 };
 use crate::infrastructure::events::dispatcher;
 use crate::infrastructure::security::sha256_hex;
 
 mod quote;
+mod slots;
 mod tracking;
 mod types;
 
 pub use quote::quote;
 use quote::{ResolvedCoupon, build_quote_response, evaluate_coupon, resolve_zone, zone_fee};
+pub use slots::slots;
 pub use tracking::{cancel_order, get_tracking};
 pub use types::*;
 
@@ -69,11 +72,24 @@ fn validate_lines(lines: &[StorefrontLineInput]) -> AppResult<Vec<OrderItemSelec
                 quantity: opt.quantity,
             })
             .collect();
+        let half = match &line.half {
+            Some(half) => {
+                if half.product_id.trim().is_empty() {
+                    return Err(AppError::Validation("delivery.invalid_checkout"));
+                }
+                Some(OrderHalfSelection {
+                    product_id: half.product_id.clone(),
+                    variation_id: half.variation_id.clone(),
+                })
+            }
+            None => None,
+        };
         out.push(OrderItemSelection {
             product_id: line.product_id.clone(),
             variation_id: line.variation_id.clone(),
             quantity: line.quantity,
             addons,
+            half,
         });
     }
     Ok(out)
@@ -235,12 +251,35 @@ pub async fn place_order(
     };
 
     let schedule = business_hours::load_in(&mut tx, &est.id).await?;
+    let schedule_settings = delivery_schedule::get_settings_or_default(&mut *tx, &est.id).await?;
     if !schedule.settings.serves(mode) {
         return Err(AppError::Validation("delivery.mode_unavailable"));
     }
-    if schedule.service_at(now, mode).is_none() {
-        return Err(AppError::Validation("delivery.closed"));
-    }
+    let (scheduled_for, scheduled_deadline) = match input.scheduled_for.as_deref() {
+        Some(raw) => {
+            let slot_utc = validate_requested_slot(&schedule, &schedule_settings, mode, now, raw)?;
+            if let Some(limit) = schedule_settings.max_orders_per_slot {
+                let taken =
+                    delivery_schedule::count_active_for_slot(&mut *tx, &est.id, slot_utc).await?;
+                if taken >= limit {
+                    return Err(AppError::Validation("delivery.slot_unavailable"));
+                }
+            }
+            let deadline = scheduled_acceptance_deadline(
+                now,
+                schedule.settings.acceptance_minutes,
+                slot_utc,
+                storefront.default_prep_minutes,
+            )?;
+            (Some(slot_utc), Some(deadline))
+        }
+        None => {
+            if schedule.service_at(now, mode).is_none() {
+                return Err(AppError::Validation("delivery.closed"));
+            }
+            (None, None)
+        }
+    };
 
     let cart = CheckoutCart {
         catalog_version: input.catalog_version,
@@ -305,6 +344,8 @@ pub async fn place_order(
             zone.as_ref(),
             coupon_status,
             loyalty_active,
+            schedule_settings.scheduling_enabled,
+            scheduled_for,
         )));
     }
 
@@ -334,6 +375,8 @@ pub async fn place_order(
         checkout::CheckoutRules {
             minimum_override: zone.as_ref().and_then(|zone| zone.min_order_centavos),
             delivery_zone_label: zone_label.as_deref(),
+            scheduled_for,
+            scheduled_acceptance_deadline: scheduled_deadline,
         },
         &snapshot,
     )
@@ -353,6 +396,8 @@ pub async fn place_order(
                 zone.as_ref(),
                 coupon_status,
                 loyalty_active,
+                schedule_settings.scheduling_enabled,
+                scheduled_for,
             )))
         }
         CheckoutOutcome::Placed(receipt) => {
@@ -400,6 +445,8 @@ pub async fn place_order(
                                 zone.as_ref(),
                                 Some(StorefrontCouponResult { status: "invalid" }),
                                 loyalty_active,
+                                schedule_settings.scheduling_enabled,
+                                scheduled_for,
                             )));
                         }
                         (
@@ -435,6 +482,8 @@ pub async fn place_order(
                                 zone.as_ref(),
                                 Some(StorefrontCouponResult { status: "invalid" }),
                                 loyalty_active,
+                                schedule_settings.scheduling_enabled,
+                                scheduled_for,
                             )));
                         }
                         // Never store a raw loyalty redemption code in delivery_order_metadata.

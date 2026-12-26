@@ -16,6 +16,7 @@ const STOREFRONT_API_BODY_LIMIT: usize = 32 * 1024;
 
 pub fn router() -> Router<AppState> {
     let consumer_api = Router::new()
+        .route("/api/storefront/v1/{slug}/slots", get(api::get_slots))
         .route("/api/storefront/v1/{slug}/quotes", post(api::post_quote))
         .route("/api/storefront/v1/{slug}/orders", post(api::post_order))
         .route(

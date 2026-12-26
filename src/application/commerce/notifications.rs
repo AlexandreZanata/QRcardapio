@@ -83,9 +83,25 @@ pub(crate) async fn send_pending(
 fn push_payload(job: &PushDelivery) -> serde_json::Value {
     let locale = Locale::parse(&job.locale).unwrap_or_default();
     let strings = Catalog::global();
-    let body = strings
-        .t(locale, "commerce.push.order_body")
-        .replace("{number}", &job.order_number.to_string());
+    let body = match job
+        .scheduled_for
+        .as_deref()
+        .and_then(|raw| crate::domain::delivery::schedule::parse_scheduled_for(raw).ok())
+    {
+        Some(scheduled_at) => {
+            let when = crate::domain::delivery::schedule::format_scheduled_local(
+                scheduled_at,
+                &job.time_zone,
+            );
+            strings
+                .t(locale, "commerce.push.scheduled_order_body")
+                .replace("{number}", &job.order_number.to_string())
+                .replace("{when}", &when)
+        }
+        None => strings
+            .t(locale, "commerce.push.order_body")
+            .replace("{number}", &job.order_number.to_string()),
+    };
     let path = if job.channel == "external" {
         "/dashboard/integrations/orders"
     } else {

@@ -26,6 +26,7 @@ pub struct ApiOrder {
     pub acceptance_deadline_at: String,
     pub accepted_at: Option<String>,
     pub promised_at: Option<String>,
+    pub scheduled_for: Option<String>,
     pub preparing_at: Option<String>,
     pub ready_at: Option<String>,
     pub completed_at: Option<String>,
@@ -111,17 +112,19 @@ pub async fn orders_page(
 ) -> AppResult<(Vec<ApiOrder>, Option<String>)> {
     let fetch_limit = limit.saturating_add(1);
     let rows: Vec<ApiOrder> = sqlx::query_as(
-        "SELECT id, order_number, business_date, channel, fulfillment,
-                state, version, catalog_channel, catalog_version,
-                items_subtotal_centavos, discount_centavos, delivery_fee_centavos,
-                total_centavos, placed_at, acceptance_deadline_at, accepted_at,
-                promised_at, preparing_at, ready_at, completed_at, rejected_at,
-                cancelled_at, reason_code, updated_at
-         FROM orders
-         WHERE establishment_id = ?
-           AND (? IS NULL OR state = ?)
-           AND (? IS NULL OR id < ?)
-         ORDER BY id DESC
+        "SELECT o.id, o.order_number, o.business_date, o.channel, o.fulfillment,
+                o.state, o.version, o.catalog_channel, o.catalog_version,
+                o.items_subtotal_centavos, o.discount_centavos, o.delivery_fee_centavos,
+                o.total_centavos, o.placed_at, o.acceptance_deadline_at, o.accepted_at,
+                o.promised_at, s.scheduled_for, o.preparing_at, o.ready_at, o.completed_at,
+                o.rejected_at, o.cancelled_at, o.reason_code, o.updated_at
+         FROM orders o
+         LEFT JOIN scheduled_orders s
+           ON s.establishment_id = o.establishment_id AND s.order_id = o.id
+         WHERE o.establishment_id = ?
+           AND (? IS NULL OR o.state = ?)
+           AND (? IS NULL OR o.id < ?)
+         ORDER BY o.id DESC
          LIMIT ?",
     )
     .bind(est_id)
@@ -159,14 +162,16 @@ pub async fn order_detail_in(
     order_id: &str,
 ) -> AppResult<Option<ApiOrderDetail>> {
     let order: Option<ApiOrder> = sqlx::query_as(
-        "SELECT id, order_number, business_date, channel, fulfillment,
-                state, version, catalog_channel, catalog_version,
-                items_subtotal_centavos, discount_centavos, delivery_fee_centavos,
-                total_centavos, placed_at, acceptance_deadline_at, accepted_at,
-                promised_at, preparing_at, ready_at, completed_at, rejected_at,
-                cancelled_at, reason_code, updated_at
-         FROM orders
-         WHERE establishment_id = ? AND id = ?",
+        "SELECT o.id, o.order_number, o.business_date, o.channel, o.fulfillment,
+                o.state, o.version, o.catalog_channel, o.catalog_version,
+                o.items_subtotal_centavos, o.discount_centavos, o.delivery_fee_centavos,
+                o.total_centavos, o.placed_at, o.acceptance_deadline_at, o.accepted_at,
+                o.promised_at, s.scheduled_for, o.preparing_at, o.ready_at, o.completed_at,
+                o.rejected_at, o.cancelled_at, o.reason_code, o.updated_at
+         FROM orders o
+         LEFT JOIN scheduled_orders s
+           ON s.establishment_id = o.establishment_id AND s.order_id = o.id
+         WHERE o.establishment_id = ? AND o.id = ?",
     )
     .bind(est_id)
     .bind(order_id)

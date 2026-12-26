@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::commerce::business_hours::Schedule;
 use crate::domain::commerce::catalog_snapshot::CatalogContent;
+use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
+use crate::domain::delivery::schedule::DeliveryScheduleSettings;
 use crate::domain::delivery::storefront::StorefrontSettings;
 use crate::domain::delivery::zone::DeliveryZone;
 use crate::domain::establishment::{AccentColor, Establishment};
@@ -24,6 +26,8 @@ pub struct StorefrontCatalogJson {
     pub logo_url: Option<String>,
     pub cover_url: Option<String>,
     pub categories: Vec<StorefrontCategoryJson>,
+    #[serde(default, skip_serializing_if = "HalfAndHalfPricingRule::is_default")]
+    pub half_and_half_pricing: HalfAndHalfPricingRule,
     pub zones: Vec<StorefrontZoneJson>,
     pub schedule: StorefrontScheduleJson,
     pub payments: StorefrontPaymentsJson,
@@ -52,6 +56,8 @@ pub struct StorefrontProductJson {
     pub description_es: String,
     pub price_centavos: i64,
     pub is_available: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half_and_half: bool,
     pub image_url: Option<String>,
     pub variations: Vec<crate::domain::commerce::catalog_options::ProductVariation>,
     pub addon_groups: Vec<crate::domain::commerce::catalog_snapshot::CatalogAddonGroup>,
@@ -93,6 +99,42 @@ pub struct StorefrontScheduleJson {
     pub acceptance_minutes: i64,
     pub paused: bool,
     pub weekly: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scheduling_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_notice_minutes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days_ahead: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_interval_minutes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_orders_per_slot: Option<i64>,
+}
+
+impl StorefrontScheduleJson {
+    pub fn from_parts(schedule: &Schedule, settings: &DeliveryScheduleSettings) -> Self {
+        Self {
+            time_zone: schedule.settings.time_zone.clone(),
+            delivery: schedule.settings.delivery,
+            pickup: schedule.settings.pickup,
+            minimum_centavos: schedule.settings.minimum_centavos,
+            acceptance_minutes: schedule.settings.acceptance_minutes,
+            paused: schedule.settings.paused,
+            weekly: schedule.weekly.iter().map(ToString::to_string).collect(),
+            scheduling_enabled: settings.scheduling_enabled,
+            min_notice_minutes: settings
+                .scheduling_enabled
+                .then_some(settings.min_notice_minutes),
+            days_ahead: settings.scheduling_enabled.then_some(settings.days_ahead),
+            slot_interval_minutes: settings
+                .scheduling_enabled
+                .then_some(settings.slot_interval_minutes),
+            max_orders_per_slot: settings
+                .scheduling_enabled
+                .then_some(settings.max_orders_per_slot)
+                .flatten(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -105,15 +147,7 @@ pub struct StorefrontPaymentsJson {
 
 impl From<&Schedule> for StorefrontScheduleJson {
     fn from(schedule: &Schedule) -> Self {
-        Self {
-            time_zone: schedule.settings.time_zone.clone(),
-            delivery: schedule.settings.delivery,
-            pickup: schedule.settings.pickup,
-            minimum_centavos: schedule.settings.minimum_centavos,
-            acceptance_minutes: schedule.settings.acceptance_minutes,
-            paused: schedule.settings.paused,
-            weekly: schedule.weekly.iter().map(ToString::to_string).collect(),
-        }
+        Self::from_parts(schedule, &DeliveryScheduleSettings::default())
     }
 }
 
@@ -202,6 +236,7 @@ pub fn build_storefront_catalog_json(
     content: &CatalogContent,
     zones: &[DeliveryZone],
     schedule: &Schedule,
+    schedule_settings: &DeliveryScheduleSettings,
     logo_url: Option<String>,
     cover_url: Option<String>,
     product_images: &std::collections::HashMap<String, String>,
@@ -219,8 +254,9 @@ pub fn build_storefront_catalog_json(
         logo_url,
         cover_url,
         categories: storefront_categories(content, product_images),
+        half_and_half_pricing: content.half_and_half_pricing,
         zones: zones.iter().map(StorefrontZoneJson::from).collect(),
-        schedule: schedule.into(),
+        schedule: StorefrontScheduleJson::from_parts(schedule, schedule_settings),
         payments: settings.into(),
     }
 }
@@ -253,6 +289,7 @@ pub(crate) fn storefront_categories(
                     description_es: prod.description_es.clone(),
                     price_centavos: prod.price_centavos,
                     is_available: prod.is_available,
+                    half_and_half: prod.half_and_half,
                     image_url: product_images.get(&prod.id).cloned(),
                     variations: prod.variations.clone(),
                     addon_groups: prod.addon_groups.clone(),

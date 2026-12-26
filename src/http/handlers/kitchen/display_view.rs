@@ -12,19 +12,22 @@ use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
 use crate::application::kitchen::access::staff_access;
 use crate::application::kitchen::availability::{self, AvailabilitySets};
+use crate::application::kitchen::revisions::{UPCOMING_HORIZON_SECS, parse_release_timestamps};
 use crate::application::kitchen::{devices, stations, tickets};
 use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::state_machine::Actor;
+use crate::domain::delivery::schedule::{format_scheduled_local, normalize_slot_utc};
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::TenantContext;
 use crate::http::responses::take_flash;
 use crate::i18n::Locale;
-use crate::infrastructure::database::queries::kitchen_tickets;
+use crate::infrastructure::database::queries::{kitchen_dispatch, kitchen_tickets, order_items};
 use crate::rendering::kitchen::{
-    DisplayItemView, DisplayTicketView, HistoryTicketView, KitchenBoardTemplate,
-    KitchenDisplayBoardTemplate, KitchenDisplayTemplate, StationCardView, status_i18n_key,
+    DisplayItemView, DisplayTicketView, HalfSoldOutOptionView, HistoryTicketView,
+    KitchenBoardTemplate, KitchenDisplayBoardTemplate, KitchenDisplayTemplate, StationCardView,
+    UpcomingTicketView, status_i18n_key,
 };
 use crate::rendering::kitchen_extra::SoldOutProductView;
 use crate::rendering::{PageMeta, render_html};
@@ -92,8 +95,19 @@ pub(crate) async fn load_display_tickets(
     )
     .await?;
     let items = kitchen_tickets::list_items_for_station(&state.pool, est_id, station_id).await?;
+    let order_item_ids: Vec<String> = items
+        .iter()
+        .filter_map(|item| item.order_item_id.clone())
+        .collect();
+    let halves_map =
+        order_items::list_halves_for_order_items(&state.pool, est_id, &order_item_ids).await?;
     let alerts =
         kitchen_tickets::list_active_alerts_for_station(&state.pool, est_id, station_id).await?;
+    let tz = if tickets.iter().any(|t| t.release_at.is_some()) {
+        kitchen_dispatch::establishment_time_zone(&state.pool, est_id).await?
+    } else {
+        String::new()
+    };
 
     let mut items_by_ticket: HashMap<String, Vec<DisplayItemView>> = HashMap::new();
     for item in items {
@@ -109,14 +123,36 @@ pub(crate) async fn load_display_tickets(
         let can_cancel = include_cancel
             && matches!(actor, Actor::Owner | Actor::Manager)
             && matches!(item.state.as_str(), "queued" | "in_progress" | "ready");
-        let is_sold_out = item
-            .product_id
+        let halves: Vec<HalfSoldOutOptionView> = item
+            .order_item_id
             .as_deref()
-            .is_some_and(|pid| avail_sets.badge_sold_out_ids.contains(pid));
-        let can_mark_sold_out = item
-            .product_id
-            .as_deref()
-            .is_some_and(|pid| avail_sets.on_sale_ids.contains(pid));
+            .and_then(|oid| halves_map.get(oid))
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| HalfSoldOutOptionView {
+                        is_sold_out: avail_sets.badge_sold_out_ids.contains(&row.product_id),
+                        can_mark_sold_out: avail_sets.on_sale_ids.contains(&row.product_id),
+                        product_id: row.product_id.clone(),
+                        name: row.name.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (is_sold_out, can_mark_sold_out) = if !halves.is_empty() {
+            (
+                halves.iter().any(|h| h.is_sold_out),
+                halves.iter().any(|h| h.can_mark_sold_out),
+            )
+        } else {
+            (
+                item.product_id
+                    .as_deref()
+                    .is_some_and(|pid| avail_sets.badge_sold_out_ids.contains(pid)),
+                item.product_id
+                    .as_deref()
+                    .is_some_and(|pid| avail_sets.on_sale_ids.contains(pid)),
+            )
+        };
         items_by_ticket
             .entry(item.ticket_id)
             .or_default()
@@ -135,6 +171,7 @@ pub(crate) async fn load_display_tickets(
                 can_ready,
                 can_handoff,
                 can_cancel,
+                halves,
             });
     }
 
@@ -153,7 +190,8 @@ pub(crate) async fn load_display_tickets(
     Ok(tickets
         .into_iter()
         .map(|t| {
-            let elapsed_minutes = DateTime::parse_from_rfc3339(&t.created_at)
+            let timer_start = t.release_at.clone().unwrap_or_else(|| t.created_at.clone());
+            let elapsed_minutes = DateTime::parse_from_rfc3339(&timer_start)
                 .map(|dt| {
                     now.signed_duration_since(dt.with_timezone(&Utc))
                         .num_minutes()
@@ -161,6 +199,17 @@ pub(crate) async fn load_display_tickets(
                 })
                 .unwrap_or(0);
             let alert = alerts_by_ticket.get(&t.id);
+            let (scheduled_for, scheduled_label) = if t.release_at.is_some() {
+                let raw_sched = t.scheduled_for.clone().or_else(|| t.release_at.clone());
+                let label = raw_sched.as_deref().map(|raw| {
+                    DateTime::parse_from_rfc3339(raw)
+                        .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                        .unwrap_or_else(|_| raw.to_owned())
+                });
+                (raw_sched, label)
+            } else {
+                (None, None)
+            };
             DisplayTicketView {
                 label: if t.label.is_empty() {
                     t.order_number
@@ -184,8 +233,88 @@ pub(crate) async fn load_display_tickets(
                 status: t.status,
                 priority: t.priority,
                 created_at: t.created_at,
+                timer_start,
                 elapsed_minutes,
+                scheduled_for,
+                scheduled_label,
             }
+        })
+        .collect())
+}
+
+pub(crate) async fn sync_station_releases(
+    state: &AppState,
+    est_id: &str,
+    station_id: &str,
+    now_ts: i64,
+) -> AppResult<()> {
+    let raw =
+        kitchen_dispatch::list_station_ticket_releases(&state.pool, est_id, station_id).await?;
+    state.kitchen_revisions.set_station_releases(
+        est_id,
+        station_id,
+        &parse_release_timestamps(&raw),
+        now_ts,
+    );
+    Ok(())
+}
+
+pub(crate) async fn load_upcoming_tickets(
+    state: &AppState,
+    est_id: &str,
+    station_id: &str,
+    now: DateTime<Utc>,
+) -> AppResult<Vec<UpcomingTicketView>> {
+    let now_iso = normalize_slot_utc(now);
+    let horizon_iso = normalize_slot_utc(now + chrono::Duration::seconds(UPCOMING_HORIZON_SECS));
+    let rows = kitchen_tickets::list_upcoming_tickets_for_station(
+        &state.pool,
+        est_id,
+        station_id,
+        &now_iso,
+        &horizon_iso,
+    )
+    .await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tz = kitchen_dispatch::establishment_time_zone(&state.pool, est_id).await?;
+    let ticket_ids: Vec<String> = rows.iter().map(|t| t.id.clone()).collect();
+    let items = kitchen_tickets::list_items_for_tickets(&state.pool, est_id, &ticket_ids).await?;
+    let mut by_ticket: HashMap<String, Vec<String>> = HashMap::new();
+    for item in items {
+        by_ticket
+            .entry(item.ticket_id)
+            .or_default()
+            .push(format!("{}× {}", item.quantity, item.item_name));
+    }
+    Ok(rows
+        .into_iter()
+        .filter_map(|t| {
+            let release_at = t.release_at?;
+            let release_label = DateTime::parse_from_rfc3339(&release_at)
+                .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                .unwrap_or_else(|_| release_at.clone());
+            let scheduled_for = t.scheduled_for.clone().or_else(|| Some(release_at.clone()));
+            let scheduled_label = scheduled_for.as_deref().map(|raw| {
+                DateTime::parse_from_rfc3339(raw)
+                    .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                    .unwrap_or_else(|_| raw.to_owned())
+            });
+            Some(UpcomingTicketView {
+                label: if t.label.is_empty() {
+                    t.order_number
+                        .map(|n| format!("#{n}"))
+                        .unwrap_or_else(|| "—".into())
+                } else {
+                    t.label
+                },
+                release_at,
+                release_label,
+                scheduled_for,
+                scheduled_label,
+                items_summary: by_ticket.remove(&t.id).unwrap_or_default().join(", "),
+            })
         })
         .collect())
 }
@@ -287,11 +416,21 @@ pub(crate) async fn render_member_display_page(
     jar: CookieJar,
 ) -> AppResult<Response> {
     let est_id = &tenant.establishment.id;
+    let now = Utc::now();
     let station = stations::get_station(&state.pool, est_id, station_id).await?;
     state
         .kitchen_revisions
         .set(est_id, &station.id, station.revision);
-    let rev = state.kitchen_revisions.current(est_id, &station.id);
+    sync_station_releases(state, est_id, &station.id, now.timestamp()).await?;
+    let rev = state
+        .kitchen_revisions
+        .station_revision_token(est_id, &station.id, now.timestamp())
+        .unwrap_or_else(|| {
+            state
+                .kitchen_revisions
+                .current(est_id, &station.id)
+                .to_string()
+        });
     let actor = member_to_actor(tenant.role);
     let can_create = authorize_with_catalog(
         &state.pool,
@@ -322,6 +461,7 @@ pub(crate) async fn render_member_display_page(
         &avail_sets,
     )
     .await?;
+    let upcoming_tickets = load_upcoming_tickets(state, est_id, &station.id, now).await?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = KitchenDisplayTemplate {
@@ -345,6 +485,7 @@ pub(crate) async fn render_member_display_page(
         critical_minutes: station.delay_critical_minutes,
         sold_out_products,
         tickets,
+        upcoming_tickets,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -368,23 +509,31 @@ pub(crate) async fn render_station_board_partial(
 ) -> AppResult<Response> {
     let est_id = params.establishment_id.as_str();
     let station_id = params.station_id.as_str();
-    let mem_rev = state.kitchen_revisions.current(est_id, station_id);
-    if mem_rev > 0 {
-        let etag = state.kitchen_revisions.station_etag(mem_rev);
-        if headers
+    let now = Utc::now();
+    let now_ts = now.timestamp();
+    if let Some(etag) = state
+        .kitchen_revisions
+        .station_etag_at(est_id, station_id, now_ts)
+        && headers
             .get(IF_NONE_MATCH)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v == etag)
-        {
-            return Ok(StatusCode::NOT_MODIFIED.into_response());
-        }
+    {
+        return Ok(StatusCode::NOT_MODIFIED.into_response());
     }
     let station = stations::get_station(&state.pool, est_id, station_id).await?;
     state
         .kitchen_revisions
         .set(est_id, &station.id, station.revision);
-    let rev = state.kitchen_revisions.current(est_id, &station.id);
-    let etag = state.kitchen_revisions.station_etag(rev);
+    sync_station_releases(state, est_id, &station.id, now_ts).await?;
+    let etag = state
+        .kitchen_revisions
+        .station_etag_at(est_id, &station.id, now_ts)
+        .unwrap_or_else(|| {
+            state
+                .kitchen_revisions
+                .station_etag(state.kitchen_revisions.current(est_id, &station.id))
+        });
     if headers
         .get(IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
@@ -409,6 +558,7 @@ pub(crate) async fn render_station_board_partial(
         &avail_sets,
     )
     .await?;
+    let upcoming_tickets = load_upcoming_tickets(state, est_id, &station.id, now).await?;
     let tpl = KitchenDisplayBoardTemplate {
         page: PageMeta::new(locale, "kitchen.display.heading", None),
         csrf_token: params.csrf_token,
@@ -418,6 +568,7 @@ pub(crate) async fn render_station_board_partial(
         can_toggle_availability: params.can_avail,
         sold_out_products,
         tickets,
+        upcoming_tickets,
     };
     let mut res = render_html(&tpl, StatusCode::OK)?.into_response();
     if let Ok(val) = HeaderValue::from_str(&etag) {

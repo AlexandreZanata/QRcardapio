@@ -13,11 +13,12 @@ use crate::domain::commerce::checkout::{CheckoutCart, CheckoutQuote, CheckoutTar
 use crate::domain::commerce::discount::Discount;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::coupon::{Coupon, CouponEvaluation, validate_coupon_code};
+use crate::domain::delivery::schedule::{normalize_slot_utc, validate_requested_slot};
 use crate::domain::delivery::zone::DeliveryZone;
 use crate::domain::loyalty::is_loyalty_coupon_code_format;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::{
-    business_hours, delivery_coupons, delivery_storefronts, delivery_zones,
+    business_hours, delivery_coupons, delivery_schedule, delivery_storefronts, delivery_zones,
 };
 use crate::infrastructure::security::failure_limit::FailureLimiter;
 use crate::infrastructure::security::rate_limit::AppRateLimiters;
@@ -48,9 +49,24 @@ pub async fn quote(
 
     let mut tx = pool.begin().await?;
     let schedule = business_hours::load_in(&mut tx, &est.id).await?;
+    let schedule_settings = delivery_schedule::get_settings_or_default(&mut *tx, &est.id).await?;
     if !schedule.settings.serves(mode) {
         return Err(AppError::Validation("delivery.mode_unavailable"));
     }
+    let scheduled_for = match input.scheduled_for.as_deref() {
+        Some(raw) => {
+            let slot_utc = validate_requested_slot(&schedule, &schedule_settings, mode, now, raw)?;
+            if let Some(limit) = schedule_settings.max_orders_per_slot {
+                let taken =
+                    delivery_schedule::count_active_for_slot(&mut *tx, &est.id, slot_utc).await?;
+                if taken >= limit {
+                    return Err(AppError::Validation("delivery.slot_unavailable"));
+                }
+            }
+            Some(slot_utc)
+        }
+        None => None,
+    };
     let zone = resolve_zone(&mut tx, &est.id, mode, input.zone_id.as_deref()).await?;
 
     let cart = CheckoutCart {
@@ -106,6 +122,8 @@ pub async fn quote(
         zone.as_ref(),
         coupon_result,
         loyalty_program_active,
+        schedule_settings.scheduling_enabled,
+        scheduled_for,
     ))
 }
 
@@ -222,6 +240,8 @@ pub(super) fn build_quote_response(
     zone: Option<&DeliveryZone>,
     coupon: Option<StorefrontCouponResult>,
     loyalty_program_active: bool,
+    scheduling_enabled: bool,
+    scheduled_for: Option<DateTime<Utc>>,
 ) -> StorefrontQuoteResponse {
     let min_order = zone.map_or(quote.minimum_order_centavos, |z| {
         z.effective_min_order_centavos(quote.minimum_order_centavos)
@@ -264,5 +284,7 @@ pub(super) fn build_quote_response(
         eta_minutes: zone.map(|z| [z.eta_min_minutes, z.eta_max_minutes]),
         issues,
         loyalty_program_active,
+        scheduling_enabled,
+        scheduled_for: scheduled_for.map(normalize_slot_utc),
     }
 }

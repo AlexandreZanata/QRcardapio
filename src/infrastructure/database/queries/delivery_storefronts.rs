@@ -71,8 +71,8 @@ pub async fn get_or_default<'e>(
     }
 }
 
-pub async fn upsert_settings(
-    pool: &SqlitePool,
+pub async fn upsert_settings<'e>(
+    executor: impl SqliteExecutor<'e>,
     est_id: &str,
     settings: &ValidatedStorefrontSettings,
     now: &str,
@@ -106,7 +106,7 @@ pub async fn upsert_settings(
     .bind(&settings.pickup_instructions)
     .bind(settings.default_prep_minutes)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?;
     StorefrontSettings::try_from(row)
 }

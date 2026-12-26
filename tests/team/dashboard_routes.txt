@@ -180,6 +180,7 @@ POST /dashboard/products/{id} menu.draft.edit multipart
 POST /dashboard/products/{id}/addon-groups menu.draft.edit group_id=1
 POST /dashboard/products/{id}/delete menu.draft.edit -
 GET /dashboard/products/{id}/edit menu.draft.edit -
+POST /dashboard/products/{id}/half-and-half menu.draft.edit -
 POST /dashboard/products/{id}/move menu.draft.edit direction=1
 GET /dashboard/products/{id}/options menu.draft.edit -
 POST /dashboard/products/{id}/options menu.draft.edit name=1&position=1

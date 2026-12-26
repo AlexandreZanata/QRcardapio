@@ -53,6 +53,8 @@ Offer a low-cost kitchen display system (KDS) that replaces paper production tic
 - Delay alerts (visual, optional audible cue after a user gesture), acknowledged by staff.
 - History: searchable list of finished tickets and a basic daily preparation-time summary per station.
 - Full `pt-BR`, `en` and `es` UI with zero-reload switching.
+- Scheduled orders (`kitchen_ticket_releases`): tickets are created on `OrderAccepted` with `release_at = max(scheduled_for - default_prep_minutes, now truncated down to the minute)` (changing `default_prep_minutes` applies only to orders accepted afterwards), stay hidden from active boards until `release_at`, appear in a "Mais tarde" list during the preceding 6 hours (ordered by `release_at`), count timers and delay alerts from `release_at`, sort active boards by `COALESCE(promised_at, release_at, created_at)`, show a localized scheduled badge with day and time next to the ticket number on station, dispatch, and "Mais tarde" views, and update ETags without SQLite queries when a transition timestamp arrives. If an order moves to `preparing` or `ready` before `release_at`, the `kitchen.tickets.started_early` consumer brings future `release_at` values forward to the current minute (truncated down) and bumps affected station revisions.
+- Half-and-half sold-out chooser: for half-and-half order items (`order_item_halves`), the sold-out confirmation panel asks which of the two products ran out, keeping focus on that exact product button across board refreshes (or returning to `summary` if that button is gone).
 
 ## 5. Future scope
 
@@ -191,7 +193,8 @@ Manual tickets have no order, so `order_id` is null; the registry types it as `s
 
 | Event | Producer | Effect | Idempotency |
 |---|---|---|---|
-| `OrderAccepted` | Commerce Core | Read the order items through the `orders` read port, route them and create one ticket per station with `promised_at` | Dispatcher record by `event_id` plus unique `(establishment_id, order_id, station_id)` |
+| `OrderAccepted` | Commerce Core | Read the order items through the `orders` read port, route them and create one ticket per station with `promised_at` and (when scheduled) `release_at = max(scheduled_for - default_prep_minutes, now truncated down to the minute)` | Dispatcher record by `event_id` plus unique `(establishment_id, order_id, station_id)` |
+| `OrderPreparing`, `OrderReady` | Commerce Core | Bring any future `release_at` of the order's tickets forward to the current minute (truncated down) and bump affected station revisions (`kitchen.tickets.started_early`) | No-op when there is no future release; dispatcher record by `event_id` |
 | `OrderCancelled` | Commerce Core | Cancel `queued`, `in_progress` and `ready` items of the order's tickets | Transitions are no-ops when the item is already final |
 
 Both consumers run as the planned `system` role. The entitlement check for tickets created from orders uses the event `occurred_at`, so replaying the outbox gives the same result.

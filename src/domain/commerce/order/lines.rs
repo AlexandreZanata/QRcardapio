@@ -1,11 +1,22 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::OrderItemSelection;
 use crate::domain::commerce::catalog_options::{AddonOption, ProductVariation};
 use crate::domain::commerce::catalog_snapshot::{
-    CatalogAddonGroup, CatalogContent, CatalogProduct,
+    CatalogAddonGroup, CatalogCategory, CatalogContent, CatalogProduct,
+};
+use crate::domain::commerce::half_and_half::{
+    combine_half_prices, format_half_and_half_names, normalize_size_name,
 };
 use crate::domain::commerce::pricing::{AddonPrice, LinePrice, price_line};
+
+#[derive(Debug)]
+pub(crate) struct OrderHalfSnapshot<'a> {
+    pub second_product: &'a CatalogProduct,
+    pub first_whole_price_centavos: i64,
+    pub second_whole_price_centavos: i64,
+    pub names: (String, String, String),
+}
 
 #[derive(Debug)]
 pub(crate) struct OrderItemSnapshot<'a> {
@@ -15,6 +26,7 @@ pub(crate) struct OrderItemSnapshot<'a> {
     pub quantity: i64,
     pub price: LinePrice,
     pub addons: Vec<OrderAddonSnapshot<'a>>,
+    pub half: Option<OrderHalfSnapshot<'a>>,
 }
 
 #[derive(Debug)]
@@ -41,21 +53,84 @@ pub(crate) fn assess_lines<'a>(
     catalog: &'a CatalogContent,
     selections: &[OrderItemSelection],
 ) -> impl Iterator<Item = Result<OrderItemSnapshot<'a>, LineError>> {
-    let products: HashMap<_, _> = catalog
+    let products: HashMap<_, (&CatalogCategory, &CatalogProduct)> = catalog
         .categories
         .iter()
-        .flat_map(|category| &category.products)
-        .filter(|product| product.is_available)
-        .map(|product| (product.id.as_str(), product))
+        .flat_map(|category| {
+            category
+                .products
+                .iter()
+                .filter(|product| product.is_available)
+                .map(move |product| (product.id.as_str(), (category, product)))
+        })
         .collect();
+    let rule = catalog.half_and_half_pricing;
     selections.iter().map(move |item| {
-        let product = products
+        let (category, product) = products
             .get(item.product_id.as_str())
+            .copied()
             .ok_or(LineError::InvalidSelection)?;
         let variation = selected_variation(product, item.variation_id.as_deref())?;
         let addons = selected_addons(product, item)?;
-        let base_price_centavos =
-            variation.map_or(product.price_centavos, |option| option.price_centavos);
+        let first_whole = variation.map_or(product.price_centavos, |option| option.price_centavos);
+        let (base_price_centavos, half) = match &item.half {
+            None => (first_whole, None),
+            Some(half_sel) => {
+                if !product.half_and_half || half_sel.product_id == product.id {
+                    return Err(LineError::InvalidSelection);
+                }
+                let (second_category, second_product) = products
+                    .get(half_sel.product_id.as_str())
+                    .copied()
+                    .ok_or(LineError::InvalidSelection)?;
+                if !second_product.half_and_half || second_category.id != category.id {
+                    return Err(LineError::InvalidSelection);
+                }
+                let second_variation =
+                    selected_variation(second_product, half_sel.variation_id.as_deref())?;
+                match (variation, second_variation) {
+                    (None, None)
+                        if product.variations.is_empty()
+                            && second_product.variations.is_empty() => {}
+                    (Some(v1), Some(v2))
+                        if normalize_size_name(&v1.name) == normalize_size_name(&v2.name) => {}
+                    _ => return Err(LineError::InvalidSelection),
+                }
+                let first_group_ids: HashSet<&str> = product
+                    .addon_groups
+                    .iter()
+                    .map(|group| group.id.as_str())
+                    .collect();
+                if second_product.addon_groups.iter().any(|group| {
+                    group.min_select > 0 && !first_group_ids.contains(group.id.as_str())
+                }) {
+                    return Err(LineError::InvalidSelection);
+                }
+                let second_whole = second_variation
+                    .map_or(second_product.price_centavos, |option| {
+                        option.price_centavos
+                    });
+                let combined = combine_half_prices(rule, first_whole, second_whole)
+                    .map_err(|_| LineError::Price)?;
+                let names = format_half_and_half_names(
+                    (&product.name, &product.name_en, &product.name_es),
+                    (
+                        &second_product.name,
+                        &second_product.name_en,
+                        &second_product.name_es,
+                    ),
+                );
+                (
+                    combined,
+                    Some(OrderHalfSnapshot {
+                        second_product,
+                        first_whole_price_centavos: first_whole,
+                        second_whole_price_centavos: second_whole,
+                        names,
+                    }),
+                )
+            }
+        };
         let addon_prices: Vec<_> = addons
             .iter()
             .map(|addon| AddonPrice {
@@ -72,6 +147,7 @@ pub(crate) fn assess_lines<'a>(
             quantity: item.quantity,
             price,
             addons,
+            half,
         })
     })
 }

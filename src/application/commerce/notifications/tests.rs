@@ -276,6 +276,32 @@ async fn external_order_push_targets_connect_orders_page() {
         super::push_payload(external)["path"],
         "/dashboard/integrations/orders"
     );
+
+    let scheduled = commerce_notifications::PushDelivery {
+        establishment_id: pickup.establishment_id.clone(),
+        event_id: pickup.event_id.clone(),
+        subscription_id: pickup.subscription_id.clone(),
+        account_id: pickup.account_id.clone(),
+        endpoint: pickup.endpoint.clone(),
+        p256dh: pickup.p256dh.clone(),
+        auth_secret: pickup.auth_secret.clone(),
+        order_number: pickup.order_number,
+        channel: pickup.channel.clone(),
+        locale: "pt-BR".into(),
+        time_zone: "America/Manaus".into(),
+        scheduled_for: Some("2026-12-27T01:00:00Z".into()),
+        attempts: pickup.attempts,
+        remaining_seconds: pickup.remaining_seconds,
+    };
+    let scheduled_payload = super::push_payload(&scheduled);
+    assert_eq!(scheduled_payload["path"], "/dashboard/delivery/orders");
+    let body = scheduled_payload["body"].as_str().unwrap();
+    assert!(body.contains("agendado"), "expected scheduled text: {body}");
+    assert!(
+        body.contains("26/12 21:00"),
+        "expected Manaus local time: {body}"
+    );
+    assert!(body.contains("#1"), "expected order number: {body}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

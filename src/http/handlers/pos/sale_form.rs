@@ -50,6 +50,7 @@ impl Row<'_> {
                         quantity: 1,
                     })
                     .collect(),
+                half: None,
             },
             discount: discount(self.discount_kind, self.discount_value)?,
         })
@@ -82,6 +83,12 @@ impl SaleForm {
     pub(super) fn lines(&self) -> AppResult<Vec<SaleLineInput>> {
         let mut rows: Vec<Row<'_>> = Vec::new();
         for (name, value) in &self.0 {
+            if matches!(
+                name.as_str(),
+                "half" | "half_product_id" | "half_variation_id"
+            ) {
+                return Err(AppError::Validation("commerce.invalid_checkout"));
+            }
             let value = value.trim();
             if name == "product_id" {
                 rows.push(Row {

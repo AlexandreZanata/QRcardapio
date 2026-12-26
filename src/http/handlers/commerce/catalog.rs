@@ -19,7 +19,8 @@ use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::i18n::Locale;
 use crate::infrastructure::database::queries::{
-    addon_groups, addon_options, find_product_for_est, menu_options, product_variations,
+    addon_groups, addon_options, find_product_for_est, menu_options, product_half_and_half,
+    product_variations,
 };
 use crate::rendering::{PageMeta, render_html};
 
@@ -54,6 +55,7 @@ enum CatalogView {
     Product {
         id: String,
         name: String,
+        half_and_half: bool,
         variations: Vec<ProductVariation>,
         groups: Vec<ProductGroup>,
     },
@@ -140,6 +142,7 @@ pub async fn product(
         .await?
         .ok_or(MISSING)?;
     let variations = product_variations::list_for_product(&state.pool, est, &id).await?;
+    let half_and_half = product_half_and_half::is_enabled(&state.pool, est, &id).await?;
     let links: HashSet<_> = addon_groups::linked_ids(&state.pool, est, &id)
         .await?
         .into_iter()
@@ -159,6 +162,7 @@ pub async fn product(
         CatalogView::Product {
             id,
             name: product.effective_name(locale).into(),
+            half_and_half,
             variations,
             groups,
         },
@@ -339,5 +343,28 @@ pub async fn set_link(
     {
         return Err(MISSING);
     }
+    Ok(Redirect::to(&format!("/dashboard/products/{id}/options")).into_response())
+}
+
+pub async fn set_half_and_half(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    Path(id): Path<String>,
+    Form(form): Form<PublicOptionsForm>,
+) -> AppResult<Response> {
+    write(&state, &tenant, &form._csrf).await?;
+    let enabled = match form.enabled.as_deref() {
+        Some("1") => true,
+        None => false,
+        _ => return Err(AppError::Validation("commerce.catalog.invalid_options")),
+    };
+    product_half_and_half::set_enabled(
+        &state.pool,
+        &tenant.establishment.id,
+        &id,
+        enabled,
+        &Utc::now().to_rfc3339(),
+    )
+    .await?;
     Ok(Redirect::to(&format!("/dashboard/products/{id}/options")).into_response())
 }

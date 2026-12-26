@@ -74,8 +74,44 @@ export function createCart(establishmentId, catalogVersion) {
   };
 }
 
-export function showProductOptions(dialog, product, labels, onAdd) {
+export function combineHalfPrice(rule, firstCentavos, secondCentavos) {
+  if (rule === "average") {
+    return Math.floor((firstCentavos + secondCentavos + 1) / 2);
+  }
+  return Math.max(firstCentavos, secondCentavos);
+}
+
+export function normalizeSizeName(name) {
+  return String(name || "").trim().toLowerCase();
+}
+
+export function validHalfCandidates(product, selectedVariation, categoryProducts) {
+  if (!product?.half_and_half || !Array.isArray(categoryProducts)) return [];
+  const firstGroups = new Set((product.addon_groups || []).map(group => group.id));
+  const selectedSize = selectedVariation ? normalizeSizeName(selectedVariation.name) : null;
+  const out = [];
+  for (const candidate of categoryProducts) {
+    if (!candidate || candidate.id === product.id || !candidate.half_and_half || !candidate.is_available) continue;
+    const candidateVars = (candidate.variations || []).filter(v => v.is_available);
+    let matchedVar = null;
+    if (selectedSize === null) {
+      if ((product.variations || []).length || (candidate.variations || []).length) continue;
+    } else {
+      matchedVar = candidateVars.find(v => normalizeSizeName(v.name) === selectedSize) || null;
+      if (!matchedVar) continue;
+    }
+    const hasExtraRequired = (candidate.addon_groups || []).some(
+      group => group.min_select > 0 && !firstGroups.has(group.id),
+    );
+    if (hasExtraRequired) continue;
+    out.push({ product: candidate, variation: matchedVar });
+  }
+  return out;
+}
+
+export function showProductOptions(dialog, product, labels, onAdd, catalogContext = {}) {
   const { t, localized, money } = labels;
+  const { categoryProducts = [], halfPricingRule = "highest" } = catalogContext;
   const form = dialog.querySelector("form");
   const options = dialog.querySelector("#sf-modal-options");
   const error = dialog.querySelector("#sf-modal-error");
@@ -97,6 +133,7 @@ export function showProductOptions(dialog, product, labels, onAdd) {
     set.append(label);
   };
   const variations = product.variations.filter(variation => variation.is_available);
+  let variationRadios = [];
   if (variations.length) {
     const set = fieldset(t("commerce.catalog.variations"));
     variations.forEach((variation, index) => {
@@ -105,8 +142,55 @@ export function showProductOptions(dialog, product, labels, onAdd) {
       radio.name = "variation";
       radio.value = variation.id;
       radio.checked = index === 0;
+      variationRadios.push(radio);
       addField(set, localized(variation) + " · " + money(variation.price_centavos), radio);
     });
+  }
+  let halfSelect = null;
+  let halfMap = new Map();
+  let halfLabel = null;
+  const currentVariation = () => {
+    const selectedId = variationRadios.find(radio => radio.checked)?.value || null;
+    return selectedId ? variations.find(v => v.id === selectedId) || null : null;
+  };
+  const populateHalves = () => {
+    if (!halfSelect || !halfLabel) return;
+    const prev = halfSelect.value;
+    const selVar = currentVariation();
+    const firstWhole = selVar ? selVar.price_centavos : product.price_centavos;
+    const candidates = validHalfCandidates(product, selVar, categoryProducts);
+    halfMap = new Map();
+    halfSelect.replaceChildren();
+    const wholeOpt = document.createElement("option");
+    wholeOpt.value = "";
+    wholeOpt.textContent = t("storefront.whole_item");
+    halfSelect.append(wholeOpt);
+    for (const entry of candidates) {
+      const secondWhole = entry.variation ? entry.variation.price_centavos : entry.product.price_centavos;
+      const combined = combineHalfPrice(halfPricingRule, firstWhole, secondWhole);
+      const opt = document.createElement("option");
+      opt.value = entry.product.id;
+      opt.textContent = localized(entry.product) + " · " + money(combined);
+      halfSelect.append(opt);
+      halfMap.set(entry.product.id, {
+        product_id: entry.product.id,
+        variation_id: entry.variation ? entry.variation.id : null,
+      });
+    }
+    halfSelect.value = halfMap.has(prev) ? prev : "";
+    halfLabel.hidden = candidates.length === 0;
+  };
+  if (product.half_and_half) {
+    halfLabel = document.createElement("label");
+    halfLabel.className = "sf-field";
+    const caption = document.createElement("span");
+    caption.textContent = t("storefront.half_and_half_label");
+    halfSelect = document.createElement("select");
+    halfSelect.name = "half_product";
+    halfLabel.append(caption, halfSelect);
+    options.append(halfLabel);
+    populateHalves();
+    variationRadios.forEach(radio => radio.addEventListener("change", populateHalves));
   }
   product.addon_groups.forEach(group => {
     const set = fieldset(localized(group));
@@ -145,7 +229,10 @@ export function showProductOptions(dialog, product, labels, onAdd) {
     }
     const variation = new FormData(form).get("variation");
     const selected = Array.from(optionsById, ([option_id, quantity]) => ({ option_id, quantity }));
-    if (onAdd({ product_id: product.id, variation_id: variation, quantity: 1, options: selected })) {
+    const chosenHalf = halfSelect && halfSelect.value ? halfMap.get(halfSelect.value) : null;
+    const line = { product_id: product.id, variation_id: variation, quantity: 1, options: selected };
+    if (chosenHalf) line.half = chosenHalf;
+    if (onAdd(line)) {
       dialog.close();
     }
   };

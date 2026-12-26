@@ -23,8 +23,8 @@ use crate::domain::commerce::pricing::{
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
 use crate::infrastructure::database::queries::{
-    business_hours, catalog_snapshots, checkout_attempts, customers, order_customers,
-    order_delivery_details,
+    business_hours, catalog_snapshots, checkout_attempts, customers, delivery_schedule,
+    order_customers, order_delivery_details,
 };
 use crate::infrastructure::events::dispatcher;
 
@@ -141,6 +141,9 @@ pub(crate) struct CheckoutRules<'a> {
     pub minimum_override: Option<i64>,
     /// A label from the configured delivery zone, safe to retain after customer erasure.
     pub delivery_zone_label: Option<&'a str>,
+    /// Validated future slot and its computed acceptance deadline for scheduled orders.
+    pub scheduled_for: Option<DateTime<Utc>>,
+    pub scheduled_acceptance_deadline: Option<DateTime<Utc>>,
 }
 
 /// Extend checkout inside a caller's `BEGIN IMMEDIATE`. The caller may consume a
@@ -231,9 +234,16 @@ async fn place_locked(
     if !schedule.settings.serves(target.mode) {
         return Err(AppError::Validation("delivery.mode_unavailable"));
     }
-    let service = schedule
-        .service_at(now, target.mode)
-        .ok_or(AppError::Validation("delivery.closed"))?;
+    let service_now = schedule.service_at(now, target.mode);
+    let business_date = if rules.scheduled_for.is_some() {
+        schedule
+            .business_date_at(now)
+            .ok_or(AppError::Validation("commerce.invalid_order_date"))?
+    } else {
+        service_now
+            .ok_or(AppError::Validation("delivery.closed"))?
+            .business_date
+    };
 
     // The write lock protects this snapshot through order creation and attempt recording.
     let loaded_snapshot;
@@ -250,7 +260,7 @@ async fn place_locked(
         target,
         &request.cart,
         schedule,
-        true,
+        service_now.is_some(),
     )?;
     if let Some(minimum) = rules.minimum_override {
         fresh.minimum_order_centavos = minimum;
@@ -275,9 +285,12 @@ async fn place_locked(
         ServiceMode::Delivery => (OrderChannel::Delivery, Fulfillment::Delivery),
         ServiceMode::Pickup => (OrderChannel::Pickup, Fulfillment::Pickup),
     };
-    let deadline = now
-        .checked_add_signed(Duration::minutes(schedule.settings.acceptance_minutes))
-        .ok_or(AppError::Validation("commerce.invalid_acceptance_deadline"))?;
+    let deadline = if let Some(scheduled_deadline) = rules.scheduled_acceptance_deadline {
+        scheduled_deadline
+    } else {
+        now.checked_add_signed(Duration::minutes(schedule.settings.acceptance_minutes))
+            .ok_or(AppError::Validation("commerce.invalid_acceptance_deadline"))?
+    };
     let command = NewOrder {
         channel,
         fulfillment,
@@ -300,11 +313,14 @@ async fn place_locked(
         target.establishment_id,
         &command,
         now,
-        service.business_date,
+        business_date,
         &items,
         totals,
     )
     .await?;
+    if let Some(scheduled_for) = rules.scheduled_for {
+        delivery_schedule::insert_in(tx, target.establishment_id, &order.id, scheduled_for).await?;
+    }
     order_customers::link(tx, &order, &customer_id).await?;
     if let Some(address) = address {
         order_delivery_details::insert(

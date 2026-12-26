@@ -138,11 +138,19 @@ pub struct NewOrder {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct OrderHalfSelection {
+    pub product_id: String,
+    pub variation_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct OrderItemSelection {
     pub product_id: String,
     pub variation_id: Option<String>,
     pub quantity: i64,
     pub addons: Vec<OrderAddonSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub half: Option<OrderHalfSelection>,
 }
 
 #[derive(Debug, Clone, Serialize)]

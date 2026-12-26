@@ -7,7 +7,9 @@ use sqlx::SqlitePool;
 
 use super::revisions::KitchenRevisions;
 use super::transitions::{DeviceActorRef, ScopedTransitionInput, apply_item_transition_in};
+use crate::application::kitchen::revisions::UPCOMING_HORIZON_SECS;
 use crate::domain::commerce::state_machine::{Actor, PreparationState};
+use crate::domain::delivery::schedule::normalize_slot_utc;
 use crate::domain::kitchen::dispatch::{
     DispatchSortKey, can_handoff_all, compare_dispatch_cards, encode_item_versions,
     parse_item_versions,
@@ -17,17 +19,20 @@ use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::kitchen_dispatch::{
     self, DispatchItemRow, DispatchTicketRow,
 };
+use crate::infrastructure::database::queries::order_items::{self, OrderItemHalfRow};
 use crate::infrastructure::events::dispatcher::notify_committed;
 
 #[derive(Debug, Clone)]
 pub struct DispatchCardItem {
     pub id: String,
+    pub order_item_id: Option<String>,
     pub product_id: Option<String>,
     pub item_name: String,
     pub quantity: i64,
     pub notes: String,
     pub state: String,
     pub version: i64,
+    pub halves: Vec<OrderItemHalfRow>,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +54,8 @@ pub struct DispatchCard {
     pub label: String,
     pub channel: Option<String>,
     pub promised_at: Option<String>,
+    pub release_at: Option<String>,
+    pub scheduled_for: Option<String>,
     pub created_at: String,
     pub all_ready: bool,
     pub all_items_encoded: String,
@@ -75,11 +82,43 @@ pub async fn load_dispatch_cards(
     establishment_id: &str,
 ) -> AppResult<Vec<DispatchCard>> {
     let tickets = kitchen_dispatch::list_dispatch_tickets(pool, establishment_id).await?;
+    build_cards_from_tickets(pool, establishment_id, tickets, true).await
+}
+
+pub async fn load_upcoming_dispatch_cards(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    now: chrono::DateTime<Utc>,
+) -> AppResult<Vec<DispatchCard>> {
+    let now_iso = normalize_slot_utc(now);
+    let horizon_iso = normalize_slot_utc(now + chrono::Duration::seconds(UPCOMING_HORIZON_SECS));
+    let tickets = kitchen_dispatch::list_upcoming_dispatch_tickets(
+        pool,
+        establishment_id,
+        &now_iso,
+        &horizon_iso,
+    )
+    .await?;
+    build_cards_from_tickets(pool, establishment_id, tickets, false).await
+}
+
+async fn build_cards_from_tickets(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    tickets: Vec<DispatchTicketRow>,
+    sort_for_active: bool,
+) -> AppResult<Vec<DispatchCard>> {
     if tickets.is_empty() {
         return Ok(Vec::new());
     }
     let ticket_ids: Vec<String> = tickets.iter().map(|t| t.id.clone()).collect();
     let items = kitchen_dispatch::list_dispatch_items(pool, establishment_id, &ticket_ids).await?;
+    let order_item_ids: Vec<String> = items
+        .iter()
+        .filter_map(|i| i.order_item_id.clone())
+        .collect();
+    let halves_map =
+        order_items::list_halves_for_order_items(pool, establishment_id, &order_item_ids).await?;
     let mut items_by_ticket: HashMap<String, Vec<DispatchItemRow>> = HashMap::new();
     for item in items {
         items_by_ticket
@@ -109,6 +148,7 @@ pub async fn load_dispatch_cards(
             order_id,
             group,
             &mut items_by_ticket,
+            &halves_map,
         ));
     }
     for ticket in manual_tickets {
@@ -119,24 +159,33 @@ pub async fn load_dispatch_cards(
             tid,
             vec![ticket],
             &mut items_by_ticket,
+            &halves_map,
         ));
     }
 
-    cards.sort_by(|a, b| {
-        let ka = DispatchSortKey {
-            all_ready: a.all_ready,
-            promised_at: a.promised_at.as_deref(),
-            created_at: &a.created_at,
-            card_id: &a.card_id,
-        };
-        let kb = DispatchSortKey {
-            all_ready: b.all_ready,
-            promised_at: b.promised_at.as_deref(),
-            created_at: &b.created_at,
-            card_id: &b.card_id,
-        };
-        compare_dispatch_cards(&ka, &kb)
-    });
+    if sort_for_active {
+        cards.sort_by(|a, b| {
+            let ka = DispatchSortKey {
+                all_ready: a.all_ready,
+                promised_at: a.promised_at.as_deref(),
+                created_at: a.release_at.as_deref().unwrap_or(&a.created_at),
+                card_id: &a.card_id,
+            };
+            let kb = DispatchSortKey {
+                all_ready: b.all_ready,
+                promised_at: b.promised_at.as_deref(),
+                created_at: b.release_at.as_deref().unwrap_or(&b.created_at),
+                card_id: &b.card_id,
+            };
+            compare_dispatch_cards(&ka, &kb)
+        });
+    } else {
+        cards.sort_by(|a, b| {
+            a.release_at
+                .cmp(&b.release_at)
+                .then(a.card_id.cmp(&b.card_id))
+        });
+    }
     Ok(cards)
 }
 
@@ -146,6 +195,7 @@ fn build_card(
     target_id: String,
     group: Vec<DispatchTicketRow>,
     items_by_ticket: &mut HashMap<String, Vec<DispatchItemRow>>,
+    halves_map: &HashMap<String, Vec<OrderItemHalfRow>>,
 ) -> DispatchCard {
     let first = &group[0];
     let label = if let Some(number) = first.order_number {
@@ -161,6 +211,8 @@ fn build_card(
         None
     };
     let promised_at = group.iter().filter_map(|t| t.promised_at.clone()).min();
+    let release_at = group.iter().filter_map(|t| t.release_at.clone()).min();
+    let scheduled_for = group.iter().filter_map(|t| t.scheduled_for.clone()).min();
     let created_at = group
         .iter()
         .map(|t| t.created_at.clone())
@@ -183,14 +235,22 @@ fn build_card(
                     all_ready_pairs.push((item.id.clone(), item.version));
                 }
             }
+            let halves = item
+                .order_item_id
+                .as_deref()
+                .and_then(|oid| halves_map.get(oid))
+                .cloned()
+                .unwrap_or_default();
             items.push(DispatchCardItem {
                 id: item.id,
+                order_item_id: item.order_item_id,
                 product_id: item.product_id,
                 item_name: item.item_name,
                 quantity: item.quantity,
                 notes: item.notes,
                 state: item.state,
                 version: item.version,
+                halves,
             });
         }
         let ready_items_encoded =
@@ -220,6 +280,8 @@ fn build_card(
         label,
         channel,
         promised_at,
+        release_at,
+        scheduled_for,
         created_at,
         all_ready,
         all_items_encoded,
