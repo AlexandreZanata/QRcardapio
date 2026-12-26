@@ -15,8 +15,8 @@ use crate::domain::pos::{CashSummary, count_difference};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
 use crate::infrastructure::database::queries::{
-    domain_events, pos_movements, pos_refunds, pos_sales, pos_sessions, pos_table_bills,
-    pos_tenders,
+    domain_events, pos_movements, pos_sales, pos_sessions, pos_table_bills, pos_tenders,
+    pos_unattributed,
 };
 use crate::infrastructure::events::dispatcher::notify_committed;
 
@@ -171,7 +171,7 @@ pub struct ClosingReport {
     pub transitions: Vec<pos_sessions::PosSessionTransitionRow>,
     pub attributed_bills: Vec<pos_table_bills::TableBillAttribution>,
     pub unattributed_bills: Vec<pos_table_bills::TableBillAttribution>,
-    pub unattributed_refunds: Vec<pos_refunds::UnattributedRefund>,
+    pub unattributed_refunds: Vec<pos_unattributed::UnattributedAmount>,
 }
 
 pub async fn load_closing_report(
@@ -219,18 +219,10 @@ pub async fn load_closing_report(
         transitions: pos_sessions::list_transitions(pool, establishment_id, session_id).await?,
         attributed_bills: pos_table_bills::list_for_session(pool, establishment_id, session_id)
             .await?,
-        unattributed_bills: pos_table_bills::list_unattributed_for_session(
-            pool,
-            establishment_id,
-            session_id,
-        )
-        .await?,
-        unattributed_refunds: pos_refunds::list_unattributed_for_session(
-            pool,
-            establishment_id,
-            session_id,
-        )
-        .await?,
+        unattributed_bills: pos_unattributed::list_bills(pool, establishment_id, session_id)
+            .await?,
+        unattributed_refunds: pos_unattributed::list_refunds(pool, establishment_id, session_id)
+            .await?,
         session,
     })
 }

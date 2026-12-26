@@ -21,8 +21,8 @@ use crate::http::middleware::auth::TenantContext;
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::take_flash;
 use crate::infrastructure::database::queries::pos_movements::PosCashMovement;
-use crate::infrastructure::database::queries::pos_refunds::UnattributedRefund;
 use crate::infrastructure::database::queries::pos_table_bills::TableBillAttribution;
+use crate::infrastructure::database::queries::pos_unattributed::UnattributedAmount;
 use crate::infrastructure::database::queries::{pos_sessions, pos_settings};
 use crate::rendering::pos::{
     PosMethodView, PosMovementView, PosReportTemplate, PosSessionTemplate, PosSummaryView,
@@ -209,7 +209,7 @@ fn map_bill(bill: TableBillAttribution) -> PosTableBillView {
     }
 }
 
-fn map_unattributed_refund(refund: UnattributedRefund) -> PosUnattributedRefundView {
+fn map_unattributed_refund(refund: UnattributedAmount) -> PosUnattributedRefundView {
     PosUnattributedRefundView {
         order_number: refund.order_number,
         method_key: format!("pos.method.{}", refund.method),

@@ -122,7 +122,7 @@ POS **never**: issues fiscal documents, stores card data, talks to card terminal
 | Reopen | `counting → open` only by `owner`/`manager`. |
 | Stock | Sale creates `sale` movements; cancellation creates `sale reversal`. Negative stock is allowed with a warning so the counter never stops. Stock never edits the menu automatically. |
 | Receipt | Shows establishment, lines, discounts, payments, change, operator code, session (the last eight characters of its id, also on the session page and the closing report), add-ons, number, timestamp and "Documento sem valor fiscal" / "Non-fiscal document" / "Documento sin valor fiscal". No CPF field, no fiscal key, no SEFAZ QR Code. |
-| Closing report | Per-method expected vs counted, movements, sales count and totals, unattributed bills and refunds; labelled operational, non-fiscal. A sale cancelled in its own session counts neither as a sale nor as a refund, so sales less refunds add up to the methods. |
+| Closing report | Per-method expected vs counted, movements, sales count and totals, unattributed bills and refunds; labelled operational, non-fiscal. What is unattributed is listed in one report: from the previous closing of any register, or from the first session of the establishment, to this closing. Bills from before the first session are kept and exported, and never listed. A sale cancelled in its own session counts neither as a sale nor as a refund, so sales less refunds add up to the methods. |
 | Unfinished work | The session page offers every step that is still allowed, also after the module ended: advance a sale in progress, count, close, cancel and refund. The counter lists every session not closed yet, whatever its age, and the 12 latest closed ones. |
 | Setup | Settings, operators and registers, creating them included, belong to `owner`/`manager` and need the module, or a cash session in the history: someone who left can still be deactivated after the module ended. The panel follows the same rule. |
 
@@ -351,6 +351,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | POS-24 | Sale left in progress behind 20 newer sales | Completed from its session page. |
 | POS-25 | `cashier` creates a register | Denied; the form is not shown. |
 | POS-26 | Approval by an `owner` or `manager` who signed up with Google | Refused with its own message, under the same attempt limit; the e-mail of anyone else keeps the usual answer. |
+| POS-27 | Table bills closed before the establishment opened its first session | In no closing report. |
 
 ## 27. Commercial launch requirements
 

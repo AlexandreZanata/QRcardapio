@@ -86,6 +86,7 @@ pub mod pos_settings;
 pub mod pos_stock;
 pub mod pos_table_bills;
 pub mod pos_tenders;
+pub mod pos_unattributed;
 pub mod product_variations;
 pub mod products;
 pub mod publications;

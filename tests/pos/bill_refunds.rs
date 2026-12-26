@@ -13,7 +13,7 @@ use crate::harness::*;
 use crate::table_bills::{PREVIEW, TABLE_BILLS, expected_cash, settle_table, with_tables};
 
 /// The production consumer with a catalog in which POS is already in preview.
-const REFUNDS: Consumer = Consumer {
+pub const REFUNDS: Consumer = Consumer {
     name: "pos.payment_refunded",
     event_types: &[EventType::PaymentRefunded],
     handle: |tx, event| Box::pin(handle_payment_refunded_with_catalog(tx, event, &PREVIEW)),
@@ -28,7 +28,7 @@ async fn dispatch(pos: &Pos, consumers: &[Consumer]) {
         .unwrap();
 }
 
-async fn refund_bill(pos: &Pos, member: &Member, bill: &str, amount_centavos: i64) {
+pub async fn refund_bill(pos: &Pos, member: &Member, bill: &str, amount_centavos: i64) {
     let order_id: String =
         sqlx::query_scalar("SELECT order_id FROM table_session_orders WHERE session_id = ?")
             .bind(bill)

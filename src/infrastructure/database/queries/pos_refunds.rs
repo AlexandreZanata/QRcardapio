@@ -1,4 +1,4 @@
-//! Persistence for refunds of attributed table bills, and refunds that no drawer took.
+//! Persistence for refunds of attributed table bills.
 
 use sqlx::{Sqlite, SqliteExecutor, Transaction};
 
@@ -117,49 +117,6 @@ pub async fn insert_refunds_in_bill_in(
     .execute(&mut **tx)
     .await?;
     Ok(())
-}
-
-/// Money given back while no drawer could take the refund.
-#[derive(Debug, Clone, sqlx::FromRow)]
-pub struct UnattributedRefund {
-    pub order_number: i64,
-    pub method: String,
-    pub amount_centavos: i64,
-}
-
-/// Counter and table refunds without a session, made since the previous closing of any
-/// register and up to the closing of this one, so each is listed in the next report only.
-pub async fn list_unattributed_for_session<'e>(
-    executor: impl SqliteExecutor<'e>,
-    establishment_id: &str,
-    cash_session_id: &str,
-) -> AppResult<Vec<UnattributedRefund>> {
-    Ok(sqlx::query_as(
-        "WITH refunds AS (
-             SELECT order_id, method, amount_centavos, created_at
-             FROM pos_sale_tender_refunds
-             WHERE establishment_id = ?1 AND cash_session_id IS NULL
-             UNION ALL
-             SELECT order_id, method, amount_centavos, created_at
-             FROM pos_table_bill_refunds
-             WHERE establishment_id = ?1 AND cash_session_id IS NULL AND in_bill = 0
-         )
-         SELECT o.order_number, r.method, r.amount_centavos
-         FROM refunds r
-         JOIN orders o ON o.establishment_id = ?1 AND o.id = r.order_id
-         JOIN pos_cash_sessions s ON s.establishment_id = ?1 AND s.id = ?2
-         WHERE (s.closed_at IS NULL OR r.created_at <= s.closed_at)
-           AND r.created_at > COALESCE((
-               SELECT MAX(p.closed_at) FROM pos_cash_sessions p
-               WHERE p.establishment_id = ?1 AND p.id <> s.id AND p.closed_at IS NOT NULL
-                 AND (s.closed_at IS NULL OR p.closed_at < s.closed_at)
-           ), '')
-         ORDER BY r.created_at DESC, o.order_number DESC, r.method",
-    )
-    .bind(establishment_id)
-    .bind(cash_session_id)
-    .fetch_all(executor)
-    .await?)
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
