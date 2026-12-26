@@ -2,6 +2,8 @@
 //! station/dispatch authorization, last_seen throttling, station disconnect, device history)
 //! and the sold-out toggle (availability-only channel snapshots, clean vs dirty menu republish).
 
+#[path = "kitchen_devices/after_changes.rs"]
+mod after_changes;
 #[path = "commercial/support.rs"]
 mod support;
 

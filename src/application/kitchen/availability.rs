@@ -19,6 +19,7 @@ use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::storefront::StorefrontStatus;
 use crate::domain::entitlements::Capability;
 use crate::error::{AppError, AppResult};
+use crate::infrastructure::database::queries::establishments::{self, PublicMenuState};
 use crate::infrastructure::database::queries::kitchen_dispatch::SoldOutProductRow;
 use crate::infrastructure::database::queries::{
     catalog_snapshots, delivery_storefronts, kitchen_dispatch, products,
@@ -29,19 +30,26 @@ const ORDERING_CHANNELS: [&str; 3] = ["storefront", "table", "counter"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvailabilityOutcome {
-    Unchanged,
-    UpdatedMenuRepublished,
-    UpdatedMenuPendingDraft,
-    UpdatedMenuUnpublished,
+    /// Nothing is left for the public menu: it was republished, already shows the change, or was
+    /// never published.
+    Updated,
+    /// The public menu still shows the old availability until the owner publishes it.
+    MenuPending,
 }
 
 impl AvailabilityOutcome {
     pub const fn flash_key(self) -> &'static str {
         match self {
-            Self::UpdatedMenuPendingDraft => "kitchen.flash.availability_menu_pending",
-            Self::Unchanged | Self::UpdatedMenuRepublished | Self::UpdatedMenuUnpublished => {
-                "kitchen.flash.availability_updated"
-            }
+            Self::MenuPending => "kitchen.flash.availability_menu_pending",
+            Self::Updated => "kitchen.flash.availability_updated",
+        }
+    }
+
+    const fn without_republish(menu: PublicMenuState) -> Self {
+        if menu.is_published && menu.has_unpublished_changes {
+            Self::MenuPending
+        } else {
+            Self::Updated
         }
     }
 }
@@ -67,7 +75,8 @@ pub struct AvailabilityContext<'a> {
 pub struct AvailabilitySets {
     pub sold_out_products: Vec<SoldOutProductRow>,
     pub badge_sold_out_ids: HashSet<String>,
-    pub fully_sold_out_ids: HashSet<String>,
+    /// Products still on sale in the draft or in a channel, so "sold out" has something to do.
+    pub on_sale_ids: HashSet<String>,
 }
 
 /// Loads sold-out metadata for the KDS and dispatch views:
@@ -80,13 +89,15 @@ pub async fn load_availability_sets(
     est_id: &str,
 ) -> AppResult<AvailabilitySets> {
     let brief = kitchen_dispatch::list_products_brief(pool, est_id).await?;
-    let mut draft_unavailable: HashSet<String> = brief
-        .iter()
-        .filter(|p| p.is_available == 0)
-        .map(|p| p.id.clone())
-        .collect();
-    let mut available_in_any_channel: HashSet<String> = HashSet::new();
-    let mut unavailable_in_any_channel: HashSet<String> = HashSet::new();
+    let mut badge_sold_out_ids = HashSet::new();
+    let mut on_sale_ids = HashSet::new();
+    for product in &brief {
+        if product.is_available == 0 {
+            badge_sold_out_ids.insert(product.id.clone());
+        } else {
+            on_sale_ids.insert(product.id.clone());
+        }
+    }
 
     for channel in ORDERING_CHANNELS {
         let Some(snapshot) = catalog_snapshots::current(pool, est_id, channel).await? else {
@@ -96,16 +107,13 @@ pub async fn load_availability_sets(
         for cat in content.categories {
             for prod in cat.products {
                 if prod.is_available {
-                    available_in_any_channel.insert(prod.id);
+                    on_sale_ids.insert(prod.id);
                 } else {
-                    unavailable_in_any_channel.insert(prod.id);
+                    badge_sold_out_ids.insert(prod.id);
                 }
             }
         }
     }
-
-    let mut badge_sold_out_ids: HashSet<String> = draft_unavailable.clone();
-    badge_sold_out_ids.extend(unavailable_in_any_channel);
 
     let sold_out_products = brief
         .into_iter()
@@ -116,13 +124,24 @@ pub async fn load_availability_sets(
         })
         .collect();
 
-    draft_unavailable.retain(|id| !available_in_any_channel.contains(id));
-
     Ok(AvailabilitySets {
         sold_out_products,
         badge_sold_out_ids,
-        fully_sold_out_ids: draft_unavailable,
+        on_sale_ids,
     })
+}
+
+/// Refreshes the open boards after a menu or catalog change made elsewhere. The change itself is
+/// already saved, so a failure here is only logged.
+pub async fn refresh_boards_or_warn(
+    pool: &SqlitePool,
+    revisions: &KitchenRevisions,
+    est_id: &str,
+    source: &str,
+) {
+    if let Err(error) = refresh_boards(pool, revisions, est_id).await {
+        tracing::warn!(%error, source, "kitchen_boards_refresh_failed");
+    }
 }
 
 /// Bumps all kitchen station revisions in SQL and updates the in-memory tracker.
@@ -164,120 +183,83 @@ pub async fn set_product_availability(
         .await?;
     let now_iso = Utc::now().to_rfc3339();
 
-    let (outcome, any_channel_changed, storefront_changed, storefront_ver, station_revs) = {
+    let mut storefront_changed = false;
+    let (draft, menu, storefront_version, station_revs) = {
         let (_turn, mut tx) = commerce_writes::begin(pool).await?;
-        let outcome =
+        // A product deleted from the draft is still sold by the channels until they are published.
+        let draft =
             products::set_product_availability_in(&mut tx, est_id, product_id, desired, &now_iso)
-                .await?
-                .ok_or(AppError::NotFound("error.not_found"))?;
-
+                .await?;
         let mut any_channel_changed = false;
-        let mut storefront_changed = false;
-        let mut current_storefront_ver: Option<i64> = None;
         for channel in ORDERING_CHANNELS {
-            if let Some(snapshot) = catalog_snapshots::publish_product_availability_in(
+            let changed = catalog_snapshots::publish_product_availability_in(
                 &mut tx, est_id, channel, product_id, desired, &now_iso,
             )
             .await?
-            {
-                any_channel_changed = true;
-                if channel == "storefront" {
-                    storefront_changed = true;
-                    current_storefront_ver = Some(snapshot.version);
-                }
-            }
+            .is_some();
+            any_channel_changed |= changed;
+            storefront_changed |= changed && channel == "storefront";
         }
-
-        if !outcome.changed && !any_channel_changed {
-            let ver = catalog_snapshots::current_in(&mut tx, est_id, "storefront")
-                .await?
-                .map(|s| s.version);
-            tx.commit().await?;
-            (outcome, false, false, ver, Vec::new())
+        if draft.is_none() && !any_channel_changed {
+            return Err(AppError::NotFound("error.not_found"));
+        }
+        let storefront_version = catalog_snapshots::current_in(&mut tx, est_id, "storefront")
+            .await?
+            .map(|snapshot| snapshot.version);
+        let menu = establishments::public_menu_state_in(&mut tx, est_id).await?;
+        let station_revs = if any_channel_changed || draft.as_ref().is_some_and(|d| d.changed) {
+            kitchen_dispatch::bump_all_station_revisions_in(&mut tx, est_id).await?
         } else {
-            let revs = kitchen_dispatch::bump_all_station_revisions_in(&mut tx, est_id).await?;
-            tx.commit().await?;
-            (
-                outcome,
-                any_channel_changed,
-                storefront_changed,
-                current_storefront_ver,
-                revs,
-            )
-        }
+            Vec::new()
+        };
+        tx.commit().await?;
+        (draft, menu, storefront_version, station_revs)
     };
-
-    if !outcome.changed && !any_channel_changed {
-        let rebuilt = maybe_rebuild_storefront(
-            pool,
-            config,
-            catalog,
-            enforcement,
-            est_id,
-            false,
-            storefront_ver,
-        )
-        .await?;
-        if rebuilt {
-            return Ok(if outcome.is_published {
-                AvailabilityOutcome::UpdatedMenuPendingDraft
-            } else {
-                AvailabilityOutcome::UpdatedMenuUnpublished
-            });
-        }
-        return Ok(AvailabilityOutcome::Unchanged);
-    }
-
     for (station_id, rev) in station_revs {
         revisions.set(est_id, &station_id, rev);
     }
 
-    let _ = maybe_rebuild_storefront(
+    maybe_rebuild_storefront(
         pool,
         config,
         catalog,
         enforcement,
         est_id,
         storefront_changed,
-        storefront_ver,
+        storefront_version,
     )
     .await?;
 
-    if outcome.changed && outcome.was_clean_published {
-        let can_publish_menu = resolve_capability_with_catalog(
-            pool,
-            catalog,
-            enforcement,
-            est_id,
-            Capability::MenuPublish,
-            billing_now().date_naive(),
-        )
-        .await?
-        .is_allowed();
-        if !can_publish_menu {
-            return Ok(AvailabilityOutcome::UpdatedMenuPendingDraft);
-        }
-        let canonical_origin = active_canonical_origin(pool, catalog, enforcement, est_id).await?;
-        let republished = publish_menu_if_revision_matches(
-            pool,
-            config,
-            est_id,
-            canonical_origin.as_deref(),
-            outcome.post_draft_revision,
-        )
-        .await?;
-        return Ok(if republished.is_some() {
-            AvailabilityOutcome::UpdatedMenuRepublished
-        } else {
-            AvailabilityOutcome::UpdatedMenuPendingDraft
-        });
+    let Some(draft) = draft.filter(|d| d.changed && d.was_clean_published) else {
+        return Ok(AvailabilityOutcome::without_republish(menu));
+    };
+    let can_publish_menu = resolve_capability_with_catalog(
+        pool,
+        catalog,
+        enforcement,
+        est_id,
+        Capability::MenuPublish,
+        billing_now().date_naive(),
+    )
+    .await?
+    .is_allowed();
+    if !can_publish_menu {
+        return Ok(AvailabilityOutcome::MenuPending);
     }
-
-    if outcome.is_published {
-        Ok(AvailabilityOutcome::UpdatedMenuPendingDraft)
+    let canonical_origin = active_canonical_origin(pool, catalog, enforcement, est_id).await?;
+    let republished = publish_menu_if_revision_matches(
+        pool,
+        config,
+        est_id,
+        canonical_origin.as_deref(),
+        draft.post_draft_revision,
+    )
+    .await?;
+    Ok(if republished.is_some() {
+        AvailabilityOutcome::Updated
     } else {
-        Ok(AvailabilityOutcome::UpdatedMenuUnpublished)
-    }
+        AvailabilityOutcome::MenuPending
+    })
 }
 
 async fn maybe_rebuild_storefront(
@@ -288,10 +270,10 @@ async fn maybe_rebuild_storefront(
     est_id: &str,
     storefront_changed: bool,
     current_storefront_ver: Option<i64>,
-) -> AppResult<bool> {
+) -> AppResult<()> {
     let storefront = delivery_storefronts::get_or_default(pool, est_id).await?;
     if storefront.status != StorefrontStatus::Published {
-        return Ok(false);
+        return Ok(());
     }
     let needs_rebuild = if storefront_changed {
         true
@@ -308,7 +290,7 @@ async fn maybe_rebuild_storefront(
         false
     };
     if !needs_rebuild {
-        return Ok(false);
+        return Ok(());
     }
     let can_publish = resolve_capability_with_catalog(
         pool,
@@ -321,8 +303,8 @@ async fn maybe_rebuild_storefront(
     .await?
     .is_allowed();
     if !can_publish {
-        return Ok(false);
+        return Ok(());
     }
     publish_storefront_locked(pool, config, est_id, PublicationKind::Derived).await?;
-    Ok(true)
+    Ok(())
 }

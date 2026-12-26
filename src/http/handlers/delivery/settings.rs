@@ -9,6 +9,7 @@ use serde::Deserialize;
 use crate::app::AppState;
 use crate::application::delivery::access::staff_access;
 use crate::application::delivery::{publishing, settings as delivery_settings};
+use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::domain::account::AccountRole;
 use crate::domain::delivery::coupon::{CouponInput, CouponKind};
 use crate::domain::delivery::storefront::StorefrontSettingsInput;
@@ -406,6 +407,13 @@ pub async fn publish_submit(
         publishing::PublicationKind::Manual,
     )
     .await?;
+    refresh_boards_or_warn(
+        &state.pool,
+        &state.kitchen_revisions,
+        &tenant.establishment.id,
+        "storefront_publish",
+    )
+    .await;
     Ok(with_flash_redirect(
         jar,
         SETTINGS_PATH,

@@ -101,6 +101,8 @@ pub struct TablesSessionTemplate {
     pub remaining_total: String,
     pub has_unsettled_balance: bool,
     pub can_override_close: bool,
+    /// Joining, moving and opening tabs belong to who runs the table, not to the cashier.
+    pub can_manage_session: bool,
     pub tabs: Vec<TabView>,
     pub items: Vec<EffectiveItemView>,
     pub orders: Vec<SessionOrderView>,

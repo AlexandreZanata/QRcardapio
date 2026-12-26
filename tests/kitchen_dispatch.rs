@@ -5,6 +5,8 @@
 
 #[path = "commercial/support.rs"]
 mod support;
+#[path = "kitchen_dispatch/worker_boards.rs"]
+mod worker_boards;
 
 use axum::Router;
 use axum::body::Body;

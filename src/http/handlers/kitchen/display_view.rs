@@ -116,7 +116,7 @@ pub(crate) async fn load_display_tickets(
         let can_mark_sold_out = item
             .product_id
             .as_deref()
-            .is_some_and(|pid| !avail_sets.fully_sold_out_ids.contains(pid));
+            .is_some_and(|pid| avail_sets.on_sale_ids.contains(pid));
         items_by_ticket
             .entry(item.ticket_id)
             .or_default()

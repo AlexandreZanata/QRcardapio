@@ -13,6 +13,7 @@ use crate::application::tables::{
 use crate::domain::account::AccountRole;
 use crate::domain::commerce::order::{CancelReason, OrderAction, OrderItemSelection, RejectReason};
 use crate::domain::commerce::order_payment::{OfflineMethod, RefundReason};
+use crate::domain::entitlements::Operation;
 use crate::domain::product::parse_price_centavos;
 use crate::domain::tables::split::SplitMode;
 use crate::domain::tables::validate_label;
@@ -259,6 +260,7 @@ pub async fn session_page(
             crate::domain::entitlements::MemberRole::Owner
                 | crate::domain::entitlements::MemberRole::Manager
         ),
+        can_manage_session: Operation::TablesSessionManage.permits(tenant.role),
         tabs: tab_views,
         items: item_views,
         orders: order_views,
@@ -345,7 +347,16 @@ pub async fn create_tab_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     let label = validate_label(&form.label).map_err(AppError::Validation)?;
-    table_tabs::create_tab(&state.pool, &tenant.establishment.id, &session_id, &label).await?;
+    table_sessions_app::create_tab(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        &session_id,
+        &label,
+    )
+    .await?;
     Ok(with_flash_redirect(
         jar,
         &session_url(&session_id),
@@ -671,13 +682,16 @@ pub async fn update_call_status_submit(
     Form(form): Form<CallStatusForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
-    table_tabs::update_waiter_call_status(
+    table_sessions_app::update_call_status(
         &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
         &tenant.establishment.id,
+        tenant.role,
+        &tenant.auth.account.id,
         &session_id,
         &call_id,
         &form.status,
-        &tenant.auth.account.id,
     )
     .await?;
     Ok(with_flash_redirect(

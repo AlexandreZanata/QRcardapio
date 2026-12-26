@@ -1699,6 +1699,7 @@
   "kitchen.settings.deactivate_station": "Desativar",
   "kitchen.settings.delete_station": "Excluir",
   "kitchen.display.offline_warning": "Sem conexão com o servidor há mais de 15 segundos. A tela pode estar desatualizada.",
+  "kitchen.display.paused": "Acesso à cozinha pausado. Fale com o responsável pelo estabelecimento. A tela volta sozinha quando o acesso for liberado.",
   "kitchen.history.col_screen": "Tela",
   "kitchen.devices.heading": "Telas pareadas",
   "kitchen.devices.intro": "Adicione tablets ou TVs da cozinha sem precisar de login.",

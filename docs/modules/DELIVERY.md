@@ -296,8 +296,8 @@ The registry defines dedupe keys only for implemented events; the "Design" keys 
 | `POST` | `/api/storefront/v1/{slug}/orders` | consumer | `delivery.order.place` | Idempotent checkout; `201` with order id and cancel token |
 | `GET` | `/api/storefront/v1/{slug}/orders/{order_id}` | consumer | none | Tracking by opaque public ID with ETag/`304` and `Cache-Control: no-store`; body omits PII |
 | `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/cancel` | consumer | `delivery.order.cancel` | Body: cancel token; `200` when `placed → cancelled`, `403` on a wrong token, `409` once the order left `placed` |
-| `GET` | `/dashboard/delivery/orders` | member | membership | Order center and history (`?state=`, `?date=`, `?fragment=1`); ETag/`304` |
-| `GET` | `/dashboard/delivery/orders.csv` | member | membership | CSV export with the same filters, RFC-4180 quoting, and spreadsheet formula neutralization. More than 10,000 matches require a narrower filter. |
+| `GET` | `/dashboard/delivery/orders` | member | role of `delivery.order.progress` or `delivery.settings.update`; history stays open to those roles after expiry | Order center and history (`?state=`, `?date=`, `?fragment=1`); ETag/`304` |
+| `GET` | `/dashboard/delivery/orders.csv` | member | role of `delivery.order.progress` or `delivery.settings.update`; history stays open to those roles after expiry | CSV export with the same filters, RFC-4180 quoting, and spreadsheet formula neutralization. More than 10,000 matches require a narrower filter. |
 | `POST` | `/dashboard/delivery/orders/{id}/transition` | member | `delivery.order.progress` | Form: `_csrf`, `to`, `expected_version`, `reason_code`, `prep_minutes`; `303` or `409` with current state |
 | `POST` | `/dashboard/delivery/orders/{id}/payments/{payment_id}/confirm` | member | `delivery.order.progress` | Form: `_csrf`, collected `method`, `expected_version`; payment `pending → confirmed`; `409` on a stale version |
 | `POST` | `/dashboard/delivery/orders/{id}/refunds` | member | `delivery.order.refund` | Form: `_csrf`, `payment_id`, decimal `amount` in BRL, `reason_code`; refused when refunds would exceed the confirmed amount |

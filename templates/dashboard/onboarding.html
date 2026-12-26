@@ -30,7 +30,7 @@
       <div class="alert alert-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</div>
       {% endif %}
 
-      <form class="form-stack journey-form" method="post" action="/onboarding{{ continuation_suffix }}" data-onboarding-form>
+      <form class="form-stack journey-form" method="post" action="/onboarding{{ continuation_suffix }}" data-onboarding-form data-submit-once>
         <input type="hidden" name="_csrf" value="{{ csrf_token }}">
 
         {{ fields::input("name", "onboarding.name_label", name_value, 100, guide_key="guide.business_name", required=true, placeholder_key="onboarding.name_placeholder") }}

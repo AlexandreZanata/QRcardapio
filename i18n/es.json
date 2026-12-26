@@ -1699,6 +1699,7 @@
   "kitchen.settings.deactivate_station": "Desactivar",
   "kitchen.settings.delete_station": "Eliminar",
   "kitchen.display.offline_warning": "Sin conexión con el servidor por más de 15 segundos. Esta pantalla puede estar desactualizada.",
+  "kitchen.display.paused": "El acceso a la cocina está en pausa. Habla con el responsable del establecimiento. La pantalla vuelve sola cuando se restablezca el acceso.",
   "kitchen.history.col_screen": "Pantalla",
   "kitchen.devices.heading": "Pantallas emparejadas",
   "kitchen.devices.intro": "Agrega tabletas o TV de cocina sin necesidad de iniciar sesión.",

@@ -111,19 +111,6 @@ async fn concurrent_onboarding_gives_identical_names_distinct_short_public_links
         .unwrap();
     assert_eq!(count, 2);
 
-    let mut first = first;
-    let mut second = second;
-    for account in [&mut first, &mut second] {
-        // Onboarding activates the new unit and rotates the session CSRF token.
-        let fresh: String =
-            sqlx::query_scalar("SELECT csrf_token FROM sessions WHERE account_id = ?")
-                .bind(&account.account.id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        account.csrf_token = fresh;
-    }
-
     for (account, slug, expected, unexpected) in [
         (&first, &north.slug, "Unidade Norte", "Unidade Sul"),
         (&second, &south.slug, "Unidade Sul", "Unidade Norte"),

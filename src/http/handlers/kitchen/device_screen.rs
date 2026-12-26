@@ -2,7 +2,7 @@
 
 use axum::Form;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
@@ -21,7 +21,9 @@ use super::display_view::{
     render_station_board_partial, to_sold_out_views,
 };
 use crate::app::AppState;
-use crate::application::kitchen::availability::{self, AvailabilityContext, AvailabilityRequest};
+use crate::application::kitchen::availability::{
+    self, AvailabilityContext, AvailabilityRequest, AvailabilitySets,
+};
 use crate::application::kitchen::transitions::{DeviceActorRef, DeviceTransitionInput};
 use crate::application::kitchen::{stations, transitions};
 use crate::domain::commerce::state_machine::{Actor, PreparationState};
@@ -51,22 +53,29 @@ pub struct DeviceAvailabilityForm {
     available: String,
 }
 
-/// Maps expected action errors on native paired-screen form POSTs back to `/kitchen/screen`
-/// so a kiosk tablet never gets stranded on a dead-end error page.
+/// Sends every failed action of a paired screen back to `/kitchen/screen` with its message: nobody
+/// is there to leave an error page, which has no board and no polling.
 fn screen_action_redirect(jar: CookieJar, err: AppError, secure: bool) -> AppResult<Response> {
-    match err {
-        AppError::Conflict(_)
-        | AppError::NotFound(_)
-        | AppError::Validation(_)
-        | AppError::Forbidden(_) => Ok(with_flash_redirect(
-            jar,
-            "/kitchen/screen",
-            true,
-            err.i18n_key(),
-            secure,
-        )),
-        other => Err(other),
+    if err.status_code().is_server_error() {
+        tracing::error!(error = %err, "kitchen_screen_action_failed");
     }
+    Ok(with_flash_redirect(
+        jar,
+        "/kitchen/screen",
+        true,
+        err.i18n_key(),
+        secure,
+    ))
+}
+
+/// The refusal page of a paired screen tries again by itself, so the board returns after a renewal.
+fn paused_screen_response(err: AppError) -> Response {
+    let mut response = err.into_response();
+    response.headers_mut().insert(
+        header::REFRESH,
+        HeaderValue::from_static("60; url=/kitchen/screen"),
+    );
+    response
 }
 
 pub async fn screen_page(
@@ -79,16 +88,21 @@ pub async fn screen_page(
         return Ok((jar, Redirect::to("/kitchen/pair")).into_response());
     };
     let est_id = &session.device.establishment_id;
-    authorize_device(&state, est_id, Operation::KitchenTicketProgress).await?;
+    match authorize_device(&state, est_id, Operation::KitchenTicketProgress).await {
+        Err(err @ AppError::Forbidden(_)) => return Ok(paused_screen_response(err)),
+        other => other?,
+    }
     let can_avail = can_toggle_availability(&state, est_id, MemberRole::KitchenOperator).await?;
-    let avail_sets = availability::load_availability_sets(&state.pool, est_id).await?;
-    let sold_out_products = if can_avail {
-        to_sold_out_views(&avail_sets)
-    } else {
-        Vec::new()
+    let sold_out_views = |sets: &AvailabilitySets| {
+        if can_avail {
+            to_sold_out_views(sets)
+        } else {
+            Vec::new()
+        }
     };
     let csrf_token = derive_device_csrf(&session.raw_token);
     let (jar, flash) = take_flash(jar);
+    // Each mode reads the revision first: data loaded after it is never older than its ETag.
 
     let tpl = match session.mode {
         DeviceMode::Station => {
@@ -102,6 +116,7 @@ pub async fn screen_page(
                 .kitchen_revisions
                 .set(est_id, &station.id, station.revision);
             let rev = state.kitchen_revisions.current(est_id, &station.id);
+            let avail_sets = availability::load_availability_sets(&state.pool, est_id).await?;
             let tickets = load_display_tickets(
                 &state,
                 est_id,
@@ -127,13 +142,14 @@ pub async fn screen_page(
                 warn_minutes: station.delay_warn_minutes,
                 critical_minutes: station.delay_critical_minutes,
                 can_toggle_availability: can_avail,
-                sold_out_products,
+                sold_out_products: sold_out_views(&avail_sets),
                 tickets,
                 cards: Vec::new(),
             }
         }
         DeviceMode::Dispatch => {
             let revision = dispatch_revision(&state, est_id).await?;
+            let avail_sets = availability::load_availability_sets(&state.pool, est_id).await?;
             let cards = load_dispatch_cards_view(&state, est_id, &avail_sets).await?;
             KitchenScreenTemplate {
                 page: PageMeta::new(locale, "kitchen.dispatch.heading", flash),
@@ -149,7 +165,7 @@ pub async fn screen_page(
                 warn_minutes: 15,
                 critical_minutes: 25,
                 can_toggle_availability: can_avail,
-                sold_out_products,
+                sold_out_products: sold_out_views(&avail_sets),
                 tickets: Vec::new(),
                 cards,
             }

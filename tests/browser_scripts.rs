@@ -32,3 +32,8 @@ fn an_order_without_an_answer_is_sent_again_and_the_coupon_survives() {
 fn a_staff_notification_opens_only_the_known_order_pages() {
     run("staff_worker.mjs");
 }
+
+#[test]
+fn a_kitchen_board_never_hides_a_new_order() {
+    run("kitchen_display.mjs");
+}

@@ -3,10 +3,9 @@
 
 use sqlx::{SqliteExecutor, SqlitePool};
 
-use super::team::{
-    append_role_event_in, check_courier_linkable_in, find_member_role_in,
-    require_actor_can_manage_in, write_membership_in,
-};
+use super::team::{append_role_event_in, write_membership_in};
+use super::team_access::{find_member_role_in, require_actor_can_manage_in};
+use super::team_couriers::check_courier_linkable_in;
 use super::{entitlements, session_units};
 use crate::domain::entitlements::{MemberRole, OperationalStatus};
 use crate::domain::team::{

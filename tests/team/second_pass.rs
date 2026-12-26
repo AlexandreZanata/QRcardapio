@@ -420,6 +420,7 @@ async fn invite_defaults_courier_guard_dates_switch_account_and_legacy_cleanup()
     assert_eq!(created.status(), StatusCode::CREATED);
     let created_html = body_text(created).await;
     assert!(created_html.contains("data-copy-target=\"invite-link-url\" hidden"));
+    assert!(include_str!("../../static/css/app.css").contains(".btn[hidden] { display: none; }"));
     assert!(created_html.contains("(UTC-3)"));
 
     // Signed-in invite preview shows account email and switch-account logout form; 404 omits email.
@@ -485,21 +486,99 @@ async fn invite_defaults_courier_guard_dates_switch_account_and_legacy_cleanup()
     assert_eq!(bad_res.status(), StatusCode::SEE_OTHER);
     assert_eq!(location(&bad_res), "/login");
 
-    // Legacy orphaned courier link is cleared by the migration SQL while keeping history.
-    let orphaned_acc = standalone_user(&pool, "orphaned-courier@example.test").await;
+    // The migration frees a courier profile whose account has no courier role, or whose courier
+    // role is only a leftover of the owner's own account, and turns its location sharing off.
+    let orphaned = standalone_user(&pool, "orphaned-courier@example.test").await;
+    sqlx::query(
+        "INSERT INTO establishment_member_roles (establishment_id, account_id, member_role, created_at)
+         VALUES (?, ?, 'courier', datetime('now'))",
+    )
+    .bind(&est_id)
+    .bind(&owner_sess.account.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for account in [&orphaned.account.id, &owner_sess.account.id] {
+        assert_eq!(
+            migrated_courier(&pool, &est_id, &courier_id, account).await,
+            (None, false)
+        );
+    }
+    // A courier who works as one keeps the profile and the choice.
+    let working = standalone_user(&pool, "working-courier@example.test").await;
+    sqlx::query(
+        "INSERT INTO establishment_member_roles (establishment_id, account_id, member_role, created_at)
+         VALUES (?, ?, 'courier', datetime('now'))",
+    )
+    .bind(&est_id)
+    .bind(&working.account.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        migrated_courier(&pool, &est_id, &courier_id, &working.account.id).await,
+        (Some(working.account.id.clone()), true)
+    );
+}
+
+/// Links the profile with location sharing on, runs the migration again and reads both back.
+async fn migrated_courier(
+    pool: &sqlx::SqlitePool,
+    est: &str,
+    courier: &str,
+    account: &str,
+) -> (Option<String>, bool) {
     sqlx::query("UPDATE fleet_couriers SET account_id = ? WHERE id = ?")
-        .bind(&orphaned_acc.account.id)
-        .bind(&courier_id)
-        .execute(&pool)
+        .bind(account)
+        .bind(courier)
+        .execute(pool)
         .await
         .unwrap();
-    let migration_sql = include_str!("../../migrations/20261226000038_member_invitations.sql");
-    sqlx::raw_sql(migration_sql).execute(&pool).await.unwrap();
-    let cleared: Option<String> =
-        sqlx::query_scalar("SELECT account_id FROM fleet_couriers WHERE id = ?")
-            .bind(&courier_id)
+    sqlx::query(
+        "INSERT INTO fleet_courier_location_consents (establishment_id, courier_id, opted_in, updated_at)
+         VALUES (?, ?, 1, datetime('now'))
+         ON CONFLICT (establishment_id, courier_id) DO UPDATE SET opted_in = 1",
+    )
+    .bind(est)
+    .bind(courier)
+    .execute(pool)
+    .await
+    .unwrap();
+    let migration = include_str!("../../migrations/20261226000038_member_invitations.sql");
+    sqlx::raw_sql(migration).execute(pool).await.unwrap();
+    sqlx::query_as(
+        "SELECT c.account_id, l.opted_in
+         FROM fleet_couriers c
+         INNER JOIN fleet_courier_location_consents l ON l.courier_id = c.id
+         WHERE c.id = ?",
+    )
+    .bind(courier)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A double click on the sign-up form: both answers are the same and there is one restaurant.
+#[tokio::test]
+async fn repeated_onboarding_submit_of_a_new_account_is_accepted() {
+    let (_dir, pool, app) = setup(false).await;
+    let account = standalone_user(&pool, "double-click@example.test").await;
+    for _ in 0..2 {
+        let answer = post_form(
+            &app,
+            &account,
+            "/onboarding",
+            format!("_csrf={}&name=Cantina+Nova", account.csrf_token),
+        )
+        .await;
+        assert_eq!(answer.status(), StatusCode::SEE_OTHER);
+        assert_eq!(location(&answer), "/dashboard/menu");
+    }
+    let owned: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM establishment_members WHERE account_id = ?")
+            .bind(&account.account.id)
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert!(cleared.is_none());
+    assert_eq!(owned, 1);
 }

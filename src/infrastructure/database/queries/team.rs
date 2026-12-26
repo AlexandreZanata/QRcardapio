@@ -9,6 +9,8 @@ use serde_json::json;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use super::domain_events;
+use super::team_access::{find_member_role_in, require_actor_can_manage_in};
+use super::team_couriers::{check_courier_linkable_in, link_courier_in, unlink_couriers_in};
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::events::{EventType, NewEvent};
 use crate::domain::team::{InvitableRole, MemberChangeAction, can_manage_role};
@@ -65,62 +67,6 @@ pub async fn list_members(
         .into_iter()
         .filter(|row| seen.insert(row.account_id.clone()))
         .collect())
-}
-
-pub(super) async fn find_member_role_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    establishment_id: &str,
-    account_id: &str,
-) -> AppResult<Option<(MemberRole, Option<String>)>> {
-    let raw: Option<String> = sqlx::query_scalar(
-        "SELECT member_role FROM (
-             SELECT member_role, 0 AS priority
-             FROM establishment_members
-             WHERE establishment_id = ?1 AND account_id = ?2
-             UNION ALL
-             SELECT member_role, 1 AS priority
-             FROM establishment_member_roles
-             WHERE establishment_id = ?1 AND account_id = ?2
-         )
-         ORDER BY priority ASC
-         LIMIT 1",
-    )
-    .bind(establishment_id)
-    .bind(account_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some(raw) = raw else {
-        return Ok(None);
-    };
-    let role = MemberRole::parse(&raw)
-        .ok_or_else(|| AppError::Internal("invalid stored member_role".into()))?;
-    let courier_id: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM fleet_couriers
-         WHERE establishment_id = ? AND account_id = ?",
-    )
-    .bind(establishment_id)
-    .bind(account_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(Some((role, courier_id)))
-}
-
-pub(super) async fn check_courier_linkable_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    establishment_id: &str,
-    courier_id: &str,
-    account_id: &str,
-) -> AppResult<bool> {
-    let row: Option<(i64, Option<String>)> = sqlx::query_as(
-        "SELECT is_active, account_id FROM fleet_couriers
-         WHERE establishment_id = ? AND id = ?",
-    )
-    .bind(establishment_id)
-    .bind(courier_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(matches!(row, Some((1, None)))
-        || matches!(row, Some((1, Some(ref owner))) if owner == account_id))
 }
 
 /// Writes the account's single role row across both membership tables and updates courier links.
@@ -181,85 +127,11 @@ pub(super) async fn write_membership_in(
     if role == InvitableRole::Courier {
         let cid = courier_id.ok_or(AppError::Validation("team.error.courier_required"))?;
         unlink_couriers_in(tx, establishment_id, account_id, Some(cid), now).await?;
-        let linked = sqlx::query(
-            "UPDATE fleet_couriers
-             SET account_id = ?1, updated_at = ?2
-             WHERE establishment_id = ?3 AND id = ?4 AND is_active = 1
-               AND (account_id IS NULL OR account_id = ?1)",
-        )
-        .bind(account_id)
-        .bind(now)
-        .bind(establishment_id)
-        .bind(cid)
-        .execute(&mut **tx)
-        .await?;
-        if linked.rows_affected() != 1 {
-            return Err(AppError::Conflict("team.error.courier_unavailable"));
-        }
+        link_courier_in(tx, establishment_id, account_id, cid, now).await?;
     } else {
         unlink_couriers_in(tx, establishment_id, account_id, None, now).await?;
     }
     Ok(())
-}
-
-async fn unlink_couriers_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    establishment_id: &str,
-    account_id: &str,
-    keep_courier_id: Option<&str>,
-    now: &str,
-) -> AppResult<()> {
-    // Clear location opt-in before unlinking so the next person linked to the profile starts opted out.
-    sqlx::query(
-        "UPDATE fleet_courier_location_consents
-         SET opted_in = 0, updated_at = ?1
-         WHERE establishment_id = ?2
-           AND opted_in = 1
-           AND courier_id IN (
-               SELECT id FROM fleet_couriers
-               WHERE establishment_id = ?2 AND account_id = ?3
-                 AND (?4 IS NULL OR id <> ?4)
-           )",
-    )
-    .bind(now)
-    .bind(establishment_id)
-    .bind(account_id)
-    .bind(keep_courier_id)
-    .execute(&mut **tx)
-    .await?;
-
-    sqlx::query(
-        "UPDATE fleet_couriers
-         SET account_id = NULL, updated_at = ?1
-         WHERE establishment_id = ?2 AND account_id = ?3
-           AND (?4 IS NULL OR id <> ?4)",
-    )
-    .bind(now)
-    .bind(establishment_id)
-    .bind(account_id)
-    .bind(keep_courier_id)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
-pub(super) async fn require_actor_can_manage_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    establishment_id: &str,
-    actor_account_id: &str,
-    target_role: MemberRole,
-) -> AppResult<MemberRole> {
-    let Some((live_role, _)) = find_member_role_in(tx, establishment_id, actor_account_id).await?
-    else {
-        return Err(AppError::Forbidden("error.permission_denied"));
-    };
-    if !Operation::MembersManage.permits(live_role) {
-        return Err(AppError::Forbidden("error.permission_denied"));
-    }
-    if !can_manage_role(live_role, target_role) {
-        return Err(AppError::Forbidden("team.error.cannot_manage_role"));
-    }
-    Ok(live_role)
 }
 
 async fn revoke_created_invitations_in(

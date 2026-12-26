@@ -108,10 +108,10 @@ pub(crate) async fn load_dispatch_cards_view(
                                     .product_id
                                     .as_deref()
                                     .is_some_and(|pid| avail_sets.badge_sold_out_ids.contains(pid));
-                                let can_mark_sold_out =
-                                    item.product_id.as_deref().is_some_and(|pid| {
-                                        !avail_sets.fully_sold_out_ids.contains(pid)
-                                    });
+                                let can_mark_sold_out = item
+                                    .product_id
+                                    .as_deref()
+                                    .is_some_and(|pid| avail_sets.on_sale_ids.contains(pid));
                                 DispatchItemView {
                                     id: item.id,
                                     product_id: item.product_id,

@@ -9,6 +9,7 @@ use super::authorize_tenant;
 use super::menu_editor::{EditorPageQuery, render_editor};
 use super::product_multipart::{ParsedProductMultipart, parse_product_multipart};
 use crate::app::AppState;
+use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::application::menus::{
     ProductInput, create_product, delete_product, move_product, toggle_product_availability,
     update_product,
@@ -273,15 +274,13 @@ pub async fn update_product_submit(
 
     match res {
         Ok(()) => {
-            if let Err(error) = crate::application::kitchen::availability::refresh_boards(
+            refresh_boards_or_warn(
                 &state.pool,
                 &state.kitchen_revisions,
                 &tenant.establishment.id,
+                "product_update",
             )
-            .await
-            {
-                tracing::warn!(%error, "Kitchen revision refresh after product update failed");
-            }
+            .await;
             Ok(with_flash_redirect(
                 jar,
                 &editor.menu_url(),
@@ -323,15 +322,13 @@ pub async fn toggle_product_submit(
     verify_csrf(&tenant.auth, &form._csrf)?;
     authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     toggle_product_availability(&state.pool, &tenant.establishment.id, &prod_id).await?;
-    if let Err(error) = crate::application::kitchen::availability::refresh_boards(
+    refresh_boards_or_warn(
         &state.pool,
         &state.kitchen_revisions,
         &tenant.establishment.id,
+        "availability_toggle",
     )
-    .await
-    {
-        tracing::warn!(%error, "Kitchen revision refresh after availability toggle failed");
-    }
+    .await;
     Ok(Redirect::to(&editor.menu_url()).into_response())
 }
 
@@ -352,15 +349,13 @@ pub async fn delete_product_submit(
         &prod_id,
     )
     .await?;
-    if let Err(error) = crate::application::kitchen::availability::refresh_boards(
+    refresh_boards_or_warn(
         &state.pool,
         &state.kitchen_revisions,
         &tenant.establishment.id,
+        "product_delete",
     )
-    .await
-    {
-        tracing::warn!(%error, "Kitchen revision refresh after product delete failed");
-    }
+    .await;
     Ok(with_flash_redirect(
         jar,
         &editor.menu_url(),

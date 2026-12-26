@@ -5,12 +5,16 @@ mod support;
 
 #[path = "team/auth_and_integrations.rs"]
 mod auth_and_integrations;
+#[path = "team/gate_fixture.rs"]
+mod gate_fixture;
 #[path = "team/invitations.rs"]
 mod invitations;
 #[path = "team/permissions.rs"]
 mod permissions;
 #[path = "team/role_gates.rs"]
 mod role_gates;
+#[path = "team/route_matrix.rs"]
+mod route_matrix;
 #[path = "team/second_pass.rs"]
 mod second_pass;
 

@@ -139,6 +139,8 @@ a:hover {
   transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
+.btn[hidden] { display: none; }
+
 .btn:hover {
   text-decoration: none;
 }

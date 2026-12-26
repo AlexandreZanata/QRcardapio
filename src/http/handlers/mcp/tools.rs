@@ -2,6 +2,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::app::AppState;
+use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::application::mcp::{
     account,
     menu::{self, CHANGE_LIMIT},
@@ -80,15 +81,14 @@ pub async fn execute(
         .await?),
         APPLY_MENU => {
             let result = menu::apply(&state.pool, &state.assets, grant, parse(args)?).await?;
-            if (result.products_updated > 0 || result.products_deleted > 0)
-                && let Err(error) = crate::application::kitchen::availability::refresh_boards(
+            if result.products_updated > 0 || result.products_deleted > 0 {
+                refresh_boards_or_warn(
                     &state.pool,
                     &state.kitchen_revisions,
                     &grant.establishment_id,
+                    "mcp_menu_update",
                 )
-                .await
-            {
-                tracing::warn!(%error, "Kitchen revision refresh after MCP menu update failed");
+                .await;
             }
             Ok(json!({
                 "applied": result,

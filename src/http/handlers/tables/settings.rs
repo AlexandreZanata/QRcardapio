@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use crate::app::AppState;
 use crate::application::entitlements::{Denial, authorize_with_catalog};
+use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::application::tables::{TABLE_CATALOG_CHANNEL, orders as table_orders};
 use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
@@ -239,6 +240,13 @@ pub async fn publish_catalog_submit(
         tenant.role,
     )
     .await?;
+    refresh_boards_or_warn(
+        &state.pool,
+        &state.kitchen_revisions,
+        &tenant.establishment.id,
+        "table_catalog_publish",
+    )
+    .await;
     Ok(with_flash_redirect(
         jar,
         SETTINGS_PATH,

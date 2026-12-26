@@ -217,19 +217,6 @@ async fn register_and_onboard(
         .await
         .unwrap();
     assert_eq!(onb_post.status(), StatusCode::SEE_OTHER);
-    // Onboarding activates the new unit and rotates the session CSRF token.
-    let menu_get = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/dashboard/menu")
-                .header(COOKIE, &cookie)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let csrf = extract_csrf_token(&body_string(menu_get).await);
     (cookie, csrf)
 }
 

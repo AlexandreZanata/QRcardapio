@@ -161,19 +161,15 @@ async fn affiliate_journey_over_stripe_payment_links() {
         "referral bound to est"
     );
 
-    // Onboarding activates the new unit and rotates the session CSRF token.
-    let billing_html = text(get(&app, &customer, "/dashboard/billing").await).await;
-    let marker = "name=\"_csrf\" value=\"";
-    let start = billing_html.find(marker).expect("missing _csrf") + marker.len();
-    let end = billing_html[start..].find('"').unwrap();
-    let fresh_csrf = &billing_html[start..start + end];
-
     // 5. Card checkout through the embedded Payment Link.
     let res = post_form(
         &app,
         &customer,
         "/dashboard/billing/checkout",
-        format!("_csrf={fresh_csrf}&plan=monthly&offer=menu&method=card"),
+        format!(
+            "_csrf={}&plan=monthly&offer=menu&method=card",
+            customer.csrf_token
+        ),
     )
     .await;
     assert_eq!(location(&res), "/dashboard/billing");

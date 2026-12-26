@@ -106,6 +106,8 @@ pub mod table_sessions;
 pub mod table_tabs;
 pub mod tables;
 pub mod team;
+pub mod team_access;
+pub mod team_couriers;
 pub mod team_invitations;
 pub mod units;
 pub mod units_copy;

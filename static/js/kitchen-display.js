@@ -10,7 +10,9 @@ if (board) {
   const critMin = Number(board.getAttribute("data-critical-minutes") || "25");
   const offlineBanner = board.querySelector("[data-kds-offline-banner]");
   const conflictBanner = board.querySelector("[data-kds-conflict-banner]");
+  const pausedBanner = board.querySelector("[data-kds-paused-banner]");
   const liveIndicator = board.querySelector("[data-kds-live-indicator]");
+  const flash = board.querySelector(".kds-flash");
   const OFFLINE_THRESHOLD_MS = 15000;
   const POLL_TIMEOUT_MS = 5000;
   const CONFLICT_HIDE_MS = 8000;
@@ -19,13 +21,16 @@ if (board) {
       ? `"${etagPrefix}${initialRev}"`
       : "";
   let lastSuccessAt = Date.now();
+  // The server answers, but refuses the board: module or permission ended.
+  let paused = false;
   let inFlight = null;
   let conflictTimer = null;
 
   const updateOfflineState = () => {
-    const offline = Date.now() - lastSuccessAt > OFFLINE_THRESHOLD_MS;
+    const offline = !paused && Date.now() - lastSuccessAt > OFFLINE_THRESHOLD_MS;
     if (offlineBanner) offlineBanner.hidden = !offline;
-    if (liveIndicator) liveIndicator.hidden = offline;
+    if (pausedBanner) pausedBanner.hidden = !paused;
+    if (liveIndicator) liveIndicator.hidden = offline || paused;
   };
 
   const setConflictVisible = (visible) => {
@@ -66,22 +71,31 @@ if (board) {
       if (!force) return;
       inFlight.controller.abort();
     }
+    // Older kitchen tablets have no AbortSignal.timeout, so a timer aborts the request.
     const controller = new AbortController();
-    const timeoutSignal = AbortSignal.timeout(POLL_TIMEOUT_MS);
-    const signal = AbortSignal.any
-      ? AbortSignal.any([controller.signal, timeoutSignal])
-      : timeoutSignal;
+    const timeout = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
     const entry = { controller };
     inFlight = entry;
     try {
       const headers = {};
       if (etag && !force) headers["If-None-Match"] = etag;
-      const resp = await fetch(pollUrl, { headers, cache: "no-store", signal });
+      const resp = await fetch(pollUrl, {
+        headers,
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (inFlight !== entry) return;
       if (resp.status === 401 || resp.redirected) {
         window.location.reload();
         return;
       }
+      if (resp.status === 403) {
+        paused = true;
+        updateOfflineState();
+        return;
+      }
       if (resp.status === 304) {
+        paused = false;
         lastSuccessAt = Date.now();
         updateOfflineState();
         return;
@@ -90,10 +104,6 @@ if (board) {
         updateOfflineState();
         return;
       }
-      lastSuccessAt = Date.now();
-      updateOfflineState();
-      const nextEtag = resp.headers.get("ETag");
-      if (nextEtag) etag = nextEtag;
       const html = await resp.text();
       if (inFlight !== entry) return;
       // Preserve open sold-out confirmation panels and focus target across updates.
@@ -128,13 +138,18 @@ if (board) {
           );
           if (target instanceof HTMLElement) target.focus();
         }
-        updateTimers();
       }
+      // Only a board that is on the screen counts: a body cut halfway must be asked for again.
+      etag = resp.headers.get("ETag") || "";
+      paused = false;
+      lastSuccessAt = Date.now();
+      updateTimers();
     } catch (_) {
       if (inFlight === entry) {
         updateOfflineState();
       }
     } finally {
+      clearTimeout(timeout);
       if (inFlight === entry) {
         inFlight = null;
       }
@@ -194,6 +209,9 @@ if (board) {
       pollBoard(true);
     }
   });
+
+  // The page stays open all day, so the answer to the last action must not.
+  if (flash) setTimeout(() => flash.remove(), CONFLICT_HIDE_MS);
 
   updateTimers();
   setInterval(updateTimers, 5000);

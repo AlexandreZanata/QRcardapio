@@ -1699,6 +1699,7 @@
   "kitchen.settings.deactivate_station": "Deactivate",
   "kitchen.settings.delete_station": "Delete",
   "kitchen.display.offline_warning": "No connection to the server for over 15 seconds. This screen may be out of date.",
+  "kitchen.display.paused": "Kitchen access is paused. Talk to the person in charge. This screen comes back on its own when access is restored.",
   "kitchen.history.col_screen": "Screen",
   "kitchen.devices.heading": "Paired screens",
   "kitchen.devices.intro": "Add kitchen tablets or TVs without requiring a login.",

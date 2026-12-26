@@ -164,15 +164,15 @@ fn is_future(iso: Option<&str>, now: DateTime<Utc>) -> bool {
 
 fn device_to_view(row: KitchenDeviceRow, tz: &str, now: DateTime<Utc>) -> KitchenDeviceView {
     let is_dispatch = row.mode == DeviceMode::Dispatch.as_str();
-    let has_active_token =
-        row.revoked_at.is_none() && is_future(row.token_expires_at.as_deref(), now);
+    let is_revoked = row.revoked_at.is_some();
+    let has_active_token = !is_revoked && is_future(row.token_expires_at.as_deref(), now);
     let has_active_code = row.pairing_code_used_at.is_none()
         && is_future(row.pairing_code_expires_at.as_deref(), now);
     let (status_key, status_badge_class) = if has_active_token {
         ("kitchen.devices.status_paired", "badge-success")
     } else if has_active_code {
         ("kitchen.devices.status_pending", "badge-warn")
-    } else if row.revoked_at.is_some() {
+    } else if is_revoked {
         ("kitchen.devices.status_disconnected", "badge-neutral")
     } else {
         ("kitchen.devices.status_expired", "badge-neutral")
@@ -191,7 +191,8 @@ fn device_to_view(row: KitchenDeviceRow, tz: &str, now: DateTime<Utc>) -> Kitche
         last_seen_at: row.last_seen_at,
         last_seen_label,
         can_new_code: true,
-        can_disconnect: has_active_token || has_active_code,
+        // An expired screen still counts towards the limit, so it can always be released.
+        can_disconnect: !is_revoked,
     }
 }
 

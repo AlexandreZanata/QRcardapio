@@ -34,13 +34,44 @@ CREATE TABLE IF NOT EXISTS google_oauth_flow_invitations (
     token_hash TEXT NOT NULL CHECK (length(token_hash) = 64)
 ) WITHOUT ROWID;
 
--- Clear legacy courier links whose account no longer holds the `courier` role in the establishment.
+-- Free courier profiles whose account does not work as a courier here: it has no `courier` role, or
+-- it owns or manages the establishment. The next person linked must choose location sharing again.
+UPDATE fleet_courier_location_consents
+SET opted_in = 0
+WHERE opted_in = 1
+  AND EXISTS (
+      SELECT 1 FROM fleet_couriers c
+      WHERE c.establishment_id = fleet_courier_location_consents.establishment_id
+        AND c.id = fleet_courier_location_consents.courier_id
+        AND c.account_id IS NOT NULL
+        AND (
+            NOT EXISTS (
+                SELECT 1 FROM establishment_member_roles r
+                WHERE r.establishment_id = c.establishment_id
+                  AND r.account_id = c.account_id
+                  AND r.member_role = 'courier'
+            )
+            OR EXISTS (
+                SELECT 1 FROM establishment_members m
+                WHERE m.establishment_id = c.establishment_id
+                  AND m.account_id = c.account_id
+            )
+        )
+  );
+
 UPDATE fleet_couriers
 SET account_id = NULL
 WHERE account_id IS NOT NULL
-  AND NOT EXISTS (
-      SELECT 1 FROM establishment_member_roles r
-      WHERE r.establishment_id = fleet_couriers.establishment_id
-        AND r.account_id = fleet_couriers.account_id
-        AND r.member_role = 'courier'
+  AND (
+      NOT EXISTS (
+          SELECT 1 FROM establishment_member_roles r
+          WHERE r.establishment_id = fleet_couriers.establishment_id
+            AND r.account_id = fleet_couriers.account_id
+            AND r.member_role = 'courier'
+      )
+      OR EXISTS (
+          SELECT 1 FROM establishment_members m
+          WHERE m.establishment_id = fleet_couriers.establishment_id
+            AND m.account_id = fleet_couriers.account_id
+      )
   );

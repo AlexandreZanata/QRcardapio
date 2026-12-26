@@ -117,6 +117,25 @@ pub async fn establishment_slug_exists(pool: &SqlitePool, slug: &str) -> AppResu
     )
 }
 
+/// Whether the public menu exists and is behind the draft.
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub struct PublicMenuState {
+    pub is_published: bool,
+    pub has_unpublished_changes: bool,
+}
+
+pub async fn public_menu_state_in(
+    conn: &mut SqliteConnection,
+    est_id: &str,
+) -> AppResult<PublicMenuState> {
+    Ok(sqlx::query_as(
+        "SELECT is_published, has_unpublished_changes FROM establishments WHERE id = ?",
+    )
+    .bind(est_id)
+    .fetch_one(conn)
+    .await?)
+}
+
 pub async fn create_establishment_with_member(
     pool: &SqlitePool,
     mut est: Establishment,
@@ -129,9 +148,10 @@ pub async fn create_establishment_with_member(
     // Only owned establishments prevent creating an own restaurant (managers and staff may own one).
     if let Some(existing) = find_owned_establishment_for_account(&mut *tx, account_id).await? {
         if let Some((session_id, csrf_token)) = activate_session {
-            super::session_units::activate(
+            super::session_units::activate_created(
                 &mut tx,
                 session_id,
+                account_id,
                 &existing.id,
                 csrf_token,
                 &est.created_at,
@@ -163,8 +183,15 @@ pub async fn create_establishment_with_member(
     .await?;
 
     if let Some((session_id, csrf_token)) = activate_session {
-        super::session_units::activate(&mut tx, session_id, &est.id, csrf_token, &est.created_at)
-            .await?;
+        super::session_units::activate_created(
+            &mut tx,
+            session_id,
+            account_id,
+            &est.id,
+            csrf_token,
+            &est.created_at,
+        )
+        .await?;
     }
 
     tx.commit().await?;
