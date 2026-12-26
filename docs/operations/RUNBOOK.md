@@ -353,10 +353,12 @@ QR Analytics is in `internal_preview` (sales disabled; access only through an ex
 
 ### Custom domains (`internal_preview`, ADR-018)
 
-The add-on `custom_domain` is sold to nobody yet: access needs `qrcardapio operator grant ... --offer custom_domain --kind internal_preview`. To serve a real domain, an operator does two things once:
+The add-on `custom_domain` is sold to nobody yet: access needs `qrcardapio operator grant ... --offer custom_domain --kind internal_preview`. To serve a real domain, an operator does two things once. Both were done in production on 2026-12-26:
 
 1. Install the on-demand block below in the host Caddy (shared with other sites: `caddy validate` first, then reload). `deploy/vps/qrcardapio.caddy.example` and `Caddyfile` do not include it.
 2. Set `CUSTOM_DOMAIN_IPV4` to the public IPv4 of the server in the server environment (`.env` with Docker Compose) and restart. Ports 80 and 443 must accept connections that do not come from Cloudflare.
+
+In production the site block is `/etc/caddy/qrcardapio-domains.caddy`, imported by the last line of `/etc/caddy/Caddyfile`, and `on_demand_tls` is in the global options of that file. To undo it, delete the import line and the `on_demand_tls` block, then validate and reload. Before any change to this block, compare `caddy adapt` of the current and the new files: the other sites must keep their own automation policy without `on_demand`, because the application refuses their names and their certificates would not renew.
 
 What the owner does at `/dashboard/domains`:
 
@@ -379,8 +381,10 @@ https:// {
 	tls {
 		on_demand
 	}
+	encode zstd gzip
 	respond /internal/* 404
 	reverse_proxy 127.0.0.1:8090 {
+		header_up X-Forwarded-For {client_ip}
 		# Never set this on the platform site: it turns every unverified name into 404.
 		header_up X-QR-Custom-Site 1
 	}
@@ -443,7 +447,7 @@ QR POS is in `internal_preview` (sales disabled; access only through an explicit
 QR Connect is in `internal_preview` (sales disabled; access only through an explicit operator grant, `--offer connect --kind internal_preview`). Without a grant, nothing can be created, and `/dashboard/integrations/credentials` is denied to establishments that have no integration. Former holders keep the page while a credential or webhook exists, to revoke, disable or delete it. Webhooks also need the signing master key below; the API works without it.
 
 - **Address of the caller**: the limit of failed authentications is per address, read from `X-Forwarded-For`. Behind Cloudflare, the global options of Caddy need `servers { trusted_proxies static <Cloudflare ranges>; trusted_proxies_strict; client_ip_headers CF-Connecting-IP }`; otherwise every caller shares the address of a Cloudflare server and one client can block the others. The production Caddy has these options (checked on 2026-12-26).
-- **Optional signing master key**: set `CONNECT_WEBHOOK_MASTER_KEY` to 64 hexadecimal characters (32 random bytes, e.g. `openssl rand -hex 32`) in the server environment (`.env` with Docker Compose) to enable webhook creation, rotation, re-enabling, and outbound delivery. When unset, webhooks remain unavailable with a dashboard notice; credential management stays unaffected once Connect is active.
+- **Optional signing master key**: set `CONNECT_WEBHOOK_MASTER_KEY` to 64 hexadecimal characters (32 random bytes, e.g. `openssl rand -hex 32`) in the server environment (`.env` with Docker Compose) to enable webhook creation, rotation, re-enabling, and outbound delivery. Production has had a key since 2026-12-26. It exists only in the server environment, so keep a copy in a safe place: with another key, every webhook secret changes. When unset, webhooks remain unavailable with a dashboard notice; credential management stays unaffected once Connect is active.
 - **Rotation and revocation**: rotating `CONNECT_WEBHOOK_MASTER_KEY` invalidates previously derived endpoint signing secrets (owners must rotate individual endpoints afterwards). Removing an owner from `establishment_members` immediately revokes all active API credentials they created.
 - **Incident response**: suspend an affected establishment with `qrcardapio operator suspend` to pause API calls and webhook deliveries immediately; owners can still revoke credentials and disable or delete webhooks while suspended or expired.
 - **Retention**: `connect_request_logs` and finished (`delivered`/`dead_letter`) `connect_webhook_deliveries` are pruned automatically after 30 days. A delivery that could not leave within 24 hours becomes `dead_letter` with `connect.webhook.window_expired`.
