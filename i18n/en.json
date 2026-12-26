@@ -1234,6 +1234,7 @@
   "storefront.checkout_heading": "Checkout",
   "storefront.back_to_menu": "Back to menu",
   "storefront.select_zone": "Delivery neighborhood",
+  "storefront.choose_zone": "Choose the delivery neighborhood.",
   "storefront.change_for": "Change for (BRL)",
   "storefront.order_note": "Order notes (optional)",
   "storefront.place_order": "Place order",

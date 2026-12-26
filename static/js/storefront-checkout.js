@@ -229,7 +229,7 @@ export function setupCheckout({
       return;
     }
     if (payload.fulfillment === "delivery" && !payload.zone_id) {
-      setError("storefront.select_zone");
+      setError("storefront.choose_zone");
       return;
     }
     if (schedule.isScheduled() && !payload.scheduled_for) {
@@ -273,7 +273,7 @@ export function setupCheckout({
   function populateSelects() {
     const previousZone = zone.value;
     const previousPayment = payment.value;
-    zone.replaceChildren(new Option(t("storefront.select_zone"), ""));
+    zone.replaceChildren(new Option(t("storefront.choose_zone"), ""));
     data.zones.forEach(item => {
       zone.add(new Option(item.neighborhood + " — " + item.city + " · " + money(item.fee_centavos), item.id));
     });

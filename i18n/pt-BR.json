@@ -1234,6 +1234,7 @@
   "storefront.checkout_heading": "Finalizar pedido",
   "storefront.back_to_menu": "Voltar ao cardápio",
   "storefront.select_zone": "Bairro para entrega",
+  "storefront.choose_zone": "Escolha o bairro da entrega.",
   "storefront.change_for": "Troco para (R$)",
   "storefront.order_note": "Observações do pedido (opcional)",
   "storefront.place_order": "Enviar pedido",

@@ -988,7 +988,7 @@ for (const deliveryHas19 of [true, false]) {
   assert.equal(page.$id("sf-schedule-time").value, slot);
   assert.equal(page.$id("sf-schedule-note").hidden, false);
   assert.equal(page.$id("sf-schedule-note").textContent, "storefront.closed_can_schedule");
-  assert.equal(page.$id("sf-checkout-error").textContent, "storefront.select_zone");
+  assert.equal(page.$id("sf-checkout-error").textContent, "storefront.choose_zone");
 
   // Also test setMode() switching from an open pickup mode to a closed delivery mode with no zone.
   const other = openScheduledPage({
