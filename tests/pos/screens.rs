@@ -258,3 +258,68 @@ async fn every_session_still_open_is_listed_on_the_counter() {
         assert_eq!(html.matches(&link).count(), 1, "{}", session.register_name);
     }
 }
+
+/// Sales can only be finished from the page of their session, so it must be found.
+#[tokio::test]
+async fn an_old_closed_session_is_reached_from_the_counter() {
+    let pos = Pos::new("pos-old").await;
+    let coffee = pos.product("Espresso", 500).await;
+    let sell = async |session: &PosCashSession, key: &str, keep: bool| {
+        let sale = Sale::of(session, key, &coffee, vec![pix(500)]);
+        let sale = if keep { sale.kept_open() } else { sale };
+        pos.sell(&pos.owner, sale).await.unwrap().order_id
+    };
+    let close = async |session: &PosCashSession, pix: i64| {
+        let counted = pos.count(&pos.owner, session).await.unwrap();
+        pos.close(&pos.owner, &counted, [0, pix, 0], "")
+            .await
+            .unwrap();
+    };
+    let old = pos.open_own(0).await;
+    let done = sell(&old, "done", false).await;
+    let left = sell(&old, "left", true).await;
+    close(&old, 1_000).await;
+    for shift in 0..12 {
+        let session = pos.open_own(0).await;
+        for sale in 0..2 {
+            sell(&session, &format!("{shift}-{sale}"), false).await;
+        }
+        close(&session, 1_000).await;
+    }
+
+    let path = session_path(&old);
+    let link = format!("href=\"{path}\"");
+    let listed = async |query: &str| {
+        let html = page(&pos, &pos.owner, &format!("{COUNTER}{query}")).await;
+        (
+            html.matches(&link).count(),
+            html.matches("/pos/sessions/").count(),
+        )
+    };
+    let next = "?sessions_page=2";
+    assert_eq!(listed("").await, (1, 13), "it has a sale in progress");
+    assert_eq!(listed(next).await, (1, 1));
+    let counter = page(&pos, &pos.owner, COUNTER).await;
+    assert!(counter.contains(&format!("rel=\"next\" href=\"{COUNTER}{next}")));
+    assert!(!counter.contains("rel=\"prev\""));
+    let advance = format!("{COUNTER}/sales/{left}/advance");
+    for _ in ["ready", "completed"] {
+        let row = pos_sales::get_by_order(&pos.pool, &pos.est, &left).await;
+        let version = row.unwrap().unwrap().order_version;
+        let fields = format!("&return_to={path}&expected_version={version}");
+        submit(&pos, &pos.owner, &advance, &fields).await;
+    }
+
+    // With nothing in progress it is only in its page, where its sales can still be refunded.
+    assert_eq!(listed("").await, (0, 12));
+    for query in [next, "?sessions_page=99"] {
+        assert_eq!(listed(query).await, (1, 1), "{query}");
+    }
+    assert_eq!(listed("?sessions_page=x").await, (0, 12));
+    let html = page(&pos, &pos.owner, &path).await;
+    assert!(html.contains(&format!("{COUNTER}/sales/{done}/refund")));
+
+    let other = pos.neighbour("pos-old-other").await;
+    let theirs = page(&other, &other.owner, &format!("{COUNTER}{next}")).await;
+    assert!(!theirs.contains("/pos/sessions/"));
+}

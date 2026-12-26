@@ -173,6 +173,9 @@ pub struct PosCounterTemplate {
     pub eligible_members: Vec<PosEligibleMemberView>,
     pub open_sessions: Vec<PosSessionCardView>,
     pub recent_sessions: Vec<PosSessionCardView>,
+    /// Pages of closed sessions around the one shown.
+    pub previous_sessions: Option<i64>,
+    pub next_sessions: Option<i64>,
     pub products: Vec<PosProductOption>,
     pub addon_groups: Vec<PosAddonGroupView>,
     pub recent_sales: Vec<PosSaleRowView>,

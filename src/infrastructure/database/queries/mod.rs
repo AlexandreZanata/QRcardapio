@@ -82,6 +82,7 @@ pub mod pos_receipts;
 pub mod pos_refunds;
 pub mod pos_registers;
 pub mod pos_sales;
+pub mod pos_session_pages;
 pub mod pos_sessions;
 pub mod pos_settings;
 pub mod pos_stock;
