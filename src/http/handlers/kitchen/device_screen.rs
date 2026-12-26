@@ -14,11 +14,11 @@ use super::device_auth::{
 };
 use super::dispatch::{
     DispatchHandoffForm, dispatch_revision, execute_handoff, load_dispatch_cards_view,
-    render_dispatch_board_partial,
+    load_upcoming_dispatch_view, render_dispatch_board_partial, sync_dispatch_releases,
 };
 use super::display_view::{
     StationBoardPartialParams, can_toggle_availability, load_display_tickets,
-    render_station_board_partial, to_sold_out_views,
+    load_upcoming_tickets, render_station_board_partial, sync_station_releases, to_sold_out_views,
 };
 use crate::app::AppState;
 use crate::application::kitchen::availability::{
@@ -104,6 +104,7 @@ pub async fn screen_page(
     let (jar, flash) = take_flash(jar);
     // Each mode reads the revision first: data loaded after it is never older than its ETag.
 
+    let now = chrono::Utc::now();
     let tpl = match session.mode {
         DeviceMode::Station => {
             let station_id = session
@@ -115,10 +116,20 @@ pub async fn screen_page(
             state
                 .kitchen_revisions
                 .set(est_id, &station.id, station.revision);
-            let rev = state.kitchen_revisions.current(est_id, &station.id);
+            sync_station_releases(&state, est_id, &station.id, now.timestamp()).await?;
+            let rev = state
+                .kitchen_revisions
+                .station_revision_token(est_id, &station.id, now.timestamp())
+                .unwrap_or_else(|| {
+                    state
+                        .kitchen_revisions
+                        .current(est_id, &station.id)
+                        .to_string()
+                });
             let avail_sets = availability::load_availability_sets(&state.pool, est_id).await?;
             let tickets = load_display_tickets(
                 &state,
+                locale,
                 est_id,
                 &station.id,
                 station.delay_warn_minutes,
@@ -128,6 +139,8 @@ pub async fn screen_page(
                 &avail_sets,
             )
             .await?;
+            let upcoming_tickets =
+                load_upcoming_tickets(&state, locale, est_id, &station.id, now).await?;
             KitchenScreenTemplate {
                 page: PageMeta::new(locale, "kitchen.display.heading", flash),
                 device_name: session.device.name,
@@ -144,13 +157,21 @@ pub async fn screen_page(
                 can_toggle_availability: can_avail,
                 sold_out_products: sold_out_views(&avail_sets),
                 tickets,
+                upcoming_tickets,
                 cards: Vec::new(),
+                upcoming_cards: Vec::new(),
             }
         }
         DeviceMode::Dispatch => {
-            let revision = dispatch_revision(&state, est_id).await?;
+            let rev_num = dispatch_revision(&state, est_id).await?;
+            sync_dispatch_releases(&state, est_id, now.timestamp()).await?;
+            let revision = state
+                .kitchen_revisions
+                .dispatch_revision_token(est_id, now.timestamp())
+                .unwrap_or_else(|| rev_num.to_string());
             let avail_sets = availability::load_availability_sets(&state.pool, est_id).await?;
-            let cards = load_dispatch_cards_view(&state, est_id, &avail_sets).await?;
+            let cards = load_dispatch_cards_view(&state, locale, est_id, &avail_sets).await?;
+            let upcoming_cards = load_upcoming_dispatch_view(&state, locale, est_id, now).await?;
             KitchenScreenTemplate {
                 page: PageMeta::new(locale, "kitchen.dispatch.heading", flash),
                 device_name: session.device.name,
@@ -167,7 +188,9 @@ pub async fn screen_page(
                 can_toggle_availability: can_avail,
                 sold_out_products: sold_out_views(&avail_sets),
                 tickets: Vec::new(),
+                upcoming_tickets: Vec::new(),
                 cards,
+                upcoming_cards,
             }
         }
     };

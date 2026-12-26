@@ -49,6 +49,7 @@ pub struct KitchenStaffRow {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AcceptedOrderInfo {
     pub order_number: i64,
+    pub fulfillment: String,
     pub promised_at: Option<String>,
 }
 
@@ -470,7 +471,7 @@ pub async fn accepted_order_items_in(
     order_id: &str,
 ) -> AppResult<Option<(AcceptedOrderInfo, Vec<AcceptedOrderItem>)>> {
     let info: Option<AcceptedOrderInfo> = sqlx::query_as(
-        "SELECT order_number, promised_at FROM orders WHERE establishment_id = ? AND id = ?",
+        "SELECT order_number, fulfillment, promised_at FROM orders WHERE establishment_id = ? AND id = ?",
     )
     .bind(establishment_id)
     .bind(order_id)

@@ -670,3 +670,42 @@ fn module_catalog_document_matches_prices() {
         assert!(row.contains(&format!("| {price} |")), "{row}");
     }
 }
+
+#[test]
+fn worker_consumers_match_module_contracts() {
+    let consumers = qrcardapio::application::commerce::worker::CONSUMERS;
+    let module_codes: BTreeSet<&str> = catalog()
+        .modules
+        .iter()
+        .map(|module| module.code.as_str())
+        .collect();
+    for consumer in consumers {
+        let prefix = consumer.name.split('.').next().unwrap_or(consumer.name);
+        assert!(
+            prefix == "commerce" || module_codes.contains(prefix),
+            "worker consumer `{}` has unknown module prefix `{prefix}`",
+            consumer.name
+        );
+    }
+    for module in &catalog().modules {
+        let code = module.code.as_str();
+        let worker_events: BTreeSet<String> = consumers
+            .iter()
+            .filter(|c| c.name == code || c.name.starts_with(&format!("{code}.")))
+            .flat_map(|c| c.event_types.iter().map(|ev| ev.as_str().to_owned()))
+            .collect();
+        let contract = json(&format!("contracts/modules/{code}.json"));
+        let contract_events: BTreeSet<String> = strings(&contract["events"]["consumes"])
+            .into_iter()
+            .collect();
+        // Modules whose outbox consumers live under their own prefix (`kitchen`, `fleet`,
+        // `loyalty`, `pos`, `analytics`, `connect`) and `menu` (none) must agree in both
+        // directions. `delivery` and `tables` share `commerce.*` consumers.
+        if !worker_events.is_empty() || code == "menu" {
+            assert_eq!(
+                worker_events, contract_events,
+                "{code}: worker consumers and contracts/modules/{code}.json events.consumes differ"
+            );
+        }
+    }
+}

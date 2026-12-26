@@ -129,7 +129,7 @@ The catalog publication, order transitions, checkout, offline payment ledger and
 
 ## QR Delivery internal preview contract
 
-The [Delivery route table](../modules/DELIVERY.md#16-http-contracts) describes the staff dashboard and static PWA. The [OpenAPI 3.1 contract](../../contracts/openapi/delivery.v1.json) describes the four consumer JSON operations under `/api/storefront/v1/{slug}`. Mutations require a same-origin JSON request and checkout requires an `Idempotency-Key` UUID. A `409` checkout price change returns a fresh quote for explicit reconfirmation. Tracking supports explicit conditional GET without storing the response.
+The [Delivery route table](../modules/DELIVERY.md#16-http-contracts) describes the staff dashboard and static PWA. The [OpenAPI 3.1 contract](../../contracts/openapi/delivery.v1.json) describes the five consumer JSON operations under `/api/storefront/v1/{slug}`. Mutations require a same-origin JSON request and checkout requires an `Idempotency-Key` UUID. A `409` checkout price change returns a fresh quote for explicit reconfirmation. Tracking supports explicit conditional GET without storing the response.
 
 The staff dashboard uses `TenantContext`, CSRF and the existing entitlement engine. The center polls `?fragment=1` with the previous ETag and uses the tenant’s order and payment revisions and customer link changes to detect updates. Pages and fragments use `Cache-Control: no-store`. The compiled internal preview lifecycle requires an audited grant before publishing or accepting new orders.
 
@@ -213,3 +213,12 @@ All routes emit `Cache-Control: no-store` and `Referrer-Policy: no-referrer`; pu
 | `POST` | `/invite/{token}/accept` | Session + CSRF + 10/min/IP | Atomic `BEGIN IMMEDIATE`: checks token and `suspended_security`, blocks downgrades, links courier profile, switches active unit with CSRF rotation, appends `MemberRoleChanged` v1, redirects to role start page. |
 
 Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tables/staff/{account_id}/remove`, `POST /dashboard/kitchen/staff`, `POST /dashboard/kitchen/staff/{account_id}/remove`) and the `email` field of QR Fleet courier creation were removed.
+
+## Scheduled orders and half-and-half items (ADR-026)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `GET` | `/api/storefront/v1/{slug}/slots?mode=` | Public (`delivery.order.place`), `no-store`, `delivery_quote_ip` | Returns `time_zone`, `today` (local calendar `YYYY-MM-DD`), `open_now` (for `mode`), `scheduling_enabled`, and available future slots, omitting full slots and respecting pauses. |
+| `POST` | `/dashboard/products/{id}/half-and-half` | `TenantContext` + `menu.draft.edit` + CSRF | Toggles `product_half_and_half` for the product and marks the draft as unpublished. |
+
+`POST /api/storefront/v1/{slug}/quotes` and `POST /api/storefront/v1/{slug}/orders` accept optional `scheduled_for` (RFC 3339) and optional line `half` (`{product_id, variation_id}`). `GET /api/storefront/v1/{slug}/orders/{order_id}` and Connect `GET /api/v1/orders*` expose nullable `scheduled_for`. `GET /dashboard/delivery/orders.csv` appends `scheduled_for` as the last column.

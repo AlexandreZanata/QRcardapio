@@ -23,12 +23,13 @@ use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
 use crate::infrastructure::database::queries::{
-    business_hours, catalog_snapshots, delivery_storefronts, delivery_zones,
-    find_establishment_by_id,
+    business_hours, catalog_snapshots, delivery_schedule, delivery_storefronts, delivery_zones,
+    find_establishment_by_id, product_half_and_half,
 };
 use crate::infrastructure::storage::resolve_safe_subpath;
 use crate::rendering::storefront::{
-    StorefrontCatalogJson, StorefrontZoneJson, build_storefront_catalog_json, storefront_categories,
+    StorefrontCatalogJson, StorefrontScheduleJson, StorefrontZoneJson,
+    build_storefront_catalog_json, storefront_categories,
 };
 
 const CHANNEL: &str = "storefront";
@@ -107,6 +108,8 @@ pub(crate) async fn publish_storefront_locked(
         .checked_add(1)
         .ok_or_else(|| AppError::Internal("storefront publication version exhausted".into()))?;
     let schedule = business_hours::load_in(&mut tx, est_id).await?;
+    let schedule_settings = delivery_schedule::get_settings_or_default(&mut *tx, est_id).await?;
+    let half_rule = product_half_and_half::get_pricing_rule(&mut *tx, est_id).await?;
     if !schedule.settings.delivery && !schedule.settings.pickup && kind == PublicationKind::Manual {
         return Err(AppError::Validation("delivery.mode_unavailable"));
     }
@@ -122,6 +125,7 @@ pub(crate) async fn publish_storefront_locked(
                 &content,
                 &zones,
                 &schedule,
+                &schedule_settings,
                 logo,
                 cover,
                 &photos,
@@ -137,10 +141,11 @@ pub(crate) async fn publish_storefront_locked(
                 .map(|json| decode_payload(&json))
                 .transpose()?
                 .ok_or(AppError::NotFound("delivery.storefront_not_found"))?;
-            let content = previous
+            let mut content = previous
                 .as_ref()
                 .ok_or(AppError::NotFound("delivery.storefront_not_found"))?
                 .decode()?;
+            content.half_and_half_pricing = half_rule;
             let photos = payload
                 .categories
                 .iter()
@@ -154,8 +159,9 @@ pub(crate) async fn publish_storefront_locked(
                 })
                 .collect();
             payload.categories = storefront_categories(&content, &photos);
+            payload.half_and_half_pricing = content.half_and_half_pricing;
             payload.zones = zones.iter().map(StorefrontZoneJson::from).collect();
-            payload.schedule = (&schedule).into();
+            payload.schedule = StorefrontScheduleJson::from_parts(&schedule, &schedule_settings);
             payload.payments = (&storefront).into();
             (payload, content)
         }

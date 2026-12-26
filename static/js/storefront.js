@@ -4,13 +4,19 @@ const i18nEl = $id("qr-storefront-i18n");
 
 if (dataEl && i18nEl) {
   const assetVersion = new URL(import.meta.url).search;
-  const [{ createCart, readLocal, writeLocal, showProductOptions }, { setupCheckout }, { setupTracking }, { createCheckoutMemory }] =
-    await Promise.all([
-      import("./storefront-cart.js" + assetVersion),
-      import("./storefront-checkout.js" + assetVersion),
-      import("./storefront-tracking.js" + assetVersion),
-      import("./storefront-memory.js" + assetVersion),
-    ]);
+  const [
+    { createCart, readLocal, writeLocal, showProductOptions, validHalfCandidates },
+    { setupCheckout },
+    { createSchedule },
+    { setupTracking },
+    { createCheckoutMemory },
+  ] = await Promise.all([
+    import("./storefront-cart.js" + assetVersion),
+    import("./storefront-checkout.js" + assetVersion),
+    import("./storefront-schedule.js" + assetVersion),
+    import("./storefront-tracking.js" + assetVersion),
+    import("./storefront-memory.js" + assetVersion),
+  ]);
 
   const data = JSON.parse(dataEl.textContent);
   const bundle = JSON.parse(i18nEl.textContent);
@@ -22,6 +28,7 @@ if (dataEl && i18nEl) {
   const modal = $id("sf-product-modal");
   const sections = { catalog, checkout: $id("sf-checkout-section"), tracking: $id("sf-tracking-section") };
   const productIndex = new Map(data.categories.flatMap(category => category.products.map(product => [product.id, product])));
+  const categoryProductsIndex = new Map(data.categories.flatMap(category => category.products.map(product => [product.id, category.products])));
   const modeButtons = document.querySelectorAll("[data-sf-mode]");
   const categoryControls = document.querySelectorAll("[data-sf-cat]");
   const formatter = new Map();
@@ -52,8 +59,12 @@ if (dataEl && i18nEl) {
     install.hidden = true;
   });
 
+  function textOr(key, fallback) {
+    return bundle[locale]?.[key] || bundle["pt-BR"]?.[key] || fallback;
+  }
+
   function t(key) {
-    return bundle[locale]?.[key] || bundle["pt-BR"]?.[key] || (key ? bundle[locale]["error.internal"] : "");
+    return textOr(key, key ? bundle[locale]["error.internal"] : "");
   }
 
   function money(centavos) {
@@ -86,7 +97,9 @@ if (dataEl && i18nEl) {
   function refreshCartUi() {
     const quantity = cart.lines.reduce((total, line) => total + line.quantity, 0);
     $id("sf-cart-bar").hidden = quantity < 1 || screen !== "catalog";
-    $id("sf-cart-summary").textContent = String(quantity);
+    const key = quantity === 1 ? "storefront.cart_count_one" : "storefront.cart_count_other";
+    const label = textOr(key, "");
+    $id("sf-cart-summary").textContent = label ? label.replace("{count}", String(quantity)) : String(quantity);
     $id("sf-order-history").hidden = screen !== "catalog" || !orders().length;
   }
 
@@ -152,14 +165,15 @@ if (dataEl && i18nEl) {
     });
     $id("sf-privacy-notice").textContent = t("storefront.privacy_notice").replace("{establishment}", data.name);
     window.dispatchEvent(new CustomEvent("qr:langchange", { detail: { locale, dict: bundle[locale] } }));
+    refreshCartUi();
     checkout.localize();
     tracking.localize();
     filter();
   }
 
-  const tracking = setupTracking({ $id, t, localized, money, request, orders, show });
+  const tracking = setupTracking({ $id, t, locale: () => locale, localized, money, request, orders, show });
   const checkout = setupCheckout({
-    data, $id, t, money, localized, request, cart, readLocal, writeLocal,
+    data, $id, t, textOr, locale: () => locale, money, localized, request, cart, readLocal, writeLocal, createSchedule,
     memory: createCheckoutMemory(data.establishment_id),
     productFor: id => productIndex.get(id),
     configuration: () => ({ mode, catalogVersion: data.catalog_version }),
@@ -179,7 +193,9 @@ if (dataEl && i18nEl) {
 
   function addLine(line) {
     const sameOptions = item => item.variation_id === line.variation_id &&
-      item.product_id === line.product_id && JSON.stringify(item.options) === JSON.stringify(line.options);
+      item.product_id === line.product_id &&
+      JSON.stringify(item.half || null) === JSON.stringify(line.half || null) &&
+      JSON.stringify(item.options) === JSON.stringify(line.options);
     const index = cart.lines.findIndex(sameOptions);
     if (index >= 0 && cart.lines[index].quantity < 99) {
       cart.update(cart.lines.map((item, i) => i === index ? { ...item, quantity: item.quantity + 1 } : item));
@@ -201,8 +217,12 @@ if (dataEl && i18nEl) {
     button.addEventListener("click", () => {
       const product = productIndex.get(button.dataset.sfOpenProduct);
       if (!product?.is_available) return;
-      if (product.variations.length || product.addon_groups.length) {
-        showProductOptions(modal, product, { t, localized, money }, addLine);
+      if (product.variations.length || product.addon_groups.length ||
+          validHalfCandidates(product, null, categoryProductsIndex.get(product.id) || []).length) {
+        showProductOptions(modal, product, { t, localized, money }, addLine, {
+          categoryProducts: categoryProductsIndex.get(product.id) || [],
+          halfPricingRule: data.half_and_half_pricing || "highest",
+        });
       } else {
         addLine({ product_id: product.id, variation_id: null, quantity: 1, options: [] });
       }
@@ -246,7 +266,13 @@ if (dataEl && i18nEl) {
   refreshCartUi();
   updateConnectivity();
   window.addEventListener("offline", updateConnectivity);
-  window.addEventListener("online", updateConnectivity);
+  window.addEventListener("online", () => {
+    const closed = !data.schedule.delivery && !data.schedule.pickup;
+    offlineBanner.hidden = navigator.onLine && !closed;
+    offlineBanner.dataset.i18n = closed ? "delivery.ordering_unavailable" : "storefront.offline";
+    offlineBanner.textContent = t(offlineBanner.dataset.i18n);
+    checkout.reconnect();
+  });
   document.querySelectorAll("[data-lang-btn]").forEach(choice => choice.addEventListener("click", event => {
     event.preventDefault();
     const selected = choice.dataset.langBtn;

@@ -6,6 +6,86 @@
     "description": "Consumer quote, checkout and tracking for QR Delivery internal preview. New orders require a storefront with an explicit internal_preview grant. Responses are marked no-store."
   },
   "paths": {
+    "/api/storefront/v1/{slug}/slots": {
+      "get": {
+        "operationId": "listStorefrontSlots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "delivery",
+                "pickup"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Available future scheduling slots in the establishment time zone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Establishment cannot accept new orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Storefront unpublished or not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unavailable service mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/storefront/v1/{slug}/quotes": {
       "post": {
         "operationId": "quoteStorefrontCart",
@@ -464,6 +544,84 @@
                 "type": "null"
               }
             ]
+          },
+          "half": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "product_id"
+                ],
+                "properties": {
+                  "product_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "variation_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SlotsResponse": {
+        "type": "object",
+        "required": [
+          "time_zone",
+          "today",
+          "open_now",
+          "scheduling_enabled",
+          "slots"
+        ],
+        "properties": {
+          "time_zone": {
+            "type": "string"
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "open_now": {
+            "type": "boolean"
+          },
+          "scheduling_enabled": {
+            "type": "boolean"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "scheduled_for",
+                "local_date",
+                "local_time"
+              ],
+              "properties": {
+                "scheduled_for": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "local_date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "local_time": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -514,6 +672,17 @@
             },
             "minItems": 1,
             "maxItems": 50
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -673,6 +842,22 @@
           "loyalty_program_active": {
             "type": "boolean",
             "description": "True when an active QR Loyalty program allows checkout opt-in; omitted when false."
+          },
+          "scheduling_enabled": {
+            "type": "boolean",
+            "description": "True when the storefront accepts scheduled orders; omitted when false."
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Validated UTC slot requested for the quote; omitted when not scheduled."
           }
         }
       },
@@ -847,6 +1032,18 @@
             "type": "boolean",
             "default": false,
             "description": "Optional customer consent to open a QR Loyalty wallet for this order."
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional UTC time slot for a scheduled order."
           }
         }
       },
@@ -1249,6 +1446,29 @@
             "type": "integer",
             "minimum": 1,
             "description": "Estimated points this order earns under active program rules; omitted when not applicable."
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Scheduled UTC time slot when this is a scheduled order."
+          },
+          "scheduled_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Formatted local day and time (DD/MM HH:MM) when this is a scheduled order."
           }
         }
       },

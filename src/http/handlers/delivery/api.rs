@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, HOST, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -36,6 +36,45 @@ struct ApiRepricedBody<'a> {
 #[derive(Deserialize)]
 pub struct CancelOrderBody {
     pub cancel_token: String,
+}
+
+#[derive(Deserialize)]
+pub struct SlotsQuery {
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+pub async fn get_slots(
+    State(state): State<AppState>,
+    RequestLocale(locale): RequestLocale,
+    ClientIp(ip): ClientIp,
+    Path(slug): Path<String>,
+    Query(query): Query<SlotsQuery>,
+) -> Response {
+    if let Err(err) = Slug::validate_existing(&slug) {
+        return json_app_error(locale, &AppError::NotFound(err.i18n_key()));
+    }
+    if state
+        .rate_limiters
+        .delivery_quote_ip
+        .check_key(&ip)
+        .is_err()
+    {
+        return json_app_error(locale, &AppError::RateLimited);
+    }
+    match storefront_api::slots(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &slug,
+        query.mode.as_deref().unwrap_or(""),
+        Utc::now(),
+    )
+    .await
+    {
+        Ok(res) => (StatusCode::OK, [(CACHE_CONTROL, "no-store")], Json(res)).into_response(),
+        Err(err) => json_app_error(locale, &err),
+    }
 }
 
 pub async fn post_quote(

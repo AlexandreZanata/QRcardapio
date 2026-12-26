@@ -78,8 +78,17 @@
         </form>
       </details>
     </section>
-    {% when CatalogView::Product with { id, name, variations, groups } %}
+    {% when CatalogView::Product with { id, name, half_and_half, variations, groups } %}
     <h2>{{ name }}</h2>
+    <section class="commerce-card commerce-stack">
+      <h3 data-i18n="commerce.catalog.half_and_half_heading">{{ page.t("commerce.catalog.half_and_half_heading") }}</h3>
+      <form class="commerce-stack" method="post" action="/dashboard/products/{{ id }}/half-and-half">
+        {{ fields::csrf() }}
+        {{ fields::check("commerce.catalog.half_and_half_enabled", "enabled", *half_and_half) }}
+        <p class="field-hint" data-i18n="commerce.catalog.half_and_half_hint">{{ page.t("commerce.catalog.half_and_half_hint") }}</p>
+        <div>{{ fields::submit("commerce.action.save") }}</div>
+      </form>
+    </section>
     <section class="commerce-card commerce-stack">
       <h3 data-i18n="commerce.catalog.variations">{{ page.t("commerce.catalog.variations") }}</h3>
       {% for variation in variations %}

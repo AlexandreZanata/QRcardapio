@@ -4,6 +4,7 @@ pub mod catalog_snapshot;
 pub mod checkout;
 pub mod customer;
 pub mod discount;
+pub mod half_and_half;
 pub mod order;
 pub mod order_payment;
 pub mod pricing;

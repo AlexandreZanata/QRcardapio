@@ -137,3 +137,12 @@ All `/dashboard/pos/*` routes require `TenantContext`, `no-store`, `no-referrer`
 - `TraceLayer` logs route templates (`/invite/{token}`, `/invite/{token}/accept`, `<unmatched>`) without raw tokens or query strings (`tests/http_tracing.rs`).
 - Role hierarchy, self-protection, active-unit CSRF rotation on accept, `suspended_security` checks, and `BEGIN IMMEDIATE` serialization ensure at most one membership row across both tables and one winner on concurrent accepts. Demoting or removing a `manager` deletes their `establishment_members` row, revoking QR Connect credentials and cascading MCP grants and codes.
 - Limits: 30 pending invitations per establishment, 10 creations/min per establishment (`team_invite_create_est`), and 10 acceptance attempts/min per IP (`team_invite_accept_ip`). Legacy e-mail lookup forms in Tables, Kitchen, and Fleet were removed so forms no longer reveal whether an account exists.
+
+## Scheduled orders and half-and-half items (ADR-026)
+
+- Slot availability (`GET /api/storefront/v1/{slug}/slots`) sends `no-store`, checks `delivery.order.place`, and shares the `delivery_quote_ip` limiter (60/min/IP).
+- Slot booking revalidates notice, day range, local interval alignment, opening hours, pauses, and slot capacity inside `BEGIN IMMEDIATE` (`commerce_writes::begin`) so concurrent checkouts cannot overbook a slot.
+- Half-and-half pricing always uses server-side integer centavos from the immutable published storefront snapshot; client prices are never trusted. `order_item_halves` and `scheduled_orders` are protected by SQLite immutability triggers.
+- Push notification payloads for scheduled orders carry only the order number and localized slot timestamp (no customer PII).
+- `POST /dashboard/delivery/settings` authorizes `delivery.settings.update` before validating optional scheduling or half-and-half fields; `POST /dashboard/products/{id}/half-and-half` verifies CSRF and `menu.draft.edit` and filters `products` by `establishment_id`.
+- QR Tables, QR POS, and Connect external orders explicitly reject `half` inputs rather than silently ignoring them.

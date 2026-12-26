@@ -14,10 +14,12 @@ use crate::domain::commerce::order::{
 };
 use crate::domain::commerce::state_machine::{Actor, OrderState};
 use crate::domain::commercial::CommercialCatalog;
+use crate::domain::delivery::schedule::{format_scheduled_local, normalize_slot_utc};
 use crate::domain::entitlements::{ActorRole, Operation};
 use crate::error::{AppError, AppResult};
+use crate::i18n::Locale;
 use crate::infrastructure::database::queries::{
-    delivery_orders, delivery_storefronts, order_payments,
+    business_hours, delivery_orders, delivery_schedule, delivery_storefronts, order_payments,
 };
 use crate::infrastructure::security::{constant_time_eq, sha256_hex};
 
@@ -38,6 +40,19 @@ pub async fn get_tracking(
     let payment = order_payments::latest_for_order(pool, &est.id, &order.id).await?;
     let raw_items = delivery_orders::list_order_items(pool, &est.id, &order.id).await?;
     let raw_options = delivery_orders::list_order_item_options(pool, &est.id, &order.id).await?;
+    let scheduled_at = delivery_schedule::get_for_order(pool, &est.id, &order.id).await?;
+    let time_zone = if scheduled_at.is_some() {
+        business_hours::load(pool, &est.id)
+            .await?
+            .settings
+            .time_zone
+    } else {
+        String::new()
+    };
+    let scheduled_for = scheduled_at.map(normalize_slot_utc);
+    // Keep the API field locale-neutral (DD/MM HH:MM); storefront-tracking.js adapts English.
+    let scheduled_local =
+        scheduled_at.map(|dt| format_scheduled_local(dt, &time_zone, Locale::PtBr));
     let mut tx = pool.begin().await?;
     let estimated_loyalty_points = loyalty_checkout::estimate_order_points_in(
         &mut tx,
@@ -106,6 +121,8 @@ pub async fn get_tracking(
         placed_at: order.placed_at.to_rfc3339(),
         accepted_at: ts(order.accepted_at),
         promised_at: ts(order.promised_at),
+        scheduled_for,
+        scheduled_local,
         preparing_at: ts(order.preparing_at),
         ready_at: ts(order.ready_at),
         completed_at: ts(order.completed_at),

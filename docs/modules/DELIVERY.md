@@ -57,14 +57,16 @@ Not targeted in the MVP: multi-store chains, marketplaces, establishments needin
 | Service modes | Delivery and/or pickup |
 | Fees by neighborhood | Fee, ETA range and optional free-delivery threshold per zone |
 | Pay on delivery | Cash (with change), card machine, Pix to the establishment's own key; confirmed by staff |
-| Order center | Installable app for owners and managers when Web Push is configured, live list by state, sound alert, accept/reject, preparing, ready, complete, cancel, printable ticket |
+| Order center | Installable app for owners and managers when Web Push is configured, live list by state (newest 100 orders union up to 500 open scheduled orders; main list sorted by effective moment: `placed_at` for immediate orders, or the earliest of `release_at`, `preparing_at`, `ready_at`, `completed_at`, `rejected_at`, and `cancelled_at` for scheduled orders), rendered in three ordered groups (empty groups omitted): active orders (headed "Agora" / "Now" / "Ahora" only when another group is present), "Agendados" ordered by slot time (moving to active at stored ticket `release_at`, or `scheduled_for - lead_minutes` before acceptance where `lead_minutes = default_prep_minutes + zone.eta_max_minutes` for delivery and 0 extra for pickup or no/removed zone; changing `default_prep_minutes` applies to orders accepted afterwards), and finished orders ("Finalizados" / "Finished" / "Finalizados"). Live refresh preserves edited selects and text inputs across reloads. Sound alert, accept/reject, preparing, ready, complete, cancel, printable ticket with localized scheduled day/time |
+| Scheduled orders | Opt-in per storefront (min notice 30–1440 min, 0–14 days ahead, 15/30/60 min intervals, optional max orders per slot); saved atomically with storefront and half-and-half settings in one transaction; `GET /api/storefront/v1/{slug}/slots?mode=`; closed/paused stores still accept valid future slots using `Schedule::business_date_at(now)`; serialized capacity check inside `BEGIN IMMEDIATE`; immutable `scheduled_orders` row; scheduled push text (no PII); tracking display |
+| Half-and-half items | Opt-in product flag on the variations/add-ons page (copied across units); same category/size/availability rules; per-establishment `highest` (default) or half-up `average` integer centavos pricing; immutable `order_item_halves` snapshot; `½ A + ½ B` localized names capped at 120 chars; `/c/{slug}` unchanged |
 | Tracking and history | Consumer tracking view and device-local order history; staff history with filters and CSV export |
 | Notifications | Order-center sound for staff, Web Push for owners and managers with current Delivery access, optional Web Push on the tracking view, WhatsApp click-to-chat link (no API) |
 
 ## 5. Future scope
 
 - Online payment (Pix dinâmico, card) through per-establishment financial accounts (Commerce Core section 9).
-- Scheduled orders, half-and-half pizzas, distance-based fees with a maps provider (external cost), CEP lookup.
+- Distance-based fees with a maps provider (external cost), CEP lookup.
 - Ratings, advanced campaigns and loyalty features beyond storefront coupon redemption and opt-in.
 - Courier dispatch through QR Fleet (integration already specified); custom domain add-on (`branding.custom_domain`).
 - WhatsApp Business API or SMS notifications under the `external_usage` add-on.
@@ -292,7 +294,8 @@ The registry defines dedupe keys only for implemented events; the "Design" keys 
 | `GET` | `/s/{slug}` | consumer | none (static) | `301` to `/s/{slug}/` |
 | `GET` | `/s/{slug}/` | consumer | none (static) | Static storefront from disk, zero DB queries; `max-age=60, stale-while-revalidate=300` + ETag |
 | `GET` | `/s/{slug}/catalog.v{version}.json` | consumer | none (static) | Static immutable snapshot (`max-age=31536000, immutable`); last 3 versions kept |
-| `POST` | `/api/storefront/v1/{slug}/quotes` | consumer | `delivery.order.place` | Prices a cart; persists nothing |
+| `GET` | `/api/storefront/v1/{slug}/slots` | consumer | `delivery.order.place` | Query `?mode=delivery|pickup`; returns `time_zone`, `today` (local `YYYY-MM-DD`), `open_now` (for `mode`), `scheduling_enabled`, and available future slots in establishment timezone (`no-store`, rate-limited like quotes); full slots omitted |
+| `POST` | `/api/storefront/v1/{slug}/quotes` | consumer | `delivery.order.place` | Prices a cart (optional `scheduled_for` and line `half`); persists nothing |
 | `POST` | `/api/storefront/v1/{slug}/orders` | consumer | `delivery.order.place` | Idempotent checkout; `201` with order id and cancel token |
 | `GET` | `/api/storefront/v1/{slug}/orders/{order_id}` | consumer | none | Tracking by opaque public ID with ETag/`304` and `Cache-Control: no-store`; body omits PII |
 | `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/cancel` | consumer | `delivery.order.cancel` | Body: cancel token; `200` when `placed → cancelled`, `403` on a wrong token, `409` once the order left `placed` |
@@ -323,7 +326,7 @@ The staff app has its own manifest and notification worker. Device subscriptions
 
 ### 16.2 Quote and order bodies
 
-Quote request: `catalog_version`, `fulfillment` (`delivery`/`pickup`), `zone_id` (delivery), optional `coupon_code`, `lines[]` of `{product_id, variation_id, quantity, options[{option_id, quantity}], note}`. Quote response: per-line `unit_price_centavos`, `line_total_centavos`, `available`; `items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`, `minimum_order_centavos`, `coupon.status`, `open_now`, `eta_minutes[min,max]`, `issues[]`, and optional `loyalty_program_active` (omitted when false).
+Quote request: `catalog_version`, `fulfillment` (`delivery`/`pickup`), `zone_id` (delivery), optional `coupon_code`, optional `scheduled_for` (RFC 3339), `lines[]` of `{product_id, variation_id, quantity, options[{option_id, quantity}], note, half?{product_id, variation_id}}`. Quote response: per-line `unit_price_centavos`, `line_total_centavos`, `available`; `items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`, `minimum_order_centavos`, `coupon.status`, `open_now`, `eta_minutes[min,max]`, `issues[]`, optional `loyalty_program_active`, optional `scheduling_enabled`, and optional `scheduled_for`.
 
 Order placement uses the `Idempotency-Key` header with a UUID generated when checkout opens and reused on retries. The body extends the quote request with `expected_total_centavos`, `expected_totals`, `customer{name, phone}`, `address{street, number, complement, neighborhood_zone_id, city, uf, cep, reference}` (delivery only), `payment{method, change_for_centavos}`, `note`, and optional `loyalty_opt_in` (default `false`). Tracking responses add optional `estimated_loyalty_points` computed solely from the order and active program rules (never a balance or wallet existence indicator).
 
@@ -335,7 +338,7 @@ The storefront adapter passes the confirmed `expected_totals` (`items_subtotal_c
 | `400` | `validation.*` | Malformed body or limits exceeded |
 | `404` | `delivery.storefront_not_found` | Unknown or unpublished slug |
 | `409` | `commerce.checkout_repriced` | Snapshot, price, availability or coupon changed; body has a fresh `quote` containing the current `catalog_version`; client must show differences and reconfirm |
-| `422` | `delivery.closed`, `delivery.below_minimum`, `delivery.zone_not_served`, `delivery.mode_unavailable`, `commerce.idempotency_mismatch` | Business rule refused |
+| `422` | `delivery.closed`, `delivery.below_minimum`, `delivery.zone_not_served`, `delivery.mode_unavailable`, `delivery.slot_unavailable`, `commerce.idempotency_mismatch` | Business rule refused |
 | `403` | `delivery.ordering_unavailable` | Authorization denied (expired capability, suspension, lifecycle); localized message only |
 | `429` | `error.rate_limited` | Rate limit |
 
@@ -362,6 +365,11 @@ Delivery-owned tables (Commerce Core tables are in [COMMERCE_CORE.md](../archite
 | `delivery_zones` | neighborhood, city, normalized_key, fee_centavos, min_order_centavos, free_delivery_from_centavos, eta_min_minutes, eta_max_minutes, is_active, position | UNIQUE `(establishment_id, normalized_key)`; fees `>= 0` |
 | `coupons` | code, kind, percent_bps, amount_centavos, min_subtotal_centavos, valid_from, valid_until, max_redemptions, max_per_customer, redemption_count, modes, is_active | UNIQUE `(establishment_id, code)`; `CHECK` exactly one of percent/amount; `redemption_count <= max_redemptions` |
 | `coupon_redemptions` | coupon_id, order_id, customer_id, status (`consumed`/`released`) | UNIQUE `order_id`; index `(establishment_id, coupon_id, customer_id)` |
+| `delivery_schedule_settings` | establishment_id (PK), scheduling_enabled, min_notice_minutes, days_ahead, slot_interval_minutes, max_orders_per_slot | `STRICT`; bounds checked (`30..=1440`, `0..=14`, `15|30|60`, `1..=1000` or NULL) |
+| `scheduled_orders` | order_id (PK), establishment_id, scheduled_for (UTC) | `STRICT`; composite FK to `orders`; immutable `BEFORE UPDATE` trigger |
+| `half_and_half_settings` | establishment_id (PK), pricing_rule (`highest`/`average`) | `STRICT`; default `highest` |
+| `product_half_and_half` | establishment_id, product_id (PK) | `STRICT`; composite FK to `products`; copied on unit menu copy |
+| `order_item_halves` | establishment_id, order_item_id, position (`1|2`), product_id, copied names, whole_price_centavos | `STRICT`; composite FK to `order_items`; immutable `UPDATE`/`DELETE` triggers |
 
 Uses from Commerce Core: `catalog_snapshots` (channel `storefront`), `commercial_settings`, `business_hours`, `customers` (with `blocked_at`), `customer_addresses`, `checkout_attempts`, `orders` (with a hashed consumer cancel token), `order_items`, `order_item_options`, `order_delivery_details`, `order_payments`, `payment_refunds`, `order_transitions`.
 

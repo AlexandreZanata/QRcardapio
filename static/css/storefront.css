@@ -254,6 +254,55 @@ button[id^="sf-"],
 }
 
 .sf-option input[type="number"] { width: 4rem; }
+.sf-when {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sf-when[hidden] { display: none; }
+.sf-when legend {
+  padding: 0;
+  margin-block-end: 0.4rem;
+  font-weight: 650;
+}
+.sf-when-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.sf-when-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 52px;
+  padding: 0.6rem 0.75rem;
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: #fff;
+  font-weight: 650;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.sf-when-choice input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--brand-accent);
+}
+.sf-when-choice:has(input:checked) {
+  border-color: var(--brand-accent);
+  box-shadow: inset 0 0 0 1px var(--brand-accent);
+}
+.sf-when-choice:focus-within {
+  outline: 3px solid var(--brand-accent);
+  outline-offset: 2px;
+}
+.sf-when p { margin: 0; }
+
 .sf-modal fieldset {
   min-width: 0;
   border: 1px solid var(--border-subtle);

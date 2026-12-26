@@ -15,10 +15,12 @@ use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
 use crate::application::kitchen::availability::{self, AvailabilitySets};
 use crate::application::kitchen::dispatch::{self, HandoffInput, HandoffScope};
+use crate::application::kitchen::revisions::parse_release_timestamps;
 use crate::application::kitchen::transitions::DeviceActorRef;
 use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::state_machine::Actor;
+use crate::domain::delivery::schedule::format_scheduled_local;
 use crate::domain::entitlements::Operation;
 use crate::domain::kitchen::format_local_time;
 use crate::error::{AppError, AppResult};
@@ -27,9 +29,10 @@ use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{prefers_dialog_response, take_flash, with_flash_redirect};
 use crate::i18n::{Catalog, Locale};
 use crate::infrastructure::database::queries::kitchen_dispatch;
+use crate::rendering::kitchen::HalfSoldOutOptionView;
 use crate::rendering::kitchen_extra::{
     DispatchCardView, DispatchItemView, DispatchStationView, KitchenDispatchBoardTemplate,
-    KitchenDispatchTemplate, channel_i18n_key, station_status_key,
+    KitchenDispatchTemplate, UpcomingDispatchCardView, channel_i18n_key, station_status_key,
 };
 use crate::rendering::{PageMeta, render_html};
 
@@ -58,6 +61,7 @@ async fn ensure_progress(state: &AppState, tenant: &TenantContext) -> AppResult<
 
 pub(crate) async fn load_dispatch_cards_view(
     state: &AppState,
+    locale: Locale,
     est_id: &str,
     avail_sets: &AvailabilitySets,
 ) -> AppResult<Vec<DispatchCardView>> {
@@ -67,7 +71,11 @@ pub(crate) async fn load_dispatch_cards_view(
     Ok(cards
         .into_iter()
         .map(|card| {
-            let elapsed_minutes = DateTime::parse_from_rfc3339(&card.created_at)
+            let timer_start = card
+                .release_at
+                .clone()
+                .unwrap_or_else(|| card.created_at.clone());
+            let elapsed_minutes = DateTime::parse_from_rfc3339(&timer_start)
                 .map(|dt| {
                     now.signed_duration_since(dt.with_timezone(&Utc))
                         .num_minutes()
@@ -78,6 +86,20 @@ pub(crate) async fn load_dispatch_cards_view(
                 .promised_at
                 .as_deref()
                 .map(|raw| format_local_time(raw, &tz, now));
+            let (scheduled_for, scheduled_label) = if card.release_at.is_some() {
+                let raw_sched = card
+                    .scheduled_for
+                    .clone()
+                    .or_else(|| card.release_at.clone());
+                let label = raw_sched.as_deref().map(|raw| {
+                    DateTime::parse_from_rfc3339(raw)
+                        .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
+                        .unwrap_or_else(|_| raw.to_owned())
+                });
+                (raw_sched, label)
+            } else {
+                (None, None)
+            };
             DispatchCardView {
                 card_id: card.card_id,
                 is_order: card.is_order,
@@ -86,7 +108,10 @@ pub(crate) async fn load_dispatch_cards_view(
                 channel_key: card.channel.as_deref().map(channel_i18n_key),
                 promised_at: card.promised_at,
                 promised_label,
+                scheduled_for,
+                scheduled_label,
                 created_at: card.created_at,
+                timer_start,
                 elapsed_minutes,
                 all_ready: card.all_ready,
                 all_items_encoded: card.all_items_encoded,
@@ -104,14 +129,35 @@ pub(crate) async fn load_dispatch_cards_view(
                             .items
                             .into_iter()
                             .map(|item| {
-                                let is_sold_out = item
-                                    .product_id
-                                    .as_deref()
-                                    .is_some_and(|pid| avail_sets.badge_sold_out_ids.contains(pid));
-                                let can_mark_sold_out = item
-                                    .product_id
-                                    .as_deref()
-                                    .is_some_and(|pid| avail_sets.on_sale_ids.contains(pid));
+                                let halves: Vec<HalfSoldOutOptionView> = item
+                                    .halves
+                                    .into_iter()
+                                    .map(|row| HalfSoldOutOptionView {
+                                        is_sold_out: avail_sets
+                                            .badge_sold_out_ids
+                                            .contains(&row.product_id),
+                                        can_mark_sold_out: avail_sets
+                                            .on_sale_ids
+                                            .contains(&row.product_id),
+                                        product_id: row.product_id,
+                                        name: row.name,
+                                    })
+                                    .collect();
+                                let (is_sold_out, can_mark_sold_out) = if !halves.is_empty() {
+                                    (
+                                        halves.iter().any(|h| h.is_sold_out),
+                                        halves.iter().any(|h| h.can_mark_sold_out),
+                                    )
+                                } else {
+                                    (
+                                        item.product_id.as_deref().is_some_and(|pid| {
+                                            avail_sets.badge_sold_out_ids.contains(pid)
+                                        }),
+                                        item.product_id.as_deref().is_some_and(|pid| {
+                                            avail_sets.on_sale_ids.contains(pid)
+                                        }),
+                                    )
+                                };
                                 DispatchItemView {
                                     id: item.id,
                                     product_id: item.product_id,
@@ -122,6 +168,7 @@ pub(crate) async fn load_dispatch_cards_view(
                                     state: item.state,
                                     is_sold_out,
                                     can_mark_sold_out,
+                                    halves,
                                 }
                             })
                             .collect(),
@@ -130,6 +177,65 @@ pub(crate) async fn load_dispatch_cards_view(
             }
         })
         .collect())
+}
+
+pub(crate) async fn load_upcoming_dispatch_view(
+    state: &AppState,
+    locale: Locale,
+    est_id: &str,
+    now: DateTime<Utc>,
+) -> AppResult<Vec<UpcomingDispatchCardView>> {
+    let cards = dispatch::load_upcoming_dispatch_cards(&state.pool, est_id, now).await?;
+    if cards.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tz = kitchen_dispatch::establishment_time_zone(&state.pool, est_id).await?;
+    Ok(cards
+        .into_iter()
+        .filter_map(|card| {
+            let release_at = card.release_at?;
+            let release_label = DateTime::parse_from_rfc3339(&release_at)
+                .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
+                .unwrap_or_else(|_| release_at.clone());
+            let scheduled_for = card
+                .scheduled_for
+                .clone()
+                .or_else(|| Some(release_at.clone()));
+            let scheduled_label = scheduled_for.as_deref().map(|raw| {
+                DateTime::parse_from_rfc3339(raw)
+                    .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
+                    .unwrap_or_else(|_| raw.to_owned())
+            });
+            let items_summary = card
+                .stations
+                .into_iter()
+                .flat_map(|st| st.items)
+                .map(|item| format!("{}× {}", item.quantity, item.item_name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(UpcomingDispatchCardView {
+                label: card.label,
+                channel_key: card.channel.as_deref().map(channel_i18n_key),
+                release_at,
+                release_label,
+                scheduled_for,
+                scheduled_label,
+                items_summary,
+            })
+        })
+        .collect())
+}
+
+pub(crate) async fn sync_dispatch_releases(
+    state: &AppState,
+    est_id: &str,
+    now_ts: i64,
+) -> AppResult<()> {
+    let raw = kitchen_dispatch::list_est_ticket_releases(&state.pool, est_id).await?;
+    state
+        .kitchen_revisions
+        .set_dispatch_releases(est_id, &parse_release_timestamps(&raw), now_ts);
+    Ok(())
 }
 
 pub(crate) async fn dispatch_revision(state: &AppState, est_id: &str) -> AppResult<u64> {
@@ -145,7 +251,13 @@ pub async fn dispatch_page(
 ) -> AppResult<Response> {
     ensure_progress(&state, &tenant).await?;
     let est_id = &tenant.establishment.id;
-    let revision = dispatch_revision(&state, est_id).await?;
+    let now = Utc::now();
+    let rev_num = dispatch_revision(&state, est_id).await?;
+    sync_dispatch_releases(&state, est_id, now.timestamp()).await?;
+    let revision = state
+        .kitchen_revisions
+        .dispatch_revision_token(est_id, now.timestamp())
+        .unwrap_or_else(|| rev_num.to_string());
     let can_avail = can_toggle_availability(&state, est_id, tenant.role).await?;
     let avail_sets = availability::load_availability_sets(&state.pool, est_id).await?;
     let sold_out_products = if can_avail {
@@ -153,7 +265,8 @@ pub async fn dispatch_page(
     } else {
         Vec::new()
     };
-    let cards = load_dispatch_cards_view(&state, est_id, &avail_sets).await?;
+    let cards = load_dispatch_cards_view(&state, locale, est_id, &avail_sets).await?;
+    let upcoming_cards = load_upcoming_dispatch_view(&state, locale, est_id, now).await?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = KitchenDispatchTemplate {
@@ -172,6 +285,7 @@ pub async fn dispatch_page(
         can_toggle_availability: can_avail,
         sold_out_products,
         cards,
+        upcoming_cards,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -209,18 +323,22 @@ pub(crate) async fn render_dispatch_board_partial(
     return_to: &'static str,
     can_avail: bool,
 ) -> AppResult<Response> {
-    if let Some(mem_rev) = state.kitchen_revisions.dispatch_current(est_id) {
-        let etag = state.kitchen_revisions.dispatch_etag(mem_rev);
-        if headers
+    let now = Utc::now();
+    let now_ts = now.timestamp();
+    if let Some(etag) = state.kitchen_revisions.dispatch_etag_at(est_id, now_ts)
+        && headers
             .get(IF_NONE_MATCH)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v == etag)
-        {
-            return Ok(StatusCode::NOT_MODIFIED.into_response());
-        }
+    {
+        return Ok(StatusCode::NOT_MODIFIED.into_response());
     }
     let rev = dispatch_revision(state, est_id).await?;
-    let etag = state.kitchen_revisions.dispatch_etag(rev);
+    sync_dispatch_releases(state, est_id, now_ts).await?;
+    let etag = state
+        .kitchen_revisions
+        .dispatch_etag_at(est_id, now_ts)
+        .unwrap_or_else(|| state.kitchen_revisions.dispatch_etag(rev));
     if headers
         .get(IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
@@ -234,7 +352,8 @@ pub(crate) async fn render_dispatch_board_partial(
     } else {
         Vec::new()
     };
-    let cards = load_dispatch_cards_view(state, est_id, &avail_sets).await?;
+    let cards = load_dispatch_cards_view(state, locale, est_id, &avail_sets).await?;
+    let upcoming_cards = load_upcoming_dispatch_view(state, locale, est_id, now).await?;
     let tpl = KitchenDispatchBoardTemplate {
         page: PageMeta::new(locale, "kitchen.dispatch.heading", None),
         csrf_token,
@@ -243,6 +362,7 @@ pub(crate) async fn render_dispatch_board_partial(
         can_toggle_availability: can_avail,
         sold_out_products,
         cards,
+        upcoming_cards,
     };
     let mut res = render_html(&tpl, StatusCode::OK)?.into_response();
     if let Ok(val) = HeaderValue::from_str(&etag) {

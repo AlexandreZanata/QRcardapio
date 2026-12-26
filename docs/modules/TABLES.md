@@ -67,6 +67,7 @@ Items marked **(proposed)** are design proposals that do not yet appear in any J
 - Online payment at the table through the gateway once `order_payments` supports gateway methods.
 - A floor-plan editor with drag-and-drop table layout.
 - Out of scope for this module: reservations, fiscal documents (NFC-e, which stays a separate future domain under POS), inventory and delivery.
+- Half-and-half items are not sold in QR Tables yet; consumer order lines carrying a `half` field are refused (`deny_unknown_fields`).
 
 ## 6. Domain entities
 

@@ -86,6 +86,7 @@ pub async fn serve_table(
                 variation_id: None,
                 quantity: 1,
                 addons: Vec::new(),
+                half: None,
             }],
             note: "",
             idempotency_key: None,

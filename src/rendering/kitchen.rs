@@ -84,6 +84,22 @@ pub struct KitchenSettingsTemplate {
     pub error_key: Option<&'static str>,
 }
 
+pub struct HalfSoldOutOptionView {
+    pub product_id: String,
+    pub name: String,
+    pub is_sold_out: bool,
+    pub can_mark_sold_out: bool,
+}
+
+pub struct UpcomingTicketView {
+    pub label: String,
+    pub release_at: String,
+    pub release_label: String,
+    pub scheduled_for: Option<String>,
+    pub scheduled_label: Option<String>,
+    pub items_summary: String,
+}
+
 pub struct DisplayItemView {
     pub id: String,
     pub product_id: Option<String>,
@@ -99,6 +115,7 @@ pub struct DisplayItemView {
     pub can_ready: bool,
     pub can_handoff: bool,
     pub can_cancel: bool,
+    pub halves: Vec<HalfSoldOutOptionView>,
 }
 
 pub struct DisplayTicketView {
@@ -110,7 +127,10 @@ pub struct DisplayTicketView {
     pub status_key: &'static str,
     pub priority: i64,
     pub created_at: String,
+    pub timer_start: String,
     pub elapsed_minutes: i64,
+    pub scheduled_for: Option<String>,
+    pub scheduled_label: Option<String>,
     pub delay_kind: Option<String>,
     pub delay_alert_id: Option<String>,
     pub delay_acknowledged: bool,
@@ -133,13 +153,14 @@ pub struct KitchenDisplayTemplate {
     pub station_name: String,
     pub sector_name: String,
     pub etag_prefix: String,
-    pub revision: u64,
+    pub revision: String,
     pub can_create: bool,
     pub can_toggle_availability: bool,
     pub warn_minutes: i64,
     pub critical_minutes: i64,
     pub sold_out_products: Vec<SoldOutProductView>,
     pub tickets: Vec<DisplayTicketView>,
+    pub upcoming_tickets: Vec<UpcomingTicketView>,
 }
 
 #[derive(Template)]
@@ -153,6 +174,7 @@ pub struct KitchenDisplayBoardTemplate {
     pub can_toggle_availability: bool,
     pub sold_out_products: Vec<SoldOutProductView>,
     pub tickets: Vec<DisplayTicketView>,
+    pub upcoming_tickets: Vec<UpcomingTicketView>,
 }
 
 pub fn status_i18n_key(status: &str) -> &'static str {

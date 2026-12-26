@@ -1,6 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::commerce::pricing::OrderTotal;
+use crate::domain::delivery::schedule::ScheduleSlot;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct StorefrontHalfInput {
+    pub product_id: String,
+    #[serde(default)]
+    pub variation_id: Option<String>,
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct StorefrontOptionInput {
@@ -17,6 +25,8 @@ pub struct StorefrontLineInput {
     pub options: Vec<StorefrontOptionInput>,
     #[serde(default)]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub half: Option<StorefrontHalfInput>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,6 +36,17 @@ pub struct StorefrontQuoteInput {
     pub zone_id: Option<String>,
     pub coupon_code: Option<String>,
     pub lines: Vec<StorefrontLineInput>,
+    #[serde(default)]
+    pub scheduled_for: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StorefrontSlotsResponse {
+    pub time_zone: String,
+    pub today: String,
+    pub open_now: bool,
+    pub scheduling_enabled: bool,
+    pub slots: Vec<ScheduleSlot>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -91,6 +112,8 @@ pub struct StorefrontOrderInput {
     pub website: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loyalty_opt_in: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_for: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -120,6 +143,10 @@ pub struct StorefrontQuoteResponse {
     pub issues: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loyalty_program_active: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scheduling_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_for: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -190,6 +217,8 @@ pub struct StorefrontTrackingView {
     pub placed_at: String,
     pub accepted_at: Option<String>,
     pub promised_at: Option<String>,
+    pub scheduled_for: Option<String>,
+    pub scheduled_local: Option<String>,
     pub preparing_at: Option<String>,
     pub ready_at: Option<String>,
     pub completed_at: Option<String>,
@@ -236,9 +265,11 @@ mod tests {
             note: None,
             website: None,
             loyalty_opt_in: false,
+            scheduled_for: None,
         };
         let without_opt_in = serde_json::to_value(&base).unwrap();
         assert!(without_opt_in.get("loyalty_opt_in").is_none());
+        assert!(without_opt_in.get("scheduled_for").is_none());
 
         let with_opt_in = StorefrontOrderInput {
             loyalty_opt_in: true,

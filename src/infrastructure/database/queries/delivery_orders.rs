@@ -146,8 +146,8 @@ pub async fn get_metadata<'e>(
     .await?)
 }
 
-pub(crate) async fn acceptance_estimates(
-    pool: &SqlitePool,
+pub(crate) async fn acceptance_estimates<'e>(
+    executor: impl SqliteExecutor<'e>,
     est_id: &str,
     order_id: &str,
     delivery: bool,
@@ -156,14 +156,14 @@ pub(crate) async fn acceptance_estimates(
         "SELECT (SELECT default_prep_minutes FROM storefronts WHERE establishment_id = ?1),
                 COALESCE((
                     SELECT z.eta_max_minutes FROM delivery_order_metadata m
-                    JOIN delivery_zones z ON z.id = m.zone_id AND z.establishment_id = m.establishment_id
+                    CROSS JOIN delivery_zones z ON z.id = m.zone_id AND z.establishment_id = m.establishment_id
                     WHERE m.order_id = ?2 AND m.establishment_id = ?1 AND ?3
                 ), 0)",
     )
     .bind(est_id)
     .bind(order_id)
     .bind(delivery)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?)
 }
 
@@ -284,47 +284,82 @@ pub async fn list_orders_for_center(
                 discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
                 acceptance_deadline_at, updated_at, accepted_at, promised_at, preparing_at,
                 ready_at, completed_at, rejected_at, cancelled_at, reason_code
-         FROM orders
-         WHERE establishment_id = ?
-           AND catalog_channel = 'storefront' AND channel IN ('delivery', 'pickup')
-           AND (? IS NULL OR state = ?)
-           AND (? IS NULL OR business_date = ?)
-         ORDER BY placed_at DESC, id DESC
-         LIMIT 100",
+         FROM (
+            SELECT id, public_id, establishment_id, order_number, business_date, channel, fulfillment,
+                   state, version, catalog_channel, catalog_version, items_subtotal_centavos,
+                   discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
+                   acceptance_deadline_at, updated_at, accepted_at, promised_at, preparing_at,
+                   ready_at, completed_at, rejected_at, cancelled_at, reason_code
+            FROM orders
+            WHERE establishment_id = ?1
+              AND catalog_channel = 'storefront' AND channel IN ('delivery', 'pickup')
+              AND (?2 IS NULL OR state = ?2)
+              AND (?3 IS NULL OR business_date = ?3)
+            ORDER BY placed_at DESC, id DESC
+            LIMIT 100
+         )
+         UNION
+         SELECT id, public_id, establishment_id, order_number, business_date, channel, fulfillment,
+                state, version, catalog_channel, catalog_version, items_subtotal_centavos,
+                discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
+                acceptance_deadline_at, updated_at, accepted_at, promised_at, preparing_at,
+                ready_at, completed_at, rejected_at, cancelled_at, reason_code
+         FROM (
+            SELECT o.id, o.public_id, o.establishment_id, o.order_number, o.business_date,
+                   o.channel, o.fulfillment, o.state, o.version, o.catalog_channel,
+                   o.catalog_version, o.items_subtotal_centavos, o.discount_centavos,
+                   o.delivery_fee_centavos, o.total_centavos, o.placed_at,
+                   o.acceptance_deadline_at, o.updated_at, o.accepted_at, o.promised_at,
+                   o.preparing_at, o.ready_at, o.completed_at, o.rejected_at, o.cancelled_at,
+                   o.reason_code
+            FROM orders o
+            INNER JOIN scheduled_orders s
+              ON s.establishment_id = o.establishment_id AND s.order_id = o.id
+            WHERE o.establishment_id = ?1
+              AND o.catalog_channel = 'storefront' AND o.channel IN ('delivery', 'pickup')
+              AND o.state IN ('placed', 'accepted', 'preparing', 'ready')
+              AND (?2 IS NULL OR o.state = ?2)
+              AND (?3 IS NULL OR o.business_date = ?3)
+            ORDER BY s.scheduled_for ASC, o.id ASC
+            LIMIT 500
+         )
+         ORDER BY placed_at DESC, id DESC",
     )
     .bind(est_id)
     .bind(state_filter)
-    .bind(state_filter)
-    .bind(date_filter)
     .bind(date_filter)
     .fetch_all(pool)
     .await?;
     rows.into_iter().map(Order::try_from).collect()
 }
 
-pub async fn center_etag_summary(
-    pool: &SqlitePool,
-    est_id: &str,
-    state_filter: Option<&str>,
-    date_filter: Option<&str>,
-) -> AppResult<String> {
-    let (count, order_versions, orders_updated_at, pay_ver, customer_links, customers_updated_at): (
-        i64,
-        i64,
-        String,
-        i64,
-        i64,
-        String,
-    ) = sqlx::query_as(
-        "WITH center_orders AS MATERIALIZED (
-            SELECT id, establishment_id, version, updated_at
-            FROM orders
-            WHERE establishment_id = ?
-              AND catalog_channel = 'storefront' AND channel IN ('delivery', 'pickup')
-              AND (? IS NULL OR state = ?)
-              AND (? IS NULL OR business_date = ?)
-            ORDER BY placed_at DESC, id DESC
-            LIMIT 100
+pub const CENTER_ETAG_SQL: &str = "WITH center_orders AS MATERIALIZED (
+            SELECT id, establishment_id, fulfillment, state, version, updated_at
+            FROM (
+                SELECT id, establishment_id, fulfillment, state, version, updated_at
+                FROM orders
+                WHERE establishment_id = ?1
+                  AND catalog_channel = 'storefront' AND channel IN ('delivery', 'pickup')
+                  AND (?2 IS NULL OR state = ?2)
+                  AND (?3 IS NULL OR business_date = ?3)
+                ORDER BY placed_at DESC, id DESC
+                LIMIT 100
+            )
+            UNION
+            SELECT id, establishment_id, fulfillment, state, version, updated_at
+            FROM (
+                SELECT o.id, o.establishment_id, o.fulfillment, o.state, o.version, o.updated_at
+                FROM orders o
+                INNER JOIN scheduled_orders s
+                  ON s.establishment_id = o.establishment_id AND s.order_id = o.id
+                WHERE o.establishment_id = ?1
+                  AND o.catalog_channel = 'storefront' AND o.channel IN ('delivery', 'pickup')
+                  AND o.state IN ('placed', 'accepted', 'preparing', 'ready')
+                  AND (?2 IS NULL OR o.state = ?2)
+                  AND (?3 IS NULL OR o.business_date = ?3)
+                ORDER BY s.scheduled_for ASC, o.id ASC
+                LIMIT 500
+            )
          ),
          customer_changes AS (
             SELECT COUNT(*) AS links, COALESCE(MAX(c.updated_at), '') AS updated_at
@@ -338,18 +373,58 @@ pub async fn center_etag_summary(
                  FROM center_orders o
                  INNER JOIN order_payments p ON p.establishment_id = o.establishment_id AND p.order_id = o.id),
                 (SELECT links FROM customer_changes),
-                (SELECT updated_at FROM customer_changes)
-         FROM center_orders",
-    )
-    .bind(est_id)
-    .bind(state_filter)
-    .bind(state_filter)
-    .bind(date_filter)
-    .bind(date_filter)
-    .fetch_one(pool)
-    .await?;
+                (SELECT updated_at FROM customer_changes),
+                (SELECT COUNT(*)
+                 FROM center_orders o
+                 INNER JOIN scheduled_orders s
+                   ON s.establishment_id = o.establishment_id AND s.order_id = o.id
+                 WHERE o.state IN ('placed', 'accepted')
+                   AND COALESCE(
+                       (SELECT MIN(r.release_at)
+                        FROM kitchen_tickets t
+                        CROSS JOIN kitchen_ticket_releases r
+                          ON r.establishment_id = t.establishment_id AND r.ticket_id = t.id
+                        WHERE t.establishment_id = o.establishment_id AND t.order_id = o.id),
+                       strftime(
+                           '%Y-%m-%dT%H:%M:%SZ',
+                           s.scheduled_for,
+                           '-' || (?5 + CASE WHEN o.fulfillment = 'delivery' THEN COALESCE((
+                               SELECT z.eta_max_minutes
+                               FROM delivery_order_metadata m
+                               CROSS JOIN delivery_zones z
+                                 ON z.establishment_id = m.establishment_id AND z.id = m.zone_id
+                               WHERE m.establishment_id = o.establishment_id AND m.order_id = o.id
+                           ), 0) ELSE 0 END) || ' minutes'
+                       )
+                   ) > ?4)
+         FROM center_orders";
+
+pub async fn center_etag_summary(
+    pool: &SqlitePool,
+    est_id: &str,
+    state_filter: Option<&str>,
+    date_filter: Option<&str>,
+    now_iso: &str,
+    default_prep_minutes: i64,
+) -> AppResult<String> {
+    let (
+        count,
+        order_versions,
+        orders_updated_at,
+        pay_ver,
+        customer_links,
+        customers_updated_at,
+        unreleased_scheduled,
+    ): (i64, i64, String, i64, i64, String, i64) = sqlx::query_as(CENTER_ETAG_SQL)
+        .bind(est_id)
+        .bind(state_filter)
+        .bind(date_filter)
+        .bind(now_iso)
+        .bind(default_prep_minutes)
+        .fetch_one(pool)
+        .await?;
     Ok(format!(
-        "\"oc-{count}-{order_versions}-{orders_updated_at}-{pay_ver}-{customer_links}-{customers_updated_at}\""
+        "\"oc-{count}-{order_versions}-{orders_updated_at}-{pay_ver}-{customer_links}-{customers_updated_at}-{unreleased_scheduled}\""
     ))
 }
 

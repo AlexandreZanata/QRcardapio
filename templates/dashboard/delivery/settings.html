@@ -92,6 +92,44 @@
         <span data-i18n="delivery.settings.pickup_instructions">{{ page.t("delivery.settings.pickup_instructions") }}</span>
         <textarea name="pickup_instructions" rows="2" maxlength="300">{{ storefront.pickup_instructions }}</textarea>
       </label>
+      <input type="hidden" name="has_schedule_fields" value="1">
+      <h3 data-i18n="delivery.settings.schedule_heading">{{ page.t("delivery.settings.schedule_heading") }}</h3>
+      <p class="field-hint" data-i18n="delivery.settings.schedule_hint">{{ page.t("delivery.settings.schedule_hint") }}</p>
+      <label class="commerce-check">
+        <input type="checkbox" name="scheduling_enabled" value="1"{% if schedule_settings.scheduling_enabled %} checked{% endif %}>
+        <span data-i18n="delivery.settings.scheduling_enabled">{{ page.t("delivery.settings.scheduling_enabled") }}</span>
+      </label>
+      <div class="commerce-form-grid">
+        <label class="commerce-field">
+          <span data-i18n="delivery.settings.min_notice_minutes">{{ page.t("delivery.settings.min_notice_minutes") }}</span>
+          <input type="number" name="min_notice_minutes" value="{{ schedule_settings.min_notice_minutes }}" min="30" max="1440" required>
+        </label>
+        <label class="commerce-field">
+          <span data-i18n="delivery.settings.days_ahead">{{ page.t("delivery.settings.days_ahead") }}</span>
+          <input type="number" name="days_ahead" value="{{ schedule_settings.days_ahead }}" min="0" max="14" required>
+        </label>
+        <label class="commerce-field">
+          <span data-i18n="delivery.settings.slot_interval_minutes">{{ page.t("delivery.settings.slot_interval_minutes") }}</span>
+          <select name="slot_interval_minutes">
+            <option value="15"{% if schedule_settings.slot_interval_minutes == 15 %} selected{% endif %}>15 min</option>
+            <option value="30"{% if schedule_settings.slot_interval_minutes == 30 %} selected{% endif %}>30 min</option>
+            <option value="60"{% if schedule_settings.slot_interval_minutes == 60 %} selected{% endif %}>60 min</option>
+          </select>
+        </label>
+        <label class="commerce-field">
+          <span data-i18n="delivery.settings.max_orders_per_slot">{{ page.t("delivery.settings.max_orders_per_slot") }}</span>
+          <input type="number" name="max_orders_per_slot" min="1" max="1000" value="{% if let Some(limit) = schedule_settings.max_orders_per_slot %}{{ limit }}{% endif %}" placeholder="{{ page.t("delivery.settings.max_orders_hint") }}" data-i18n-placeholder="delivery.settings.max_orders_hint">
+        </label>
+      </div>
+      <h3 data-i18n="commerce.catalog.half_and_half_heading">{{ page.t("commerce.catalog.half_and_half_heading") }}</h3>
+      <p class="field-hint" data-i18n="delivery.settings.half_and_half_hint">{{ page.t("delivery.settings.half_and_half_hint") }}</p>
+      <label class="commerce-field">
+        <span data-i18n="commerce.catalog.half_and_half_pricing">{{ page.t("commerce.catalog.half_and_half_pricing") }}</span>
+        <select name="half_and_half_pricing">
+          <option value="highest"{% if half_and_half_pricing.as_str() == "highest" %} selected{% endif %} data-i18n="commerce.catalog.half_and_half_highest">{{ page.t("commerce.catalog.half_and_half_highest") }}</option>
+          <option value="average"{% if half_and_half_pricing.as_str() == "average" %} selected{% endif %} data-i18n="commerce.catalog.half_and_half_average">{{ page.t("commerce.catalog.half_and_half_average") }}</option>
+        </select>
+      </label>
       <div>
         <button type="submit" class="btn btn-primary" data-i18n="commerce.action.save">{{ page.t("commerce.action.save") }}</button>
       </div>

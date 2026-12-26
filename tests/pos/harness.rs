@@ -116,6 +116,7 @@ pub fn line(product_id: &str, quantity: i64, discount: DiscountInput) -> SaleLin
             variation_id: None,
             quantity,
             addons: Vec::new(),
+            half: None,
         },
         discount,
     }

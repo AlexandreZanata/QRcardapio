@@ -4,7 +4,9 @@
 use askama::Template;
 
 use super::PageMeta;
-use super::kitchen::{DisplayTicketView, status_i18n_key};
+use super::kitchen::{
+    DisplayTicketView, HalfSoldOutOptionView, UpcomingTicketView, status_i18n_key,
+};
 
 pub struct SoldOutProductView {
     pub id: String,
@@ -41,6 +43,17 @@ pub struct DispatchItemView {
     pub state_key: &'static str,
     pub is_sold_out: bool,
     pub can_mark_sold_out: bool,
+    pub halves: Vec<HalfSoldOutOptionView>,
+}
+
+pub struct UpcomingDispatchCardView {
+    pub label: String,
+    pub channel_key: Option<&'static str>,
+    pub release_at: String,
+    pub release_label: String,
+    pub scheduled_for: Option<String>,
+    pub scheduled_label: Option<String>,
+    pub items_summary: String,
 }
 
 pub struct DispatchStationView {
@@ -61,7 +74,10 @@ pub struct DispatchCardView {
     pub channel_key: Option<&'static str>,
     pub promised_at: Option<String>,
     pub promised_label: Option<String>,
+    pub scheduled_for: Option<String>,
+    pub scheduled_label: Option<String>,
     pub created_at: String,
+    pub timer_start: String,
     pub elapsed_minutes: i64,
     pub all_ready: bool,
     pub all_items_encoded: String,
@@ -81,10 +97,11 @@ pub struct KitchenDispatchTemplate {
     pub action_prefix: &'static str,
     pub return_to: &'static str,
     pub etag_prefix: String,
-    pub revision: u64,
+    pub revision: String,
     pub can_toggle_availability: bool,
     pub sold_out_products: Vec<SoldOutProductView>,
     pub cards: Vec<DispatchCardView>,
+    pub upcoming_cards: Vec<UpcomingDispatchCardView>,
 }
 
 #[derive(Template)]
@@ -97,6 +114,7 @@ pub struct KitchenDispatchBoardTemplate {
     pub can_toggle_availability: bool,
     pub sold_out_products: Vec<SoldOutProductView>,
     pub cards: Vec<DispatchCardView>,
+    pub upcoming_cards: Vec<UpcomingDispatchCardView>,
 }
 
 #[derive(Template)]
@@ -118,13 +136,15 @@ pub struct KitchenScreenTemplate {
     pub action_prefix: &'static str,
     pub return_to: &'static str,
     pub etag_prefix: String,
-    pub revision: u64,
+    pub revision: String,
     pub warn_minutes: i64,
     pub critical_minutes: i64,
     pub can_toggle_availability: bool,
     pub sold_out_products: Vec<SoldOutProductView>,
     pub tickets: Vec<DisplayTicketView>,
+    pub upcoming_tickets: Vec<UpcomingTicketView>,
     pub cards: Vec<DispatchCardView>,
+    pub upcoming_cards: Vec<UpcomingDispatchCardView>,
 }
 
 pub fn channel_i18n_key(channel: &str) -> &'static str {

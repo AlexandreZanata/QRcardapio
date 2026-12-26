@@ -11,7 +11,12 @@ use crate::application::delivery::access::staff_access;
 use crate::application::delivery::{publishing, settings as delivery_settings};
 use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::domain::account::AccountRole;
+use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
 use crate::domain::delivery::coupon::{CouponInput, CouponKind};
+use crate::domain::delivery::schedule::{
+    DEFAULT_DAYS_AHEAD, DEFAULT_MIN_NOTICE_MINUTES, DEFAULT_SLOT_INTERVAL_MINUTES,
+    DeliveryScheduleSettings,
+};
 use crate::domain::delivery::storefront::StorefrontSettingsInput;
 use crate::domain::delivery::zone::DeliveryZoneInput;
 use crate::domain::product::parse_price_centavos;
@@ -42,6 +47,20 @@ pub struct StorefrontSettingsForm {
     pub pickup_instructions: String,
     #[serde(default)]
     pub default_prep_minutes: i64,
+    #[serde(default)]
+    pub has_schedule_fields: Option<String>,
+    #[serde(default)]
+    pub scheduling_enabled: Option<String>,
+    #[serde(default)]
+    pub min_notice_minutes: Option<String>,
+    #[serde(default)]
+    pub days_ahead: Option<String>,
+    #[serde(default)]
+    pub slot_interval_minutes: Option<String>,
+    #[serde(default)]
+    pub max_orders_per_slot: Option<String>,
+    #[serde(default)]
+    pub half_and_half_pricing: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -129,6 +148,8 @@ pub async fn settings_page(
         slug: est.slug.clone(),
         storefront_url: state.config.public_storefront_url(&est.slug),
         storefront: view.storefront,
+        schedule_settings: view.schedule_settings,
+        half_and_half_pricing: view.half_and_half_pricing,
         commercial: view.commercial,
         zones: view.zones,
         coupons: view.coupons,
@@ -144,6 +165,26 @@ pub async fn save_settings_submit(
     Form(form): Form<StorefrontSettingsForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    // Authorize before parsing optional scheduling / half-and-half fields so unauthorized roles get 403.
+    delivery_settings::authorize_settings_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+    )
+    .await?;
+    let schedule_settings = parse_schedule_settings_form(&form)?;
+    let half_and_half_pricing = form
+        .half_and_half_pricing
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            HalfAndHalfPricingRule::parse(value)
+                .ok_or(AppError::Validation("commerce.catalog.invalid_options"))
+        })
+        .transpose()?;
     delivery_settings::save_settings(
         &state.pool,
         &state.config,
@@ -161,6 +202,8 @@ pub async fn save_settings_submit(
             pickup_instructions: &form.pickup_instructions,
             default_prep_minutes: form.default_prep_minutes,
         },
+        schedule_settings,
+        half_and_half_pricing,
     )
     .await?;
     Ok(with_flash_redirect(
@@ -468,6 +511,55 @@ fn parse_optional_i64(raw: &str) -> AppResult<Option<i64>> {
             .map(Some)
             .map_err(|_| AppError::Validation("delivery.invalid_coupon"))
     }
+}
+
+fn parse_schedule_settings_form(
+    form: &StorefrontSettingsForm,
+) -> AppResult<Option<DeliveryScheduleSettings>> {
+    let any_present = form.has_schedule_fields.is_some()
+        || form.scheduling_enabled.is_some()
+        || form.min_notice_minutes.is_some()
+        || form.days_ahead.is_some()
+        || form.slot_interval_minutes.is_some()
+        || form.max_orders_per_slot.is_some();
+    if !any_present {
+        return Ok(None);
+    }
+    let parse_i64 = |raw: Option<&str>, default: i64| -> AppResult<i64> {
+        match raw.map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(default),
+            Some(s) => s
+                .parse::<i64>()
+                .map_err(|_| AppError::Validation("delivery.invalid_schedule_settings")),
+        }
+    };
+    let scheduling_enabled = match form.scheduling_enabled.as_deref() {
+        Some("1" | "true" | "on") => true,
+        None | Some("0" | "false") => false,
+        Some(_) => return Err(AppError::Validation("delivery.invalid_schedule_settings")),
+    };
+    let max_orders_per_slot = match form.max_orders_per_slot.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(s) => Some(
+            s.parse::<i64>()
+                .map_err(|_| AppError::Validation("delivery.invalid_schedule_settings"))?,
+        ),
+    };
+    let settings = DeliveryScheduleSettings {
+        scheduling_enabled,
+        min_notice_minutes: parse_i64(
+            form.min_notice_minutes.as_deref(),
+            DEFAULT_MIN_NOTICE_MINUTES,
+        )?,
+        days_ahead: parse_i64(form.days_ahead.as_deref(), DEFAULT_DAYS_AHEAD)?,
+        slot_interval_minutes: parse_i64(
+            form.slot_interval_minutes.as_deref(),
+            DEFAULT_SLOT_INTERVAL_MINUTES,
+        )?,
+        max_orders_per_slot,
+    };
+    settings.validate()?;
+    Ok(Some(settings))
 }
 
 fn parse_optional_datetime(raw: &str) -> AppResult<Option<NaiveDateTime>> {

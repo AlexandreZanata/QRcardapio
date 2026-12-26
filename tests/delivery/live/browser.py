@@ -71,8 +71,9 @@ def add_item(page, *, touch=False):
 
 
 def expect_cart(page, quantity):
-    expect(page.locator("#sf-cart-summary")).to_have_text(str(quantity), timeout=TIMEOUT)
     if quantity:
+        label = "1 item" if quantity == 1 else f"{quantity} itens"
+        expect(page.locator("#sf-cart-summary")).to_have_text(label, timeout=TIMEOUT)
         expect(page.locator("#sf-cart-bar")).to_be_visible(timeout=TIMEOUT)
     else:
         expect(page.locator("#sf-cart-bar")).to_be_hidden(timeout=TIMEOUT)

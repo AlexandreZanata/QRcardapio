@@ -8,7 +8,10 @@ function parseCentavos(value) {
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
 
-export function setupCheckout({ data, $id, t, money, localized, productFor, cart, request, configuration, chooseMode, online, complete, cartChanged, memory, readLocal, writeLocal }) {
+export function setupCheckout({
+  data, $id, t, textOr = key => t(key), locale, money, localized, productFor, cart, request, configuration,
+  chooseMode, online, complete, cartChanged, memory, readLocal, writeLocal, createSchedule,
+}) {
   const form = $id("sf-checkout-form");
   const section = $id("sf-checkout-section");
   const zone = $id("sf-zone-select");
@@ -31,6 +34,30 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   let busy = false;
   let mismatchedAttempt = false;
   let errorKey = "";
+
+  function activePinnedSlot() {
+    const attempt = memory.attempt;
+    if (attempt && attempt.key === cart.idempotencyKey && attempt.slot?.scheduled_for) {
+      return attempt.slot;
+    }
+    return null;
+  }
+
+  function abortQuote() {
+    quoteController?.abort();
+    quoteController = undefined;
+    quote = undefined;
+    updateButton();
+  }
+
+  const schedule = createSchedule({
+    data, $id, t, locale, request, configuration, online,
+    getPinnedSlot: activePinnedSlot,
+    onBeforeLoad: () => { abortQuote(); renderQuote(null); },
+    onLoaded: () => { if (schedule.isScheduled() || !section.hidden) refreshQuote(); },
+    onSelectionChanged: () => refreshQuote(),
+    onSelectionCleared: () => { abortQuote(); renderQuote(null); },
+  });
 
   // A store published before the loyalty checkout has no banner and no opt-in until it is published again.
   function renderCouponBanner() {
@@ -55,7 +82,9 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     errorKey = key;
     error.hidden = !key;
     error.dataset.i18n = key;
-    error.textContent = key ? t(key) : "";
+    error.textContent = key === "storefront.choose_zone"
+      ? textOr(key, t("storefront.select_zone"))
+      : key ? t(key) : "";
   }
 
   function updateButton() {
@@ -63,32 +92,46 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     form.inert = busy;
   }
 
-  function renderQuote(data, failure = "") {
-    const valid = data && data.open_now && data.lines?.every(line => line.available) &&
-      !data.issues?.length && TOTAL_FIELDS.every(key => Number.isSafeInteger(data[key]));
-    quote = valid ? data : undefined;
+  function renderQuote(quoteData, failure = "") {
+    if (quoteData && typeof quoteData.open_now === "boolean") {
+      schedule.setStoreKnownClosed(!quoteData.open_now);
+    }
+    const selectedSlot = schedule.selectedSlot();
+    const schedulingOk = schedule.isScheduled()
+      ? Boolean(selectedSlot && quoteData?.scheduled_for === selectedSlot)
+      : Boolean(quoteData?.open_now);
+    const valid = quoteData && schedulingOk && quoteData.lines?.every(line => line.available) &&
+      !quoteData.issues?.length && TOTAL_FIELDS.every(key => Number.isSafeInteger(quoteData[key]));
+    quote = valid ? quoteData : undefined;
     box.replaceChildren();
-    if (data && Number.isSafeInteger(data.total_centavos)) {
+    if (quoteData && Number.isSafeInteger(quoteData.total_centavos)) {
       TOTAL_FIELDS.forEach((key, index) => {
         const row = document.createElement("div");
         row.className = "sf-cart-row";
         const label = document.createElement("span");
         label.textContent = t("storefront.quote_" + key.replace("_centavos", ""));
         const value = document.createElement(index === 3 ? "strong" : "span");
-        value.textContent = money(data[key]);
+        value.textContent = money(quoteData[key]);
         row.append(label, value);
         box.append(row);
       });
     }
     box.hidden = !box.childElementCount;
-    if (data && loyaltyWrap) {
-      loyaltyWrap.hidden = !data.loyalty_program_active;
+    if (quoteData && loyaltyWrap) {
+      loyaltyWrap.hidden = !quoteData.loyalty_program_active;
       if (loyaltyWrap.hidden) loyaltyCheck.checked = false;
     }
-    setError(failure || (!data ? "" :
-      data.issues?.[0] || (!data.open_now ? "delivery.closed" :
-        data.lines?.some(line => !line.available) ? "storefront.cart_unavailable" :
-          data.coupon?.status === "invalid" ? "storefront.invalid_coupon" : "")));
+    schedule.renderNote();
+    const closedKey = schedule.enabled && !schedule.emptyConfirmed()
+      ? "storefront.closed_choose_schedule"
+      : "delivery.closed";
+    const missingSlotKey = schedule.errorKey() ||
+      (schedule.hasSlots() ? "storefront.choose_slot" : schedule.emptyConfirmed() ? "storefront.no_slots" : "");
+    setError(failure || (!quoteData ? "" :
+      quoteData.issues?.[0] || (!schedulingOk
+        ? (schedule.isScheduled() ? missingSlotKey : closedKey)
+        : quoteData.lines?.some(line => !line.available) ? "storefront.cart_unavailable" :
+          quoteData.coupon?.status === "invalid" ? "storefront.invalid_coupon" : "")));
     updateButton();
   }
 
@@ -96,12 +139,16 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     cartItems.replaceChildren();
     cart.lines.forEach((line, index) => {
       const product = productFor(line.product_id);
+      const second = line.half ? productFor(line.half.product_id) : null;
       const variation = product?.variations.find(item => item.id === line.variation_id);
+      const title = line.half
+        ? "½ " + (product ? localized(product) : t("storefront.cart_unavailable_item")) +
+          " + ½ " + (second ? localized(second) : t("storefront.cart_unavailable_item"))
+        : (product ? localized(product) : t("storefront.cart_unavailable_item"));
       const row = document.createElement("div");
       row.className = "sf-cart-row";
       const label = document.createElement("span");
-      label.textContent = line.quantity + " × " +
-        (product ? localized(product) : t("storefront.cart_unavailable_item")) +
+      label.textContent = line.quantity + " × " + title +
         (variation ? " · " + localized(variation) : "");
       const remove = document.createElement("button");
       remove.type = "button";
@@ -126,13 +173,16 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
 
   function quotePayload() {
     const { mode, catalogVersion } = configuration();
-    return {
+    const payload = {
       catalog_version: catalogVersion,
       fulfillment: mode,
       zone_id: mode === "delivery" ? zone.value || null : null,
       coupon_code: coupon.value.trim() || null,
       lines: cart.lines,
     };
+    const selectedSlot = schedule.selectedSlot();
+    if (selectedSlot) payload.scheduled_for = selectedSlot;
+    return payload;
   }
 
   /** Identity of what is being ordered. A republished catalog does not make it another order. */
@@ -156,18 +206,13 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     }
     chooseMode(attempt.quote_mode);
     for (const [name, value] of Object.entries(attempt.form)) {
+      if (name === "when" || name === "scheduled_for" || name === "schedule_date") continue;
       const field = form.elements.namedItem(name);
       if (field?.type === "checkbox") field.checked = true;
       else if (field) field.value = value;
     }
+    schedule.restoreAttempt(attempt);
     toggleChangeField();
-  }
-
-  function abortQuote() {
-    quoteController?.abort();
-    quoteController = undefined;
-    quote = undefined;
-    updateButton();
   }
 
   async function refreshQuote() {
@@ -186,7 +231,11 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       return;
     }
     if (payload.fulfillment === "delivery" && !payload.zone_id) {
-      setError("storefront.select_zone");
+      setError("storefront.choose_zone");
+      return;
+    }
+    if (schedule.isScheduled() && !payload.scheduled_for) {
+      setError(schedule.errorKey() || (schedule.hasSlots() ? "storefront.choose_slot" : schedule.emptyConfirmed() ? "storefront.no_slots" : ""));
       return;
     }
     const controller = new AbortController();
@@ -194,6 +243,17 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     try {
       const { response, body } = await request("/quotes", payload, { signal: controller.signal });
       if (controller.signal.aborted) return;
+      if (response.ok && typeof body.open_now === "boolean") {
+        schedule.setStoreKnownClosed(!body.open_now);
+      }
+      if (response.ok && !schedule.isScheduled() && body.open_now === false) {
+        const outcome = schedule.tryAutoSwitchClosed();
+        if (outcome === "loading") return;
+        if (outcome === "switched") {
+          refreshQuote();
+          return;
+        }
+      }
       const repriced = body.catalog_version !== payload.catalog_version && response.ok;
       renderQuote(response.ok ? body : null, response.ok
         ? repriced ? "commerce.checkout_repriced" : ""
@@ -209,13 +269,13 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     ["zone_id", "street", "number", "city", "uf"].forEach(name => {
       form.elements.namedItem(name).required = isDelivery;
     });
-    refreshQuote();
+    if (!schedule.onModeChange(section.hidden)) refreshQuote();
   }
 
   function populateSelects() {
     const previousZone = zone.value;
     const previousPayment = payment.value;
-    zone.replaceChildren(new Option(t("storefront.select_zone"), ""));
+    zone.replaceChildren(new Option(textOr("storefront.choose_zone", t("storefront.select_zone")), ""));
     data.zones.forEach(item => {
       zone.add(new Option(item.neighborhood + " — " + item.city + " · " + money(item.fee_centavos), item.id));
     });
@@ -261,6 +321,8 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   async function submit(event) {
     event.preventDefault();
     if (!quote || busy || !online() || mismatchedAttempt) return;
+    const selectedSlot = schedule.selectedSlot();
+    if (schedule.isScheduled() && (!selectedSlot || quote.scheduled_for !== selectedSlot)) return;
     const fields = new FormData(form);
     const value = name => String(fields.get(name) || "").trim();
     const change = payment.value === "cash" ? value("change_for") : "";
@@ -271,6 +333,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     }
     const payload = quotePayload();
     const pending = pendingAttempt(payload);
+    const chosenSlot = schedule.captureForSubmit();
     // A send without an answer goes again with its own key and prices. The form is read again: with
     // the same details the server repeats its answer, and a correction is never dropped in silence.
     const attempt = {
@@ -279,6 +342,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       quote,
       quote_mode: payload.fulfillment,
       form: Object.fromEntries(fields),
+      ...(chosenSlot ? { slot: chosenSlot } : {}),
     };
     payload.catalog_version = quote.catalog_version;
     payload.expected_total_centavos = quote.total_centavos;
@@ -294,6 +358,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     payload.loyalty_opt_in = Boolean(loyaltyWrap && !loyaltyWrap.hidden && loyaltyCheck.checked);
 
     const triggeredFrom = document.activeElement;
+    schedule.abort();
     busy = true;
     cart.persist();
     memory.saveAttempt(attempt);
@@ -322,6 +387,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
         form.reset();
         coupon.value = memory.coupon;
         prefillAddress();
+        schedule.reset();
         toggleChangeField();
         abortQuote();
         cart.update([]);
@@ -342,6 +408,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
         return;
       } else {
         setError(body.code || "storefront.unconfirmed_send");
+        if (body.code === "delivery.slot_unavailable") schedule.markRefused();
       }
     }
     if (form.contains(triggeredFrom) && document.activeElement === document.body) {
@@ -360,12 +427,11 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   });
   zone.addEventListener("change", () => {
     const selected = data.zones.find(item => item.id === zone.value);
-    if (selected) {
-      form.elements.namedItem("city").value = selected.city;
-    }
+    if (selected) form.elements.namedItem("city").value = selected.city;
     refreshQuote();
   });
   payment.addEventListener("change", toggleChangeField);
+  schedule.bindEvents();
   remember.addEventListener("change", () => {
     if (!remember.checked) removeAddress();
   });
@@ -380,6 +446,9 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     if (!coupon.value.trim()) forgetCoupon();
     abortQuote();
     renderQuote(null);
+  });
+  coupon.addEventListener("blur", () => {
+    if (!quote && !quoteController) refreshQuote();
   });
   function applyCoupon() {
     // Only a code from the loyalty card is remembered. Another code takes its place.
@@ -406,14 +475,19 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     get busy() { return busy; },
     open() {
       renderCart();
-      refreshQuote();
+      if (!schedule.onOpen()) refreshQuote();
     },
     setMode,
     refreshQuote,
+    reconnect() {
+      if (busy) return;
+      if (!schedule.reconnect()) refreshQuote();
+    },
     localize() {
       const previousError = errorKey;
       const visibleQuote = quote;
       populateSelects();
+      schedule.refreshLabels();
       renderCouponBanner();
       if (!initializedAddress) {
         initializedAddress = true;

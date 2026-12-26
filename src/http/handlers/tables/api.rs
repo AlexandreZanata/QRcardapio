@@ -78,6 +78,7 @@ pub struct ConsumerAddonInput {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ConsumerItemInput {
     pub product_id: String,
     #[serde(default)]
@@ -150,6 +151,7 @@ pub async fn post_order(
                     quantity: a.quantity,
                 })
                 .collect(),
+            half: None,
         })
         .collect();
     let order = table_orders::place_order(

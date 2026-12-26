@@ -65,6 +65,7 @@ Not targeted in this module: establishments that require fiscal documents at the
 - TEF / integrated card terminals and Pix with automatic confirmation (gateway webhooks).
 - Operator quick-switch by PIN on a shared terminal.
 - Recipes (ficha técnica), purchase orders, suppliers and stock costing (CMV). Full inventory remains out of scope per `AGENTS.md`.
+- Half-and-half items are not sold in QR POS yet; counter sale forms sending `half`, `half_product_id`, or `half_variation_id` are refused.
 
 ## 6. Domain entities
 

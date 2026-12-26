@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use super::establishments::mark_menu_draft_changed;
-use super::{addon_groups, addon_options, product_variations};
+use super::{addon_groups, addon_options, product_half_and_half, product_variations};
 use crate::domain::commerce::catalog_snapshot::CatalogAddonGroup;
 use crate::domain::publication::{MenuSnapshot, ProductCatalogOptions};
 use crate::error::{AppError, AppResult};
@@ -89,12 +89,15 @@ pub(super) async fn attach_catalog_options(
             .push(group.clone());
     }
 
+    let half_ids = product_half_and_half::list_ids_in(conn, est_id).await?;
     for item in snapshot
         .categories
         .iter_mut()
         .flat_map(|section| &mut section.products)
     {
-        item.catalog_options = products.remove(&item.product.id).unwrap_or_default();
+        let mut catalog_options = products.remove(&item.product.id).unwrap_or_default();
+        catalog_options.half_and_half = half_ids.contains(&item.product.id);
+        item.catalog_options = catalog_options;
     }
     Ok(())
 }

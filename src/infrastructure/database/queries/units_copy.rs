@@ -67,6 +67,7 @@ pub async fn copy_menu_between_units(pool: &SqlitePool, copy: MenuCopy<'_>) -> A
 
     let cat_map = copy_categories(&mut tx, source_est_id, target_est_id, now).await?;
     let prod_map = copy_products(&mut tx, source_est_id, target_est_id, &cat_map, now).await?;
+    copy_half_and_half(&mut tx, source_est_id, target_est_id, &prod_map).await?;
     copy_variations(&mut tx, source_est_id, target_est_id, &prod_map).await?;
     let group_map = copy_addon_groups(&mut tx, source_est_id, target_est_id).await?;
     copy_addon_options(&mut tx, source_est_id, target_est_id, &group_map).await?;
@@ -189,6 +190,34 @@ async fn copy_products(
         map.insert(old_id, new_id);
     }
     Ok(map)
+}
+
+async fn copy_half_and_half(
+    tx: &mut SqliteConnection,
+    source: &str,
+    target: &str,
+    prod_map: &HashMap<String, String>,
+) -> AppResult<()> {
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT product_id FROM product_half_and_half WHERE establishment_id = ?",
+    )
+    .bind(source)
+    .fetch_all(&mut *tx)
+    .await?;
+    for old_prod in rows {
+        let Some(new_prod) = prod_map.get(&old_prod) else {
+            continue;
+        };
+        sqlx::query(
+            "INSERT INTO product_half_and_half (establishment_id, product_id)
+             VALUES (?, ?) ON CONFLICT DO NOTHING",
+        )
+        .bind(target)
+        .bind(new_prod)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }
 
 async fn copy_variations(

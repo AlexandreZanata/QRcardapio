@@ -104,6 +104,7 @@ async fn setup(pool: &SqlitePool) -> Vec<Tenant> {
                     variation_id: None,
                     quantity: 1,
                     addons: vec![],
+                    half: None,
                 }],
             },
         });

@@ -186,10 +186,7 @@ pub struct OpenService {
 }
 
 impl Schedule {
-    pub fn service_at(&self, instant: DateTime<Utc>, mode: ServiceMode) -> Option<OpenService> {
-        if !self.settings.serves(mode) || self.settings.paused_at(instant) {
-            return None;
-        }
+    fn local_date_minute(&self, instant: DateTime<Utc>) -> Option<(NaiveDate, u16)> {
         let time_zone = zone(&self.settings.time_zone)?;
         let timestamp = jiff::Timestamp::from_second(instant.timestamp()).ok()?;
         let local = time_zone.to_datetime(timestamp);
@@ -198,9 +195,33 @@ impl Schedule {
             local.month().try_into().ok()?,
             local.day().try_into().ok()?,
         )?;
-        let previous = date.pred_opt()?;
         let minute =
             u16::try_from(i32::from(local.hour()) * 60 + i32::from(local.minute())).ok()?;
+        Some((date, minute))
+    }
+
+    /// Computes the calendar date in the establishment's time zone, independent of any cutoff.
+    pub fn local_date_at(&self, instant: DateTime<Utc>) -> Option<NaiveDate> {
+        self.local_date_minute(instant).map(|(date, _)| date)
+    }
+
+    /// Computes the business date in the establishment's time zone using the 04:00 local cutoff,
+    /// regardless of whether the establishment is open or paused at `instant`.
+    pub fn business_date_at(&self, instant: DateTime<Utc>) -> Option<NaiveDate> {
+        let (date, minute) = self.local_date_minute(instant)?;
+        if minute < 4 * 60 {
+            date.pred_opt()
+        } else {
+            Some(date)
+        }
+    }
+
+    pub fn service_at(&self, instant: DateTime<Utc>, mode: ServiceMode) -> Option<OpenService> {
+        if !self.settings.serves(mode) || self.settings.paused_at(instant) {
+            return None;
+        }
+        let (date, minute) = self.local_date_minute(instant)?;
+        let previous = date.pred_opt()?;
         let shift_date = if let Some(exception) = self.exceptions.get(&date) {
             exception.on_day(minute).then_some(date)?
         } else if self.windows(previous).next_day(minute) {
@@ -275,5 +296,43 @@ mod tests {
         );
         assert!("11:00-15:00, 12:00-13:00".parse::<Windows>().is_err());
         assert!("09:00-09:00".parse::<Windows>().is_err());
+    }
+
+    #[test]
+    fn business_date_at_uses_local_04_cutoff_when_closed_or_paused() {
+        // Manaus (UTC-4) at 2026-12-27T03:10:00Z is 2026-12-26 23:10 local (closed).
+        let mut manaus = Schedule::default();
+        manaus.settings.time_zone = "America/Manaus".into();
+        manaus.settings.delivery = true;
+        let closed_manaus: DateTime<Utc> = "2026-12-27T03:10:00Z".parse().unwrap();
+        assert!(
+            manaus
+                .service_at(closed_manaus, ServiceMode::Delivery)
+                .is_none()
+        );
+        assert_eq!(
+            manaus.business_date_at(closed_manaus),
+            NaiveDate::from_ymd_opt(2026, 12, 26)
+        );
+
+        // São Paulo (UTC-3) at 2026-12-27T03:30:00Z is 2026-12-27 00:30 local (paused, before 04:00 cutoff).
+        let mut sp = Schedule::default();
+        sp.settings.time_zone = "America/Sao_Paulo".into();
+        sp.settings.delivery = true;
+        sp.settings.paused = true;
+        sp.weekly = std::array::from_fn(|_| "00:00-24:00".parse().unwrap());
+        let paused_sp: DateTime<Utc> = "2026-12-27T03:30:00Z".parse().unwrap();
+        assert!(sp.service_at(paused_sp, ServiceMode::Delivery).is_none());
+        assert_eq!(
+            sp.business_date_at(paused_sp),
+            NaiveDate::from_ymd_opt(2026, 12, 26)
+        );
+
+        // São Paulo at 2026-12-27T07:00:00Z is 2026-12-27 04:00 local (at cutoff -> new date).
+        let at_cutoff: DateTime<Utc> = "2026-12-27T07:00:00Z".parse().unwrap();
+        assert_eq!(
+            sp.business_date_at(at_cutoff),
+            NaiveDate::from_ymd_opt(2026, 12, 27)
+        );
     }
 }

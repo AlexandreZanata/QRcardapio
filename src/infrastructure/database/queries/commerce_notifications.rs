@@ -93,6 +93,8 @@ pub(crate) struct PushDelivery {
     pub order_number: i64,
     pub channel: String,
     pub locale: String,
+    pub scheduled_for: Option<String>,
+    pub time_zone: String,
     pub attempts: u32,
     pub remaining_seconds: i64,
 }
@@ -111,13 +113,19 @@ pub(crate) async fn claim(
     let deliveries = sqlx::query_as::<_, PushDelivery>(
         "SELECT d.establishment_id, d.event_id, d.subscription_id, s.account_id,
                 s.endpoint, s.p256dh, s.auth_secret, o.order_number, o.channel,
-                a.preferred_locale AS locale, d.attempts + 1 AS attempts,
+                a.preferred_locale AS locale, sch.scheduled_for,
+                COALESCE(cs.time_zone, 'America/Sao_Paulo') AS time_zone,
+                d.attempts + 1 AS attempts,
                 max(0, unixepoch(o.acceptance_deadline_at) - ?1) AS remaining_seconds
          FROM commerce_push_deliveries d
          JOIN commerce_push_subscriptions s
            ON s.establishment_id = d.establishment_id AND s.id = d.subscription_id
          JOIN accounts a ON a.id = s.account_id
          JOIN orders o ON o.establishment_id = d.establishment_id AND o.id = d.order_id
+         LEFT JOIN scheduled_orders sch
+           ON sch.establishment_id = o.establishment_id AND sch.order_id = o.id
+         LEFT JOIN commercial_settings cs
+           ON cs.establishment_id = o.establishment_id
          WHERE d.finished_at IS NULL AND d.available_at <= ?1 AND d.attempts < ?2
            AND o.state = 'placed' AND o.acceptance_deadline_at > ?3
          ORDER BY d.available_at, d.event_id, d.subscription_id LIMIT ?4",

@@ -43,7 +43,7 @@ Not targeted: consumers, couriers, cashiers, kitchen operators, integration cred
 
 ## 4. MVP scope
 
-1. Idempotent `analytics` outbox consumer (`src/application/analytics/consumer.rs`) processing nine implemented events (section 15) into incremental aggregates: `DailyAggregate`, `HourlyAggregate`, `ProductAggregate`, `ChannelAggregate`, plus `analytics_publications`. `PosSaleRegistered` is not consumed: counter sales count through the order and payment events.
+1. Idempotent `analytics` outbox consumer (`src/application/analytics/consumer.rs`) processing nine implemented events (section 15) into incremental aggregates: `DailyAggregate`, `HourlyAggregate`, `ProductAggregate`, `ChannelAggregate`, plus `analytics_publications`. `PosSaleRegistered` is not consumed: counter sales count through the order and payment events. Scheduled orders count on the purchase `business_date` (`OrderCreated` day), not the scheduled delivery day.
 2. Advanced report page `GET /dashboard/analytics` (operation `analytics.report.advanced`): trailing presets (7, 30, 90, 365 days), custom date ranges up to 366 days, equal-length comparison (`previous`, `year`, `none`), explicit source filter (`live`, `import`, `all`), channel mix, payment-method mix, average ticket, weekday-by-hour heatmap, top 20 products ranking, cancellation/rejection/refund rates, loyalty points granted and reversed, latest 20 menu publications, and approximate public menu views.
 3. In-process public menu view counting (`MenuViews`) without cookies, IPs, stored user agents or SQLite queries on `/c/{slug}` (section 17, ADR-015).
 4. CSV historical sales import (`GET`/`POST /dashboard/analytics/imports`, `GET /dashboard/analytics/imports/{id}`, `POST .../apply`, `POST .../revert`; operation `analytics.import.run`, capability `analytics.import`) with validation, preview, atomic apply and revert.
@@ -102,7 +102,7 @@ Analytics **never**: emits domain events, creates Orders from imports, produces 
 | Completed orders | Counted on `OrderCompleted` using the channel of the order. |
 | Cancelled orders | Counted on `OrderCancelled` using the channel of the order; excluded from completed counts. |
 | Rejected orders | Counted on `OrderRejected` using the channel of the order; excluded from completed counts; feed the rejection rate per channel. |
-| Product revenue | On `OrderCompleted`, sums `order_items.line_total_centavos` grouped by `product_id` from the immutable order snapshot (includes variations and add-ons, before order-level discounts and fees). Newest label wins on conflict. |
+| Product revenue | On `OrderCompleted`, sums `order_items.line_total_centavos` grouped by `product_id` from the immutable order snapshot (includes variations and add-ons, before order-level discounts and fees). Half-and-half items count, in units and revenue, for the first half and use its single-product name from `order_item_halves` (position 1). Newest label wins on conflict. |
 | Gross sales | Sum of `PaymentConfirmed.amount_centavos`, attributed to the order's channel and collected payment method. |
 | Refunds | Sum of `PaymentRefunded.amount_centavos`, booked on the refund's own local date with the original payment's channel and method, whatever its age. History of the sale day never changes. |
 | Net sales | Gross sales minus refunds for the same period (can be negative when refunds exceed payments in the period). |

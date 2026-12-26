@@ -1,7 +1,7 @@
 //! Kitchen ticket lifecycle, manual creation, item transitions, delay alerts,
 //! and transactional outbox consumers linking Commerce Core orders with Kitchen stations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -13,6 +13,10 @@ use crate::domain::commerce::state_machine::{
     Actor, Machine, OrderState, PreparationState, can_transition,
 };
 use crate::domain::commercial::{GrantPolicy, catalog};
+use crate::domain::delivery::schedule::{
+    clamped_ticket_release_at, normalize_slot_utc, scheduled_lead_minutes, truncate_to_minute,
+};
+use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::{Capability, GrantKind, OperationalStatus};
 use crate::domain::events::{EventType, NewEvent};
 use crate::domain::kitchen::{
@@ -23,7 +27,8 @@ use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::domain_events::StoredEvent;
 use crate::infrastructure::database::queries::{
-    domain_events, entitlements as entitlement_queries, kitchen_stations, kitchen_tickets, orders,
+    delivery_orders, delivery_schedule, domain_events, entitlements as entitlement_queries,
+    kitchen_stations, kitchen_tickets, orders,
 };
 use crate::infrastructure::events::dispatcher::notify_committed;
 
@@ -287,12 +292,13 @@ pub async fn sync_delay_alerts(
         let Ok(status) = ticket.status.parse::<PreparationState>() else {
             continue;
         };
-        let Ok(created_at) = DateTime::parse_from_rfc3339(&ticket.created_at) else {
+        let timer_start_iso = ticket.release_at.as_deref().unwrap_or(&ticket.created_at);
+        let Ok(timer_start) = DateTime::parse_from_rfc3339(timer_start_iso) else {
             continue;
         };
         if let Some(kind) = evaluate_delay(
             status,
-            created_at.with_timezone(&Utc),
+            timer_start.with_timezone(&Utc),
             now,
             warn_minutes,
             critical_minutes,
@@ -410,7 +416,30 @@ pub async fn handle_order_accepted(
                 notes: "",
             });
     }
-    let now_iso = Utc::now().to_rfc3339();
+    let now = Utc::now();
+    let scheduled_for =
+        delivery_schedule::get_for_order(&mut **tx, &event.establishment_id, &event.aggregate_id)
+            .await?;
+    let release_at_utc = if let Some(sched) = scheduled_for {
+        let is_delivery = info.fulfillment == "delivery";
+        let (default_prep, zone_eta) = delivery_orders::acceptance_estimates(
+            &mut **tx,
+            &event.establishment_id,
+            &event.aggregate_id,
+            is_delivery,
+        )
+        .await?;
+        let prep = default_prep
+            .filter(|&v| v > 0)
+            .unwrap_or(DEFAULT_PREP_MINUTES);
+        let lead = scheduled_lead_minutes(prep, is_delivery, Some(zone_eta));
+        Some(normalize_slot_utc(clamped_ticket_release_at(
+            sched, lead, now,
+        )))
+    } else {
+        None
+    };
+    let now_iso = now.to_rfc3339();
     for (station_id, station_items) in grouped {
         let inserted = kitchen_tickets::insert_ticket_with_items_in(
             tx,
@@ -430,6 +459,15 @@ pub async fn handle_order_accepted(
         )
         .await?;
         if let Some(ticket_id) = inserted {
+            if let Some(release_at) = &release_at_utc {
+                kitchen_tickets::insert_ticket_release_in(
+                    tx,
+                    &event.establishment_id,
+                    &ticket_id,
+                    release_at,
+                )
+                .await?;
+            }
             append_created_event(
                 tx,
                 &event.establishment_id,
@@ -442,6 +480,29 @@ pub async fn handle_order_accepted(
             kitchen_stations::bump_station_revision_in(tx, &event.establishment_id, &station_id)
                 .await?;
         }
+    }
+    Ok(())
+}
+
+/// Outbox consumer: brings any future scheduled release forward when an order moves
+/// to `preparing` or `ready` before its release time, so it appears on kitchen boards at once.
+pub async fn handle_order_started_early(
+    tx: &mut Transaction<'_, Sqlite>,
+    event: &StoredEvent,
+) -> AppResult<()> {
+    let target_iso = normalize_slot_utc(truncate_to_minute(Utc::now()));
+    let affected: BTreeSet<String> = kitchen_tickets::advance_future_releases_for_order_in(
+        tx,
+        &event.establishment_id,
+        &event.aggregate_id,
+        &target_iso,
+    )
+    .await?
+    .into_iter()
+    .collect();
+    for station_id in affected {
+        kitchen_stations::bump_station_revision_in(tx, &event.establishment_id, &station_id)
+            .await?;
     }
     Ok(())
 }

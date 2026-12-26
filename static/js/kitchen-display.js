@@ -121,7 +121,9 @@ if (board) {
           const itemId = panel ? panel.getAttribute("data-soldout-confirm") : null;
           const tag = active.tagName.toLowerCase();
           if (itemId && (tag === "summary" || tag === "button")) {
-            savedFocus = { itemId, tag };
+            const halfProductId =
+              tag === "button" ? active.getAttribute("data-half-product-id") : null;
+            savedFocus = { itemId, tag, halfProductId };
           }
         }
         container.innerHTML = html;
@@ -133,9 +135,18 @@ if (board) {
         });
         if (savedFocus) {
           const escaped = CSS.escape(savedFocus.itemId);
-          const target = container.querySelector(
-            `details[data-soldout-confirm="${escaped}"] ${savedFocus.tag}`,
-          );
+          const panelSel = `details[data-soldout-confirm="${escaped}"]`;
+          let target = null;
+          if (savedFocus.tag === "button" && savedFocus.halfProductId) {
+            const halfEscaped = CSS.escape(savedFocus.halfProductId);
+            target =
+              container.querySelector(`${panelSel} button[data-half-product-id="${halfEscaped}"]`) ||
+              container.querySelector(`${panelSel} summary`);
+          } else {
+            target =
+              container.querySelector(`${panelSel} ${savedFocus.tag}`) ||
+              container.querySelector(`${panelSel} summary`);
+          }
           if (target instanceof HTMLElement) target.focus();
         }
       }

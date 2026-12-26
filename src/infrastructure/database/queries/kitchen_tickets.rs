@@ -19,6 +19,8 @@ pub struct KitchenTicketRow {
     pub status: String,
     pub priority: i64,
     pub promised_at: Option<String>,
+    pub release_at: Option<String>,
+    pub scheduled_for: Option<String>,
     pub version: i64,
     pub created_at: String,
 }
@@ -27,6 +29,7 @@ pub struct KitchenTicketRow {
 pub struct KitchenTicketItemRow {
     pub id: String,
     pub ticket_id: String,
+    pub order_item_id: Option<String>,
     pub product_id: Option<String>,
     pub item_name: String,
     pub quantity: i64,
@@ -129,20 +132,75 @@ pub async fn insert_ticket_with_items_in(
     Ok(Some(ticket_id))
 }
 
+pub async fn insert_ticket_release_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    ticket_id: &str,
+    release_at_utc: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO kitchen_ticket_releases (ticket_id, establishment_id, release_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT (ticket_id) DO NOTHING",
+    )
+    .bind(ticket_id)
+    .bind(establishment_id)
+    .bind(release_at_utc)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Brings any future `release_at` of an order's tickets forward to `target_release_iso`.
+/// Returns the affected `station_id`s (possibly duplicated if an order had multiple tickets).
+pub async fn advance_future_releases_for_order_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    order_id: &str,
+    target_release_iso: &str,
+) -> AppResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "UPDATE kitchen_ticket_releases
+         SET release_at = ?1
+         WHERE establishment_id = ?2
+           AND release_at > ?1
+           AND ticket_id IN (
+               SELECT id FROM kitchen_tickets
+               WHERE establishment_id = ?2 AND order_id = ?3
+           )
+         RETURNING (
+             SELECT station_id FROM kitchen_tickets t
+             WHERE t.id = kitchen_ticket_releases.ticket_id
+               AND t.establishment_id = kitchen_ticket_releases.establishment_id
+         )",
+    )
+    .bind(target_release_iso)
+    .bind(establishment_id)
+    .bind(order_id)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 pub async fn station_counts(
     pool: &SqlitePool,
     establishment_id: &str,
 ) -> AppResult<Vec<StationSummaryCounts>> {
+    let now_iso = crate::domain::delivery::schedule::normalize_slot_utc(chrono::Utc::now());
     Ok(sqlx::query_as(
-        "SELECT station_id,
-                COALESCE(SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END), 0) AS queued,
-                COALESCE(SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END), 0) AS in_progress,
-                COALESCE(SUM(CASE WHEN status = 'ready' THEN 1 ELSE 0 END), 0) AS ready
-         FROM kitchen_tickets
-         WHERE establishment_id = ? AND status IN ('queued', 'in_progress', 'ready')
-         GROUP BY station_id",
+        "SELECT t.station_id,
+                COALESCE(SUM(CASE WHEN t.status = 'queued' THEN 1 ELSE 0 END), 0) AS queued,
+                COALESCE(SUM(CASE WHEN t.status = 'in_progress' THEN 1 ELSE 0 END), 0) AS in_progress,
+                COALESCE(SUM(CASE WHEN t.status = 'ready' THEN 1 ELSE 0 END), 0) AS ready
+         FROM kitchen_tickets t
+         LEFT JOIN kitchen_ticket_releases r
+           ON r.ticket_id = t.id AND r.establishment_id = t.establishment_id
+         WHERE t.establishment_id = ?1
+           AND t.status IN ('queued', 'in_progress', 'ready')
+           AND (r.release_at IS NULL OR r.release_at <= ?2)
+         GROUP BY t.station_id",
     )
     .bind(establishment_id)
+    .bind(now_iso)
     .fetch_all(pool)
     .await?)
 }
@@ -152,16 +210,63 @@ pub async fn list_active_tickets_for_station(
     establishment_id: &str,
     station_id: &str,
 ) -> AppResult<Vec<KitchenTicketRow>> {
+    let now_iso = crate::domain::delivery::schedule::normalize_slot_utc(chrono::Utc::now());
+    list_active_tickets_for_station_at(pool, establishment_id, station_id, &now_iso).await
+}
+
+pub async fn list_active_tickets_for_station_at(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    station_id: &str,
+    now_iso: &str,
+) -> AppResult<Vec<KitchenTicketRow>> {
     Ok(sqlx::query_as(
-        "SELECT id, station_id, order_id, order_number, source, label, notes,
-                status, priority, promised_at, version, created_at
-         FROM kitchen_tickets
-         WHERE establishment_id = ? AND station_id = ?
-           AND status IN ('queued', 'in_progress', 'ready')
-         ORDER BY priority DESC, COALESCE(promised_at, created_at) ASC, created_at ASC",
+        "SELECT t.id, t.station_id, t.order_id, t.order_number, t.source, t.label, t.notes,
+                t.status, t.priority, t.promised_at, r.release_at, so.scheduled_for,
+                t.version, t.created_at
+         FROM kitchen_tickets t
+         LEFT JOIN kitchen_ticket_releases r
+           ON r.ticket_id = t.id AND r.establishment_id = t.establishment_id
+         LEFT JOIN scheduled_orders so
+           ON so.order_id = t.order_id AND so.establishment_id = t.establishment_id
+         WHERE t.establishment_id = ?1 AND t.station_id = ?2
+           AND t.status IN ('queued', 'in_progress', 'ready')
+           AND (r.release_at IS NULL OR r.release_at <= ?3)
+         ORDER BY t.priority DESC, COALESCE(t.promised_at, r.release_at, t.created_at) ASC, t.created_at ASC",
     )
     .bind(establishment_id)
     .bind(station_id)
+    .bind(now_iso)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub async fn list_upcoming_tickets_for_station(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    station_id: &str,
+    now_iso: &str,
+    horizon_iso: &str,
+) -> AppResult<Vec<KitchenTicketRow>> {
+    Ok(sqlx::query_as(
+        "SELECT t.id, t.station_id, t.order_id, t.order_number, t.source, t.label, t.notes,
+                t.status, t.priority, t.promised_at, r.release_at, so.scheduled_for,
+                t.version, t.created_at
+         FROM kitchen_tickets t
+         INNER JOIN kitchen_ticket_releases r
+           ON r.ticket_id = t.id AND r.establishment_id = t.establishment_id
+         LEFT JOIN scheduled_orders so
+           ON so.order_id = t.order_id AND so.establishment_id = t.establishment_id
+         WHERE t.establishment_id = ?1 AND t.station_id = ?2
+           AND t.status IN ('queued', 'in_progress', 'ready')
+           AND r.release_at > ?3 AND r.release_at <= ?4
+         ORDER BY r.release_at ASC, t.created_at ASC
+         LIMIT 20",
+    )
+    .bind(establishment_id)
+    .bind(station_id)
+    .bind(now_iso)
+    .bind(horizon_iso)
     .fetch_all(pool)
     .await?)
 }
@@ -172,7 +277,8 @@ pub async fn list_items_for_station(
     station_id: &str,
 ) -> AppResult<Vec<KitchenTicketItemRow>> {
     Ok(sqlx::query_as(
-        "SELECT i.id, i.ticket_id, i.product_id, i.item_name, i.quantity, i.notes, i.state, i.version
+        "SELECT i.id, i.ticket_id, i.order_item_id, i.product_id, i.item_name, i.quantity,
+                i.notes, i.state, i.version
          FROM kitchen_ticket_items i
          JOIN kitchen_tickets t
            ON t.id = i.ticket_id AND t.establishment_id = i.establishment_id
@@ -184,6 +290,30 @@ pub async fn list_items_for_station(
     .bind(station_id)
     .fetch_all(pool)
     .await?)
+}
+
+pub async fn list_items_for_tickets(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    ticket_ids: &[String],
+) -> AppResult<Vec<KitchenTicketItemRow>> {
+    if ticket_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut qb: sqlx::QueryBuilder<Sqlite> = sqlx::QueryBuilder::new(
+        "SELECT id, ticket_id, order_item_id, product_id, item_name, quantity,
+                notes, state, version
+         FROM kitchen_ticket_items
+         WHERE establishment_id = ",
+    );
+    qb.push_bind(establishment_id);
+    qb.push(" AND ticket_id IN (");
+    let mut sep = qb.separated(", ");
+    for id in ticket_ids {
+        sep.push_bind(id);
+    }
+    sep.push_unseparated(") ORDER BY created_at ASC, id ASC");
+    Ok(qb.build_query_as().fetch_all(pool).await?)
 }
 
 pub async fn list_active_alerts_for_station(
@@ -210,11 +340,16 @@ pub async fn list_recent_history(
     limit: i64,
 ) -> AppResult<Vec<KitchenTicketRow>> {
     Ok(sqlx::query_as(
-        "SELECT id, station_id, order_id, order_number, source, label, notes,
-                status, priority, promised_at, version, created_at
-         FROM kitchen_tickets
-         WHERE establishment_id = ? AND status IN ('handed_off', 'cancelled')
-         ORDER BY updated_at DESC LIMIT ?",
+        "SELECT t.id, t.station_id, t.order_id, t.order_number, t.source, t.label, t.notes,
+                t.status, t.priority, t.promised_at, r.release_at, so.scheduled_for,
+                t.version, t.created_at
+         FROM kitchen_tickets t
+         LEFT JOIN kitchen_ticket_releases r
+           ON r.ticket_id = t.id AND r.establishment_id = t.establishment_id
+         LEFT JOIN scheduled_orders so
+           ON so.order_id = t.order_id AND so.establishment_id = t.establishment_id
+         WHERE t.establishment_id = ? AND t.status IN ('handed_off', 'cancelled')
+         ORDER BY t.updated_at DESC LIMIT ?",
     )
     .bind(establishment_id)
     .bind(limit)

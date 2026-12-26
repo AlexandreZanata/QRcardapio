@@ -21,6 +21,8 @@ pub struct DispatchTicketRow {
     pub status: String,
     pub priority: i64,
     pub promised_at: Option<String>,
+    pub release_at: Option<String>,
+    pub scheduled_for: Option<String>,
     pub created_at: String,
 }
 
@@ -28,6 +30,7 @@ pub struct DispatchTicketRow {
 pub struct DispatchItemRow {
     pub id: String,
     pub ticket_id: String,
+    pub order_item_id: Option<String>,
     pub product_id: Option<String>,
     pub item_name: String,
     pub quantity: i64,
@@ -76,6 +79,61 @@ pub async fn list_all_station_revisions(
             .fetch_all(pool)
             .await?,
     )
+}
+
+pub const ALL_TICKET_RELEASES_SQL: &str = "SELECT t.establishment_id, t.station_id, r.release_at
+     FROM kitchen_ticket_releases r
+     CROSS JOIN kitchen_tickets t
+       ON t.id = r.ticket_id AND t.establishment_id = r.establishment_id
+     WHERE r.release_at > ?
+       AND t.status IN ('queued', 'in_progress', 'ready')";
+
+/// Lists `(establishment_id, station_id, release_at)` for open scheduled tickets whose
+/// release moment is still strictly after `now_iso`.
+pub async fn list_all_ticket_releases(
+    pool: &SqlitePool,
+    now_iso: &str,
+) -> AppResult<Vec<(String, String, String)>> {
+    Ok(sqlx::query_as(ALL_TICKET_RELEASES_SQL)
+        .bind(now_iso)
+        .fetch_all(pool)
+        .await?)
+}
+
+pub async fn list_station_ticket_releases(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    station_id: &str,
+) -> AppResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT r.release_at
+         FROM kitchen_ticket_releases r
+         INNER JOIN kitchen_tickets t
+           ON t.id = r.ticket_id AND t.establishment_id = r.establishment_id
+         WHERE t.establishment_id = ? AND t.station_id = ?
+           AND t.status IN ('queued', 'in_progress', 'ready')",
+    )
+    .bind(establishment_id)
+    .bind(station_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub async fn list_est_ticket_releases(
+    pool: &SqlitePool,
+    establishment_id: &str,
+) -> AppResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT r.release_at
+         FROM kitchen_ticket_releases r
+         INNER JOIN kitchen_tickets t
+           ON t.id = r.ticket_id AND t.establishment_id = r.establishment_id
+         WHERE t.establishment_id = ?
+           AND t.status IN ('queued', 'in_progress', 'ready')",
+    )
+    .bind(establishment_id)
+    .fetch_all(pool)
+    .await?)
 }
 
 pub async fn establishment_time_zone(
@@ -130,22 +188,36 @@ pub async fn bump_all_station_revisions_in(
         .collect())
 }
 
-/// Lists every non-cancelled ticket belonging to orders that still have an open ticket,
+/// Lists every non-cancelled released ticket belonging to orders that still have an open ticket,
 /// plus every open manual ticket. Never selects customer data or prices.
 pub async fn list_dispatch_tickets(
     pool: &SqlitePool,
     establishment_id: &str,
 ) -> AppResult<Vec<DispatchTicketRow>> {
+    let now_iso = crate::domain::delivery::schedule::normalize_slot_utc(chrono::Utc::now());
+    list_dispatch_tickets_at(pool, establishment_id, &now_iso).await
+}
+
+pub async fn list_dispatch_tickets_at(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    now_iso: &str,
+) -> AppResult<Vec<DispatchTicketRow>> {
     Ok(sqlx::query_as(
         "SELECT t.id, t.station_id, s.name AS station_name, t.order_id, t.order_number,
                 o.channel AS order_channel, t.source, t.label, t.notes, t.status,
-                t.priority, t.promised_at, t.created_at
+                t.priority, t.promised_at, r.release_at, so.scheduled_for, t.created_at
          FROM kitchen_tickets t
          JOIN kitchen_stations s
            ON s.id = t.station_id AND s.establishment_id = t.establishment_id
          LEFT JOIN orders o
            ON o.id = t.order_id AND o.establishment_id = t.establishment_id
-         WHERE t.establishment_id = ?
+         LEFT JOIN kitchen_ticket_releases r
+           ON r.ticket_id = t.id AND r.establishment_id = t.establishment_id
+         LEFT JOIN scheduled_orders so
+           ON so.order_id = t.order_id AND so.establishment_id = t.establishment_id
+         WHERE t.establishment_id = ?1
+           AND (r.release_at IS NULL OR r.release_at <= ?2)
            AND (
              (t.order_id IS NULL AND t.status IN ('queued', 'in_progress', 'ready'))
              OR (
@@ -159,9 +231,42 @@ pub async fn list_dispatch_tickets(
                )
              )
            )
-         ORDER BY COALESCE(t.promised_at, t.created_at) ASC, t.created_at ASC, s.position ASC, s.name ASC",
+         ORDER BY COALESCE(t.promised_at, r.release_at, t.created_at) ASC, t.created_at ASC, s.position ASC, s.name ASC",
     )
     .bind(establishment_id)
+    .bind(now_iso)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub async fn list_upcoming_dispatch_tickets(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    now_iso: &str,
+    horizon_iso: &str,
+) -> AppResult<Vec<DispatchTicketRow>> {
+    Ok(sqlx::query_as(
+        "SELECT t.id, t.station_id, s.name AS station_name, t.order_id, t.order_number,
+                o.channel AS order_channel, t.source, t.label, t.notes, t.status,
+                t.priority, t.promised_at, r.release_at, so.scheduled_for, t.created_at
+         FROM kitchen_tickets t
+         JOIN kitchen_stations s
+           ON s.id = t.station_id AND s.establishment_id = t.establishment_id
+         LEFT JOIN orders o
+           ON o.id = t.order_id AND o.establishment_id = t.establishment_id
+         INNER JOIN kitchen_ticket_releases r
+           ON r.ticket_id = t.id AND r.establishment_id = t.establishment_id
+         LEFT JOIN scheduled_orders so
+           ON so.order_id = t.order_id AND so.establishment_id = t.establishment_id
+         WHERE t.establishment_id = ?1
+           AND t.status IN ('queued', 'in_progress', 'ready')
+           AND r.release_at > ?2 AND r.release_at <= ?3
+         ORDER BY r.release_at ASC, t.created_at ASC, s.position ASC, s.name ASC
+         LIMIT 40",
+    )
+    .bind(establishment_id)
+    .bind(now_iso)
+    .bind(horizon_iso)
     .fetch_all(pool)
     .await?)
 }
@@ -175,7 +280,7 @@ pub async fn list_dispatch_items(
         return Ok(Vec::new());
     }
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
-        "SELECT id, ticket_id, product_id, item_name, quantity, notes, state, version
+        "SELECT id, ticket_id, order_item_id, product_id, item_name, quantity, notes, state, version
          FROM kitchen_ticket_items
          WHERE establishment_id = ",
     );

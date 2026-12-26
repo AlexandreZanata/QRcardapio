@@ -99,6 +99,7 @@ pub(super) fn validate_lines(
             variation_id: line.variation_id.clone(),
             quantity: line.quantity,
             addons,
+            half: None,
         });
     }
     Ok(out)
