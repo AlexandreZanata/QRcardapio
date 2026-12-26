@@ -50,6 +50,7 @@ pub struct AppRateLimiters {
     pub connect_publish_est: Arc<KeyedLimiter<String>>,
     /// Log rows for refused calls that spend no other limit, per credential.
     pub connect_refusal_log: Arc<KeyedLimiter<String>>,
+    pub kitchen_pair_ip: Arc<KeyedLimiter<IpAddr>>,
 }
 
 impl Default for AppRateLimiters {
@@ -160,6 +161,9 @@ impl AppRateLimiters {
             connect_refusal_log: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(1).expect("non-zero"),
             ))),
+            kitchen_pair_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(10).expect("non-zero"),
+            ))),
         }
     }
 
@@ -231,5 +235,7 @@ impl AppRateLimiters {
         self.connect_publish_est.shrink_to_fit();
         self.connect_refusal_log.retain_recent();
         self.connect_refusal_log.shrink_to_fit();
+        self.kitchen_pair_ip.retain_recent();
+        self.kitchen_pair_ip.shrink_to_fit();
     }
 }

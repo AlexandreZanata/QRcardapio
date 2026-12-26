@@ -86,6 +86,18 @@ pub async fn publish_storefront(
     .await?
     .map_err(Denial::into_error)?;
 
+    publish_storefront_locked(pool, config, est_id, kind).await
+}
+
+/// Publishes the storefront while the caller already holds `locks.lock_for_publication`
+/// and has authorized the action. `PublicationKind::Derived` rebuilds from the current
+/// `storefront` snapshot and committed payload without reading drafts.
+pub(crate) async fn publish_storefront_locked(
+    pool: &SqlitePool,
+    config: &Config,
+    est_id: &str,
+    kind: PublicationKind,
+) -> AppResult<StorefrontPublishOutcome> {
     let started = Instant::now();
     let now = Utc::now().to_rfc3339();
     let mut tx = pool.begin().await?;

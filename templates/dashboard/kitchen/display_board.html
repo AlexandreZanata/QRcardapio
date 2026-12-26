@@ -30,7 +30,7 @@
       </span>
       {% if !ticket.delay_acknowledged %}
         {% if let Some(aid) = ticket.delay_alert_id %}
-        <form method="post" action="/dashboard/kitchen/alerts/{{ aid }}/acknowledge">
+        <form method="post" action="{{ action_prefix }}/alerts/{{ aid }}/acknowledge">
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">
           <button class="btn btn-secondary" type="submit" data-i18n="kitchen.delay.ack">{{ page.t("kitchen.delay.ack") }}</button>
         </form>
@@ -48,14 +48,19 @@
       <li class="kds-item-row">
         <div class="kds-item-head">
           <strong>{{ item.quantity }}× {{ item.item_name }}</strong>
-          <span class="badge {% if item.state == "ready" || item.state == "handed_off" %}badge-success{% else if item.state == "in_progress" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="{{ item.state_key }}">{{ page.t(item.state_key) }}</span>
+          <div class="inline-actions">
+            {% if item.is_sold_out %}
+            <span class="badge badge-warn" data-i18n="kitchen.sold_out.badge">{{ page.t("kitchen.sold_out.badge") }}</span>
+            {% endif %}
+            <span class="badge {% if item.state == "ready" || item.state == "handed_off" %}badge-success{% else if item.state == "in_progress" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="{{ item.state_key }}">{{ page.t(item.state_key) }}</span>
+          </div>
         </div>
         {% if !item.notes.is_empty() %}
         <p class="field-hint">{{ item.notes }}</p>
         {% endif %}
         <div class="kds-item-actions">
           {% if item.can_start %}
-          <form method="post" action="/dashboard/kitchen/items/{{ item.id }}/transition">
+          <form method="post" action="{{ action_prefix }}/items/{{ item.id }}/transition">
             <input type="hidden" name="_csrf" value="{{ csrf_token }}">
             <input type="hidden" name="version" value="{{ item.version }}">
             <input type="hidden" name="to" value="in_progress">
@@ -63,7 +68,7 @@
           </form>
           {% endif %}
           {% if item.can_ready %}
-          <form method="post" action="/dashboard/kitchen/items/{{ item.id }}/transition">
+          <form method="post" action="{{ action_prefix }}/items/{{ item.id }}/transition">
             <input type="hidden" name="_csrf" value="{{ csrf_token }}">
             <input type="hidden" name="version" value="{{ item.version }}">
             <input type="hidden" name="to" value="ready">
@@ -71,7 +76,7 @@
           </form>
           {% endif %}
           {% if item.can_handoff %}
-          <form method="post" action="/dashboard/kitchen/items/{{ item.id }}/transition">
+          <form method="post" action="{{ action_prefix }}/items/{{ item.id }}/transition">
             <input type="hidden" name="_csrf" value="{{ csrf_token }}">
             <input type="hidden" name="version" value="{{ item.version }}">
             <input type="hidden" name="to" value="handed_off">
@@ -79,12 +84,26 @@
           </form>
           {% endif %}
           {% if item.can_cancel %}
-          <form method="post" action="/dashboard/kitchen/items/{{ item.id }}/transition">
+          <form method="post" action="{{ action_prefix }}/items/{{ item.id }}/transition">
             <input type="hidden" name="_csrf" value="{{ csrf_token }}">
             <input type="hidden" name="version" value="{{ item.version }}">
             <input type="hidden" name="to" value="cancelled">
             <button class="btn btn-secondary" type="submit" data-i18n="kitchen.action.cancel">{{ page.t("kitchen.action.cancel") }}</button>
           </form>
+          {% endif %}
+          {% if can_toggle_availability && item.can_mark_sold_out %}
+            {% if let Some(pid) = item.product_id %}
+            <details class="kds-confirm" data-soldout-confirm="{{ item.id }}">
+              <summary class="btn btn-secondary kds-soldout-trigger" data-i18n="kitchen.sold_out.button">{{ page.t("kitchen.sold_out.button") }}</summary>
+              <form method="post" action="{{ action_prefix }}/products/{{ pid }}/availability" class="kds-confirm-body">
+                <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+                <input type="hidden" name="available" value="0">
+                <input type="hidden" name="return_to" value="{{ return_to }}">
+                <span class="field-hint" data-i18n="kitchen.sold_out.confirm_prompt">{{ page.t("kitchen.sold_out.confirm_prompt") }}</span>
+                <button class="btn kds-btn-danger" type="submit" data-i18n="kitchen.sold_out.confirm">{{ page.t("kitchen.sold_out.confirm") }}</button>
+              </form>
+            </details>
+            {% endif %}
           {% endif %}
         </div>
       </li>
@@ -93,4 +112,23 @@
   </article>
   {% endfor %}
 </div>
+{% endif %}
+
+{% if can_toggle_availability && !sold_out_products.is_empty() %}
+<section class="card kitchen-section kds-soldout-panel" aria-labelledby="kds-soldout-heading">
+  <h2 id="kds-soldout-heading" data-i18n="kitchen.sold_out.heading">{{ page.t("kitchen.sold_out.heading") }}</h2>
+  <ul class="kitchen-list">
+    {% for prod in sold_out_products %}
+    <li class="kitchen-list-row">
+      <strong>{{ prod.name }}</strong>
+      <form method="post" action="{{ action_prefix }}/products/{{ prod.id }}/availability">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="available" value="1">
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <button class="btn panel-action panel-action-primary kds-touch-btn" type="submit" data-i18n="kitchen.sold_out.restore">{{ page.t("kitchen.sold_out.restore") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
 {% endif %}

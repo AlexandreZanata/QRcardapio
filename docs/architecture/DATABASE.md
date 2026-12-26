@@ -179,3 +179,10 @@ Migration `20261226000040_loyalty_delivery_checkout.sql` (expand-only, idempoten
 - `loyalty_card_links`: SHA-256 hash of each 32-byte private card link token (`UNIQUE (token_hash)`), partial unique active index `(wallet_id) WHERE revoked_at IS NULL`, `ON DELETE CASCADE` from `loyalty_wallets`. Revoked on rotate, manual revoke, wallet close, and LGPD erasure.
 - `loyalty_redemption_snapshots`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot of reward kind, localized names, point cost, coupon value (`coupon_value_centavos` or `coupon_value_bps`), `source` (`staff`/`card`), and local `redeemed_on` date for the 5/day card limit. Legacy redemptions without a row fall back to `loyalty_rewards`.
 - `loyalty_coupon_order_uses`: tracks loyalty coupons consumed by Delivery orders (`UNIQUE (order_id)`, partial unique `(redemption_id) WHERE status = 'consumed'`), preserving released history while preventing double use.
+
+## QR Kitchen Devices (internal preview)
+
+Migration `20261226000041_kitchen_devices.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`, [ADR-025](../decisions/ADR-025-kitchen-devices-and-dispatch.md)) adds:
+
+- `kitchen_devices`: screen name (1..=40 chars), `mode` (`station`/`dispatch`), nullable `station_id` (`CHECK` enforces station iff mode is `station`, composite FK to `kitchen_stations`), `pairing_code_hash` (partial unique while unused), `pairing_code_expires_at`, `pairing_code_used_at`, `token_hash` (partial unique when present), `token_expires_at`, `paired_at`, `last_seen_at`, and `revoked_at`.
+- `kitchen_ticket_transition_devices`: side table linking `transition_id` (FK `kitchen_ticket_transitions`) to `(device_id, establishment_id)` and storing `device_name_snapshot` (1..=40 chars), keeping `actor_account_id` `NULL` and preserving compatibility with older binaries.

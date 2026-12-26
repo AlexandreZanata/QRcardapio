@@ -171,6 +171,42 @@ pub async fn update_product_for_est(
     Ok(true)
 }
 
+pub struct ProductAvailabilityOutcome {
+    pub changed: bool,
+    pub is_available: bool,
+    pub is_published: bool,
+    pub has_unpublished_changes: bool,
+    pub was_clean_published: bool,
+    pub post_draft_revision: i64,
+}
+
+async fn write_product_availability_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    est_id: &str,
+    prod_id: &str,
+    next: i64,
+    now: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE products SET is_available = ?, updated_at = ? WHERE id = ? AND establishment_id = ?",
+    )
+    .bind(next)
+    .bind(now)
+    .bind(prod_id)
+    .bind(est_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE establishments SET has_unpublished_changes = 1, updated_at = ? WHERE id = ?",
+    )
+    .bind(now)
+    .bind(est_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 pub async fn toggle_product_availability_for_est(
     pool: &SqlitePool,
     est_id: &str,
@@ -190,27 +226,86 @@ pub async fn toggle_product_availability_for_est(
         return Ok(None);
     };
     let next = i64::from(curr == 0);
-
-    sqlx::query(
-        "UPDATE products SET is_available = ?, updated_at = ? WHERE id = ? AND establishment_id = ?",
-    )
-    .bind(next)
-    .bind(now)
-    .bind(prod_id)
-    .bind(est_id)
-    .execute(&mut *tx)
-    .await?;
-
-    sqlx::query(
-        "UPDATE establishments SET has_unpublished_changes = 1, updated_at = ? WHERE id = ?",
-    )
-    .bind(now)
-    .bind(est_id)
-    .execute(&mut *tx)
-    .await?;
-
+    write_product_availability_in(&mut tx, est_id, prod_id, next, now).await?;
     tx.commit().await?;
     Ok(Some(next == 1))
+}
+
+/// Sets a product's availability idempotently inside an existing write transaction.
+pub async fn set_product_availability_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    est_id: &str,
+    prod_id: &str,
+    desired: bool,
+    now: &str,
+) -> AppResult<Option<ProductAvailabilityOutcome>> {
+    let current: Option<i64> = sqlx::query_scalar(
+        "SELECT is_available FROM products WHERE id = ? AND establishment_id = ?",
+    )
+    .bind(prod_id)
+    .bind(est_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let Some(curr) = current else {
+        return Ok(None);
+    };
+    let (is_published, has_unpublished): (bool, bool) = sqlx::query_as(
+        "SELECT is_published, has_unpublished_changes FROM establishments WHERE id = ?",
+    )
+    .bind(est_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    if (curr == 1) == desired {
+        let rev: i64 = sqlx::query_scalar(
+            "SELECT revision FROM menu_draft_revisions WHERE establishment_id = ?",
+        )
+        .bind(est_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or(0);
+        return Ok(Some(ProductAvailabilityOutcome {
+            changed: false,
+            is_available: desired,
+            is_published,
+            has_unpublished_changes: has_unpublished,
+            was_clean_published: false,
+            post_draft_revision: rev,
+        }));
+    }
+
+    write_product_availability_in(tx, est_id, prod_id, i64::from(desired), now).await?;
+    let post_draft_revision: i64 =
+        sqlx::query_scalar("SELECT revision FROM menu_draft_revisions WHERE establishment_id = ?")
+            .bind(est_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .unwrap_or(0);
+
+    Ok(Some(ProductAvailabilityOutcome {
+        changed: true,
+        is_available: desired,
+        is_published,
+        has_unpublished_changes: true,
+        was_clean_published: is_published && !has_unpublished,
+        post_draft_revision,
+    }))
+}
+
+/// Sets a product's availability idempotently and reports whether the public menu was clean
+/// before the change (along with the post-change draft revision for race-safe republishing).
+pub async fn set_product_availability_for_est(
+    pool: &SqlitePool,
+    est_id: &str,
+    prod_id: &str,
+    desired: bool,
+    now: &str,
+) -> AppResult<Option<ProductAvailabilityOutcome>> {
+    let mut tx = begin_immediate(pool).await?;
+    let outcome = set_product_availability_in(&mut tx, est_id, prod_id, desired, now).await?;
+    tx.commit().await?;
+    Ok(outcome)
 }
 
 pub async fn delete_product_for_est(

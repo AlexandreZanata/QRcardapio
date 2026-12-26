@@ -305,14 +305,33 @@
         "owner",
         "manager",
         "kitchen_operator",
-        "waiter"
+        "waiter",
+        "courier"
       ],
       "capability": "kitchen.ticket.manage",
       "after_expiry": "complete_existing",
       "surfaces": [
-        "dashboard"
+        "dashboard",
+        "kitchen_device"
       ],
-      "notes": "Courier hand-off is added with QR Fleet (phase 7)."
+      "notes": "Waiters and couriers may only hand off ready items; paired kitchen devices act as kitchen_operator."
+    },
+    {
+      "operation": "kitchen.product.availability",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner",
+        "manager",
+        "kitchen_operator"
+      ],
+      "capability": "kitchen.ticket.manage",
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard",
+        "kitchen_device"
+      ],
+      "notes": "Sold-out toggle and restore from the kitchen display and paired screens."
     },
     {
       "operation": "fleet.delivery.assign",

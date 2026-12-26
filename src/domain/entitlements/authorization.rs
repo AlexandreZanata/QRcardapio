@@ -128,6 +128,7 @@ pub enum Operation {
     KitchenTicketProgress,
     KitchenTicketCreate,
     KitchenStationConfigure,
+    KitchenProductAvailability,
     FleetDeliveryRegister,
     FleetDeliveryAssign,
     FleetDeliveryComplete,
@@ -190,6 +191,12 @@ const KITCHEN_PROGRESS_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Manager),
     ActorRole::Member(MemberRole::KitchenOperator),
     ActorRole::Member(MemberRole::Waiter),
+    ActorRole::Member(MemberRole::Courier),
+];
+const KITCHEN_AVAILABILITY_ACTORS: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::KitchenOperator),
 ];
 const FLEET_COMPLETE_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Owner),
@@ -221,7 +228,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 59] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -249,6 +256,7 @@ impl Operation {
         Self::KitchenTicketProgress,
         Self::KitchenTicketCreate,
         Self::KitchenStationConfigure,
+        Self::KitchenProductAvailability,
         Self::FleetDeliveryRegister,
         Self::FleetDeliveryAssign,
         Self::FleetDeliveryComplete,
@@ -311,6 +319,7 @@ impl Operation {
             Self::KitchenTicketProgress => "kitchen.ticket.progress",
             Self::KitchenTicketCreate => "kitchen.ticket.create",
             Self::KitchenStationConfigure => "kitchen.station.configure",
+            Self::KitchenProductAvailability => "kitchen.product.availability",
             Self::FleetDeliveryRegister => "fleet.delivery.register",
             Self::FleetDeliveryAssign => "fleet.delivery.assign",
             Self::FleetDeliveryComplete => "fleet.delivery.complete",
@@ -393,6 +402,7 @@ impl Operation {
             Self::FleetDeliveryComplete => FLEET_COMPLETE_ACTORS,
             Self::KitchenTicketProgress => KITCHEN_PROGRESS_ACTORS,
             Self::KitchenTicketCreate => KITCHEN_CREATE_ACTORS,
+            Self::KitchenProductAvailability => KITCHEN_AVAILABILITY_ACTORS,
             Self::DeliveryOrderProgress
             | Self::TablesBillClose
             | Self::TablesOrderProgress
@@ -421,7 +431,9 @@ impl Operation {
             Self::TablesItemTransfer | Self::TablesBillClose | Self::TablesOrderProgress => {
                 Some(Capability::TablesBillManage)
             }
-            Self::KitchenTicketProgress => Some(Capability::KitchenTicketManage),
+            Self::KitchenTicketProgress | Self::KitchenProductAvailability => {
+                Some(Capability::KitchenTicketManage)
+            }
             Self::KitchenTicketCreate => Some(Capability::KitchenTicketCreate),
             Self::KitchenStationConfigure => Some(Capability::KitchenStationManage),
             Self::FleetDeliveryRegister => Some(Capability::FleetDeliveryCreate),

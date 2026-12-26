@@ -10,7 +10,7 @@ use subtle::ConstantTimeEq;
 use crate::domain::commerce::state_machine::TableSessionState;
 
 /// Unambiguous uppercase alphanumeric alphabet (no 0/O/1/I/L).
-const JOIN_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+pub(crate) const JOIN_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 pub const JOIN_CODE_LEN: usize = 6;
 pub const JOIN_LOCKOUT_THRESHOLD: i64 = 5;
 pub const JOIN_LOCKOUT_MINUTES: i64 = 10;

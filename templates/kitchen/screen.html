@@ -1,0 +1,51 @@
+{% extends "layouts/base.html" %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/panel-controls.css">
+<link rel="stylesheet" href="/static/css/kitchen.css">
+{% endblock %}
+
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+
+{% block content %}
+<main id="main-content" class="kds-screen-shell">
+  <div data-kds-board data-poll-url="/kitchen/screen/board" data-etag-prefix="{{ etag_prefix }}" data-revision="{{ revision }}" data-warn-minutes="{{ warn_minutes }}" data-critical-minutes="{{ critical_minutes }}">
+    <header class="kds-topbar">
+      <div>
+        <h1>
+          {% if is_dispatch %}
+          <span data-i18n="kitchen.dispatch.heading">{{ page.t("kitchen.dispatch.heading") }}</span>
+          {% else %}
+          {{ station_name }}{% if !sector_name.is_empty() %} · {{ sector_name }}{% endif %}
+          {% endif %}
+        </h1>
+        <span class="kds-device-badge">{{ device_name }}</span>
+      </div>
+      <div class="kds-topbar-meta">
+        <span data-kds-live-indicator><span class="kds-live-dot" aria-hidden="true"></span> <span data-i18n="kitchen.display.live_label">{{ page.t("kitchen.display.live_label") }}</span></span>
+      </div>
+    </header>
+
+    {% if let Some(flash) = page.flash %}
+    <div class="kds-flash {% if flash.is_error %}kds-alert-critical{% else %}kds-flash-ok{% endif %}" role="status" data-i18n="{{ flash.key }}">{{ page.t(flash.key) }}</div>
+    {% endif %}
+
+    <div class="kds-offline-banner" role="alert" data-kds-offline-banner hidden>
+      <span data-i18n="kitchen.display.offline_warning">{{ page.t("kitchen.display.offline_warning") }}</span>
+    </div>
+    <div class="kds-conflict-banner" role="alert" data-kds-conflict-banner hidden>
+      <span data-i18n="kitchen.dispatch.conflict_refreshed">{{ page.t("kitchen.dispatch.conflict_refreshed") }}</span>
+    </div>
+
+    <div data-kds-tickets-region aria-live="polite">
+      {% if is_dispatch %}
+        {% include "dashboard/kitchen/dispatch_board.html" %}
+      {% else %}
+        {% include "dashboard/kitchen/display_board.html" %}
+      {% endif %}
+    </div>
+  </div>
+</main>
+<script type="module" src="/static/js/kitchen-display.js"></script>
+{% endblock %}

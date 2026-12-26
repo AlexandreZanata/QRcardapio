@@ -46,7 +46,7 @@ pub async fn publish_establishment(
     locks: &PublishLocks,
     est_id: &str,
 ) -> AppResult<PublishOutcome> {
-    publish_menu(pool, config, locks, est_id, false, None)
+    publish_menu(pool, config, locks, est_id, false, None, None)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))
 }
@@ -58,9 +58,29 @@ pub async fn publish_establishment_with_canonical(
     est_id: &str,
     canonical_origin: Option<&str>,
 ) -> AppResult<PublishOutcome> {
-    publish_menu(pool, config, locks, est_id, false, canonical_origin)
+    publish_menu(pool, config, locks, est_id, false, canonical_origin, None)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))
+}
+
+/// Publishes an establishment menu while the caller already holds the publication lock,
+/// skipping publication if `menu_draft_revisions.revision` no longer matches `expected_revision`.
+pub(crate) async fn publish_menu_if_revision_matches(
+    pool: &SqlitePool,
+    config: &Config,
+    est_id: &str,
+    canonical_origin: Option<&str>,
+    expected_revision: i64,
+) -> AppResult<Option<PublishOutcome>> {
+    publish_menu_locked(
+        pool,
+        config,
+        est_id,
+        false,
+        canonical_origin,
+        Some(expected_revision),
+    )
+    .await
 }
 
 async fn publish_menu(
@@ -70,16 +90,43 @@ async fn publish_menu(
     est_id: &str,
     republishing: bool,
     canonical_origin: Option<&str>,
+    expected_draft_revision: Option<i64>,
 ) -> AppResult<Option<PublishOutcome>> {
     let _guard = locks
         .lock_for_publication(&config.published_tmp_dir(), est_id)
         .await?;
+    publish_menu_locked(
+        pool,
+        config,
+        est_id,
+        republishing,
+        canonical_origin,
+        expected_draft_revision,
+    )
+    .await
+}
+
+async fn publish_menu_locked(
+    pool: &SqlitePool,
+    config: &Config,
+    est_id: &str,
+    republishing: bool,
+    canonical_origin: Option<&str>,
+    expected_draft_revision: Option<i64>,
+) -> AppResult<Option<PublishOutcome>> {
     let started = Instant::now();
 
     let Some(source) = capture_menu_publication(pool, est_id).await? else {
         return Ok(None);
     };
     let snapshot = &source.snapshot;
+
+    if let Some(expected) = expected_draft_revision
+        && (!snapshot.establishment.is_published || source.draft_revision() != expected)
+    {
+        tracing::info!(establishment_id = %est_id, "auto-republish skipped: draft revision moved");
+        return Ok(None);
+    }
 
     // The guard must use the same database snapshot as rendering the menu.
     if republishing
