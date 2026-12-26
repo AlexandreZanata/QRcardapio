@@ -31,6 +31,8 @@ pub struct CancelSaleInput<'a> {
     pub actor_role: MemberRole,
     pub locale: Locale,
     pub reason: CancelReason,
+    /// Session that gives the money back, as in [`super::sale_refunds::RefundSaleInput`].
+    pub cash_session_id: Option<&'a str>,
 }
 
 /// Cancels a counter sale (`accepted`/`preparing`/`ready -> cancelled`), refunds what its
@@ -101,7 +103,7 @@ pub async fn cancel_sale(
                 establishment_id: input.establishment_id,
                 payment: &payment,
                 parts: &parts,
-                explicit_session_id: None,
+                explicit_session_id: input.cash_session_id,
                 sale_session_id: &sale.cash_session_id,
                 actor_account_id: input.actor_account_id,
                 actor_role: input.actor_role,

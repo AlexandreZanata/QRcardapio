@@ -102,34 +102,6 @@ pub async fn list_for_session<'e>(
     .await?)
 }
 
-/// Unattributed bills settled since the previous closing of any register, up to the closing
-/// of this session, so each bill is listed in the next closing report only.
-pub async fn list_unattributed_for_session<'e>(
-    executor: impl SqliteExecutor<'e>,
-    establishment_id: &str,
-    cash_session_id: &str,
-) -> AppResult<Vec<TableBillAttribution>> {
-    Ok(sqlx::query_as(
-        "SELECT b.id, b.establishment_id, b.table_session_id, b.cash_session_id,
-                b.settled_by_account_id, b.total_centavos, b.cash_centavos,
-                b.pix_centavos, b.card_centavos, b.attributed_at
-         FROM pos_table_bill_attributions b
-         JOIN pos_cash_sessions s ON s.establishment_id = b.establishment_id AND s.id = ?2
-         WHERE b.establishment_id = ?1 AND b.cash_session_id IS NULL
-           AND (s.closed_at IS NULL OR b.attributed_at <= s.closed_at)
-           AND b.attributed_at > COALESCE((
-               SELECT MAX(p.closed_at) FROM pos_cash_sessions p
-               WHERE p.establishment_id = ?1 AND p.id <> s.id AND p.closed_at IS NOT NULL
-                 AND (s.closed_at IS NULL OR p.closed_at < s.closed_at)
-           ), '')
-         ORDER BY b.attributed_at DESC, b.id DESC",
-    )
-    .bind(establishment_id)
-    .bind(cash_session_id)
-    .fetch_all(executor)
-    .await?)
-}
-
 pub async fn list_all_for_export<'e>(
     executor: impl SqliteExecutor<'e>,
     establishment_id: &str,

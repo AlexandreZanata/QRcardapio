@@ -122,11 +122,12 @@ impl PosSummaryView {
 
 pub struct PosTableBillView {
     pub table_session_id: String,
-    pub total_centavos: i64,
+    /// What the bill brought when it was attributed, without what was still to be paid.
+    pub received_centavos: i64,
 }
 
-/// Refund that left no drawer, for the note of the closing.
-pub struct PosUnattributedRefundView {
+/// Payment or refund of one order, for the lists of the closing.
+pub struct PosOrderAmountView {
     pub order_number: i64,
     pub method_key: String,
     pub amount_centavos: i64,
@@ -172,6 +173,9 @@ pub struct PosCounterTemplate {
     pub eligible_members: Vec<PosEligibleMemberView>,
     pub open_sessions: Vec<PosSessionCardView>,
     pub recent_sessions: Vec<PosSessionCardView>,
+    /// Pages of closed sessions around the one shown.
+    pub previous_sessions: Option<i64>,
+    pub next_sessions: Option<i64>,
     pub products: Vec<PosProductOption>,
     pub addon_groups: Vec<PosAddonGroupView>,
     pub recent_sales: Vec<PosSaleRowView>,
@@ -206,9 +210,13 @@ pub struct PosSessionTemplate {
     pub summary: PosSummaryView,
     pub movements: Vec<PosMovementView>,
     pub sales: Vec<PosSaleRowView>,
+    /// Drawers that can give cash back for a sale of this session, once it is no longer open.
+    pub open_sessions: Vec<PosSessionCardView>,
     pub attributed_bills: Vec<PosTableBillView>,
+    pub late_payments: Vec<PosOrderAmountView>,
     pub unattributed_bills: Vec<PosTableBillView>,
-    pub unattributed_refunds: Vec<PosUnattributedRefundView>,
+    pub unattributed_payments: Vec<PosOrderAmountView>,
+    pub unattributed_refunds: Vec<PosOrderAmountView>,
 }
 
 #[derive(Template)]
@@ -227,8 +235,10 @@ pub struct PosReportTemplate {
     pub close_notes: String,
     pub summary: PosSummaryView,
     pub movements: Vec<PosMovementView>,
+    pub late_payments: Vec<PosOrderAmountView>,
     pub unattributed_bills: Vec<PosTableBillView>,
-    pub unattributed_refunds: Vec<PosUnattributedRefundView>,
+    pub unattributed_payments: Vec<PosOrderAmountView>,
+    pub unattributed_refunds: Vec<PosOrderAmountView>,
 }
 
 #[derive(Template)]

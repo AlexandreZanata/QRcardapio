@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## Current Status — MVP Complete
 
@@ -243,6 +243,16 @@ Implementado de forma modular em `migrations/20261124000008_affiliate_program.sq
 - **Multi-unit management (ADR-019)**: migration `20261225000035_multi_unit.sql` (`session_active_units`), `TenantContext` via `application::units::active_unit`, CSRF rotation on every change of the active unit, `/dashboard/units` consolidated read-only overview, switching, explicit unit creation (owner only, at most 20), and explicit menu copy (owner on both units, clears `image_asset_id`, once per form, at most 5 000 menu rows in the target). Billing remains per establishment.
 - **Ephemeral courier location (QR Fleet `internal_preview` option, ADR-020)**: migration `20261225000036_courier_location.sql` (opt-in consent flag only), integer microdegrees stored strictly in RAM (`CourierLocationStore`, 300 s TTL, never in SQLite/WAL/backups/exports/events/logs), `Permissions-Policy` allows `geolocation=(self)` only on `/courier`, visible only to owner and manager via `/dashboard/fleet` and `GET /dashboard/fleet/locations`. Open gate: the shipped Caddy files overwrite `Permissions-Policy` on `/courier`, so the feature does not work behind them until the runbook change is applied.
 - **Deferred external items (ADR-021)**: online consumer payments, fiscal issuance, exclusive native apps, logistics integrations, and horizontal scaling remain **Planned** with no code, screens, or stubs.
+
+## QR POS — Preview readiness (2026-12-26)
+
+Fixes before the first real establishments, with the rules in [POS.md](../modules/POS.md) and [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md):
+
+- Migration `20261226000037_pos_sale_requests_and_bill_payments.sql`: content hash of each sale (`pos_sale_requests`) and one row per payment of an attributed table bill (`pos_table_bill_payments`, with a trigger and a backfill).
+- Consumer `pos.payment_confirmed`: a table payment confirmed after its bill was attributed enters one session, or the unattributed list of the next closing report. That report starts at the first session of the establishment and leaves out the days between two periods of the module. The payments a session took late have their own lines in its page and report.
+- The counter page lists every session still open or with a sale in progress, and pages the closed ones by 12 (`pos_session_pages`).
+- Known limits: the days of a pause of the module are whole days, as coverage periods are. An approver who signs in with Google and has no password does the operation from their own login.
+- Tests: `tests/pos/{screens,approval,sale_replay,late_payments,closing_report}.rs`.
 
 ## QR Connect — Phase 11 (2026-12-25)
 

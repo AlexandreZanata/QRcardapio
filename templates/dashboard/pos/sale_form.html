@@ -9,7 +9,7 @@
     <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.sale.search_button">{{ page.t("pos.sale.search_button") }}</button>
   </form>
 
-  <form class="form-stack" method="post" action="/dashboard/pos/sales" data-pos-sale-form>
+  <form class="form-stack" method="post" action="/dashboard/pos/sales" data-pos-sale-form data-submit-once="3000">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="idempotency_key" value="{{ idempotency_seed }}">
 

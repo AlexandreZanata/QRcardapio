@@ -7,13 +7,14 @@ use qrcardapio::domain::pos::tenders::TenderMethod;
 use crate::harness::*;
 
 /// Rows with an establishment in every POS table but the settings.
-const HISTORY: [&str; 12] = [
+const HISTORY: [&str; 13] = [
     "SELECT COUNT(*) FROM pos_operators WHERE establishment_id = ?",
     "SELECT COUNT(*) FROM pos_cash_registers WHERE establishment_id = ?",
     "SELECT COUNT(*) FROM pos_cash_sessions WHERE establishment_id = ?",
     "SELECT COUNT(*) FROM pos_cash_session_transitions WHERE establishment_id = ?",
     "SELECT COUNT(*) FROM pos_cash_movements WHERE establishment_id = ?",
     "SELECT COUNT(*) FROM pos_sales WHERE establishment_id = ?",
+    "SELECT COUNT(*) FROM pos_sale_requests WHERE establishment_id = ?",
     "SELECT COUNT(*) FROM pos_sale_line_discounts WHERE establishment_id = ?",
     "SELECT COUNT(*) FROM pos_sale_tenders WHERE establishment_id = ?",
     "SELECT COUNT(*) FROM pos_sale_tender_refunds WHERE establishment_id = ?",

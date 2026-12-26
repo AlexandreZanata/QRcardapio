@@ -5,7 +5,7 @@
     {{ icons::panel("store") }}
     <h2 id="pos-registers-heading" data-i18n="pos.registers.heading">{{ page.t("pos.registers.heading") }}</h2>
   </div>
-  {% if access.open_session %}
+  {% if access.approve_discount %}
   <form class="inline-actions mb-4" method="post" action="/dashboard/pos/registers">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input class="dashboard-control pos-touch" name="name" type="text" maxlength="60" placeholder="{{ page.t("pos.registers.name_label") }}" data-i18n-placeholder="pos.registers.name_label" aria-label="{{ page.t("pos.registers.name_label") }}" data-i18n-aria="pos.registers.name_label" required>

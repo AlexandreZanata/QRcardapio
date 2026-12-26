@@ -58,12 +58,36 @@
   {% if !close_notes.is_empty() %}
   <p class="pos-thermal-meta">{{ close_notes }}</p>
   {% endif %}
+  {% if !late_payments.is_empty() %}
+  <hr class="pos-thermal-rule">
+  <p class="pos-thermal-strong" data-i18n="pos.report.late_payments_heading">{{ page.t("pos.report.late_payments_heading") }}</p>
+  <ul class="pos-thermal-lines">
+    {% for p in late_payments %}
+    <li>
+      <span><span data-i18n="pos.receipt.order_ref">{{ page.t("pos.receipt.order_ref") }}</span> #{{ p.order_number }} · <span data-i18n="{{ p.method_key }}">{{ page.t(p.method_key) }}</span></span>
+      <span>{{ page.price(*p.amount_centavos) }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
   {% if !unattributed_bills.is_empty() %}
   <hr class="pos-thermal-rule">
   <p class="pos-thermal-strong" data-i18n="pos.report.unattributed_heading">{{ page.t("pos.report.unattributed_heading") }}</p>
   {% for b in unattributed_bills %}
-  <p class="pos-thermal-meta">{{ b.table_session_id }} — {{ page.price(*b.total_centavos) }}</p>
+  <p class="pos-thermal-meta">{{ b.table_session_id }} — {{ page.price(*b.received_centavos) }}</p>
   {% endfor %}
+  {% endif %}
+  {% if !unattributed_payments.is_empty() %}
+  <hr class="pos-thermal-rule">
+  <p class="pos-thermal-strong" data-i18n="pos.report.unattributed_payments_heading">{{ page.t("pos.report.unattributed_payments_heading") }}</p>
+  <ul class="pos-thermal-lines">
+    {% for p in unattributed_payments %}
+    <li>
+      <span><span data-i18n="pos.receipt.order_ref">{{ page.t("pos.receipt.order_ref") }}</span> #{{ p.order_number }} · <span data-i18n="{{ p.method_key }}">{{ page.t(p.method_key) }}</span></span>
+      <span>{{ page.price(*p.amount_centavos) }}</span>
+    </li>
+    {% endfor %}
+  </ul>
   {% endif %}
   {% if !unattributed_refunds.is_empty() %}
   <hr class="pos-thermal-rule">
