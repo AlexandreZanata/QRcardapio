@@ -2,11 +2,13 @@
 
 use axum::extract::{Path, Query, State, rejection::QueryRejection};
 use axum::response::Response;
-use axum::routing::{MethodRouter, get};
+use axum::routing::{MethodRouter, delete, get, patch, post};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::api_order_writes;
 use super::api_support::ApiGuard;
+use super::api_writes;
 use crate::app::AppState;
 use crate::application::connect::openapi::{ApiOperation, generate_openapi};
 use crate::domain::commerce::state_machine::OrderState;
@@ -45,6 +47,16 @@ pub(super) fn handler(operation: ApiOperation) -> MethodRouter<AppState> {
         ApiOperation::GetOrder => get(get_order),
         ApiOperation::ListPayments => get(list_payments),
         ApiOperation::GetPayment => get(get_payment),
+        ApiOperation::CreateProduct => post(api_writes::create_product),
+        ApiOperation::PatchProduct => patch(api_writes::patch_product),
+        ApiOperation::DeleteProduct => delete(api_writes::delete_product),
+        ApiOperation::CreateCategory => post(api_writes::create_category),
+        ApiOperation::PatchCategory => patch(api_writes::patch_category),
+        ApiOperation::PatchVariation => patch(api_writes::patch_variation),
+        ApiOperation::PatchOption => patch(api_writes::patch_option),
+        ApiOperation::PublishCatalog => post(api_order_writes::publish_catalog),
+        ApiOperation::CreateOrder => post(api_order_writes::create_order),
+        ApiOperation::TransitionOrder => post(api_order_writes::transition_order),
     }
 }
 

@@ -5,6 +5,7 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::authorize_tenant;
 use crate::app::AppState;
 use crate::application::{billing, billing_changes, commercial};
 use crate::domain::account::AccountRole;
@@ -46,6 +47,7 @@ pub async fn page(
     jar: CookieJar,
     Query(query): Query<BillingQuery>,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::ViewBilling).await?;
     let env = billing_environment(&state)?;
     let est = &tenant.establishment.id;
     let is_owner = Operation::ManageBilling.permits(tenant.role);
@@ -152,7 +154,7 @@ pub async fn page(
         .map(|m| ModuleCard::from_overview_selected(m, &active_offer_codes))
         .collect();
     let tpl = BillingTemplate {
-        page: PageMeta::new(locale, "billing.heading", flash),
+        page: PageMeta::new(locale, "billing.heading", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,

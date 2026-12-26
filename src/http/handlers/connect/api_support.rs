@@ -18,6 +18,7 @@ use crate::app::AppState;
 use crate::application::connect::credentials::{
     AuthenticatedCredential, CredentialCheck, authenticate_credential,
 };
+use crate::application::connect::idempotency::IdempotentOutcome;
 use crate::application::connect::openapi::{ApiRouteSpec, route_spec};
 use crate::application::entitlements::authorize_with_catalog;
 use crate::domain::billing::billing_now;
@@ -128,7 +129,7 @@ impl FromRequestParts<AppState> for ApiGuard {
         let route = parts
             .extensions
             .get::<MatchedPath>()
-            .and_then(|path| route_spec(path.as_str()))
+            .and_then(|path| route_spec(parts.method.as_str(), path.as_str()))
             .ok_or_else(|| {
                 Refusal::from(AppError::Internal("unlisted QR Connect route".into()))
                     .respond(locale, &request_id)
@@ -155,6 +156,22 @@ impl ApiGuard {
         &self.cred.establishment_id
     }
 
+    pub(super) fn credential_id(&self) -> &str {
+        &self.cred.id
+    }
+
+    pub(super) fn method(&self) -> &str {
+        self.call.route.method
+    }
+
+    pub(super) fn locale(&self) -> Locale {
+        self.call.locale
+    }
+
+    pub(super) fn request_id(&self) -> &str {
+        &self.call.request_id
+    }
+
     /// Answers `200` with the resource, `404` when it is missing or belongs to another
     /// establishment, or the problem of the error.
     pub(super) fn respond<T: Serialize>(
@@ -171,8 +188,64 @@ impl ApiGuard {
         }
     }
 
+    pub(super) fn respond_outcome(&self, state: &AppState, outcome: IdempotentOutcome) -> Response {
+        let reason_code = if outcome.status.is_success() {
+            None
+        } else {
+            serde_json::from_str::<serde_json::Value>(&outcome.body)
+                .ok()
+                .and_then(|v| {
+                    v.get("code")
+                        .and_then(|c| c.as_str())
+                        .map(ToOwned::to_owned)
+                })
+        };
+        if outcome.status.is_success() {
+            self.call.record(state, &self.cred, outcome.status, None);
+        } else {
+            self.call
+                .record(state, &self.cred, outcome.status, reason_code.as_deref());
+        }
+        let mut response = (outcome.status, outcome.body).into_response();
+        let headers = response.headers_mut();
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static(outcome.content_type));
+        if outcome.replayed {
+            headers.insert("idempotency-replayed", HeaderValue::from_static("true"));
+        }
+        with_request_id(response, &self.call.request_id)
+    }
+
+    pub(super) fn refuse_status(
+        &self,
+        state: &AppState,
+        status: StatusCode,
+        code: &'static str,
+    ) -> Response {
+        self.refuse(
+            state,
+            &Refusal {
+                status,
+                code,
+                retry_after_secs: None,
+            },
+        )
+    }
+
+    pub(super) fn refuse_rate_limited(
+        &self,
+        state: &AppState,
+        wait: std::time::Duration,
+    ) -> Response {
+        self.refuse(state, &Refusal::rate_limited(wait))
+    }
+
+    pub(super) fn refuse_error(&self, state: &AppState, error: AppError) -> Response {
+        self.refuse(state, &error.into())
+    }
+
     fn refuse(&self, state: &AppState, refusal: &Refusal) -> Response {
-        self.call.record_refusal(state, &self.cred, refusal);
+        self.call
+            .record_refusal(state, &self.cred, refusal, Some(refusal.code));
         refusal.respond(self.call.locale, &self.call.request_id)
     }
 }
@@ -180,14 +253,25 @@ impl ApiGuard {
 impl ApiCall {
     /// Queues a refused call. Nothing limits how many calls end in `401` or `429`, so a credential
     /// logs at most one of them a minute and cannot flood the database or the shared buffer.
-    fn record_refusal(&self, state: &AppState, cred: &AuthenticatedCredential, refusal: &Refusal) {
+    fn record_refusal(
+        &self,
+        state: &AppState,
+        cred: &AuthenticatedCredential,
+        refusal: &Refusal,
+        reason_override: Option<&str>,
+    ) {
         let unlimited = matches!(
             refusal.status,
             StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS
         );
         let log_limiter = &state.rate_limiters.connect_refusal_log;
         if !unlimited || log_limiter.check_key(&cred.id).is_ok() {
-            self.record(state, cred, refusal.status, Some(refusal.code));
+            self.record(
+                state,
+                cred,
+                refusal.status,
+                reason_override.or(Some(refusal.code)),
+            );
         }
     }
 
@@ -231,7 +315,7 @@ async fn authenticate(
         return Err(Refusal::UNAUTHORIZED);
     };
     let failures = &state.rate_limiters.connect_auth_failure_ip;
-    if let Some(wait) = failures.retry_after(ip) {
+    if let Some(wait) = failures.retry_after(&ip) {
         return Err(Refusal::rate_limited(wait));
     }
     match authenticate_credential(&state.pool, token, Utc::now()).await? {
@@ -240,7 +324,7 @@ async fn authenticate(
             let refusal = within_limit(&state.rate_limiters.connect_credential, &cred.id)
                 .err()
                 .unwrap_or(Refusal::UNAUTHORIZED);
-            call.record_refusal(state, &cred, &refusal);
+            call.record_refusal(state, &cred, &refusal, Some(refusal.code));
             return Err(refusal);
         }
         CredentialCheck::Unknown => {}

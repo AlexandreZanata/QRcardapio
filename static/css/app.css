@@ -139,6 +139,8 @@ a:hover {
   transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
+.btn[hidden] { display: none; }
+
 .btn:hover {
   text-decoration: none;
 }
@@ -319,6 +321,12 @@ input[type="text"],
 input[type="email"],
 input[type="password"],
 input[type="search"],
+input[type="tel"],
+input[type="url"],
+input[type="number"],
+input[type="date"],
+input[type="datetime-local"],
+input:not([type]),
 input[type="file"],
 select,
 textarea {

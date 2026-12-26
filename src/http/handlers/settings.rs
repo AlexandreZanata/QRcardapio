@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
+use super::authorize_tenant;
 use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
 use crate::application::establishments::{
@@ -60,6 +61,7 @@ pub async fn settings_page(
     tenant: TenantContext,
     jar: CookieJar,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let est = &tenant.establishment;
     let logo_url = resolve_logo_url(&state, &tenant).await?;
     let slug_locked = is_slug_locked(&state.pool, &est.id).await?;
@@ -80,7 +82,7 @@ pub async fn settings_page(
         google_enabled: state.google.is_some(),
         mcp_enabled: state.config.mcp_enabled,
         can_configure_domains,
-        page: PageMeta::new(locale, "settings.page_title", flash),
+        page: PageMeta::new(locale, "settings.page_title", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -111,6 +113,7 @@ pub async fn settings_submit(
     Form(form): Form<SettingsForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
 
     match update_profile(
         &state.pool,
@@ -161,7 +164,8 @@ pub async fn settings_submit(
                 google_enabled: state.google.is_some(),
                 mcp_enabled: state.config.mcp_enabled,
                 can_configure_domains,
-                page: PageMeta::new(locale, "settings.page_title", None),
+                page: PageMeta::new(locale, "settings.page_title", None)
+                    .with_member_role(tenant.role),
                 brand_name: tenant.establishment.name.clone(),
                 has_establishment: true,
                 has_theme: true,
@@ -198,6 +202,8 @@ pub async fn upload_logo_submit(
     jar: CookieJar,
     mut multipart: Multipart,
 ) -> AppResult<Response> {
+    // Check role before parsing the multipart body.
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let mut csrf = String::new();
     let mut logo_bytes: Option<Vec<u8>> = None;
 
@@ -263,6 +269,7 @@ pub async fn remove_logo_submit(
     Form(form): Form<CsrfForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     remove_logo(&state.pool, &state.assets, &tenant.establishment).await?;
     Ok(with_flash_redirect(
         jar,

@@ -32,7 +32,8 @@
   "operations": [
     "kitchen.ticket.progress",
     "kitchen.ticket.create",
-    "kitchen.station.configure"
+    "kitchen.station.configure",
+    "kitchen.product.availability"
   ],
   "entities": [
     "KitchenSector",
@@ -40,7 +41,8 @@
     "RoutingRule",
     "KitchenTicket",
     "KitchenTicketItem",
-    "DelayAlert"
+    "DelayAlert",
+    "KitchenDevice"
   ],
   "state_machines": [
     "preparation"
@@ -97,6 +99,120 @@
       "method": "POST",
       "path": "/dashboard/kitchen/alerts/{id}/acknowledge",
       "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/kitchen/dispatch",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/kitchen/dispatch/board",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/dispatch/handoff",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/products/{id}/availability",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/devices",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/devices/{id}/rename",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/devices/{id}/new-code",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/devices/{id}/disconnect",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/stations/{id}/deactivate",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/stations/{id}/activate",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/kitchen/stations/{id}/delete",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/kitchen/pair",
+      "audience": "public",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/kitchen/pair",
+      "audience": "public",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/kitchen/screen",
+      "audience": "kitchen_device",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/kitchen/screen/board",
+      "audience": "kitchen_device",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/kitchen/screen/items/{id}/transition",
+      "audience": "kitchen_device",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/kitchen/screen/alerts/{id}/acknowledge",
+      "audience": "kitchen_device",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/kitchen/screen/products/{id}/availability",
+      "audience": "kitchen_device",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/kitchen/screen/dispatch/handoff",
+      "audience": "kitchen_device",
       "status": "internal_preview"
     }
   ],

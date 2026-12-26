@@ -27,6 +27,7 @@ const STATIC_SHELL: &[&str] = &[
     "/static/js/storefront.js",
     "/static/js/storefront-cart.js",
     "/static/js/storefront-checkout.js",
+    "/static/js/storefront-memory.js",
     "/static/js/storefront-tracking.js",
 ];
 

@@ -12,10 +12,11 @@ use crate::domain::publication::{MediaAsset, MediaKind};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::assets::AssetProcessor;
 use crate::infrastructure::database::queries::{
-    create_establishment_with_member, delete_media_asset_for_est, find_establishment_for_account,
-    find_media_asset_for_est, insert_media_asset, set_establishment_logo,
+    create_establishment_with_member, delete_media_asset_for_est, find_media_asset_for_est,
+    find_owned_establishment_for_account, insert_media_asset, set_establishment_logo,
     update_establishment_profile,
 };
+use crate::infrastructure::security::generate_token_32;
 
 pub struct CreateEstablishmentInput<'a> {
     pub name: &'a str,
@@ -40,7 +41,29 @@ pub async fn create_establishment(
     account_id: &str,
     input: CreateEstablishmentInput<'_>,
 ) -> AppResult<Establishment> {
-    if let Some(existing) = find_establishment_for_account(pool, account_id).await? {
+    create_establishment_inner(pool, None, account_id, input).await
+}
+
+/// Creates an owned establishment and switches `session_id` to it in the same transaction.
+pub async fn create_establishment_for_session(
+    pool: &SqlitePool,
+    session_id: &str,
+    account_id: &str,
+    input: CreateEstablishmentInput<'_>,
+) -> AppResult<Establishment> {
+    let csrf_token = generate_token_32()?;
+    create_establishment_inner(pool, Some((session_id, &csrf_token)), account_id, input).await
+}
+
+async fn create_establishment_inner(
+    pool: &SqlitePool,
+    activate_session: Option<(&str, &str)>,
+    account_id: &str,
+    input: CreateEstablishmentInput<'_>,
+) -> AppResult<Establishment> {
+    if activate_session.is_none()
+        && let Some(existing) = find_owned_establishment_for_account(pool, account_id).await?
+    {
         return Ok(existing);
     }
 
@@ -83,7 +106,9 @@ pub async fn create_establishment(
         updated_at: now,
     };
 
-    let created = create_establishment_with_member(pool, est, account_id, alternatives).await?;
+    let created =
+        create_establishment_with_member(pool, est, account_id, activate_session, alternatives)
+            .await?;
     crate::application::affiliates::bind_establishment_referral(pool, account_id, &created.id)
         .await?;
     Ok(created)

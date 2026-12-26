@@ -150,10 +150,110 @@
   cursor: pointer;
 }
 
+.connect-check .connect-scope-hint {
+  grid-column: 2;
+  font-size: 0.85rem;
+  color: #3f3d4d;
+}
+
 .connect-check .connect-code-tag {
   grid-column: 2;
   justify-self: start;
   overflow-wrap: anywhere;
+}
+
+.connect-order-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.connect-order-card {
+  display: grid;
+  gap: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.connect-order-terminal {
+  background: #f5efe3;
+}
+
+.connect-order-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.connect-order-header h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.connect-order-note {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  background: #ffdc38;
+  border: 2px solid #161721;
+  border-radius: 10px;
+}
+
+.connect-refund-warning {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  background: #ff5596;
+  color: #161721;
+  border: 2px solid #161721;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.connect-order-item-note {
+  margin-top: 0.15rem;
+}
+
+.connect-amount-input {
+  width: 7.5rem;
+  max-width: 100%;
+  min-height: 44px;
+}
+
+.connect-order-items {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.connect-order-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.5rem;
+  align-items: center;
+}
+
+.connect-order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.connect-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.connect-select {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.connect-select:focus-visible {
+  outline: 3px solid #263be8;
+  outline-offset: 2px;
 }
 
 .connect-check input {

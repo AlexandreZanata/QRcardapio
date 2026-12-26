@@ -65,7 +65,7 @@ Not targeted in the MVP: multi-store chains, marketplaces, establishments needin
 
 - Online payment (Pix dinâmico, card) through per-establishment financial accounts (Commerce Core section 9).
 - Scheduled orders, half-and-half pizzas, distance-based fees with a maps provider (external cost), CEP lookup.
-- Loyalty redemption at checkout, ratings, campaigns.
+- Ratings, advanced campaigns and loyalty features beyond storefront coupon redemption and opt-in.
 - Courier dispatch through QR Fleet (integration already specified); custom domain add-on (`branding.custom_domain`).
 - WhatsApp Business API or SMS notifications under the `external_usage` add-on.
 
@@ -150,7 +150,8 @@ Out of scope permanently or until explicitly decided: an own courier network (no
 - Kind: `percent_bps` (1–10000) or `amount_centavos` (> 0). Percentage uses half-up rounding on `items_subtotal × bps / 10000`.
 - Constraints: validity window (local time), minimum subtotal, maximum redemptions, maximum per customer (by phone), service modes.
 - Redemption is consumed by a conditional `UPDATE` inside the checkout transaction and released in the same transaction as a rejection or cancellation.
-- Invalid, expired or exhausted codes return one generic message (no enumeration hints).
+- Invalid, expired or exhausted codes return one generic message (no enumeration hints); this also covers loyalty codes.
+- **QR Loyalty integration**: creating a manual Delivery coupon (or renaming one to a new code) cannot use the 8-character loyalty coupon format (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`); legacy rows keep working and can still be edited or deactivated. When a Delivery coupon with the same text exists, Delivery wins; otherwise `application::loyalty::checkout::evaluate_or_consume_coupon_in` evaluates (quote) or atomically consumes (placement) the loyalty redemption using its immutable value snapshot. Raw loyalty codes are not stored in `delivery_order_metadata`. Rejection, expiry, and pre-acceptance cancellation release the loyalty coupon (extending expired codes by 3 days, or voiding them if the wallet was erased); post-acceptance cancellation and refunds do not. See [ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md).
 
 ### 9.6 Acceptance, preparation and promised time
 
@@ -295,8 +296,8 @@ The registry defines dedupe keys only for implemented events; the "Design" keys 
 | `POST` | `/api/storefront/v1/{slug}/orders` | consumer | `delivery.order.place` | Idempotent checkout; `201` with order id and cancel token |
 | `GET` | `/api/storefront/v1/{slug}/orders/{order_id}` | consumer | none | Tracking by opaque public ID with ETag/`304` and `Cache-Control: no-store`; body omits PII |
 | `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/cancel` | consumer | `delivery.order.cancel` | Body: cancel token; `200` when `placed → cancelled`, `403` on a wrong token, `409` once the order left `placed` |
-| `GET` | `/dashboard/delivery/orders` | member | membership | Order center and history (`?state=`, `?date=`, `?fragment=1`); ETag/`304` |
-| `GET` | `/dashboard/delivery/orders.csv` | member | membership | CSV export with the same filters, RFC-4180 quoting, and spreadsheet formula neutralization. More than 10,000 matches require a narrower filter. |
+| `GET` | `/dashboard/delivery/orders` | member | role of `delivery.order.progress` or `delivery.settings.update`; history stays open to those roles after expiry | Order center and history (`?state=`, `?date=`, `?fragment=1`); ETag/`304` |
+| `GET` | `/dashboard/delivery/orders.csv` | member | role of `delivery.order.progress` or `delivery.settings.update`; history stays open to those roles after expiry | CSV export with the same filters, RFC-4180 quoting, and spreadsheet formula neutralization. More than 10,000 matches require a narrower filter. |
 | `POST` | `/dashboard/delivery/orders/{id}/transition` | member | `delivery.order.progress` | Form: `_csrf`, `to`, `expected_version`, `reason_code`, `prep_minutes`; `303` or `409` with current state |
 | `POST` | `/dashboard/delivery/orders/{id}/payments/{payment_id}/confirm` | member | `delivery.order.progress` | Form: `_csrf`, collected `method`, `expected_version`; payment `pending → confirmed`; `409` on a stale version |
 | `POST` | `/dashboard/delivery/orders/{id}/refunds` | member | `delivery.order.refund` | Form: `_csrf`, `payment_id`, decimal `amount` in BRL, `reason_code`; refused when refunds would exceed the confirmed amount |
@@ -318,13 +319,13 @@ The registry defines dedupe keys only for implemented events; the "Design" keys 
 
 Static files published next to `index.html` under `/s/{slug}/`: `manifest.webmanifest` (`max-age=300`), `sw.js` (`no-cache`), `theme-{hash8}.css` and `media/*` (immutable), `icon-192.png`, `icon-512.png`.
 
-The staff app has its own manifest and notification worker. Device subscriptions use the same establishment membership records as owners and managers. Cashiers and waiters can work in the browser order center and enable its sound alert. The worker handles Web Push and opens the order center from a notification. Dashboard requests require a connection and use `Cache-Control: no-store`. [Physical-device qualification](../operations/RUNBOOK.md#qr-delivery-physical-device-qualification)
+The staff app has its own manifest and notification worker. Device subscriptions use the same establishment membership records as owners and managers. Cashiers and waiters can work in the browser order center and enable its sound alert. The worker handles Web Push and opens the page named in the notification: the Delivery order center, or the external orders page of QR Connect for an `external` order. Dashboard requests require a connection and use `Cache-Control: no-store`. [Physical-device qualification](../operations/RUNBOOK.md#qr-delivery-physical-device-qualification)
 
 ### 16.2 Quote and order bodies
 
-Quote request: `catalog_version`, `fulfillment` (`delivery`/`pickup`), `zone_id` (delivery), optional `coupon_code`, `lines[]` of `{product_id, variation_id, quantity, options[{option_id, quantity}], note}`. Quote response: per-line `unit_price_centavos`, `line_total_centavos`, `available`; `items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`, `minimum_order_centavos`, `coupon.status`, `open_now`, `eta_minutes[min,max]`, `issues[]`.
+Quote request: `catalog_version`, `fulfillment` (`delivery`/`pickup`), `zone_id` (delivery), optional `coupon_code`, `lines[]` of `{product_id, variation_id, quantity, options[{option_id, quantity}], note}`. Quote response: per-line `unit_price_centavos`, `line_total_centavos`, `available`; `items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`, `minimum_order_centavos`, `coupon.status`, `open_now`, `eta_minutes[min,max]`, `issues[]`, and optional `loyalty_program_active` (omitted when false).
 
-Order placement uses the `Idempotency-Key` header with a UUID generated when checkout opens and reused on retries. The body extends the quote request with `expected_total_centavos`, `expected_totals`, `customer{name, phone}`, `address{street, number, complement, neighborhood_zone_id, city, uf, cep, reference}` (delivery only), `payment{method, change_for_centavos}` and `note`.
+Order placement uses the `Idempotency-Key` header with a UUID generated when checkout opens and reused on retries. The body extends the quote request with `expected_total_centavos`, `expected_totals`, `customer{name, phone}`, `address{street, number, complement, neighborhood_zone_id, city, uf, cep, reference}` (delivery only), `payment{method, change_for_centavos}`, `note`, and optional `loyalty_opt_in` (default `false`). Tracking responses add optional `estimated_loyalty_points` computed solely from the order and active program rules (never a balance or wallet existence indicator).
 
 The storefront adapter passes the confirmed `expected_totals` (`items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`) to Commerce Core. The fields represent the quote shown to the customer. The server calculates the payable amounts, and any change in the breakdown requires reconfirmation even when the total matches.
 
@@ -385,7 +386,7 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 
 - **Tenancy**: slug resolves to `establishment_id` on the server; every id in quotes and orders is cross-verified against that establishment and its current snapshot; foreign ids get the same error as unknown ids.
 - **Consumer API**: no cookies or sessions; same-origin only (no CORS); `Content-Type: application/json` required; `POST`s with `Sec-Fetch-Site: cross-site` or a foreign `Origin` are rejected; body limit 32 KiB.
-- **Rate limits** (governor): quotes 60/min per IP; orders 5/min per IP and 3 per 10 min per phone and establishment; tracking 120/min per IP; cancel 5/min per IP; honeypot field on checkout.
+- **Rate limits**: quotes 60/min per IP (plus 300/min per establishment `FailureLimiter` on loyalty-format quote misses that match no Delivery coupon, returning `coupon.status = "invalid"` instead of `429` without affecting Delivery coupons); orders 5/min per IP and 3 per 10 min per phone and establishment; tracking 120/min per IP; cancel 5/min per IP; honeypot field on checkout.
 - **Abuse**: staff can block a phone per establishment; blocked phones receive a generic refusal. Pay-on-delivery prank orders are bounded by rate limits and manual acceptance.
 - **IDOR**: order public ids are 128-bit CSPRNG values; the cancel token is separate and stored hashed, so a shared tracking link cannot cancel.
 - **Staff surfaces**: `TenantContext`, `_csrf` on every `POST`, `expected_version` on transitions, `authorize(...)` on every operation.
@@ -401,7 +402,7 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 - No tracking cookies, third-party analytics, fingerprinting or geolocation on storefronts.
 - Device storage of customer data happens only after opt-in and can be cleared from the storefront.
 - The existing owner-only customer export includes Delivery order and item notes and the customer’s phone block, when present in the establishment. Erasure removes the notes and phone block, clears personal address fields and detaches the customer link in one transaction. De-identified financial records remain available.
-- Events, push payloads and logs carry no PII; push payloads carry order number and state only.
+- Events, push payloads and logs carry no PII; push payloads carry the order number, the state and a fixed panel path only.
 
 ## 21. Performance requirements
 
@@ -433,7 +434,7 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 | QR Menu | The static menu can show an "Order online" link to `/s/{slug}/` on its next publication; `/c/{slug}` and printed QR codes are unchanged. A separate QR code can point to `/s/{slug}/`. Delivery ignores `CatalogPublished` with channel `menu`. |
 | QR Kitchen | Kitchen consumes `OrderAccepted` and `OrderCancelled`; Delivery consumes `KitchenTicketCreated`, `KitchenTicketStarted` and `KitchenTicketReady` and moves the order to `preparing` and `ready` as `system`. |
 | QR Fleet | Fleet consumes `OrderReady` (fulfillment `delivery`) and `OrderCancelled`; Delivery consumes `DeliveryCreated`, `DeliveryCompleted` and `DeliveryFailed`, correlated by their nullable `order_id`. |
-| QR Loyalty | Consumes `OrderCompleted`, `PaymentConfirmed`, `PaymentRefunded`, `OrderCancelled`; points are credited only after completion and reversed through `PaymentRefunded`. |
+| QR Loyalty | Consumes `OrderCompleted`, `PaymentConfirmed`, `PaymentRefunded`, `OrderCancelled`; points are credited only after completion (on `items_subtotal − discount`, excluding delivery fee) and reversed through `PaymentRefunded`. Checkout accepts loyalty coupon codes through `application::loyalty::checkout::evaluate_or_consume_coupon_in`, shows an opt-in checkbox when active (never revealing existing wallets), and surfaces order-only `estimated_loyalty_points` on tracking. |
 | QR Analytics | Consumes `CatalogPublished`, `OrderCreated`, `OrderRejected`, `OrderCompleted`, `OrderCancelled`, `PaymentConfirmed`, `PaymentRefunded`. |
 | QR Connect | Consumes `CatalogPublished`, `OrderCreated`, `OrderAccepted`, `OrderCompleted`, `OrderCancelled`, `PaymentConfirmed`, `PaymentRefunded` and `DeliveryCompleted` for webhooks; its `external` channel orders use the same order engine. |
 

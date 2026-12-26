@@ -57,6 +57,35 @@ pub async fn open(
     .await
 }
 
+/// Loads a session of the establishment and checks that the role may work on it, also after the
+/// grant ended for a session that started before.
+async fn authorize_session(
+    pool: &SqlitePool,
+    catalog: &CommercialCatalog,
+    enforcement: Enforcement,
+    establishment_id: &str,
+    role: MemberRole,
+    session_id: &str,
+    operation: Operation,
+) -> AppResult<TableSession> {
+    let session = table_sessions::get_session(pool, establishment_id, session_id)
+        .await?
+        .ok_or(AppError::NotFound("error.not_found"))?;
+    authorize_existing_with_catalog(
+        pool,
+        catalog,
+        enforcement,
+        establishment_id,
+        role,
+        operation,
+        session.business_date,
+        billing_now().date_naive(),
+    )
+    .await?
+    .map_err(Denial::into_error)?;
+    Ok(session)
+}
+
 pub async fn rotate_code(
     pool: &SqlitePool,
     catalog: &CommercialCatalog,
@@ -65,22 +94,16 @@ pub async fn rotate_code(
     role: MemberRole,
     session_id: &str,
 ) -> AppResult<String> {
-    let session = table_sessions::get_session(pool, establishment_id, session_id)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))?;
-    let today = billing_now().date_naive();
-    authorize_existing_with_catalog(
+    authorize_session(
         pool,
         catalog,
         enforcement,
         establishment_id,
         role,
+        session_id,
         Operation::TablesSessionManage,
-        session.business_date,
-        today,
     )
-    .await?
-    .map_err(Denial::into_error)?;
+    .await?;
     table_sessions::rotate_join_code(pool, establishment_id, session_id, Utc::now()).await
 }
 
@@ -93,22 +116,16 @@ pub async fn move_party(
     session_id: &str,
     target_table_id: &str,
 ) -> AppResult<()> {
-    let session = table_sessions::get_session(pool, establishment_id, session_id)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))?;
-    let today = billing_now().date_naive();
-    authorize_existing_with_catalog(
+    authorize_session(
         pool,
         catalog,
         enforcement,
         establishment_id,
         role,
+        session_id,
         Operation::TablesSessionManage,
-        session.business_date,
-        today,
     )
-    .await?
-    .map_err(Denial::into_error)?;
+    .await?;
     table_sessions::move_party_to_table(
         pool,
         establishment_id,
@@ -128,22 +145,16 @@ pub async fn request_bill_staff(
     account_id: &str,
     session_id: &str,
 ) -> AppResult<TableSession> {
-    let session = table_sessions::get_session(pool, establishment_id, session_id)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))?;
-    let today = billing_now().date_naive();
-    authorize_existing_with_catalog(
+    authorize_session(
         pool,
         catalog,
         enforcement,
         establishment_id,
         role,
+        session_id,
         Operation::TablesSessionManage,
-        session.business_date,
-        today,
     )
-    .await?
-    .map_err(Denial::into_error)?;
+    .await?;
     table_sessions::transition_session(
         pool,
         table_sessions::TransitionParams {
@@ -169,22 +180,16 @@ pub async fn reopen_bill(
     account_id: &str,
     session_id: &str,
 ) -> AppResult<TableSession> {
-    let session = table_sessions::get_session(pool, establishment_id, session_id)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))?;
-    let today = billing_now().date_naive();
-    authorize_existing_with_catalog(
+    authorize_session(
         pool,
         catalog,
         enforcement,
         establishment_id,
         role,
+        session_id,
         Operation::TablesSessionManage,
-        session.business_date,
-        today,
     )
-    .await?
-    .map_err(Denial::into_error)?;
+    .await?;
     table_sessions::transition_session(
         pool,
         table_sessions::TransitionParams {
@@ -215,22 +220,16 @@ pub async fn close_bill(
     allow_pending_override: bool,
     override_reason: &str,
 ) -> AppResult<TableSession> {
-    let session = table_sessions::get_session(pool, establishment_id, session_id)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))?;
-    let today = billing_now().date_naive();
-    authorize_existing_with_catalog(
+    authorize_session(
         pool,
         catalog,
         enforcement,
         establishment_id,
         role,
+        session_id,
         Operation::TablesBillClose,
-        session.business_date,
-        today,
     )
-    .await?
-    .map_err(Denial::into_error)?;
+    .await?;
 
     let balance = table_tabs::compute_session_balance(pool, establishment_id, session_id).await?;
     let trimmed_reason: String = override_reason.trim().chars().take(200).collect();
@@ -273,22 +272,16 @@ pub async fn void_session(
     session_id: &str,
     reason: &str,
 ) -> AppResult<TableSession> {
-    let session = table_sessions::get_session(pool, establishment_id, session_id)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))?;
-    let today = billing_now().date_naive();
-    authorize_existing_with_catalog(
+    authorize_session(
         pool,
         catalog,
         enforcement,
         establishment_id,
         role,
+        session_id,
         Operation::TablesSessionManage,
-        session.business_date,
-        today,
     )
-    .await?
-    .map_err(Denial::into_error)?;
+    .await?;
     let balance = table_tabs::compute_session_balance(pool, establishment_id, session_id).await?;
     if balance.active_order_count > 0 || balance.items_total_centavos > 0 {
         return Err(AppError::Conflict("error.tables_void_has_items"));
@@ -308,4 +301,63 @@ pub async fn void_session(
         },
     )
     .await
+}
+
+pub async fn create_tab(
+    pool: &SqlitePool,
+    catalog: &CommercialCatalog,
+    enforcement: Enforcement,
+    establishment_id: &str,
+    role: MemberRole,
+    session_id: &str,
+    label: &str,
+) -> AppResult<()> {
+    authorize_session(
+        pool,
+        catalog,
+        enforcement,
+        establishment_id,
+        role,
+        session_id,
+        Operation::TablesSessionManage,
+    )
+    .await?;
+    table_tabs::create_tab(pool, establishment_id, session_id, label).await?;
+    Ok(())
+}
+
+/// Marks a customer's call as seen or resolved. The cashier answers "bring the bill" too, so the
+/// rule is the one for closing the bill.
+#[allow(clippy::too_many_arguments)]
+pub async fn update_call_status(
+    pool: &SqlitePool,
+    catalog: &CommercialCatalog,
+    enforcement: Enforcement,
+    establishment_id: &str,
+    role: MemberRole,
+    account_id: &str,
+    session_id: &str,
+    call_id: &str,
+    status: &str,
+) -> AppResult<()> {
+    authorize_session(
+        pool,
+        catalog,
+        enforcement,
+        establishment_id,
+        role,
+        session_id,
+        Operation::TablesBillClose,
+    )
+    .await?;
+    table_tabs::update_waiter_call_status(
+        pool,
+        establishment_id,
+        session_id,
+        call_id,
+        status,
+        account_id,
+    )
+    .await?;
+    Ok(())
 }

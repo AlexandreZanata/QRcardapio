@@ -45,7 +45,9 @@ Let small establishments run a points program that brings customers back, at R$ 
 - Automatic points from orders once Commerce Core exists: only when the order is completed and fully paid.
 - Automatic, proportional reversal on `PaymentRefunded`.
 - Rewards catalog (`product`, `coupon`, `custom`) with point cost; redemptions recorded by staff.
-- Coupon-style rewards: single-use redemption codes with an expiry date.
+- Coupon-style rewards: single-use redemption codes with an expiry date, usable inside QR Delivery checkout through a dedicated transactional contract.
+- Private customer card link (`/f/{token}`), balance/expiry/activity/rewards/coupons view in three languages without JavaScript, and self-service coupon exchanges (up to 5 per wallet per day).
+- Optional loyalty opt-in checkbox at QR Delivery checkout and order-level estimated points on tracking (never a balance).
 - Campaigns: date-bounded multiplier (basis points) or fixed bonus per qualifying order.
 - Deterministic expiration per credit lot.
 - Exports of wallets and statements; full `pt-BR`, `en` and `es` UI.
@@ -53,9 +55,8 @@ Let small establishments run a points program that brings customers back, at R$ 
 ## 5. Future scope
 
 - Cashback (monetary balance), which requires financial liability handling and is out of the MVP.
-- Consumer self-service balance page and passwordless lookup.
+- Phone-only passwordless lookup (explicitly rejected without SMS proof; see [ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md)).
 - Tiers, referral bonuses, birthday campaigns and notification-driven campaigns.
-- Coupon validation inside QR Delivery checkout through a dedicated integration contract.
 - Multi-establishment (coalition) programs. Points always stay scoped to one establishment.
 
 ## 6. Domain entities
@@ -129,7 +130,7 @@ The ledger stores signed deltas; event payloads carry `points` as a positive mag
 | Manual debit | `loyalty.points.debit` | `owner`, `manager`, `cashier` | `loyalty.points.manage` | `deny` |
 | Manual reversal, void of an unfulfilled redemption | `loyalty.points.reverse` | `owner`, `manager` | none | `allow` |
 | Automatic reversal on `PaymentRefunded` | `loyalty.points.reverse` | planned `system` role | none | `allow` |
-| Redeem a reward, fulfill a code | `loyalty.reward.redeem` | `owner`, `manager`, `cashier` | `loyalty.reward.manage` | `deny` |
+| Redeem a reward, fulfill a code | `loyalty.reward.redeem` | `owner`, `manager`, `cashier`, `consumer` (card link coupon exchanges only) | `loyalty.reward.manage` | `deny` |
 | Configure program rules, rewards and campaigns | `loyalty.reward.configure` | `owner`, `manager` | `loyalty.reward.manage` | `deny` |
 | View wallets, balances and statements | read only | `owner`, `manager`, `cashier` | none | allowed |
 | Export wallets and statements | `data.export` (QR Core operation, not a Loyalty operation) | `owner` | none | `allow` |
@@ -187,16 +188,25 @@ All consumers run as the planned `system` role and re-check the Loyalty capabili
 
 ## 16. HTTP contracts
 
-Contract endpoints (all **planned**, none available):
+Implemented `internal_preview` endpoints in `contracts/modules/loyalty.json`:
 
 | Method | Path | Audience | Purpose |
 |---|---|---|---|
 | `GET` | `/dashboard/loyalty` | member | Program overview, customer lookup and recent entries |
 | `POST` | `/dashboard/loyalty/entries` | member | Manual credit, debit or reversal (`kind`, `wallet_id` or customer, `points`, `reason`, `idempotency_key`, `_csrf`) |
+| `POST` | `/dashboard/loyalty/wallets` | member | Enroll customer wallet with consent |
+| `GET` | `/dashboard/loyalty/wallets/{id}` | member | Wallet statement, redemptions (with Delivery order number when used), card link controls |
+| `POST` | `/dashboard/loyalty/wallets/{id}/card-link` | member | Issue/rotate private `/f/{token}` link and inline QR SVG (shown once, requires `loyalty.points.credit`) |
+| `POST` | `/dashboard/loyalty/wallets/{id}/card-link/revoke` | member | Revoke active private card link (requires `loyalty.points.credit` or `loyalty.points.reverse`, so owners/managers can still revoke after expiry or suspension) |
+| `GET`/`POST` | `/dashboard/loyalty/program` | member | Configure earn rules and view rewards/campaigns |
+| `POST` | `/dashboard/loyalty/rewards`, `/dashboard/loyalty/campaigns` | member | Create rewards (including coupon value) and campaigns |
+| `POST` | `/dashboard/loyalty/redemptions`, `/{id}/fulfill`, `/{id}/void` | member | Staff redemption, manual fulfillment, void (refused when used in an online order) |
+| `GET` | `/dashboard/loyalty/export` | member | Owner CSV export (`data.export`) |
+| `GET` | `/f/{token}` | consumer | Private card view (balance, next expiry, last 20 entries, rewards, valid coupons; zero PII, `no-store`, `noindex`, `no-referrer`) |
+| `GET` | `/f/{token}/theme.css` | consumer | Establishment brand accent variables for strict CSP |
+| `POST` | `/f/{token}/redeem` | consumer | Exchange coupon reward (`confirm`, one-time `form_key`, same-origin `Origin` check, max 5/wallet/day, one-time code with `/s/{slug}/#cupom=...`) |
 
 `POST /dashboard/loyalty/entries` maps `kind` to `loyalty.points.credit`, `loyalty.points.debit` or `loyalty.points.reverse`.
-
-**Open decision**: endpoints not yet in `loyalty.json`: `GET /dashboard/loyalty/wallets/{id}` (statement, paginated), `GET`/`POST /dashboard/loyalty/program` and `/dashboard/loyalty/rewards` (`/{id}`), `GET`/`POST /dashboard/loyalty/campaigns` (all `loyalty.reward.configure`), `POST /dashboard/loyalty/redemptions` and `/dashboard/loyalty/redemptions/{id}/fulfill` (`loyalty.reward.redeem`), `/dashboard/loyalty/redemptions/{id}/void` (`loyalty.points.reverse`). Exports use the QR Core `data.export` surface.
 
 Rules: `TenantContext` on every route; ids resolved with `AND establishment_id = ?`, foreign ids return `404`; `_csrf` on every `POST`; a repeated `idempotency_key` returns the original result; insufficient balance returns `409` with the current balance; errors map to i18n keys.
 
@@ -206,7 +216,7 @@ Rules: `TenantContext` on every route; ids resolved with `AND establishment_id =
 - **Customers port**: lookup by normalized phone or email, minimal creation, consent flag, erasure callback. Loyalty stores only `customer_id`.
 - **Order cancellation**: the `order` machine has no loyalty compensation, because automatic points are credited only after `completed`, which is terminal. Refunds after completion reverse points through `PaymentRefunded`.
 - **QR Analytics** consumes `LoyaltyPointsGranted` and `LoyaltyPointsReversed`; redemptions, debits and expirations are not consumed.
-- **QR Delivery coupons**: QR Delivery owns the checkout `Coupon` entity. Until a dedicated contract exists, coupon rewards are validated by staff in the Loyalty panel.
+- **QR Delivery coupons**: Delivery calls `application::loyalty::checkout::evaluate_or_consume_coupon_in` with its open transaction. Quote evaluates only; placement consumes atomically into `loyalty_coupon_order_uses`. Delivery coupons with the same text win and the 8-character loyalty alphabet format is reserved. Rejection, expiry, and pre-acceptance cancellation release the coupon (extending expired codes by 3 days); post-acceptance cancellation and refunds do not. See [ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md).
 
 ## 18. Conceptual persistence model
 
@@ -218,6 +228,9 @@ Rules: `TenantContext` on every route; ids resolved with `AND establishment_id =
 | `loyalty_lot_allocations` | Append-only `(debit_entry_id, credit_entry_id, points)` for first-expiring-first-out consumption |
 | `loyalty_order_eligibility` | `(establishment_id, order_id, ineligible_at)` for cancelled orders |
 | `loyalty_rewards`, `loyalty_redemptions`, `loyalty_campaigns` | Tenant-scoped; `code_hash` unique per establishment |
+| `loyalty_card_links` | One active SHA-256 link per wallet (`WHERE revoked_at IS NULL`); revoked on rotate, manual revoke, wallet close or erasure (`20261226000040`) |
+| `loyalty_redemption_snapshots` | Append-only reward cost/value snapshot at exchange time; tracks `source` (`staff`/`card`) and local `redeemed_on` (`20261226000040`) |
+| `loyalty_coupon_order_uses` | Links a coupon redemption to a Delivery order (`UNIQUE (order_id)`, partial unique `(redemption_id) WHERE status = 'consumed'`, `20261226000040`) |
 
 Ids are `TEXT`; writes use `BEGIN IMMEDIATE`; triggers reject `UPDATE` and `DELETE` on the ledger and allocations; migrations are expand-only (ADR-010); SQL lives in `src/infrastructure/database/queries/loyalty_*.rs`.
 
@@ -258,7 +271,7 @@ Fully usable with QR Core plus the `customers` component: enroll customers at th
 - **Establishment suspended** (administrative or security): the contract `suspension` rule blocks only `after_expiry: deny` operations (`OperationalStatus::blocks`). Credits (manual and automatic), `loyalty.points.debit`, `loyalty.reward.redeem` and `loyalty.reward.configure` are refused; `loyalty.points.reverse` (including automatic reversals on refunds), balance reads and `data.export` stay available. Expiration continues deterministically because it does not depend on the sweep time.
 - **Subscription expired or cancelled** (contract `after_expiry`): "No new credits or redemptions. Reversals, balances and exports stay available." Automatic credits for events whose `occurred_at` falls after expiry are skipped; refunds still reverse points.
 - **Module `retired`**: no operations are granted; balances and exports stay readable.
-- **Open decision**: fulfilling a coupon code redeemed before expiry or suspension falls under `loyalty.reward.redeem` (`deny`); the contract has no `complete_existing` path for it.
+- **Settled (ADR-024)**: redeeming or using a coupon code generated before expiry or suspension falls under `loyalty.reward.redeem` (`deny`) and is refused with `CouponRefusal::ModuleUnavailable` (generic `"invalid"` on the public storefront API). Reading `/f/{token}` stays available after expiry or suspension.
 
 ## 25. Acceptance criteria
 

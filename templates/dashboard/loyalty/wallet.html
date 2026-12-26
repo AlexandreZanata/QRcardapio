@@ -30,6 +30,56 @@
 </aside>
 {% endif %}
 
+{% if let Some(link) = issued_card_link %}
+<aside class="loyalty-code-banner" role="status" aria-labelledby="card-link-issued-heading">
+  <h2 id="card-link-issued-heading" data-i18n="loyalty_card.panel.link_once_heading">{{ page.t("loyalty_card.panel.link_once_heading") }}</h2>
+  <p data-i18n="loyalty_card.panel.link_once_hint">{{ page.t("loyalty_card.panel.link_once_hint") }}</p>
+  <div class="loyalty-card-link-row">
+    <code id="loyalty-issued-card-url">{{ link.url }}</code>
+    <button class="btn btn-secondary btn-sm" type="button" data-copy-target="loyalty-issued-card-url" data-copied-key="loyalty_card.copied" data-i18n="loyalty_card.copy_link">{{ page.t("loyalty_card.copy_link") }}</button>
+  </div>
+  <div class="loyalty-qr-box">{{ link.qr_svg|safe }}</div>
+</aside>
+{% endif %}
+
+{% if (can_credit && !wallet.is_closed) || (can_revoke_card && active_card_link.is_some()) %}
+<section class="loyalty-card mb-4" aria-labelledby="wallet-card-link-heading">
+  <div class="loyalty-card-head">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
+    <h2 id="wallet-card-link-heading" data-i18n="loyalty_card.panel.heading">{{ page.t("loyalty_card.panel.heading") }}</h2>
+  </div>
+  <p class="field-hint" data-i18n="loyalty_card.panel.subtitle">{{ page.t("loyalty_card.panel.subtitle") }}</p>
+  {% if let Some(active) = active_card_link %}
+  <p class="field-hint">
+    <span data-i18n="loyalty_card.panel.active_since">{{ page.t("loyalty_card.panel.active_since") }}</span>
+    {{ page.timestamp(active.created_at) }}
+  </p>
+  {% else %}
+  <p class="field-hint" data-i18n="loyalty_card.panel.none">{{ page.t("loyalty_card.panel.none") }}</p>
+  {% endif %}
+  <div class="inline-actions">
+    {% if can_credit && !wallet.is_closed %}
+    <form method="post" action="/dashboard/loyalty/wallets/{{ wallet.id }}/card-link">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn panel-action panel-action-primary btn-sm" type="submit">
+        {% if active_card_link.is_some() %}
+        <span data-i18n="loyalty_card.panel.replace">{{ page.t("loyalty_card.panel.replace") }}</span>
+        {% else %}
+        <span data-i18n="loyalty_card.panel.create">{{ page.t("loyalty_card.panel.create") }}</span>
+        {% endif %}
+      </button>
+    </form>
+    {% endif %}
+    {% if can_revoke_card && active_card_link.is_some() %}
+    <form method="post" action="/dashboard/loyalty/wallets/{{ wallet.id }}/card-link/revoke">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="btn btn-secondary btn-sm" type="submit" data-i18n="loyalty_card.panel.revoke">{{ page.t("loyalty_card.panel.revoke") }}</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
 {% if can_redeem && !wallet.is_closed && !rewards.is_empty() %}
 <section class="loyalty-card mb-4" aria-labelledby="loyalty-redeem-heading">
   <div class="loyalty-card-head">
@@ -41,7 +91,7 @@
     <div class="loyalty-reward-tile">
       <div>
         <strong>{{ r.name }}</strong>
-        <div class="field-hint">{{ r.cost_points }} pts</div>
+        <div class="field-hint">{{ r.cost_points }} pts{% if let Some(label) = r.coupon_label %} · {{ label }}{% endif %}</div>
       </div>
       <form method="post" action="/dashboard/loyalty/redemptions">
         <input type="hidden" name="_csrf" value="{{ csrf_token }}">
@@ -102,9 +152,16 @@
       <div class="loyalty-wallet-item">
         <div>
           <strong>{{ r.reward_name }}</strong>
-          <div class="field-hint">{{ r.cost_points }} pts · {{ r.status }}</div>
+          <div class="field-hint">
+            {{ r.cost_points }} pts ·
+            {% if let (Some(num), Some(date)) = (r.order_number, r.order_business_date.as_deref()) %}
+            <span data-i18n="loyalty_card.panel.used_in_order">{{ page.t("loyalty_card.panel.used_in_order") }}</span> <a href="/dashboard/delivery/orders?date={{ date }}">#{{ num }} · {{ date }}</a>
+            {% else %}
+            {{ r.status }}
+            {% endif %}
+          </div>
         </div>
-        {% if r.status == "pending" %}
+        {% if r.status == "pending" && r.order_number.is_none() %}
         <div class="inline-actions">
           {% if can_redeem %}
           <form method="post" action="/dashboard/loyalty/redemptions/{{ r.id }}/fulfill">

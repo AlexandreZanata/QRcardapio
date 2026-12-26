@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::application::commerce::checkout;
 use crate::application::entitlements::{Enforcement, authorize_with_catalog};
+use crate::application::loyalty::checkout as loyalty_checkout;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::business_hours::ServiceMode;
 use crate::domain::commerce::checkout::{
@@ -31,7 +32,7 @@ mod tracking;
 mod types;
 
 pub use quote::quote;
-use quote::{build_quote_response, evaluate_coupon, resolve_zone, zone_fee};
+use quote::{ResolvedCoupon, build_quote_response, evaluate_coupon, resolve_zone, zone_fee};
 pub use tracking::{cancel_order, get_tracking};
 pub use types::*;
 
@@ -272,6 +273,8 @@ pub async fn place_order(
 
     let (coupon, coupon_status) = evaluate_coupon(
         &mut tx,
+        catalog,
+        enforcement,
         &est.id,
         mode,
         subtotal,
@@ -279,6 +282,7 @@ pub async fn place_order(
         now,
         &schedule.settings.time_zone,
         Some(&customer.phone_e164),
+        None,
     )
     .await?;
     let effective_fee = zone_fee(zone.as_ref(), subtotal);
@@ -288,11 +292,19 @@ pub async fn place_order(
     };
     if coupon.is_none() && coupon_status.is_some() {
         let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
+        let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
+            &mut tx,
+            catalog,
+            enforcement,
+            &est.id,
+        )
+        .await?;
         tx.rollback().await?;
         return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
             &fresh,
             zone.as_ref(),
             coupon_status,
+            loyalty_active,
         )));
     }
 
@@ -328,11 +340,19 @@ pub async fn place_order(
     .await?;
     match placement.outcome {
         CheckoutOutcome::Repriced(fresh) => {
+            let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
+                &mut tx,
+                catalog,
+                enforcement,
+                &est.id,
+            )
+            .await?;
             tx.rollback().await?;
             Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
                 &fresh,
                 zone.as_ref(),
                 coupon_status,
+                loyalty_active,
             )))
         }
         CheckoutOutcome::Placed(receipt) => {
@@ -340,31 +360,100 @@ pub async fn place_order(
             let pix_key_display = if let Some(order_id) = placement.new_order_id {
                 let pix_key_display =
                     (method == OfflineMethod::PixOnDelivery).then_some(storefront.pix_key_display);
-                if let Some((coupon, _)) = &coupon {
-                    let customer_id =
+                let customer_id = if coupon.is_some() || input.loyalty_opt_in {
+                    Some(
                         delivery_orders::get_customer_id_for_order(&mut *tx, &est.id, &order_id)
                             .await?
                             .ok_or_else(|| {
                                 AppError::Internal("missing customer on Delivery order".into())
-                            })?;
-                    let consumed = delivery_coupons::consume_in(
+                            })?,
+                    )
+                } else {
+                    None
+                };
+                let (meta_coupon_id, meta_coupon_code) = match &coupon {
+                    Some((ResolvedCoupon::Delivery(delivery_coupon), _)) => {
+                        let cid = customer_id.as_deref().ok_or_else(|| {
+                            AppError::Internal("missing customer on Delivery order".into())
+                        })?;
+                        let consumed = delivery_coupons::consume_in(
+                            &mut tx,
+                            &est.id,
+                            &delivery_coupon.id,
+                            &order_id,
+                            cid,
+                            now,
+                        )
+                        .await?;
+                        if !consumed {
+                            let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
+                            let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
+                                &mut tx,
+                                catalog,
+                                enforcement,
+                                &est.id,
+                            )
+                            .await?;
+                            tx.rollback().await?;
+                            return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
+                                &fresh,
+                                zone.as_ref(),
+                                Some(StorefrontCouponResult { status: "invalid" }),
+                                loyalty_active,
+                            )));
+                        }
+                        (
+                            Some(delivery_coupon.id.clone()),
+                            Some(delivery_coupon.code.clone()),
+                        )
+                    }
+                    Some((ResolvedCoupon::Loyalty(code), _)) => {
+                        let sub = subtotal.unwrap_or(0);
+                        let consumed = loyalty_checkout::evaluate_or_consume_coupon_in(
+                            &mut tx,
+                            catalog,
+                            enforcement,
+                            &est.id,
+                            code,
+                            sub,
+                            now,
+                            Some(&order_id),
+                        )
+                        .await?;
+                        if consumed.is_err() {
+                            let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
+                            let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
+                                &mut tx,
+                                catalog,
+                                enforcement,
+                                &est.id,
+                            )
+                            .await?;
+                            tx.rollback().await?;
+                            return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
+                                &fresh,
+                                zone.as_ref(),
+                                Some(StorefrontCouponResult { status: "invalid" }),
+                                loyalty_active,
+                            )));
+                        }
+                        // Never store a raw loyalty redemption code in delivery_order_metadata.
+                        (None, None)
+                    }
+                    None => (None, None),
+                };
+                if input.loyalty_opt_in
+                    && let Some(cid) = customer_id.as_deref()
+                {
+                    loyalty_checkout::enroll_at_checkout_in(
                         &mut tx,
+                        catalog,
+                        enforcement,
                         &est.id,
-                        &coupon.id,
-                        &order_id,
-                        &customer_id,
+                        cid,
                         now,
                     )
                     .await?;
-                    if !consumed {
-                        let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
-                        tx.rollback().await?;
-                        return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
-                            &fresh,
-                            zone.as_ref(),
-                            Some(StorefrontCouponResult { status: "invalid" }),
-                        )));
-                    }
                 }
                 let meta = delivery_orders::DeliveryOrderMetadata {
                     establishment_id: est.id.clone(),
@@ -372,8 +461,8 @@ pub async fn place_order(
                     cancel_token_hash: sha256_hex(&cancel_token),
                     zone_id: zone.as_ref().map(|z| z.id.clone()),
                     neighborhood_label: zone_label.unwrap_or_default(),
-                    coupon_id: coupon.as_ref().map(|(c, _)| c.id.clone()),
-                    coupon_code: coupon.as_ref().map(|(c, _)| c.code.clone()),
+                    coupon_id: meta_coupon_id,
+                    coupon_code: meta_coupon_code,
                     order_note: input.note.unwrap_or_default().trim().to_owned(),
                 };
                 delivery_orders::insert_metadata_in(

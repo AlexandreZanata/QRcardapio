@@ -58,7 +58,10 @@ pub async fn staff_access(
         .published_version
         > 0;
     Ok(StaffAccess {
-        orders: progress || settings || has_history,
+        // Past orders carry customer names, phones and addresses, so history alone is not enough.
+        orders: progress
+            || settings
+            || (has_history && Operation::DeliveryOrderProgress.permits(role)),
         storefront_management: settings
             || (has_history && Operation::DeliveryStorefrontUnpublish.permits(role)),
         // Commerce Push subscriptions reference the owner/manager membership table.

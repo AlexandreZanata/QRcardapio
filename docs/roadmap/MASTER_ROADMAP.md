@@ -40,6 +40,15 @@ A new operational phase never starts while the previous phase has an open failur
                                   -> 8 Loyalty -> 9 Analytics -> 10 POS -> 11 Connect -> 12
 ```
 
+Increments of 2026-12-26, with no change of price or lifecycle:
+
+| Increment | Where | Status |
+|---|---|---|
+| Team page and invitations by link ([ADR-022](../decisions/ADR-022-team-invitations.md)) | QR Core, every establishment | **Implemented and tested** |
+| Catalog and external orders by API ([ADR-023](../decisions/ADR-023-connect-write-api.md)) | QR Connect | **Implemented and tested**, `internal_preview` |
+| Loyalty points in the Delivery checkout and balance page ([ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md)) | QR Loyalty and QR Delivery | **Implemented and tested**, `internal_preview` |
+| Paired screens, sold-out button and dispatch view ([ADR-025](../decisions/ADR-025-kitchen-devices-and-dispatch.md)) | QR Kitchen | **Implemented and tested**, `internal_preview` |
+
 Phases 4 to 11 run one at a time. Each module reaches `available` and is consolidated before the next module's production code starts.
 
 ## Phase 0 — Audit and contracts

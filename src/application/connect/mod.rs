@@ -1,8 +1,17 @@
 pub mod access;
+mod catalog_categories;
+mod catalog_publish;
+mod catalog_types;
+pub mod catalog_writes;
 pub mod consumers;
 pub mod credentials;
 pub mod dispatcher;
+mod external_order_pricing;
+pub mod external_orders;
+pub mod external_orders_staff;
+pub mod idempotency;
 pub mod log_buffer;
 pub mod maintenance;
 pub mod openapi;
+mod openapi_schemas;
 pub mod webhooks;

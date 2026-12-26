@@ -53,6 +53,7 @@ To read past days, `EstablishmentCoverage::load_history` also counts a revoked g
 | `commerce.hours.manage` | owner, manager | — | allow | dashboard |
 | `customers.manage` | owner, manager | — | allow | dashboard |
 | `data.export`, `data.customer.erase` | owner | — | allow | dashboard |
+| `members.view`, `members.manage` | owner, manager | — | allow | dashboard |
 | `analytics.report.advanced` | owner, manager | `analytics.reports.advanced` | deny | dashboard (`internal_preview`) |
 | `analytics.import.run` | owner, manager | `analytics.import` | deny | dashboard (`internal_preview`) |
 

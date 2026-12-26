@@ -36,8 +36,18 @@ pub struct RewardView {
     pub kind: String,
     pub name: String,
     pub cost_points: i64,
+    pub coupon_label: Option<String>,
     pub coupon_valid_days: i64,
     pub is_active: bool,
+}
+
+pub struct ActiveCardLinkView {
+    pub created_at: String,
+}
+
+pub struct IssuedCardLinkView {
+    pub url: String,
+    pub qr_svg: String,
 }
 
 pub struct CampaignView {
@@ -56,6 +66,8 @@ pub struct RedemptionView {
     pub cost_points: i64,
     pub code_expires_on: Option<String>,
     pub status: &'static str,
+    pub order_number: Option<i64>,
+    pub order_business_date: Option<String>,
     pub created_at: String,
 }
 
@@ -70,6 +82,7 @@ pub struct LoyaltyBoardTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub can_credit: bool,
+    pub can_revoke_card: bool,
     pub can_debit: bool,
     pub can_reverse: bool,
     pub can_configure: bool,
@@ -97,11 +110,14 @@ pub struct LoyaltyWalletTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub can_credit: bool,
+    pub can_revoke_card: bool,
     pub can_debit: bool,
     pub can_reverse: bool,
     pub can_redeem: bool,
     pub wallet: WalletCardView,
     pub one_time_code: Option<String>,
+    pub active_card_link: Option<ActiveCardLinkView>,
+    pub issued_card_link: Option<IssuedCardLinkView>,
     pub entries: Vec<LedgerEntryView>,
     pub rewards: Vec<RewardView>,
     pub redemptions: Vec<RedemptionView>,

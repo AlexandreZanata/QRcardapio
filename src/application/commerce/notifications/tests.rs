@@ -35,7 +35,8 @@ async fn setup() -> (TempDir, SqlitePool) {
             ('one', 'staff', '2026-11-25'), ('two', 'other', '2026-11-25');
          INSERT INTO catalog_snapshots (establishment_id, channel, version, content_hash,
             snapshot_json, published_at, is_current)
-         VALUES ('one', 'pickup', 1, hex(zeroblob(32)), '{}', '2026-11-25', 1);",
+         VALUES ('one', 'pickup', 1, hex(zeroblob(32)), '{}', '2026-11-25', 1),
+                ('one', 'external', 1, hex(zeroblob(32)), '{}', '2026-11-25', 1);",
     ).execute(&pool).await.unwrap();
     (dir, pool)
 }
@@ -49,16 +50,29 @@ fn subscription(index: usize) -> PushSubscription {
     .unwrap()
 }
 
-async fn publish_order(pool: &SqlitePool, now: chrono::DateTime<Utc>) {
+async fn publish_order_with_channel(
+    pool: &SqlitePool,
+    now: chrono::DateTime<Utc>,
+    id: &str,
+    public_id: &str,
+    order_number: i64,
+    channel: &str,
+    fulfillment: &str,
+) {
     let mut tx = begin_immediate(pool).await.unwrap();
     sqlx::query(
         "INSERT INTO orders (id, establishment_id, public_id, order_number, business_date,
             channel, fulfillment, catalog_channel, catalog_version, items_subtotal_centavos,
             discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
             acceptance_deadline_at, updated_at)
-         VALUES ('order', 'one', '0123456789abcdef0123456789abcdef', 1, '2026-11-25',
-            'pickup', 'pickup', 'pickup', 1, 1000, 0, 0, 1000, ?1, ?2, ?1)",
+         VALUES (?1, 'one', ?2, ?3, '2026-11-25',
+            ?4, ?5, ?4, 1, 1000, 0, 0, 1000, ?6, ?7, ?6)",
     )
+    .bind(id)
+    .bind(public_id)
+    .bind(order_number)
+    .bind(channel)
+    .bind(fulfillment)
     .bind(now)
     .bind(now + chrono::Duration::minutes(30))
     .execute(&mut *tx)
@@ -67,15 +81,28 @@ async fn publish_order(pool: &SqlitePool, now: chrono::DateTime<Utc>) {
     let event = NewEvent::new(
         EventType::OrderCreated,
         "one",
-        "order",
+        id,
         json!({
-            "order_id": "order", "channel": "pickup", "total_centavos": 1000,
+            "order_id": id, "channel": channel, "total_centavos": 1000,
             "item_count": 1, "catalog_version": 1,
         }),
     );
     assert!(domain_events::append(&mut tx, &event).await.unwrap());
     tx.commit().await.unwrap();
     while dispatch_batch(pool, CONSUMERS, now).await.unwrap() != 0 {}
+}
+
+async fn publish_order(pool: &SqlitePool, now: chrono::DateTime<Utc>) {
+    publish_order_with_channel(
+        pool,
+        now,
+        "order",
+        "0123456789abcdef0123456789abcdef",
+        1,
+        "pickup",
+        "pickup",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -203,6 +230,52 @@ async fn interrupted_final_attempt_closes_after_lease_expiry() {
         .await
         .unwrap();
     assert_eq!(outcome, "exhausted");
+}
+
+#[tokio::test]
+async fn external_order_push_targets_connect_orders_page() {
+    let (_dir, pool) = setup().await;
+    let now = Utc::now();
+    register(&pool, "one", "staff", &subscription(1), now)
+        .await
+        .unwrap();
+    publish_order_with_channel(
+        &pool,
+        now,
+        "order-pickup",
+        "0123456789abcdef0123456789abcdef",
+        1,
+        "pickup",
+        "pickup",
+    )
+    .await;
+    publish_order_with_channel(
+        &pool,
+        now,
+        "order-ext",
+        "fedcba9876543210fedcba9876543210",
+        2,
+        "external",
+        "delivery",
+    )
+    .await;
+
+    let jobs = commerce_notifications::claim(&pool, Utc::now(), "tok")
+        .await
+        .unwrap();
+    assert_eq!(jobs.len(), 2);
+    let pickup = jobs.iter().find(|j| j.order_number == 1).unwrap();
+    let external = jobs.iter().find(|j| j.order_number == 2).unwrap();
+    assert_eq!(pickup.channel, "pickup");
+    assert_eq!(external.channel, "external");
+    assert_eq!(
+        super::push_payload(pickup)["path"],
+        "/dashboard/delivery/orders"
+    );
+    assert_eq!(
+        super::push_payload(external)["path"],
+        "/dashboard/integrations/orders"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

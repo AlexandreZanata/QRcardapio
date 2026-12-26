@@ -1,4 +1,5 @@
 mod fixture;
+mod invite;
 mod linking;
 mod mcp;
 mod referral;

@@ -1,0 +1,413 @@
+/* QR Loyalty private customer card — cream/ink/cobalt/yellow/pink, mobile-first from 360px */
+
+:root {
+  --lcard-cream: #fff9ee;
+  --lcard-ink: #161721;
+  --lcard-cobalt: #263be8;
+  --lcard-yellow: #ffdc38;
+  --lcard-pink: #ff5596;
+  --lcard-muted: #4a4758;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.lcard-body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--lcard-cream);
+  color: var(--lcard-ink);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.45;
+  overflow-x: hidden;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  background: var(--lcard-yellow);
+  color: var(--lcard-ink);
+  border: 2px solid var(--lcard-ink);
+  font-weight: 700;
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+  top: 0.75rem;
+}
+
+.lcard-shell {
+  width: min(100%, 46rem);
+  margin: 0 auto;
+  padding: 1rem 0.9rem 2.5rem;
+  display: grid;
+  gap: 1.1rem;
+}
+
+.lcard-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.lcard-topbar .lang-picker {
+  margin-inline-start: auto;
+}
+
+.lcard-link-btn,
+.lcard-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.6rem 1rem;
+  border: 2.5px solid var(--lcard-ink);
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+  background: #ffffff;
+  color: var(--lcard-ink);
+  box-shadow: 3px 3px 0 var(--lcard-ink);
+}
+
+.lcard-btn-primary {
+  background: var(--brand-accent, var(--lcard-cobalt));
+  color: var(--brand-accent-ink, #fff9ee);
+}
+
+.lcard-link-btn:focus-visible,
+.lcard-btn:focus-visible,
+.lcard-confirm input:focus-visible {
+  outline: 3px solid var(--lcard-cobalt);
+  outline-offset: 2px;
+}
+
+.lcard-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: center;
+  padding: 1.25rem;
+  background: #ffffff;
+  border: 3px solid var(--lcard-ink);
+  border-radius: 18px;
+  box-shadow: 6px 6px 0 var(--lcard-ink);
+  border-top: 8px solid var(--brand-accent, var(--lcard-cobalt));
+}
+
+.lcard-hero-copy {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.lcard-hero h1 {
+  margin: 0;
+  font-size: clamp(1.4rem, 5vw, 2rem);
+  overflow-wrap: anywhere;
+}
+
+.lcard-brand-tag {
+  justify-self: start;
+  padding: 0.25rem 0.65rem;
+  border: 2px solid var(--lcard-ink);
+  border-radius: 999px;
+  background: var(--lcard-yellow);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.lcard-balance-box {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.8rem 1rem;
+  border: 2.5px solid var(--lcard-ink);
+  border-radius: 14px;
+  background: var(--lcard-cream);
+}
+
+.lcard-balance-label {
+  font-size: 0.85rem;
+  color: var(--lcard-muted);
+  font-weight: 700;
+}
+
+.lcard-balance-value {
+  font-size: clamp(1.65rem, 6vw, 2.25rem);
+  color: var(--lcard-ink);
+}
+
+.lcard-expiry-note {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--lcard-muted);
+}
+
+.lcard-hero-art {
+  width: min(100%, 190px);
+  height: auto;
+  justify-self: center;
+}
+
+.lcard-main {
+  display: grid;
+  gap: 1rem;
+}
+
+.lcard-notice {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  background: var(--lcard-yellow);
+  border: 2.5px solid var(--lcard-ink);
+  border-radius: 12px;
+  font-weight: 700;
+}
+
+.lcard-notice.is-error {
+  background: #ffd6e5;
+  border-color: var(--lcard-ink);
+}
+
+.lcard-coupon-banner {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1.15rem;
+  background: var(--lcard-yellow);
+  border: 3px solid var(--lcard-ink);
+  border-radius: 16px;
+  box-shadow: 5px 5px 0 var(--lcard-ink);
+}
+
+.lcard-coupon-banner h2,
+.lcard-coupon-banner p {
+  margin: 0;
+}
+
+.lcard-issued-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lcard-code-value {
+  justify-self: start;
+  padding: 0.55rem 0.95rem;
+  background: #ffffff;
+  border: 2.5px solid var(--lcard-ink);
+  border-radius: 10px;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.lcard-card {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.15rem;
+  background: #ffffff;
+  border: 3px solid var(--lcard-ink);
+  border-radius: 16px;
+  box-shadow: 4px 4px 0 var(--lcard-ink);
+}
+
+.lcard-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.lcard-card-head svg {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.lcard-card-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.lcard-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.lcard-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 0.85rem;
+  border: 2px solid var(--lcard-ink);
+  border-radius: 12px;
+  background: var(--lcard-cream);
+}
+
+.lcard-meta,
+.lcard-hint,
+.lcard-empty {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--lcard-muted);
+  overflow-wrap: anywhere;
+}
+
+.lcard-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6rem;
+  border: 2px solid var(--lcard-ink);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  background: #ffffff;
+  color: var(--lcard-ink);
+}
+
+.lcard-pill-yellow {
+  background: var(--lcard-yellow);
+}
+
+.lcard-pill-cobalt {
+  background: var(--lcard-cobalt);
+  color: #fff9ee;
+}
+
+.lcard-reward-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.85rem;
+}
+
+.lcard-reward {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border: 2.5px solid var(--lcard-ink);
+  border-radius: 14px;
+  background: var(--lcard-cream);
+}
+
+.lcard-reward-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.lcard-reward h3 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.lcard-missing,
+.lcard-ready,
+.lcard-counter-note {
+  margin: 0.4rem 0 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.lcard-ready {
+  color: #146c43;
+}
+
+.lcard-counter-note {
+  color: var(--lcard-muted);
+  padding: 0.45rem 0.65rem;
+  border: 2px dashed var(--lcard-ink);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.lcard-redeem-form {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.lcard-confirm {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lcard-confirm input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  flex-shrink: 0;
+}
+
+.lcard-pts {
+  font-weight: 800;
+}
+
+.lcard-pts.is-pos {
+  color: #146c43;
+}
+
+.lcard-pts.is-neg {
+  color: #b42318;
+}
+
+.lcard-footer {
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--lcard-muted);
+}
+
+.lcard-footer p {
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .lcard-hero {
+    grid-template-columns: minmax(0, 1fr) 210px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lcard-hero,
+  .lcard-card {
+    animation: lcard-rise 0.3s ease-out both;
+  }
+
+  .lcard-link-btn,
+  .lcard-btn {
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .lcard-link-btn:hover,
+  .lcard-btn:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 var(--lcard-ink);
+  }
+
+  @keyframes lcard-rise {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}

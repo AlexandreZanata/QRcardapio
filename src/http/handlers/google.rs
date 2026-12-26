@@ -24,6 +24,7 @@ use crate::application::{
     google::{self, Intent},
 };
 use crate::config::GOOGLE_CALLBACK_PATH;
+use crate::domain::team::is_valid_invite_token;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::{
     auth::{ClientIp, OptionalAuth, build_session_cookie},
@@ -32,12 +33,13 @@ use crate::http::middleware::{
 };
 use crate::http::responses::with_flash_redirect;
 use crate::infrastructure::database::queries::{
-    find_establishment_for_account,
+    find_membership_for_account,
     google::{self as queries, PendingGoogleFlow},
 };
-use crate::infrastructure::security::generate_token_32;
+use crate::infrastructure::security::{constant_time_eq, generate_token_32, sha256_hex};
 
 const BROWSER_COOKIE: &str = "qr_google_flow";
+const INVITE_RETURN_COOKIE: &str = "qr_invite_return";
 const ACCOUNT_PATH: &str = "/account/security";
 
 pub fn routes(enabled: bool) -> Router<AppState> {
@@ -61,6 +63,9 @@ struct StartQuery {
     /// Code typed on /register, appended by `static/js/referral-google.js`.
     #[serde(rename = "ref")]
     referral: Option<String>,
+    /// Invitation token forwarded from `/invite/{token}` via `/login` or `/register`.
+    #[serde(default)]
+    invite: Option<String>,
 }
 
 async fn start(
@@ -68,16 +73,47 @@ async fn start(
     OptionalAuth(auth): OptionalAuth,
     ClientIp(ip): ClientIp,
     jar: CookieJar,
-    Query(StartQuery { plan, referral }): Query<StartQuery>,
+    Query(StartQuery {
+        plan,
+        referral,
+        invite,
+    }): Query<StartQuery>,
 ) -> AppResult<Response> {
-    let suffix = plan.suffix(&state);
+    let valid_invite = invite
+        .as_deref()
+        .filter(|token| is_valid_invite_token(token));
     if auth.is_some() {
+        if let Some(token) = valid_invite {
+            return Ok(Redirect::to(&format!("/invite/{token}")).into_response());
+        }
+        let suffix = plan.suffix(&state);
         let path = if suffix.is_empty() {
             "/dashboard".to_owned()
         } else {
             format!("/onboarding{suffix}")
         };
         return Ok(Redirect::to(&path).into_response());
+    }
+    if let Some(token) = valid_invite {
+        let token_hash = sha256_hex(token);
+        let secure_attr = if state.config.cookie_secure {
+            "; Secure"
+        } else {
+            ""
+        };
+        let header = format!(
+            "{INVITE_RETURN_COOKIE}={token}; Path=/auth/google; HttpOnly; SameSite=Lax; Max-Age=600{secure_attr}"
+        );
+        let cookie = Cookie::parse(header).unwrap_or_else(|_| {
+            Cookie::build((INVITE_RETURN_COOKIE, token.to_owned()))
+                .path("/auth/google")
+                .http_only(true)
+                .same_site(SameSite::Lax)
+                .secure(state.config.cookie_secure)
+                .build()
+        });
+        let jar = jar.add(cookie);
+        return redirect(&state, ip, jar, Intent::Invite(&token_hash), None).await;
     }
     let intent = plan
         .selected()
@@ -160,7 +196,24 @@ async fn callback(
     let Some(flow) = google::take(&state.pool, provider, raw_state, browser).await? else {
         return Ok(error(&state, jar, "/login", "google.expired"));
     };
-    let failure = return_path(&flow, true);
+    let invite_cookie = jar.get(INVITE_RETURN_COOKIE).map(|c| c.value().to_owned());
+    let valid_invite_return = match (&flow.invite_token_hash, invite_cookie.as_deref()) {
+        (Some(expected_hash), Some(raw))
+            if is_valid_invite_token(raw) && constant_time_eq(&sha256_hex(raw), expected_hash) =>
+        {
+            Some(raw.to_owned())
+        }
+        _ => None,
+    };
+    let jar = if invite_cookie.is_some() {
+        jar.add(clear_invite_return_cookie(state.config.cookie_secure))
+    } else {
+        jar
+    };
+    let failure = valid_invite_return.as_deref().map_or_else(
+        || return_path(&flow, true),
+        |t| format!("/login?invite={t}"),
+    );
     let linking = flow.purpose == "link";
     if query.error.is_some() {
         let key = if query.error.as_deref() == Some("access_denied") {
@@ -182,7 +235,10 @@ async fn callback(
         // A password login or another successful Google flow may have changed this browser's session.
         // Preserve the active account instead of switching it through a callback from another tab.
         if auth.is_some() {
-            return Ok(Redirect::to(&return_path(&flow, false)).into_response());
+            let path = valid_invite_return
+                .as_deref()
+                .map_or_else(|| return_path(&flow, false), |t| format!("/invite/{t}"));
+            return Ok((jar, Redirect::to(&path)).into_response());
         }
         None
     };
@@ -250,8 +306,11 @@ async fn callback(
     {
         tracing::warn!(error = %err, "affiliate attribution failed during google signup");
     }
-    let destination = if flow.purpose == "signin"
-        && find_establishment_for_account(&state.pool, &account.id)
+    let has_invite = valid_invite_return.is_some();
+    let destination = if let Some(token) = valid_invite_return {
+        format!("/invite/{token}")
+    } else if flow.purpose == "signin"
+        && find_membership_for_account(&state.pool, &account.id)
             .await?
             .is_none()
     {
@@ -273,7 +332,9 @@ async fn callback(
         jar,
         &destination,
         false,
-        if created {
+        if created && has_invite {
+            "team.flash.registered"
+        } else if created {
             "flash.registered"
         } else {
             "flash.logged_in"
@@ -319,4 +380,15 @@ fn opaque_token(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn clear_invite_return_cookie(secure: bool) -> Cookie<'static> {
+    let mut cookie = Cookie::build((INVITE_RETURN_COOKIE, ""))
+        .path("/auth/google")
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .secure(secure)
+        .build();
+    cookie.make_removal();
+    cookie
 }

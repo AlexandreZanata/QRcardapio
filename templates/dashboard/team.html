@@ -1,0 +1,183 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+{% import "components/icons.html" as icons %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/domains.css">
+<link rel="stylesheet" href="/static/css/team.css">
+{% endblock %}
+
+{% block content %}
+<header class="team-hero">
+  <div>
+    <h1 data-i18n="team.heading">{{ page.t("team.heading") }}</h1>
+    <p data-i18n="team.intro">{{ page.t("team.intro") }}</p>
+  </div>
+  {{ controls::link("/dashboard", "nav.overview", "home") }}
+</header>
+
+{% if let Some(inv) = created_invite %}
+<section class="team-invite-created" aria-labelledby="team-created-heading" role="status">
+  <h2 id="team-created-heading" data-i18n="team.created.heading">{{ page.t("team.created.heading") }}</h2>
+  <p data-i18n="team.created.once_warning">{{ page.t("team.created.once_warning") }}</p>
+  <p class="field-hint">
+    <strong data-i18n="units.role.{{ inv.role }}">{{ page.t_ns("units.role", inv.role) }}</strong>
+    {% if !inv.label.is_empty() %} · {{ inv.label }}{% endif %}
+    · <span data-i18n="team.pending.expires">{{ page.t("team.pending.expires") }}</span>
+    <time datetime="{{ inv.expires_at }}">{{ self.format_datetime(inv.expires_at) }}</time>
+  </p>
+  <div class="team-link-box">
+    <code id="invite-link-url">{{ inv.url }}</code>
+    <button type="button" class="btn panel-action panel-action-primary" data-copy-target="invite-link-url" hidden>
+      {{ icons::panel("link") }}
+      <span data-i18n="common.copy">{{ page.t("common.copy") }}</span>
+    </button>
+    <a class="btn btn-secondary" href="{{ inv.whatsapp_url }}" target="_blank" rel="noopener noreferrer" data-i18n="team.created.whatsapp">{{ page.t("team.created.whatsapp") }}</a>
+  </div>
+</section>
+{% endif %}
+
+{% if can_manage %}
+<section class="card team-section team-card" aria-labelledby="team-invite-heading">
+  {{ controls::section_heading("team-invite-heading", "team.invite_form.heading", "add", "yellow") }}
+  <p class="field-hint">
+    <span data-i18n="team.invite_form.hint">{{ page.t("team.invite_form.hint") }}</span>
+    <strong>{{ pending_count }} / {{ max_pending }}</strong>
+  </p>
+  <form method="post" action="/dashboard/team/invitations" class="team-form-grid" data-submit-once>
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="team-field">
+      <label for="invite-role" data-i18n="team.invite_form.role_label">{{ page.t("team.invite_form.role_label") }}</label>
+      <select class="dashboard-control" id="invite-role" name="role" required>
+        {% for r in assignable_roles %}
+        <option value="{{ r }}"{% if r.as_str() == selected_role.as_str() %} selected{% endif %} data-i18n="units.role.{{ r }}">{{ page.t_ns("units.role", r) }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="team-field">
+      <label for="invite-label" data-i18n="team.invite_form.label_label">{{ page.t("team.invite_form.label_label") }}</label>
+      <input
+        class="dashboard-control"
+        id="invite-label"
+        name="label"
+        type="text"
+        maxlength="60"
+        placeholder="{{ page.t("team.invite_form.label_placeholder") }}"
+        data-i18n-placeholder="team.invite_form.label_placeholder"
+      >
+    </div>
+    {% if can_invite_courier %}
+    <div class="team-field">
+      <label for="invite-courier" data-i18n="team.invite_form.courier_label">{{ page.t("team.invite_form.courier_label") }}</label>
+      <select class="dashboard-control" id="invite-courier" name="courier_id">
+        <option value="" data-i18n="team.invite_form.courier_none">{{ page.t("team.invite_form.courier_none") }}</option>
+        {% for c in unlinked_couriers %}
+        <option value="{{ c.id }}"{% if c.id == selected_courier_id %} selected{% endif %}>{{ c.display_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="team.invite_form.submit">{{ page.t("team.invite_form.submit") }}</button>
+  </form>
+  {% if !can_invite_courier && can_manage_fleet_couriers %}
+  <p class="field-hint">
+    <span data-i18n="team.invite_form.courier_hint">{{ page.t("team.invite_form.courier_hint") }}</span>
+    <a href="/dashboard/fleet/couriers" data-i18n="fleet.couriers.heading">{{ page.t("fleet.couriers.heading") }}</a>
+  </p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card team-section team-card" aria-labelledby="team-members-heading">
+  {{ controls::section_heading("team-members-heading", "team.members.heading", "users", "blue") }}
+  {% if members.is_empty() %}
+  <p class="field-hint" data-i18n="team.members.empty">{{ page.t("team.members.empty") }}</p>
+  {% else %}
+  <ul class="team-list">
+    {% for m in members %}
+    <li class="team-row">
+      <div class="team-row-info">
+        <div class="team-row-title">
+          <strong>{{ m.email }}</strong>
+          <span class="badge team-role-pill" data-i18n="units.role.{{ m.role }}">{{ page.t_ns("units.role", m.role) }}</span>
+          {% if m.is_self %}
+          <span class="badge team-self-pill" data-i18n="team.members.you">{{ page.t("team.members.you") }}</span>
+          {% endif %}
+        </div>
+        <p class="field-hint">
+          <span data-i18n="team.members.since">{{ page.t("team.members.since") }}</span>
+          <time datetime="{{ m.created_at }}">{{ self.format_date(m.created_at) }}</time>
+          {% if let Some(cname) = m.courier_name %} · {{ cname }}{% endif %}
+        </p>
+      </div>
+      {% if m.can_manage %}
+      <div class="team-row-actions">
+        <form method="post" action="/dashboard/team/members/{{ m.account_id }}/role" class="team-inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <select class="dashboard-control" name="role" aria-label="{{ page.t("team.members.change_role") }}" data-i18n-aria="team.members.change_role">
+            {% for r in assignable_roles %}
+            <option value="{{ r }}"{% if r.as_str() == m.role.as_str() %} selected{% endif %} data-i18n="units.role.{{ r }}">{{ page.t_ns("units.role", r) }}</option>
+            {% endfor %}
+            {% if m.role == "courier" && !can_invite_courier %}
+            <option value="courier" selected data-i18n="units.role.courier">{{ page.t("units.role.courier") }}</option>
+            {% endif %}
+          </select>
+          {% if can_invite_courier %}
+          <select class="dashboard-control" name="courier_id" aria-label="{{ page.t("team.invite_form.courier_label") }}" data-i18n-aria="team.invite_form.courier_label">
+            <option value="" data-i18n="team.invite_form.courier_none">{{ page.t("team.invite_form.courier_none") }}</option>
+            {% for c in unlinked_couriers %}
+            <option value="{{ c.id }}">{{ c.display_name }}</option>
+            {% endfor %}
+          </select>
+          {% endif %}
+          <button class="btn btn-secondary" type="submit" data-i18n="team.members.save_role">{{ page.t("team.members.save_role") }}</button>
+        </form>
+        <form method="post" action="/dashboard/team/members/{{ m.account_id }}/remove" data-confirm-key="team.members.confirm_remove" data-confirm-fallback="{{ page.t("team.members.confirm_remove") }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn team-danger-btn" type="submit" data-i18n="common.remove">{{ page.t("common.remove") }}</button>
+        </form>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section class="card team-section team-card" aria-labelledby="team-pending-heading">
+  {{ controls::section_heading("team-pending-heading", "team.pending.heading", "link", "pink") }}
+  {% if invitations.is_empty() %}
+  <p class="field-hint" data-i18n="team.pending.empty">{{ page.t("team.pending.empty") }}</p>
+  {% else %}
+  <ul class="team-list">
+    {% for inv in invitations %}
+    <li class="team-row">
+      <div class="team-row-info">
+        <div class="team-row-title">
+          <span class="badge team-role-pill" data-i18n="units.role.{{ inv.role }}">{{ page.t_ns("units.role", inv.role) }}</span>
+          {% if !inv.label.is_empty() %}
+          <strong>{{ inv.label }}</strong>
+          {% endif %}
+          {% if let Some(cname) = inv.courier_name %}
+          <span class="field-hint">· {{ cname }}</span>
+          {% endif %}
+        </div>
+        <p class="field-hint">
+          <span data-i18n="team.pending.created">{{ page.t("team.pending.created") }}</span>
+          <time datetime="{{ inv.created_at }}">{{ self.format_datetime(inv.created_at) }}</time>
+          · <span data-i18n="team.pending.expires">{{ page.t("team.pending.expires") }}</span>
+          <time datetime="{{ inv.expires_at }}">{{ self.format_datetime(inv.expires_at) }}</time>
+        </p>
+      </div>
+      {% if inv.can_revoke %}
+      <form method="post" action="/dashboard/team/invitations/{{ inv.id }}/revoke" data-confirm-key="team.pending.confirm_revoke" data-confirm-fallback="{{ page.t("team.pending.confirm_revoke") }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button class="btn team-danger-btn" type="submit" data-i18n="team.pending.revoke">{{ page.t("team.pending.revoke") }}</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

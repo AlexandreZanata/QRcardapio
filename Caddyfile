@@ -17,7 +17,7 @@
 		-Server
 	}
 
-	@private_oauth path /auth/google/* /account/security /account/google/* /mcp /mcp/oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp
+	@private_oauth path /f/* /auth/google/* /account/security /account/google/* /mcp /mcp/oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /invite/* /login /register
 	header @private_oauth {
 		Cache-Control "no-store"
 		Referrer-Policy "no-referrer"

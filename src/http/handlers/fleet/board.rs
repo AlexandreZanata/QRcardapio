@@ -73,8 +73,6 @@ pub struct TransitionForm {
 #[derive(Deserialize)]
 pub struct CourierForm {
     _csrf: String,
-    #[serde(default)]
-    email: String,
     display_name: String,
     #[serde(default)]
     phone: String,
@@ -219,7 +217,7 @@ pub async fn board_page(
     let (jar, flash) = take_flash(jar);
 
     let tpl = FleetBoardTemplate {
-        page: PageMeta::new(locale, "fleet.board.heading", flash),
+        page: PageMeta::new(locale, "fleet.board.heading", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,
@@ -251,6 +249,7 @@ pub async fn board_page(
                 availability: c.availability,
                 fee_formatted: format_price(c.fee_per_delivery_centavos, locale),
                 is_active: c.is_active != 0,
+                account_linked: c.account_id.is_some(),
             })
             .collect(),
         last_proof_code: query
@@ -360,7 +359,7 @@ pub async fn couriers_page(
     let rows = couriers::list_couriers(&state.pool, est_id).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = FleetCouriersTemplate {
-        page: PageMeta::new(locale, "fleet.couriers.heading", flash),
+        page: PageMeta::new(locale, "fleet.couriers.heading", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,
@@ -378,6 +377,7 @@ pub async fn couriers_page(
                 availability: c.availability,
                 fee_formatted: format_price(c.fee_per_delivery_centavos, locale),
                 is_active: c.is_active != 0,
+                account_linked: c.account_id.is_some(),
             })
             .collect(),
     };
@@ -396,7 +396,6 @@ pub async fn create_courier_submit(
         &state.pool,
         CourierInput {
             establishment_id: &tenant.establishment.id,
-            email: Some(&form.email),
             display_name: &form.display_name,
             phone: &form.phone,
             vehicle_kind: &form.vehicle_kind,
@@ -470,7 +469,7 @@ pub async fn payouts_page(
     let courier_rows = couriers::list_couriers(&state.pool, est_id).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = FleetPayoutsTemplate {
-        page: PageMeta::new(locale, "fleet.payouts.heading", flash),
+        page: PageMeta::new(locale, "fleet.payouts.heading", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,
@@ -506,6 +505,7 @@ pub async fn payouts_page(
                 availability: c.availability,
                 fee_formatted: format_price(c.fee_per_delivery_centavos, locale),
                 is_active: c.is_active != 0,
+                account_linked: c.account_id.is_some(),
             })
             .collect(),
     };

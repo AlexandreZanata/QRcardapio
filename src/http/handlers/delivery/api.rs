@@ -68,6 +68,7 @@ pub async fn post_quote(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
+        &state.rate_limiters,
         &slug,
         input,
         Utc::now(),
@@ -161,7 +162,15 @@ pub async fn get_order(
         return json_app_error(locale, &AppError::RateLimited);
     }
 
-    match storefront_api::get_tracking(&state.pool, &slug, &order_id).await {
+    match storefront_api::get_tracking(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &slug,
+        &order_id,
+    )
+    .await
+    {
         Ok((view, etag)) => {
             let mut resp = check_etag_not_modified(&headers, &etag)
                 .unwrap_or_else(|| (StatusCode::OK, Json(view)).into_response());
@@ -245,7 +254,10 @@ fn parse_idempotency_key(headers: &HeaderMap) -> Option<Uuid> {
     (uuid.get_version_num() == 4).then_some(uuid)
 }
 
-fn enforce_same_origin(headers: &HeaderMap, public_base_url: &str) -> Result<(), AppError> {
+pub(crate) fn enforce_same_origin(
+    headers: &HeaderMap,
+    public_base_url: &str,
+) -> Result<(), AppError> {
     if let Some(sfs) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok())
         && sfs.eq_ignore_ascii_case("cross-site")
     {

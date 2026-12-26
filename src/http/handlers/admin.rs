@@ -4,10 +4,11 @@ use axum::response::Response;
 
 use crate::app::AppState;
 use crate::application::admin::load_operational_overview;
+use crate::domain::entitlements::MemberRole;
 use crate::error::AppResult;
 use crate::http::middleware::auth::AdminContext;
 use crate::http::middleware::locale::RequestLocale;
-use crate::infrastructure::database::queries::find_establishment_for_account;
+use crate::infrastructure::database::queries::find_membership_for_account;
 use crate::rendering::admin::{AdminEstablishmentRow, AdminPublicationRow, AdminTemplate};
 use crate::rendering::{PageMeta, render_html};
 
@@ -17,9 +18,14 @@ pub async fn admin_page(
     admin: AdminContext,
 ) -> AppResult<Response> {
     let overview = load_operational_overview(&state.pool).await?;
-    let has_establishment = find_establishment_for_account(&state.pool, &admin.auth.account.id)
-        .await?
-        .is_some();
+    let membership = find_membership_for_account(&state.pool, &admin.auth.account.id).await?;
+    let has_establishment = membership.is_some();
+    let mut page = PageMeta::new(locale, "admin.page_title", None);
+    if let Some((_, role)) = membership
+        && let Some(role) = MemberRole::parse(&role)
+    {
+        page = page.with_member_role(role);
+    }
 
     let establishments = overview
         .establishments
@@ -47,7 +53,7 @@ pub async fn admin_page(
         .collect();
 
     let tpl = AdminTemplate {
-        page: PageMeta::new(locale, "admin.page_title", None),
+        page,
         brand_name: "QR Cardápio".to_string(),
         has_establishment,
         has_theme: false,

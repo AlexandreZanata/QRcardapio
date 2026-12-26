@@ -81,7 +81,7 @@ impl Fleet {
     }
 
     async fn courier(&self, slug: &str) -> Courier {
-        let (login, _) = owner(&self.pool, slug).await;
+        let (mut login, _) = owner(&self.pool, slug).await;
         sqlx::query("DELETE FROM establishment_members WHERE account_id = ?")
             .bind(&login.account.id)
             .execute(&self.pool)
@@ -91,7 +91,6 @@ impl Fleet {
             &self.pool,
             CourierInput {
                 establishment_id: &self.est,
-                email: Some(&login.account.email),
                 display_name: slug,
                 phone: "",
                 vehicle_kind: "bicycle",
@@ -100,6 +99,16 @@ impl Fleet {
         )
         .await
         .unwrap();
+        assign_role_via_invite(
+            &self.pool,
+            &self.est,
+            &self.owner,
+            qrcardapio::domain::entitlements::MemberRole::Owner,
+            &mut login,
+            "courier",
+            Some(&id),
+        )
+        .await;
         Courier { login, id }
     }
 

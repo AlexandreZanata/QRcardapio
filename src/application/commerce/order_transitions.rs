@@ -4,7 +4,7 @@ use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use super::append_order_event;
 use crate::domain::commerce::order::{
-    CancelReason, Order, OrderAction, RejectReason, TransitionOrder,
+    CancelReason, Order, OrderAction, OrderChannel, RejectReason, TransitionOrder,
 };
 use crate::domain::commerce::state_machine::{
     Actor, Machine, OrderState, transition as machine_transition,
@@ -70,20 +70,29 @@ async fn apply_transition(
     let event_type = match validate_transition(order, command, at) {
         Ok(event_type) => event_type,
         Err(error) => {
-            validate_actor(tx, &order.establishment_id, command).await?;
+            validate_actor(tx, order, command).await?;
             return Err(error);
         }
     };
     // The conditional write checks current membership alongside state and version.
     // A failed write resolves the reason without another query on a successful transition.
     let Some(changed) = orders::update_state(tx, order, command, at).await? else {
-        validate_actor(tx, &order.establishment_id, command).await?;
+        validate_actor(tx, order, command).await?;
         return Err(CONFLICT);
     };
     order_transitions::append(tx, &changed, command).await?;
     if matches!(changed.state, OrderState::Rejected | OrderState::Cancelled) {
         delivery_coupons::release_for_order_in(tx, &changed.establishment_id, &changed.id, at)
             .await?;
+        if order.state == OrderState::Placed {
+            crate::application::loyalty::checkout::release_coupon_for_order_in(
+                tx,
+                &changed.establishment_id,
+                &changed.id,
+                at,
+            )
+            .await?;
+        }
     }
     append_order_event(
         tx,
@@ -127,14 +136,18 @@ fn validate_transition(
 
 async fn validate_actor(
     tx: &mut Transaction<'_, Sqlite>,
-    establishment_id: &str,
+    order: &Order,
     command: TransitionOrder<'_>,
 ) -> AppResult<()> {
     let allowed = match (command.actor, command.actor_account_id) {
         (Actor::Consumer | Actor::System, None) => true,
-        (Actor::Consumer | Actor::System, Some(_)) | (Actor::Gateway, _) | (_, None) => false,
+        (Actor::Integration, None) => order.channel == OrderChannel::External,
+        (Actor::Consumer | Actor::System | Actor::Integration, Some(_))
+        | (Actor::Gateway, _)
+        | (_, None) => false,
         (actor, Some(account_id)) => {
-            order_transitions::has_member_role(tx, establishment_id, account_id, actor).await?
+            order_transitions::has_member_role(tx, &order.establishment_id, account_id, actor)
+                .await?
         }
     };
     if allowed {

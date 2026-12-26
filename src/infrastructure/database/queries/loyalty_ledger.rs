@@ -406,6 +406,13 @@ pub async fn forfeit_on_erasure_in(
         )
         .await?;
     }
+    super::loyalty_wallets::void_pending_redemptions_for_wallet_in(
+        tx,
+        establishment_id,
+        &wallet.id,
+        now_iso,
+    )
+    .await?;
     super::loyalty_wallets::close_wallet_in(tx, establishment_id, &wallet.id, now_iso).await?;
     Ok(())
 }

@@ -305,14 +305,33 @@
         "owner",
         "manager",
         "kitchen_operator",
-        "waiter"
+        "waiter",
+        "courier"
       ],
       "capability": "kitchen.ticket.manage",
       "after_expiry": "complete_existing",
       "surfaces": [
-        "dashboard"
+        "dashboard",
+        "kitchen_device"
       ],
-      "notes": "Courier hand-off is added with QR Fleet (phase 7)."
+      "notes": "Waiters and couriers may only hand off ready items; paired kitchen devices act as kitchen_operator."
+    },
+    {
+      "operation": "kitchen.product.availability",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner",
+        "manager",
+        "kitchen_operator"
+      ],
+      "capability": "kitchen.ticket.manage",
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard",
+        "kitchen_device"
+      ],
+      "notes": "Sold-out toggle and restore from the kitchen display and paired screens."
     },
     {
       "operation": "fleet.delivery.assign",
@@ -483,6 +502,62 @@
       ]
     },
     {
+      "operation": "connect.catalog.write",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "integration_credential"
+      ],
+      "capability": "connect.api.use",
+      "after_expiry": "deny",
+      "surfaces": [
+        "connect_api"
+      ]
+    },
+    {
+      "operation": "connect.order.place",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "integration_credential"
+      ],
+      "capability": "connect.api.use",
+      "after_expiry": "deny",
+      "surfaces": [
+        "connect_api"
+      ]
+    },
+    {
+      "operation": "connect.order.progress",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner",
+        "manager",
+        "cashier",
+        "waiter"
+      ],
+      "capability": "connect.api.use",
+      "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "connect.order.refund",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
       "operation": "delivery.order.cancel",
       "status": "implemented",
       "lifecycle": "internal_preview",
@@ -638,12 +713,14 @@
       "roles": [
         "owner",
         "manager",
-        "cashier"
+        "cashier",
+        "consumer"
       ],
       "capability": "loyalty.reward.manage",
       "after_expiry": "deny",
       "surfaces": [
-        "dashboard"
+        "dashboard",
+        "loyalty_card"
       ]
     },
     {
@@ -840,6 +917,32 @@
       ],
       "capability": "branding.custom_domain",
       "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "members.view",
+      "status": "implemented",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "members.manage",
+      "status": "implemented",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
       "surfaces": [
         "dashboard"
       ]

@@ -5,12 +5,14 @@ use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
+use super::authorize_tenant;
 use super::menu_editor::EditorPageQuery;
 use crate::app::AppState;
 use crate::application::menus::{
     CategoryInput, create_category, delete_category, move_category, update_category,
 };
 use crate::domain::account::AccountRole;
+use crate::domain::entitlements::Operation;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
@@ -51,12 +53,14 @@ pub struct CsrfOnlyForm {
 }
 
 pub async fn new_category_page(
+    State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
     tenant: TenantContext,
     Query(query): Query<EditorPageQuery>,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let tpl = CategoryFormTemplate {
-        page: PageMeta::new(locale, "category_form.new_title", None),
+        page: PageMeta::new(locale, "category_form.new_title", None).with_member_role(tenant.role),
         brand_name: tenant.establishment.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -87,6 +91,7 @@ pub async fn create_category_submit(
     Form(form): Form<CategoryForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let visible = form.is_visible.is_some();
     let dialog_submission = prefers_dialog_response(&headers);
 
@@ -120,7 +125,8 @@ pub async fn create_category_submit(
         Err(err) if dialog_submission => Ok(dialog_error(state.catalog, locale, &err)),
         Err(err) => {
             let tpl = CategoryFormTemplate {
-                page: PageMeta::new(locale, "category_form.new_title", None),
+                page: PageMeta::new(locale, "category_form.new_title", None)
+                    .with_member_role(tenant.role),
                 brand_name: tenant.establishment.name.clone(),
                 has_establishment: true,
                 has_theme: true,
@@ -150,12 +156,13 @@ pub async fn edit_category_page(
     Query(query): Query<EditorPageQuery>,
     Path(cat_id): Path<String>,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let cat = find_category_for_est(&state.pool, &tenant.establishment.id, &cat_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
 
     let tpl = CategoryFormTemplate {
-        page: PageMeta::new(locale, "category_form.edit_title", None),
+        page: PageMeta::new(locale, "category_form.edit_title", None).with_member_role(tenant.role),
         brand_name: tenant.establishment.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -186,6 +193,7 @@ pub async fn update_category_submit(
     Form(form): Form<CategoryForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let visible = form.is_visible.is_some();
 
     match update_category(
@@ -213,7 +221,8 @@ pub async fn update_category_submit(
         )),
         Err(err) => {
             let tpl = CategoryFormTemplate {
-                page: PageMeta::new(locale, "category_form.edit_title", None),
+                page: PageMeta::new(locale, "category_form.edit_title", None)
+                    .with_member_role(tenant.role),
                 brand_name: tenant.establishment.name.clone(),
                 has_establishment: true,
                 has_theme: true,
@@ -245,6 +254,7 @@ pub async fn delete_category_submit(
     Form(form): Form<CsrfOnlyForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     delete_category(
         &state.pool,
         &state.assets,
@@ -269,6 +279,7 @@ pub async fn move_category_submit(
     Form(form): Form<MoveForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let move_up = form.direction == "up";
     move_category(&state.pool, &tenant.establishment.id, &cat_id, move_up).await?;
     Ok(axum::response::Redirect::to(&query.menu_url()).into_response())

@@ -87,7 +87,7 @@ pub async fn units_page(
         .collect();
     let (jar, flash) = take_flash(jar);
     let tpl = UnitsTemplate {
-        page: PageMeta::new(locale, "units.page_title", flash),
+        page: PageMeta::new(locale, "units.page_title", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,

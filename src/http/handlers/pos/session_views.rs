@@ -79,7 +79,7 @@ pub async fn session_page(
     let summary = summary_view(&report);
     let (jar, flash) = take_flash(jar);
     let tpl = PosSessionTemplate {
-        page: PageMeta::new(locale, "pos.session.heading", flash),
+        page: PageMeta::new(locale, "pos.session.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

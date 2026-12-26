@@ -19,9 +19,10 @@
     <p data-i18n="dashboard.subtitle">{{ page.t("dashboard.subtitle") }}</p>
   </div>
   <div class="inline-actions dashboard-overview-actions">
-    {% if billing_enabled %}
+    {% if billing_enabled && can_view_billing %}
     <a class="btn btn-secondary" href="/dashboard/billing" data-i18n="billing.heading">{{ page.t("billing.heading") }}</a>
     {% endif %}
+    {% if can_manage_menu %}
     <ul class="dashboard-statuses" role="list">
       {% if is_published %}
         {{ statuses::status("live", "status-live", "dashboard.status_published") }}
@@ -34,14 +35,17 @@
         {{ statuses::status("draft", "status-draft", "dashboard.status_draft") }}
       {% endif %}
     </ul>
+    {% endif %}
   </div>
 </div>
 
+{% if can_manage_menu %}
 <div class="stats-grid dashboard-overview-metrics" {{ guide::hint("guide.overview_counts") }}>
   {{ metrics::metric("overview-categories", "violet", "dashboard.stat_categories", category_count) }}
   {{ metrics::metric("overview-products", "pink", "dashboard.stat_products", product_count) }}
   {{ metrics::metric("overview-version", "yellow", "dashboard.stat_version", published_version, "v") }}
 </div>
+{% endif %}
 
 {% if delivery.orders || delivery.storefront_management %}
 <section class="card" aria-labelledby="panel-delivery-title">
@@ -114,15 +118,17 @@
 </section>
 {% endif %}
 
-{% if connect.linked %}
+{% if connect.linked || connect.orders_linked %}
 <section class="card" aria-labelledby="panel-connect-title">
   {{ controls::section_heading("panel-connect-title", "connect.heading", "link", "blue") }}
   <div class="inline-actions">
-    {{ controls::link("/dashboard/integrations/credentials", "connect.open_integrations", "settings") }}
+    {% if connect.linked %}{{ controls::link("/dashboard/integrations/credentials", "connect.open_integrations", "settings") }}{% endif %}
+    {% if connect.orders_linked %}{{ controls::link("/dashboard/integrations/orders", "connect.open_orders", "activity") }}{% endif %}
   </div>
 </section>
 {% endif %}
 
+{% if can_manage_menu %}
 <div class="grid-2 dashboard-overview-grid">
   <section class="card panel-publication-card" aria-labelledby="panel-publication-title">
     {{ controls::section_heading("panel-publication-title", "dashboard.publication_title", "publish", "blue") }}
@@ -140,7 +146,9 @@
 
     <div class="panel-publication-actions">
       {% if !can_publish %}
+      {% if can_view_billing %}
       <a class="btn btn-primary" href="/dashboard/billing" data-i18n="billing.view_plan">{{ page.t("billing.view_plan") }}</a>
+      {% endif %}
       {% else if is_published %}
       {{ publication::submit("dashboard.action_republish") }}
       {% else %}
@@ -201,4 +209,11 @@
     </div>
   </section>
 </div>
+{% else if is_published %}
+<section class="card">
+  <div class="inline-actions">
+    {{ controls::link("/c/" ~ slug, "nav.public_menu", "globe", new_tab=true) }}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

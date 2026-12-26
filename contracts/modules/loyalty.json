@@ -133,6 +133,36 @@
       "path": "/dashboard/loyalty/export",
       "audience": "member",
       "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/loyalty/wallets/{id}/card-link",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/loyalty/wallets/{id}/card-link/revoke",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/f/{token}",
+      "audience": "consumer",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/f/{token}/theme.css",
+      "audience": "consumer",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/f/{token}/redeem",
+      "audience": "consumer",
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new credits or redemptions. Reversals, balances and exports stay available.",

@@ -56,7 +56,7 @@ Every sale is an `Order` row with a `channel`. Channels select the creating oper
 | `table` | QR Tables session | `tables.order.place` | `tables.order.create` |
 | `counter` | QR POS | `pos.sale.register` | `pos.sale.create` |
 | `manual` | Staff entry from an order center (phone orders) | none defined yet | open decision |
-| `external` | QR Connect API | `connect.api.call` | `connect.api.use` |
+| `external` | QR Connect API | `connect.order.place` | `connect.api.use` |
 
 `fulfillment` (`delivery`, `pickup`, `in_venue`) is stored separately from `channel` because an `external` order can be delivered or picked up; `OrderReady` carries it in its payload.
 
@@ -71,8 +71,10 @@ Operations that expose later transitions (roles, capability and `after_expiry` c
 | `tables.bill.close` | `table_session` → `closed` | `tables.bill.manage` | `complete_existing` |
 | `kitchen.ticket.progress` | Kitchen item transitions; order moves follow through `system` | `kitchen.ticket.manage` | `complete_existing` |
 | `fleet.delivery.complete` | `delivery` `picked_up → delivered` | none | `allow` |
+| `connect.order.progress` | Staff order transitions and offline payment confirmation for external orders | `connect.api.use` | `complete_existing` |
+| `connect.order.refund` | `order_payment` refunds for external orders | none | `allow` |
 
-Suspension (top-level `suspension` rule) blocks only `deny` operations, so every row above keeps working for existing orders while an establishment is suspended; only creating operations (`delivery.order.place`, `tables.order.place`, `pos.sale.register`, `connect.api.call`) stop.
+Suspension (top-level `suspension` rule) blocks only `deny` operations, so every row above keeps working for existing orders while an establishment is suspended; only creating operations (`delivery.order.place`, `tables.order.place`, `pos.sale.register`, `connect.order.place`) stop.
 
 ## 3. State machines
 
@@ -86,22 +88,22 @@ Six independent machines are defined in `contracts/commerce/state-machines.json`
 | Order `cancelled` / `rejected` | Payment `refunded` / `cancelled` (a compensation consumer does that) |
 | Kitchen item `ready` | Order `ready` (only when every ticket of the order is ready) |
 
-Actors: `owner`, `manager`, `cashier`, `waiter`, `kitchen_operator`, `courier` are establishment roles; `consumer` is an anonymous storefront or table guest bound to the order by its unguessable public id; `system` is the planned platform-scoped role of `authorization-rules.json`: a timer or idempotent outbox consumer acting for one establishment, which runs only when the triggering event was produced under a valid operation and re-checks the consumer module's own capability; `gateway` is an authenticated payment-provider webhook for the establishment's own financial account. The effective actor set of a transition is the intersection of the contract `actors` with the roles of the module operation that exposes it, after `authorize(...)` passes. Any `(from, to)` pair not listed below is forbidden and returns `409`.
+Actors: `owner`, `manager`, `cashier`, `waiter`, `kitchen_operator`, `courier` are establishment roles; `consumer` is an anonymous storefront or table guest bound to the order by its unguessable public id; `integration` is an authenticated QR Connect `integration_credential` acting strictly on `channel = 'external'` orders with `actor_account_id = NULL`; `system` is the planned platform-scoped role of `authorization-rules.json`: a timer or idempotent outbox consumer acting for one establishment, which runs only when the triggering event was produced under a valid operation and re-checks the consumer module's own capability; `gateway` is an authenticated payment-provider webhook for the establishment's own financial account. The effective actor set of a transition is the intersection of the contract `actors` with the roles of the module operation that exposes it, after `authorize(...)` passes. Any `(from, to)` pair not listed below is forbidden and returns `409`.
 
 ### 3.1 `order` (aggregate `order`, initial `placed`, terminal `rejected`, `completed`, `cancelled`)
 
 | From → To | Actors | Event | Preconditions and side effects |
 |---|---|---|---|
-| `placed` → `accepted` | owner, manager, cashier, waiter | `OrderAccepted` | Within acceptance window; sets `accepted_at`, `promised_at` |
+| `placed` → `accepted` | owner, manager, cashier, waiter, integration | `OrderAccepted` | Within acceptance window; sets `accepted_at`, `promised_at` |
 | `placed` → `rejected` | owner, manager, cashier, system | `OrderRejected` | `reason_code` required; system only when the acceptance window expires |
-| `placed` → `cancelled` | consumer | `OrderCancelled` | Only while `placed` (`delivery.order.cancel`); `cancelled_by = consumer` |
-| `accepted` → `preparing` | owner, manager, kitchen_operator, system | `OrderPreparing` | System on `KitchenTicketStarted` |
-| `preparing` → `ready` | owner, manager, kitchen_operator, system | `OrderReady` | System when every kitchen ticket of the order emitted `KitchenTicketReady` (the ticket set is known from `KitchenTicketCreated`) |
-| `accepted` → `ready` | owner, manager, cashier, waiter | `OrderReady` | Fast path for establishments without QR Kitchen, including counter (POS) sales |
-| `ready` → `completed` | owner, manager, cashier, waiter, courier, system | `OrderCompleted` | System on `DeliveryCompleted` or pickup confirmation |
-| `accepted` → `cancelled` | owner, manager | `OrderCancelled` | Compensations: refund confirmed payments, cancel kitchen tickets, cancel pending deliveries |
-| `preparing` → `cancelled` | owner, manager | `OrderCancelled` | Same compensations as above |
-| `ready` → `cancelled` | owner, manager | `OrderCancelled` | Refund confirmed payments, cancel pending deliveries (no kitchen compensation in the contract; see section 16) |
+| `placed` → `cancelled` | consumer, integration | `OrderCancelled` | Only while `placed` (`delivery.order.cancel` or `external` order via Connect API); `cancelled_by = consumer` or `integration` |
+| `accepted` → `preparing` | owner, manager, kitchen_operator, system, integration | `OrderPreparing` | System on `KitchenTicketStarted` |
+| `preparing` → `ready` | owner, manager, kitchen_operator, system, integration | `OrderReady` | System when every kitchen ticket of the order emitted `KitchenTicketReady` (the ticket set is known from `KitchenTicketCreated`) |
+| `accepted` → `ready` | owner, manager, cashier, waiter, integration | `OrderReady` | Fast path for establishments without QR Kitchen, including counter (POS) sales |
+| `ready` → `completed` | owner, manager, cashier, waiter, courier, system, integration | `OrderCompleted` | System on `DeliveryCompleted` or pickup confirmation |
+| `accepted` → `cancelled` | owner, manager, integration | `OrderCancelled` | Compensations: refund confirmed payments, cancel kitchen tickets, cancel pending deliveries |
+| `preparing` → `cancelled` | owner, manager, integration | `OrderCancelled` | Same compensations as above |
+| `ready` → `cancelled` | owner, manager, integration | `OrderCancelled` | Refund confirmed payments, cancel pending deliveries (no kitchen compensation in the contract; see section 16) |
 
 Every transition into `rejected` or `cancelled` releases the order's coupon redemption in the same transaction (coupons are order-owned rows, not a state machine).
 
@@ -149,7 +151,7 @@ Ticket-level `KitchenTicketCreated`, `KitchenTicketStarted` and `KitchenTicketRe
 | `assigned` → `pending` | owner, manager, courier | none | Unassign or courier declines |
 | `assigned` → `picked_up` | courier | none | |
 | `picked_up` → `delivered` | courier, owner, manager | `DeliveryCompleted` | Proof of delivery when configured; owners and managers may record on the courier's behalf |
-| `picked_up` → `failed` | courier | `DeliveryFailed` | |
+| `picked_up` → `failed` | courier, owner, manager | `DeliveryFailed` | |
 | `failed` → `assigned` | owner, manager | `DeliveryAssigned` | Retry |
 | `failed` → `returned` | courier, owner, manager | none | |
 | `pending` → `cancelled` | owner, manager, system | none | |

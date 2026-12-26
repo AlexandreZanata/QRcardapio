@@ -16,7 +16,7 @@
   <a class="btn btn-secondary" href="/dashboard/tables" data-i18n="tables.board.heading">{{ page.t("tables.board.heading") }}</a>
 </div>
 
-{% if is_open %}
+{% if is_open && can_manage_session %}
 <div class="grid-2">
   <section class="card tables-stack">
     <h2 data-i18n="tables.session.join_code">{{ page.t("tables.session.join_code") }}</h2>
@@ -56,7 +56,7 @@
     </li>
     {% endfor %}
   </ul>
-  {% if is_open %}
+  {% if is_open && can_manage_session %}
   <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/tabs" class="tables-inline-form">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input class="dashboard-control" name="label" maxlength="40" placeholder="{{ page.t("tables.placeholder.tab_label") }}" data-i18n-placeholder="tables.placeholder.tab_label" required>

@@ -146,26 +146,3 @@ pub async fn list_staff(
 ) -> AppResult<Vec<KitchenStaffRow>> {
     kitchen_stations::list_staff(pool, establishment_id).await
 }
-
-pub async fn assign_kitchen_operator(
-    pool: &SqlitePool,
-    establishment_id: &str,
-    email: &str,
-) -> AppResult<()> {
-    let email = email.trim();
-    if email.is_empty() || !email.contains('@') {
-        return Err(AppError::Validation("kitchen.error.staff_not_found"));
-    }
-    kitchen_stations::assign_kitchen_operator(pool, establishment_id, email).await
-}
-
-pub async fn remove_kitchen_operator(
-    pool: &SqlitePool,
-    establishment_id: &str,
-    account_id: &str,
-) -> AppResult<()> {
-    if !kitchen_stations::remove_kitchen_operator(pool, establishment_id, account_id).await? {
-        return Err(AppError::NotFound("error.not_found"));
-    }
-    Ok(())
-}

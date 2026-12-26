@@ -91,6 +91,7 @@ pub(crate) struct PushDelivery {
     pub p256dh: String,
     pub auth_secret: String,
     pub order_number: i64,
+    pub channel: String,
     pub locale: String,
     pub attempts: u32,
     pub remaining_seconds: i64,
@@ -109,7 +110,7 @@ pub(crate) async fn claim(
     let (_turn, mut tx) = commerce_writes::begin(pool).await?;
     let deliveries = sqlx::query_as::<_, PushDelivery>(
         "SELECT d.establishment_id, d.event_id, d.subscription_id, s.account_id,
-                s.endpoint, s.p256dh, s.auth_secret, o.order_number,
+                s.endpoint, s.p256dh, s.auth_secret, o.order_number, o.channel,
                 a.preferred_locale AS locale, d.attempts + 1 AS attempts,
                 max(0, unixepoch(o.acceptance_deadline_at) - ?1) AS remaining_seconds
          FROM commerce_push_deliveries d

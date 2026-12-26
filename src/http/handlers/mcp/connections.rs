@@ -67,7 +67,7 @@ pub async fn page(
     .collect();
     let (jar, flash) = take_flash(jar);
     let view = ConnectionsTemplate {
-        page: PageMeta::new(locale, "mcp.integrations", flash),
+        page: PageMeta::new(locale, "mcp.integrations", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,

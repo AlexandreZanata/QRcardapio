@@ -40,6 +40,7 @@ pub async fn security_headers_middleware(req: Request, next: Next) -> Response {
     if (path.starts_with("/dashboard")
         || path.starts_with("/onboarding")
         || path.starts_with("/admin")
+        || path.starts_with("/invite/")
         || path == "/login"
         || path == "/register"
         || path == "/reset-password")

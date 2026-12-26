@@ -47,6 +47,8 @@
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
+.kitchen-station-card .badge { justify-self: start; }
+
 .kitchen-station-card:hover {
   transform: translate(-1px, -1px);
   box-shadow: 5px 5px 0 #161721;
@@ -109,12 +111,28 @@
 .kitchen-inline-form {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
+  gap: 0.75rem;
+  align-items: flex-end;
 }
+
+.kitchen-field {
+  display: grid;
+  gap: 0.35rem;
+  flex: 1 1 13rem;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.kitchen-field-small { flex: 0 1 9.5rem; }
+.kitchen-field .dashboard-control { height: 46px; font-weight: 400; }
+.kitchen-inline-form .btn { min-height: 46px; }
+.kitchen-check { min-height: 46px; }
+.kds-device-row .kitchen-inline-form .dashboard-control { flex: 1 1 11rem; width: auto; min-width: 0; }
 
 .kitchen-stack {
   display: grid;
+  align-content: start;
   gap: 0.5rem;
 }
 
@@ -339,4 +357,170 @@
 @keyframes kds-delay-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(255, 85, 150, 0.35); }
   50% { box-shadow: 0 0 0 5px rgba(255, 85, 150, 0); }
+}
+
+/* Paired screens, pairing banner, offline/conflict warnings, sold-out & dispatch */
+.kds-touch-btn,
+.kds-soldout-trigger {
+  min-height: 44px;
+}
+
+.kds-offline-banner,
+.kds-conflict-banner,
+.kds-flash {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid #161721;
+  border-radius: 0.75rem;
+  font-weight: 700;
+  color: #161721;
+}
+
+.kds-offline-banner {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #ff5596;
+  color: #ffffff;
+  box-shadow: 3px 3px 0 #161721;
+}
+
+.kds-conflict-banner {
+  background: #ffdc38;
+  box-shadow: 3px 3px 0 #161721;
+}
+
+.kds-flash-ok {
+  background: #d1fae5;
+}
+
+.kds-pair-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem 1rem;
+  background: #fff9ee;
+}
+
+.kds-pair-card {
+  width: min(100%, 28rem);
+  display: grid;
+  gap: 1rem;
+  padding: 1.75rem;
+  background: #ffffff;
+  border: 2.5px solid #161721;
+  border-radius: 1.25rem;
+  box-shadow: 6px 6px 0 #161721;
+}
+
+.kds-pair-card h1 {
+  margin: 0;
+  color: #161721;
+}
+
+.kds-pair-input {
+  font-family: var(--font-mono, monospace);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-transform: uppercase;
+  min-height: 52px;
+}
+
+.kds-screen-shell {
+  min-height: 100vh;
+  padding: 1rem;
+  background: #fff9ee;
+}
+
+.kds-device-badge {
+  display: inline-block;
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+  color: #ffdc38;
+  font-weight: 600;
+}
+
+[data-kds-board] .badge { white-space: nowrap; }
+
+.kds-pairing-banner {
+  display: grid;
+  gap: 0.4rem;
+  padding: 1rem;
+  background: #ffdc38;
+  border: 2.5px solid #161721;
+  border-radius: 0.9rem;
+  box-shadow: 4px 4px 0 #161721;
+  color: #161721;
+}
+
+.kds-pairing-banner .field-hint { color: #161721; }
+
+.kds-pairing-code {
+  font-family: var(--font-mono, monospace);
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.kds-device-row {
+  align-items: flex-start;
+}
+
+.kds-confirm {
+  display: inline-grid;
+  gap: 0.4rem;
+}
+
+.kds-confirm summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.kds-confirm summary::-webkit-details-marker {
+  display: none;
+}
+
+.kds-confirm-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  background: #ffe4ee;
+  border: 1.5px solid #161721;
+  border-radius: 0.65rem;
+}
+
+.kds-btn-danger {
+  min-height: 44px;
+  background: #ff5596;
+  color: #ffffff;
+  border: 2px solid #161721;
+  font-weight: 700;
+}
+
+.kds-soldout-panel {
+  border: 2px solid #161721;
+  background: #fff9ee;
+}
+
+.kds-soldout-panel h2 {
+  margin: 0;
+  color: #161721;
+}
+
+.kds-dispatch-stations {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.kds-dispatch-station {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  background: #ffffff;
+  border: 1.5px solid #161721;
+  border-radius: 0.75rem;
 }

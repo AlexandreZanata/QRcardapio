@@ -50,7 +50,7 @@ contract_enum!(Machine {
 contract_enum!(Actor {
     Owner => "owner", Manager => "manager", Cashier => "cashier", Waiter => "waiter",
     KitchenOperator => "kitchen_operator", Courier => "courier", Consumer => "consumer",
-    System => "system", Gateway => "gateway",
+    System => "system", Gateway => "gateway", Integration => "integration",
 });
 contract_enum!(OrderState {
     Placed => "placed", Accepted => "accepted", Rejected => "rejected", Preparing => "preparing",

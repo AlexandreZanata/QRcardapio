@@ -21,7 +21,7 @@ Offer a low-cost kitchen display system (KDS) that replaces paper production tic
 ## 2. Target audience
 
 - Small and medium restaurants, snack bars, burger shops, pizzerias, bakeries, cafés and açaí shops with one to six preparation stations.
-- Kitchen staff using the planned `kitchen_operator` role, plus owners and managers acting as expeditors.
+- Kitchen staff using the `kitchen_operator` role (stored in `establishment_member_roles` and assigned by invitation link on `/dashboard/team`; see [ADR-022](../decisions/ADR-022-team-invitations.md)), plus owners and managers acting as expeditors.
 - Establishments that receive orders outside QR Cardápio (phone, counter, third-party marketplaces) and want only the production screen.
 - Not targeted in the MVP: multi-unit central kitchens, chains needing production planning, hardware printer fleets.
 
@@ -40,7 +40,10 @@ Offer a low-cost kitchen display system (KDS) that replaces paper production tic
 
 - Kitchen sectors (for example "hot kitchen", "bar", "desserts") and prep stations inside each sector.
 - Routing rules by product or category, with a mandatory default station.
-- Station display (`GET /dashboard/kitchen/display/{station_id}`): full-screen, large type, touch targets of at least 48 px, columns for queued, in progress and ready.
+- Station display (`GET /dashboard/kitchen/display/{station_id}`): full-screen, large type, touch targets of at least 44 px, columns for queued, in progress and ready, offline warning after 15 s of failed polling. The warning ends only when a complete board is on the screen, and a refused board (`403`) shows "access paused" instead of a connection problem and returns by itself.
+- Unpaired kitchen screens (`kitchen_devices`): 8-character single-use pairing codes (`10 min`, hashed at rest, shown once), `POST /kitchen/pair` issuing a host-only `qr_kitchen_device` cookie (`180 days`, `HttpOnly`, `SameSite=Strict`, `Path=/kitchen`, hashed at rest), device-bound CSRF + same-origin check, max 20 screens per establishment, `last_seen_at` throttled to once per minute, rename/new-code/disconnect, and automatic disconnect when deactivating or deleting a station.
+- Sold-out shortcut (`kitchen.product.availability`): marks a product unavailable with a confirmation step (`<details>`) and brings it back from the "Esgotados agora" list on both member displays and paired screens. Updates `products.is_available`, derives availability-only snapshots for published ordering channels (`storefront`, `table`, `counter`), and republishes `/c/{slug}` only when it has no other unpublished changes. A product deleted from the draft can still be stopped in the channels that sell it. The message says that the public menu is pending only when the menu is published and still differs from the draft. Boards also follow product edits, storefront publication and table catalog publication.
+- Dispatch view (`GET /dashboard/kitchen/dispatch`, and dispatch-mode paired screens): aggregates open orders across stations into one card (order number, channel, promised time, station states and items, manual tickets as their own card), sorts all-ready first, offers atomic "Entregar tudo" when every item is ready or final and per-station partial hand-off, uses conditional polling across all stations, and never mutates Commerce Core `orders.state`.
 - Station and routing configuration (`kitchen.station.configure`).
 - Manual ticket entry with catalog products or free-text items (`kitchen.ticket.create`, `POST /dashboard/kitchen/tickets`), usable without any other module.
 - Automatic tickets from `OrderAccepted`, created by the planned `system` role once Commerce Core and an ordering channel exist.
@@ -54,10 +57,7 @@ Offer a low-cost kitchen display system (KDS) that replaces paper production tic
 ## 5. Future scope
 
 - Thermal printer output (ESC/POS) through a local bridge, and bump-bar keypads.
-- Expeditor station that aggregates tickets from several stations of one order.
 - Allergen and modifier highlighting once catalog variations and add-on groups ship in Commerce Core.
-- Device pairing codes so kitchen screens do not need a member account.
-- "Sold out" shortcut that toggles catalog availability from the display.
 - Load balancing between identical stations and preparation-time prediction.
 - Inventory or ingredient depletion stays out of scope (see `AGENTS.md`).
 
@@ -71,6 +71,7 @@ Offer a low-cost kitchen display system (KDS) that replaces paper production tic
 | `KitchenTicket` | Production unit for one station | `id`, `establishment_id`, `station_id`, `source` (`manual`/`order`), `order_id` (nullable), `label`, `priority` (`normal`/`rush`), `promised_at`, `status` (derived), `version`, `created_at` |
 | `KitchenTicketItem` | One line to prepare | `id`, `ticket_id`, `establishment_id`, `product_id` (nullable), `name_snapshot`, `quantity` (1..=99), `notes`, `state`, `target_seconds`, `started_at`, `ready_at`, `handed_off_at`, `cancelled_at`, `version` |
 | `DelayAlert` | Raised when a ticket exceeds its target or risks its promised time | `id`, `establishment_id`, `ticket_id`, `kind` (`over_target`/`promise_at_risk`), `raised_at`, `acknowledged_at`, `acknowledged_by`, `resolved_at` |
+| `KitchenDevice` | Paired kitchen tablet or TV screen without a member login | `id`, `establishment_id`, `name` (1..=40), `mode` (`station`/`dispatch`), `station_id` (nullable), `pairing_code_hash`, `token_hash`, `last_seen_at`, `revoked_at` |
 
 ## 7. Responsibilities
 
@@ -134,11 +135,12 @@ Concurrency follows Commerce Core: `UPDATE ... WHERE id = ? AND establishment_id
 
 ## 11. Permissions
 
-Roles come from `contracts/entitlements/authorization-rules.json`. `kitchen_operator`, `waiter`, `courier`, `cashier` and `system` are planned roles.
+Roles come from `contracts/entitlements/authorization-rules.json`. `kitchen_operator`, `waiter`, `courier` and `cashier` live in `establishment_member_roles` and are assigned via invitation links on `/dashboard/team` ([ADR-022](../decisions/ADR-022-team-invitations.md)); `system` is an internal actor for outbox consumers.
 
 | Action | Operation | Roles | Capability | After expiry |
 |---|---|---|---|---|
 | Move an item between preparation states | `kitchen.ticket.progress` | `owner`, `manager`, `kitchen_operator`, `waiter`, `courier` | `kitchen.ticket.manage` | `complete_existing` |
+| Toggle product sold-out / available from the display | `kitchen.product.availability` | `owner`, `manager`, `kitchen_operator` | `kitchen.ticket.manage` | `deny` |
 | Create a manual ticket | `kitchen.ticket.create` | `owner`, `manager`, `kitchen_operator`, `waiter`, `cashier` | `kitchen.ticket.create` | `deny` |
 | Create tickets from `OrderAccepted` | outbox consumer | `system` | `kitchen.ticket.create` (re-checked as of the event `occurred_at`) | `deny` |
 | Configure sectors, stations, routing | `kitchen.station.configure` | `owner`, `manager` | `kitchen.station.manage` | `deny` |
@@ -171,7 +173,7 @@ The `preparation` machine narrows `kitchen.ticket.progress` further: `waiter` an
 | `events` | partial | Outbox append exists; consumption needs the dispatcher shipping with Commerce Core (phase 3) |
 | `orders` | planned | Read port for accepted order items |
 
-Optional integrations: `delivery`, `tables`, `pos`, `analytics`, `connect`. Prerequisites: planned roles require an expand migration, because `establishment_members.member_role` is constrained to `owner` and `manager`; the `system` actor must exist for outbox consumers; and the `complete_existing` expiry class must be modelled in `domain::entitlements`, which today has only `Deny` and `Allow`.
+Optional integrations: `delivery`, `tables`, `pos`, `analytics`, `connect`. Staff roles (`kitchen_operator`, `waiter`, `cashier`, `courier`) live in `establishment_member_roles` and are managed via `/dashboard/team` ([ADR-022](../decisions/ADR-022-team-invitations.md)).
 
 ## 14. Published events
 
@@ -203,6 +205,16 @@ Contract endpoints (all **planned**, none available):
 | `GET` | `/dashboard/kitchen/display/{station_id}` | member | Station display, server-rendered, `Cache-Control: no-store` |
 | `POST` | `/dashboard/kitchen/tickets` | member | Create a manual ticket (`kitchen.ticket.create`) |
 | `POST` | `/dashboard/kitchen/items/{id}/transition` | member | Apply a `preparation` transition (`to`, `version`, `_csrf`) (`kitchen.ticket.progress`) |
+| `POST` | `/dashboard/kitchen/alerts/{id}/acknowledge` | member | Acknowledge an active delay alert |
+| `GET` | `/dashboard/kitchen/dispatch` | member | Order-level dispatch view across stations (`kitchen.ticket.progress`) |
+| `GET` | `/dashboard/kitchen/dispatch/board` | member | Conditional polling partial (`ETag: "kdrev-<boot>-<rev>"` / `304`) |
+| `POST` | `/dashboard/kitchen/dispatch/handoff` | member | Atomic "Entregar tudo" or per-station hand-off with optimistic versions |
+| `POST` | `/dashboard/kitchen/products/{id}/availability` | member | Mark a product sold out or available (`kitchen.product.availability`) |
+| `POST` | `/dashboard/kitchen/devices`, `/{id}/rename`, `/{id}/new-code`, `/{id}/disconnect` | member | Manage paired screens (`kitchen.station.configure`) |
+| `POST` | `/dashboard/kitchen/stations/{id}/deactivate`, `/{id}/activate`, `/{id}/delete` | member | Deactivate (refused with open tickets), reactivate, or delete a non-default station and disconnect its screens |
+| `GET`/`POST` | `/kitchen/pair` | public | Enter an 8-character single-use pairing code (IP rate limited, same-origin) |
+| `GET` | `/kitchen/screen`, `/kitchen/screen/board` | kitchen_device | Standalone station or dispatch screen (`ETag`/`304`, `401` when unpaired/disconnected) |
+| `POST` | `/kitchen/screen/items/{id}/transition`, `/alerts/{id}/acknowledge`, `/products/{id}/availability`, `/dispatch/handoff` | kitchen_device | Device-scoped actions using `kitchen_operator`, device-bound CSRF, and same-origin check |
 
 **Proposed** routes (not in `kitchen.json` yet): `GET /dashboard/kitchen` (overview and history), `GET`/`POST /dashboard/kitchen/stations` and `/dashboard/kitchen/routing` (configuration through the contracted `kitchen.station.configure` operation), `POST /dashboard/kitchen/alerts/{id}/acknowledge`, and `GET /dashboard/kitchen/display/{station_id}/events` (Server-Sent Events carrying only a revision number).
 
@@ -225,6 +237,8 @@ Rules: `TenantContext` on every route; `station_id` and item `id` are resolved w
 | `kitchen_tickets` | Partial unique `(establishment_id, order_id, station_id) WHERE order_id IS NOT NULL`; index `(establishment_id, station_id, status, priority, promised_at, created_at)` |
 | `kitchen_ticket_items` | `state` `CHECK` over the five `preparation` states; `quantity` `CHECK` 1..=99; index `(establishment_id, ticket_id)` |
 | `kitchen_delay_alerts` | Partial unique `(ticket_id, kind) WHERE resolved_at IS NULL` |
+| `kitchen_devices` | Hashed single-use 8-char pairing code & hashed 256-bit token; max 20 per establishment; mode `station` or `dispatch` |
+| `kitchen_ticket_transition_devices` | Side table recording `device_id` and `device_name_snapshot` for device transitions (`actor_account_id` stays null) |
 
 Ids are `TEXT`, writes use `BEGIN IMMEDIATE`, and migrations follow ADR-010 (expand only, `IF NOT EXISTS`). SQL lives in `src/infrastructure/database/queries/kitchen_*.rs`, one file per entity.
 

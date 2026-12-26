@@ -168,4 +168,25 @@ Delete rules: `pos_operators.account_id` and the approver columns of `pos_cash_m
 
 ## QR Connect (internal preview)
 
-Migration `20261225000033_qr_connect_foundation.sql` adds five `STRICT`, tenant-cascading tables: `connect_credentials` (with `AFTER DELETE ON establishment_members` trigger revoking credentials created by the removed member), `connect_credential_scopes`, `connect_webhook_endpoints`, `connect_webhook_deliveries` (`UNIQUE (endpoint_id, event_id)` and per-aggregate index), and `connect_request_logs`. The webhook sender checks for due rows with a read before it takes the write lock, leases them for 30 seconds and never holds a transaction during an HTTP call. `connect_credentials.last_used_at` is updated at most once a minute per credential. Cleanup deletes expired logs in batches of 1,000 until none is left, with a pause between batches for other writers. `connect_idempotency_records` is deferred until the first non-GET `/api/v1/*` route (ADR-017).
+Migration `20261225000033_qr_connect_foundation.sql` adds five `STRICT`, tenant-cascading tables: `connect_credentials` (with `AFTER DELETE ON establishment_members` trigger revoking credentials created by the removed member), `connect_credential_scopes`, `connect_webhook_endpoints`, `connect_webhook_deliveries` (`UNIQUE (endpoint_id, event_id)` and per-aggregate index), and `connect_request_logs`. The webhook sender checks for due rows with a read before it takes the write lock, leases them for 30 seconds and never holds a transaction during an HTTP call. `connect_credentials.last_used_at` is updated at most once a minute per credential. Cleanup deletes expired logs in batches of 1,000 until none is left, with a pause between batches for other writers.
+
+Migration `20261226000039_connect_write_api.sql` (expand-only, idempotent, ADR-023) adds three `STRICT`, tenant-cascading tables without altering `connect_credential_scopes`: `connect_credential_write_scopes` (holds `catalog.write`, `catalog.publish`, `orders.write` so the previous binary keeps reading `connect_credential_scopes`), `connect_idempotency_records` (PK `(credential_id, idempotency_key)`, SHA-256 `request_hash`, final `2xx`/`409`/`422` response, 7-day expiry pruned by Connect maintenance), and `connect_external_orders` (PK `order_id`, composite FK to `orders(establishment_id, id)`, unique `(establishment_id, external_reference)`, `credential_id ON DELETE SET NULL`, optional `label` ≤ 40 and `note` ≤ 280).
+
+## QR Loyalty — Card Links & Delivery Checkout (Stage 3)
+
+Migration `20261226000040_loyalty_delivery_checkout.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`, [ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md)) adds:
+
+- `loyalty_card_links`: SHA-256 hash of each 32-byte private card link token (`UNIQUE (token_hash)`), partial unique active index `(wallet_id) WHERE revoked_at IS NULL`, `ON DELETE CASCADE` from `loyalty_wallets`. Revoked on rotate, manual revoke, wallet close, and LGPD erasure.
+- `loyalty_redemption_snapshots`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot of reward kind, localized names, point cost, coupon value (`coupon_value_centavos` or `coupon_value_bps`), `source` (`staff`/`card`), and local `redeemed_on` date for the 5/day card limit. Legacy redemptions without a row fall back to `loyalty_rewards`.
+- `loyalty_coupon_order_uses`: tracks loyalty coupons consumed by Delivery orders (`UNIQUE (order_id)`, partial unique `(redemption_id) WHERE status = 'consumed'`), preserving released history while preventing double use.
+
+## QR Kitchen Devices (internal preview)
+
+Migration `20261226000041_kitchen_devices.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`, [ADR-025](../decisions/ADR-025-kitchen-devices-and-dispatch.md)) adds:
+
+- `kitchen_devices`: screen name (1..=40 chars), `mode` (`station`/`dispatch`), nullable `station_id` (`CHECK` enforces station iff mode is `station`, composite FK to `kitchen_stations`), `pairing_code_hash` (partial unique while unused), `pairing_code_expires_at`, `pairing_code_used_at`, `token_hash` (partial unique when present), `token_expires_at`, `paired_at`, `last_seen_at`, and `revoked_at`.
+- `kitchen_ticket_transition_devices`: side table linking `transition_id` (FK `kitchen_ticket_transitions`) to `(device_id, establishment_id)` and storing `device_name_snapshot` (1..=40 chars), keeping `actor_account_id` `NULL` and preserving compatibility with older binaries.
+
+## Team invitations (QR Core, ADR-022)
+
+Migration `20261226000038_member_invitations.sql` (expand-only, idempotent, `STRICT`) adds `member_invitations` (SHA-256 `token_hash` unique, `role` in `manager|cashier|waiter|kitchen_operator|courier`, optional `label` up to 60 chars, composite FK `(courier_id, establishment_id)` to `fleet_couriers` with `CHECK ((role = 'courier') = (courier_id IS NOT NULL))`, partial pending index, and cleanup index) and `google_oauth_flow_invitations` (`state_hash` PK cascading from `google_oauth_flows`, storing only `token_hash`). The hourly maintenance job deletes invitations accepted, revoked, or expired more than 30 days ago.

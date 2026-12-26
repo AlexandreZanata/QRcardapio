@@ -9,7 +9,6 @@ use crate::infrastructure::database::queries::fleet_couriers::{self, FleetCourie
 
 pub struct CourierInput<'a> {
     pub establishment_id: &'a str,
-    pub email: Option<&'a str>,
     pub display_name: &'a str,
     pub phone: &'a str,
     pub vehicle_kind: &'a str,
@@ -58,7 +57,6 @@ pub async fn create_courier(pool: &SqlitePool, input: CourierInput<'_>) -> AppRe
         pool,
         NewCourier {
             establishment_id: input.establishment_id,
-            email: input.email,
             display_name: name,
             phone,
             vehicle_kind: vehicle.as_str(),

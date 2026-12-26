@@ -9,6 +9,7 @@ use serde::Deserialize;
 use crate::app::AppState;
 use crate::application::delivery::access::staff_access;
 use crate::application::delivery::{publishing, settings as delivery_settings};
+use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::domain::account::AccountRole;
 use crate::domain::delivery::coupon::{CouponInput, CouponKind};
 use crate::domain::delivery::storefront::StorefrontSettingsInput;
@@ -117,7 +118,8 @@ pub async fn settings_page(
     let view = delivery_settings::load_settings_view(&state.pool, &est.id).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = DeliverySettingsTemplate {
-        page: PageMeta::new(locale, "delivery.settings.page_title", flash),
+        page: PageMeta::new(locale, "delivery.settings.page_title", flash)
+            .with_member_role(tenant.role),
         brand_name: est.name.clone(),
         csrf_token: tenant.auth.csrf_token,
         is_admin: tenant.auth.account.role == AccountRole::Admin,
@@ -405,6 +407,13 @@ pub async fn publish_submit(
         publishing::PublicationKind::Manual,
     )
     .await?;
+    refresh_boards_or_warn(
+        &state.pool,
+        &state.kitchen_revisions,
+        &tenant.establishment.id,
+        "storefront_publish",
+    )
+    .await;
     Ok(with_flash_redirect(
         jar,
         SETTINGS_PATH,

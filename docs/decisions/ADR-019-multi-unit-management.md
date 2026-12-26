@@ -25,7 +25,7 @@ No new commercial offer, bundle, or price is introduced: subscriptions and entit
    - Lists only establishments where the signed-in account holds a membership, showing role, publish status, version, category count, and product count.
    - No cross-tenant edits or billing aggregations happen on this screen.
 3. **Explicit creation of additional units (`POST /dashboard/units`)**:
-   - `create_establishment_with_member` stays unchanged so `/onboarding` remains idempotent for single-unit accounts.
+   - `create_establishment_with_member` keeps the session token of a first sign-up so `/onboarding` remains idempotent for single-unit accounts.
    - Creating an additional unit requires the account to already hold an `owner` membership on at least one establishment (checked inside `BEGIN IMMEDIATE`), preventing managers or operational staff from creating owner units.
    - An account owns at most 20 units (counted in the same transaction): there is no unit deletion and every unit keeps a globally unique slug. Creation and menu copy share a limit of 10 requests per minute per account.
    - Billing and affiliate attribution are not copied onto the new unit; each establishment subscribes independently.

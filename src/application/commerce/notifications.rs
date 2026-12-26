@@ -62,16 +62,7 @@ pub(crate) async fn send_pending(
             let result = match PushSubscription::parse(&job.endpoint, &job.p256dh, &job.auth_secret)
             {
                 Ok(subscription) => {
-                    let locale = Locale::parse(&job.locale).unwrap_or_default();
-                    let strings = Catalog::global();
-                    let body = strings
-                        .t(locale, "commerce.push.order_body")
-                        .replace("{number}", &job.order_number.to_string());
-                    let content = json!({
-                        "title": strings.t(locale, "commerce.push.order_title"),
-                        "body": body,
-                        "tag": job.event_id,
-                    });
+                    let content = push_payload(&job);
                     sender
                         .send(
                             &subscription,
@@ -87,6 +78,25 @@ pub(crate) async fn send_pending(
         }
     })
     .await
+}
+
+fn push_payload(job: &PushDelivery) -> serde_json::Value {
+    let locale = Locale::parse(&job.locale).unwrap_or_default();
+    let strings = Catalog::global();
+    let body = strings
+        .t(locale, "commerce.push.order_body")
+        .replace("{number}", &job.order_number.to_string());
+    let path = if job.channel == "external" {
+        "/dashboard/integrations/orders"
+    } else {
+        "/dashboard/delivery/orders"
+    };
+    json!({
+        "title": strings.t(locale, "commerce.push.order_title"),
+        "body": body,
+        "tag": job.event_id,
+        "path": path,
+    })
 }
 
 async fn process_batch<F>(pool: &SqlitePool, send: impl Fn(PushDelivery) -> F) -> AppResult<usize>

@@ -6,16 +6,24 @@
 {% endblock %}
 
 {% block content %}
-<div data-kds-board data-station-id="{{ station_id }}" data-revision="{{ revision }}" data-warn-minutes="{{ warn_minutes }}" data-critical-minutes="{{ critical_minutes }}">
+<div data-kds-board data-station-id="{{ station_id }}" data-poll-url="/dashboard/kitchen/display/{{ station_id }}/board" data-etag-prefix="{{ etag_prefix }}" data-revision="{{ revision }}" data-warn-minutes="{{ warn_minutes }}" data-critical-minutes="{{ critical_minutes }}">
   <header class="kds-topbar">
     <div>
       <h1>{{ station_name }}{% if !sector_name.is_empty() %} · {{ sector_name }}{% endif %}</h1>
     </div>
     <div class="kds-topbar-meta">
-      <span><span class="kds-live-dot" aria-hidden="true"></span> <span data-i18n="kitchen.display.live_label">{{ page.t("kitchen.display.live_label") }}</span></span>
+      <span data-kds-live-indicator><span class="kds-live-dot" aria-hidden="true"></span> <span data-i18n="kitchen.display.live_label">{{ page.t("kitchen.display.live_label") }}</span></span>
+      <a class="btn btn-secondary" href="/dashboard/kitchen/dispatch" data-i18n="kitchen.dispatch.heading">{{ page.t("kitchen.dispatch.heading") }}</a>
       <a class="btn btn-secondary" href="/dashboard/kitchen" data-i18n="kitchen.board.heading">{{ page.t("kitchen.board.heading") }}</a>
     </div>
   </header>
+
+  <div class="kds-offline-banner" role="alert" data-kds-offline-banner hidden>
+    <span data-i18n="kitchen.display.offline_warning">{{ page.t("kitchen.display.offline_warning") }}</span>
+  </div>
+  <div class="kds-offline-banner" role="alert" data-kds-paused-banner hidden>
+    <span data-i18n="kitchen.display.paused">{{ page.t("kitchen.display.paused") }}</span>
+  </div>
 
   <div data-kds-tickets-region aria-live="polite">
     {% include "dashboard/kitchen/display_board.html" %}

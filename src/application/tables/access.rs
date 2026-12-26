@@ -72,7 +72,11 @@ pub async fn staff_access(
         .await?
         .is_empty();
     Ok(TablesStaffAccess {
-        board: can_open || can_close || (has_tables && settings),
+        // Open bills can still be settled after the grant ends, so the roles that close them keep
+        // the board; every action keeps its own check.
+        board: can_open
+            || can_close
+            || (has_tables && (settings || Operation::TablesBillClose.permits(role))),
         settings,
     })
 }

@@ -1,5 +1,6 @@
 use sqlx::{Row, SqliteConnection, SqlitePool};
 
+use super::establishments::public_menu_state_in;
 use super::mappers::row_to_product;
 use crate::domain::product::Product;
 use crate::error::{AppError, AppResult};
@@ -171,6 +172,41 @@ pub async fn update_product_for_est(
     Ok(true)
 }
 
+/// Result of setting a product's availability in the draft.
+pub struct ProductAvailabilityOutcome {
+    pub changed: bool,
+    /// The public menu was up to date before this change, so it can be republished alone.
+    pub was_clean_published: bool,
+    pub post_draft_revision: i64,
+}
+
+async fn write_product_availability_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    est_id: &str,
+    prod_id: &str,
+    next: i64,
+    now: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE products SET is_available = ?, updated_at = ? WHERE id = ? AND establishment_id = ?",
+    )
+    .bind(next)
+    .bind(now)
+    .bind(prod_id)
+    .bind(est_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE establishments SET has_unpublished_changes = 1, updated_at = ? WHERE id = ?",
+    )
+    .bind(now)
+    .bind(est_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 pub async fn toggle_product_availability_for_est(
     pool: &SqlitePool,
     est_id: &str,
@@ -190,27 +226,46 @@ pub async fn toggle_product_availability_for_est(
         return Ok(None);
     };
     let next = i64::from(curr == 0);
-
-    sqlx::query(
-        "UPDATE products SET is_available = ?, updated_at = ? WHERE id = ? AND establishment_id = ?",
-    )
-    .bind(next)
-    .bind(now)
-    .bind(prod_id)
-    .bind(est_id)
-    .execute(&mut *tx)
-    .await?;
-
-    sqlx::query(
-        "UPDATE establishments SET has_unpublished_changes = 1, updated_at = ? WHERE id = ?",
-    )
-    .bind(now)
-    .bind(est_id)
-    .execute(&mut *tx)
-    .await?;
-
+    write_product_availability_in(&mut tx, est_id, prod_id, next, now).await?;
     tx.commit().await?;
     Ok(Some(next == 1))
+}
+
+/// Sets a product's availability idempotently inside an existing write transaction.
+/// Returns `Ok(None)` when the draft no longer has the product.
+pub async fn set_product_availability_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    est_id: &str,
+    prod_id: &str,
+    desired: bool,
+    now: &str,
+) -> AppResult<Option<ProductAvailabilityOutcome>> {
+    let current: Option<i64> = sqlx::query_scalar(
+        "SELECT is_available FROM products WHERE id = ? AND establishment_id = ?",
+    )
+    .bind(prod_id)
+    .bind(est_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(current) = current else {
+        return Ok(None);
+    };
+    let changed = (current == 1) != desired;
+    let menu = public_menu_state_in(&mut *tx, est_id).await?;
+    if changed {
+        write_product_availability_in(tx, est_id, prod_id, i64::from(desired), now).await?;
+    }
+    let post_draft_revision: i64 =
+        sqlx::query_scalar("SELECT revision FROM menu_draft_revisions WHERE establishment_id = ?")
+            .bind(est_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .unwrap_or(0);
+    Ok(Some(ProductAvailabilityOutcome {
+        changed,
+        was_clean_published: changed && menu.is_published && !menu.has_unpublished_changes,
+        post_draft_revision,
+    }))
 }
 
 pub async fn delete_product_for_est(

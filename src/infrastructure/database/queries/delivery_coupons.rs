@@ -75,6 +75,24 @@ pub async fn list_for_establishment<'e>(
     rows.into_iter().map(Coupon::try_from).collect()
 }
 
+pub async fn get_in<'e>(
+    executor: impl SqliteExecutor<'e>,
+    est_id: &str,
+    coupon_id: &str,
+) -> AppResult<Option<Coupon>> {
+    let row: Option<CouponRow> = sqlx::query_as(
+        "SELECT id, establishment_id, code, kind, percent_bps, amount_centavos,
+                min_subtotal_centavos, valid_from, valid_until, max_redemptions,
+                max_per_customer, redemption_count, allow_delivery, allow_pickup, is_active
+         FROM coupons WHERE establishment_id = ? AND id = ?",
+    )
+    .bind(est_id)
+    .bind(coupon_id)
+    .fetch_optional(executor)
+    .await?;
+    row.map(Coupon::try_from).transpose()
+}
+
 pub async fn get_by_code_in<'e>(
     executor: impl SqliteExecutor<'e>,
     est_id: &str,

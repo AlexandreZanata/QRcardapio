@@ -112,6 +112,55 @@ pub async fn manager(pool: &SqlitePool, est: &str, email: &str) -> AuthSuccess {
     login
 }
 
+/// Assigns a role to `account` in `est` through the real invitation flow (ADR-022)
+/// and updates `invitee.csrf_token` to match the CSRF token rotated on accept.
+pub async fn assign_role_via_invite(
+    pool: &SqlitePool,
+    est: &str,
+    inviter: &AuthSuccess,
+    inviter_role: qrcardapio::domain::entitlements::MemberRole,
+    invitee: &mut AuthSuccess,
+    role: &str,
+    courier_id: Option<&str>,
+) {
+    let created = qrcardapio::application::team::create_invitation(
+        pool,
+        est,
+        &inviter.account.id,
+        inviter_role,
+        role,
+        "test seed",
+        courier_id,
+    )
+    .await
+    .unwrap();
+    let sess_id: String = sqlx::query_scalar(
+        "SELECT id FROM sessions WHERE account_id = ? ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(&invitee.account.id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let outcome = qrcardapio::application::team::accept_invitation(
+        pool,
+        &created.raw_token,
+        &invitee.account.id,
+        &sess_id,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        outcome,
+        qrcardapio::infrastructure::database::queries::team_invitations::AcceptOutcome::Accepted { .. }
+    ));
+    let fresh_csrf: String = sqlx::query_scalar("SELECT csrf_token FROM sessions WHERE id = ?")
+        .bind(&sess_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    invitee.csrf_token = fresh_csrf;
+}
+
 pub async fn admin(pool: &SqlitePool, email: &str) {
     qrcardapio::application::admin::bootstrap_admin(
         pool,

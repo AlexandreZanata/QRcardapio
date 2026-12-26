@@ -37,6 +37,7 @@ Rules: append in the **same transaction** as the state change (`queries::domain_
 | `CashRegisterOpened` v1 | `pos` | Cash register session opened (`cash_session_id`, `opening_float_centavos`). |
 | `CashRegisterClosed` v1 | `pos` | Cash session closed (`cash_session_id`, `expected_centavos`, `counted_centavos`). |
 | `CustomDomainChanged` v1 | `core.custom_domains` | A custom domain was added, verified, revoked by a takeover, or removed (`domain_id` and `action` only; no hostname, token, or PII). |
+| `MemberRoleChanged` v1 | `core.team` | A member joined via invitation, changed role, or was removed (`member_account_id`, `actor_account_id`, `action` in `joined\|changed\|removed`, `role`; no email, label, or token). |
 
 `tests/commercial_contracts.rs` enforces that every Rust `EventType` is registered as implemented with a strict JSON Schema (no additional properties, no personal-data fields) and that every planned event has a version and payload description.
 

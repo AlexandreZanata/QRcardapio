@@ -1,6 +1,6 @@
 # QR Connect
 
-> **Status: Internal preview — not sellable, lifecycle `internal_preview`.** Access needs an explicit operator grant. The existing MCP connector (`/mcp`) is **not** part of Connect and stays available as described in [MCP.md](../architecture/MCP.md). Decision record: [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md).
+> **Status: Internal preview — not sellable, lifecycle `internal_preview`.** Access needs an explicit operator grant. The existing MCP connector (`/mcp`) is **not** part of Connect and stays available as described in [MCP.md](../architecture/MCP.md). Decision records: [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md), [ADR-023](../decisions/ADR-023-connect-write-api.md).
 
 | Field | Value |
 |---|---|
@@ -43,18 +43,17 @@ Not targeted: consumers, couriers, or owners who only use AI assistants through 
 ## 4. MVP scope
 
 1. Integration credentials per establishment: issue (`connect.credential.issue`, secret shown once), scope selection, optional expiry, revocation (`connect.credential.revoke`), last-used timestamp.
-2. Versioned read-only REST API under `/api/v1/` for the resources that exist: establishment, catalog, orders and payments.
-3. Credential scopes enforced on every `connect.api.call` in addition to `connect.api.use`.
-4. Per-credential and per-establishment rate limits, and a limit of failed authentications per IP address, with `429` and `Retry-After`.
+2. Versioned REST API under `/api/v1/` for the resources that exist: establishment, catalog (read, draft write, and full-draft publish), external orders (`channel = 'external'`), order reads, and payments.
+3. Credential scopes enforced on every `connect.api.call` in addition to `connect.api.use` (`catalog.read`, `orders.read`, `payments.read`, `catalog.write`, `catalog.publish`, `orders.write`).
+4. Per-credential (60/min), per-establishment (120/min), and per-establishment publish (6/min) rate limits, plus a limit of failed authentications per IP address (30/min), with `429` and `Retry-After`.
 5. Request logs (`ApiRequestLog`) visible to the owner.
-6. Idempotency for every non-GET call (`IdempotencyRecord`) — **deferred** until the first non-GET `/api/v1/*` write route lands; MVP `/api/v1/*` is strictly read-only, so no dead table or middleware is shipped (ADR-017).
+6. Mandatory `Idempotency-Key` (1–128 visible ASCII chars) for every non-GET `/api/v1/*` call (`IdempotencyRecord`), stored per credential with SHA-256 request hash for 7 days and pruned by maintenance (ADR-023).
 7. Outbound webhooks for the eight consumed events (section 15), configured through `connect.webhook.configure`, HMAC-signed, retried, with delivery logs.
-8. `GET /api/v1/openapi.json` generated from implemented routes only.
-9. Dashboard page `GET /dashboard/integrations/credentials` in `pt-BR`, `en` and `es`.
+8. `GET /api/v1/openapi.json` generated from implemented routes only (including request bodies, responses, and `Idempotency-Key`).
+9. Dashboard pages `GET /dashboard/integrations/credentials` and `GET /dashboard/integrations/orders` in `pt-BR`, `en` and `es`.
 
 ## 5. Future scope
 
-- Write APIs: catalog write, orders with channel `external` through Commerce Core.
 - Bulk import/export jobs over the API (catalog, orders history).
 - Automations: declarative rules "on event X, call webhook / perform contracted operation Y".
 - Advanced MCP features: new MCP tools for orders, analytics or POS gated by Connect, with new OAuth scopes beyond `menu.read` / `menu.write`.
@@ -69,7 +68,8 @@ Not targeted: consumers, couriers, or owners who only use AI assistants through 
 | `WebhookEndpoint` | HTTPS destination and subscribed events. | `id`, `establishment_id`, URL, event types, secret version, state, consecutive failures |
 | `WebhookDelivery` | One attempt sequence for one event to one endpoint. | `endpoint_id`, `event_id`, attempt count, next attempt, last status code, outcome |
 | `ApiRequestLog` | Metadata of one API call. | `credential_id`, method, route template, status, latency, request id, timestamp |
-| `IdempotencyRecord` | Stored outcome of a write. | `(establishment_id, credential_id, key)`, request hash, response status and body, `expires_at` |
+| `IdempotencyRecord` | Stored outcome of a write. | `(establishment_id, credential_id, idempotency_key)`, `request_hash`, `status_code`, `response_body`, `expires_at_ms` |
+| `ExternalOrder` | Integration metadata for a Commerce Core `external` order. | `order_id`, `establishment_id`, `credential_id`, `external_reference`, `label`, `note` |
 
 ## 7. Responsibilities
 
@@ -102,7 +102,7 @@ The six tools `get_account_settings`, `update_account_settings`, `get_menu_draft
 2. Secrets are stored only as SHA-256 hashes of high-entropy random values (consistent with session and MCP tokens); the plaintext is shown once.
 3. A revoked or expired credential fails authentication on the next request; there is no cache that outlives revocation.
 4. Every call requires `connect.api.use`, the needed scope, and the target operation's own authorization; failing any one denies the call.
-5. A non-GET call without `Idempotency-Key` is rejected; the same key with a different request hash is rejected; the same key with the same hash replays the stored response. Deferred with the first write route (ADR-017); today every other method on `/api/v1/*` answers `405`.
+5. Every non-GET call without a valid `Idempotency-Key` (1–128 visible ASCII chars) is rejected (`400`); the same key with a different method, path or body returns `422`; the same key with the same hash replays the stored `2xx`/`409`/`422` response with `Idempotency-Replayed: true`. `400`/`401`/`403`/`404`/`413`/`415`/`429`/`5xx` are never stored. `POST /api/v1/catalog/publish` writes files outside SQLite; repeating it is harmless.
 6. Webhook payloads contain only the event envelope; no PII, no secrets, no enrichment beyond the registry payload.
 7. OpenAPI lists only implemented routes (release gate).
 8. Existing MCP grants keep `menu.read` / `menu.write` regardless of Connect state (release gate).
@@ -114,12 +114,13 @@ The six tools `get_account_settings`, `update_account_settings`, `get_menu_draft
 |---|---|
 | Credential issue | `connect.credential.issue`: owner only, requires `connect.api.use`; label required; at least one scope; optional expiry, valid until that day ends in Brasília (UTC-3). A form sent twice creates one credential, and the second answer does not show the key again. |
 | Credential limit | Bounded number of active credentials per establishment (design default 10, not contracted). |
-| Scopes | Naming follows the MCP convention `<resource>.read` / `<resource>.write`. Contracted in [contracts/connect/scopes.json](../../contracts/connect/scopes.json) with parity test against `domain::connect::ConnectScope`: `catalog.read`, `orders.read`, `payments.read` (read-only MVP, zero consumer PII). |
+| Scopes | Naming follows the MCP convention `<resource>.read` / `<resource>.write`. Contracted in [contracts/connect/scopes.json](../../contracts/connect/scopes.json) with parity test against `domain::connect::ConnectScope`: read scopes `catalog.read`, `orders.read`, `payments.read` (in `connect_credential_scopes`) and write scopes `catalog.write`, `catalog.publish`, `orders.write` (in `connect_credential_write_scopes`, unchecked by default in the form). None expose or accept consumer PII. `catalog.publish` publishes the entire draft, including changes made in the dashboard. |
 | Revocation | `connect.credential.revoke`: owner only, no capability, `allow`; immediate; available after expiry and during suspension; revoking twice changes nothing. Removing the creating member from `establishment_members` automatically revokes credentials they created (SQLite trigger + auth check). |
 | Webhook management | `connect.webhook.configure`: owner only, requires `connect.webhook.manage`. A creation form sent twice creates one endpoint and shows the same secret. |
-| Rate limits | GCRA (`governor`) per credential (60/min) and per establishment (120/min), spent by refused calls too. After 30 failed authentications in a minute an IP address gets `429` before its token reaches SQLite; valid calls never count against it, nor do calls with a revoked or expired key, which spend that key's own limit. All answer `429` with `Retry-After`. `usage_metering` counters wait for that service. |
+| Rate limits | GCRA (`governor`) per credential (60/min), per establishment (120/min), and for `POST /api/v1/catalog/publish` (6/min per establishment), spent by refused calls too. After 30 failed authentications in a minute an IP address gets `429` before its token reaches SQLite; valid calls never count against it, nor do calls with a revoked or expired key, which spend that key's own limit. All answer `429` with `Retry-After`. `usage_metering` counters wait for that service. |
 | Last use | `last_used_at` is written at most once a minute per credential, so reads do not take the SQLite write lock. |
-| Idempotency | Deferred with the first write route: `Idempotency-Key` up to 128 ASCII chars; records kept 7 days, aligned with the MCP `operation_key` window. |
+| Idempotency | Mandatory `Idempotency-Key` (1–128 visible ASCII chars) on every non-GET call; SHA-256 request hash stored per credential in `connect_idempotency_records` for 7 days and pruned by maintenance. `2xx`, `409`, and `422` business outcomes are stored atomically with DB writes. |
+| External orders | `fulfillment: "delivery"` means the external platform delivers (QR Fleet skips courier dispatch). Integrators must not place consumer personal data in `label`, `note`, or line `note` fields. `orders.write` may update any external order of the establishment, including orders created by other keys. |
 | Webhooks | HTTPS only; at-least-once delivery; receivers dedupe by `event_id`; ordering guaranteed only per aggregate and endpoint (later events wait while an earlier one is retried); exponential backoff counted from each response, up to 8 attempts or 24 hours, then dead letter; a delivery that could not leave in 24 hours (endpoint disabled, Connect expired, establishment suspended) also ends as dead letter. |
 | Endpoint disabling | An endpoint is disabled when one of its deliveries gives up and at least the last 5 attempts to that endpoint failed. The 8 attempts take about 5 hours, so a short outage never disables it, and one refused event does not while others are delivered. Destinations refused by the SSRF check give up at once. The dashboard shows the state and the reason; no other notice is sent. Events that occur while an endpoint is disabled are not queued: integrators reconcile through the API. |
 | Webhook fairness | 8 sends at a time in the process and 2 per establishment. Each send frees its slot when it ends, so a slow endpoint does not delay other establishments. |
@@ -129,13 +130,17 @@ The six tools `get_account_settings`, `update_account_settings`, `get_menu_draft
 
 ## 10. State machines
 
-`state_machines` is empty in the module contract. Connect drives no machine of [state-machines.json](../../contracts/commerce/state-machines.json) by itself; future write APIs call Commerce Core, which enforces the `order` and `order_payment` machines. Credential validity (active, expired, revoked) and webhook endpoint health (enabled, disabled) are internal statuses, not contracted machines, and emit no events in contract version 1.
+`state_machines` is empty in the module contract. Connect drives no machine of [state-machines.json](../../contracts/commerce/state-machines.json) by itself; write APIs call Commerce Core, which enforces the `order` and `order_payment` machines (including the `integration` actor for `channel = 'external'` orders). Credential validity (active, expired, revoked) and webhook endpoint health (enabled, disabled) are internal statuses, not contracted machines, and emit no events in contract version 1.
 
 ## 11. Permissions
 
 | Operation | Roles | Capability | After expiry | Source |
 |---|---|---|---|---|
 | `connect.api.call` | `integration_credential` | `connect.api.use` | `deny` | authorization-rules.json |
+| `connect.catalog.write` | `integration_credential` | `connect.api.use` | `deny` | authorization-rules.json |
+| `connect.order.place` | `integration_credential` | `connect.api.use` | `deny` | authorization-rules.json |
+| `connect.order.progress` | `owner`, `manager`, `cashier`, `waiter` | `connect.api.use` | `complete_existing` | authorization-rules.json |
+| `connect.order.refund` | `owner`, `manager` | none | `allow` | authorization-rules.json |
 | `connect.integrations.view` | `owner`, `manager` | none | `allow` | authorization-rules.json |
 | `connect.credential.issue` | `owner` | `connect.api.use` | `deny` | authorization-rules.json |
 | `connect.credential.revoke` | `owner` | none | `allow` | authorization-rules.json |
@@ -202,7 +207,21 @@ All routes are in `internal_preview` and need an operator grant. The OpenAPI 3.1
 | `GET` | `/api/v1/orders/{id}` | `integration_credential` | Internal preview | Single order and items (`orders.read`, no consumer PII and no consumer tracking id). |
 | `GET` | `/api/v1/payments` | `integration_credential` | Internal preview | Cursor-paginated payments (`payments.read`, optional `order_id`, no consumer PII). |
 | `GET` | `/api/v1/payments/{id}` | `integration_credential` | Internal preview | Single payment (`payments.read`, no consumer PII). |
+| `POST` | `/api/v1/catalog/products` | `integration_credential` | Internal preview | Create draft product (`catalog.write`, `connect.catalog.write`, returns `published: false`). |
+| `PATCH` | `/api/v1/catalog/products/{id}` | `integration_credential` | Internal preview | Partial update of draft product (`catalog.write`, `connect.catalog.write`, unknown/`null` fields `400`). |
+| `DELETE` | `/api/v1/catalog/products/{id}` | `integration_credential` | Internal preview | Delete draft product (`catalog.write`, `connect.catalog.write`, historical order items untouched). |
+| `POST` | `/api/v1/catalog/categories` | `integration_credential` | Internal preview | Create draft category (`catalog.write`, `connect.catalog.write`, returns `published: false`). |
+| `PATCH` | `/api/v1/catalog/categories/{id}` | `integration_credential` | Internal preview | Partial update of draft category (`catalog.write`, `connect.catalog.write`, unknown/`null` fields `400`). |
+| `PATCH` | `/api/v1/catalog/variations/{id}` | `integration_credential` | Internal preview | Update variation `price_centavos` / `available` only (`catalog.write`, `connect.catalog.write`). |
+| `PATCH` | `/api/v1/catalog/options/{id}` | `integration_credential` | Internal preview | Update add-on option `price_centavos` / `available` only (`catalog.write`, `connect.catalog.write`). |
+| `POST` | `/api/v1/catalog/publish` | `integration_credential` | Internal preview | Publish entire draft menu including dashboard edits (`catalog.publish`, `menu.publish` rules, 6/min per establishment). |
+| `POST` | `/api/v1/orders` | `integration_credential` | Internal preview | Create server-priced `external` order (`orders.write`, `connect.order.place`; `delivery` means the external platform delivers; no consumer PII; do not put personal data in `label`, `note`, or line `note`). |
+| `POST` | `/api/v1/orders/{id}/transitions` | `integration_credential` | Internal preview | Transition `external` order as `integration` actor (`orders.write`, any external order of the establishment, `placed → cancelled` allowed, `404` on non-external orders). |
 | `GET` | `/dashboard/integrations/credentials` | `member` | Internal preview | Askama SSR credentials, webhooks, request and delivery logs (`connect.integrations.view`). |
+| `GET` | `/dashboard/integrations/orders` | `member` | Internal preview | External orders from the last 7 days plus older orders with a refund due, active first (`connect.order.progress`). |
+| `POST` | `/dashboard/integrations/orders/{id}/transition` | `member` | Internal preview | Accept, reject, prepare, mark ready, complete, or cancel an external order (`connect.order.progress`). |
+| `POST` | `/dashboard/integrations/orders/{id}/payments/{payment_id}/confirm` | `member` | Internal preview | Confirm offline payment of an external order (`connect.order.progress`). |
+| `POST` | `/dashboard/integrations/orders/{id}/payments/{payment_id}/refund` | `member` | Internal preview | Record refund of an external order payment (`connect.order.refund`, `owner`/`manager`, `allow`). |
 | `POST` | `/dashboard/integrations/credentials` | `member` | Internal preview | Issue credential (`connect.credential.issue`); secret shown once in `no-store` response. |
 | `POST` | `/dashboard/integrations/credentials/{id}/revoke` | `member` | Internal preview | Revoke credential (`connect.credential.revoke`, `after_expiry: allow`). |
 | `POST` | `/dashboard/integrations/webhooks` | `member` | Internal preview | Register HTTPS webhook (`connect.webhook.configure`); secret shown once. |
@@ -215,7 +234,7 @@ Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `
 
 ## 17. Integration contracts
 
-- **Inbound API.** `ApiGuard` checks the failed-authentication limit of the IP address, authenticates the credential, resolves `establishment_id` from it, applies the credential and establishment limits, calls `authorize(connect.api.call)` and checks the scope of the matched route. The handler then runs a tenant-scoped read. Write routes will also apply idempotency and call the owning module's application function, which runs its own authorization.
+- **Inbound API.** `ApiGuard` checks the failed-authentication limit of the IP address, authenticates the credential, resolves `establishment_id` from it, applies the credential and establishment limits, calls `authorize(connect.api.call)` and checks the scope of the matched route (`HEAD` maps to `GET` on read routes). Read handlers run tenant-scoped queries; write handlers enforce `Idempotency-Key`, reject non-object JSON bodies (including nested structs), and call the owning module's application function, which runs its own authorization.
 - **Outbound webhooks.** The outbox consumer (`application::connect::consumers`) queues one delivery per endpoint, idempotent by `event_id`, under the same billing mode as the API and the sender (sandbox, production or not enforced). A separate sender (`application::connect::dispatcher`) leases and sends them; request-log writes and cleanup run in their own task (`application::connect::maintenance`). Headers carry delivery id, event type, timestamp and signature; body is the registry envelope (`event_id`, `event_type`, `event_version`, `establishment_id`, `aggregate_type`, `aggregate_id`, `correlation_id`, `causation_id`, `occurred_at`, `payload`). Receivers must answer `2xx` within 10 seconds.
 - **MCP.** The existing connector keeps its own OAuth (`mcp_grants`, `menu.read` / `menu.write`). The `scope` columns of the MCP tables only accept `menu.read` and `menu.read menu.write`, so advanced MCP scopes require a new expand-only table (ADR-010), not an altered CHECK constraint.
 - **Analytics.** Future read scope over aggregates only.
@@ -230,8 +249,11 @@ Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `
 | `connect_webhook_endpoints` | `id`; unique `(id, establishment_id)` | URL, subscribed types JSON, `secret_version`, `previous_secret_version`, `previous_secret_expires_at_ms`, enabled flag, `disabled_reason`, failure counter. |
 | `connect_webhook_deliveries` | unique `(endpoint_id, event_id)` | `aggregate_type`, `aggregate_id`, `envelope_json`, status, attempts, `next_attempt_at_ms`, `first_attempt_deadline_ms`, lease token/expiry, last status/error. |
 | `connect_request_logs` | `id`; index `(establishment_id, created_at_ms)` | Metadata only; batched insert via bounded channel; pruned after 30 days. |
+| `connect_credential_write_scopes` | `(credential_id, scope)` | Write scopes (`catalog.write`, `catalog.publish`, `orders.write`), composite FK to `connect_credentials(id, establishment_id)`. |
+| `connect_idempotency_records` | `(credential_id, idempotency_key)` | `establishment_id`, SHA-256 `request_hash`, `status_code`, `response_body`, `expires_at_ms` (7 days). |
+| `connect_external_orders` | `order_id`; unique `(establishment_id, external_reference)` | `credential_id` (`ON DELETE SET NULL`), optional `label` (≤ 40) and `note` (≤ 280), composite FK to `orders(establishment_id, id)`. |
 
-Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (`src/config/connect.rs`), establishment id, endpoint id, and `secret_version` so no plaintext secret is stored. The version starts at the creation time in milliseconds, so an endpoint created again with the id of a deleted one never repeats its secret. `connect_idempotency_records` is intentionally omitted until a write endpoint is added (ADR-017). Migration: `migrations/20261225000033_qr_connect_foundation.sql`. Queries live in `src/infrastructure/database/queries/connect_*.rs`.
+Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (`src/config/connect.rs`), establishment id, endpoint id, and `secret_version` so no plaintext secret is stored. The version starts at the creation time in milliseconds, so an endpoint created again with the id of a deleted one never repeats its secret. Migrations: `migrations/20261225000033_qr_connect_foundation.sql` and `migrations/20261226000039_connect_write_api.sql`. Queries live in `src/infrastructure/database/queries/connect_*.rs`.
 
 ## 19. Security requirements
 
@@ -260,7 +282,7 @@ Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTE
 
 ## 22. Behavior without other modules
 
-Connect works standalone on QR Core: credentials, scopes, revocation, logs, rate limits and OpenAPI work with no other module. Exposed resources are limited to QR Core data (establishment profile, draft catalog read). Webhooks are configurable but receive only events produced by modules the establishment actually uses; with none, the dashboard says so explicitly.
+Connect works standalone on QR Core: credentials, scopes, revocation, logs, rate limits and OpenAPI work with no other module. Exposed resources cover establishment profile, draft catalog read/write, and external orders/payments through Commerce Core. Webhooks are configurable but receive only events produced by modules the establishment actually uses; with none, the dashboard says so explicitly.
 
 ## 23. Behavior integrated with other modules
 
@@ -274,10 +296,10 @@ Connect works standalone on QR Core: credentials, scopes, revocation, logs, rate
 
 ## 24. Behavior after suspension or cancellation
 
-- **Expiry or cancellation of Connect**: credentials stop authenticating and webhooks stop (contracted `after_expiry`). Events that occur while expired are not queued for later delivery; integrators reconcile through the API after renewal. `connect.credential.revoke` (`allow`) and log viewing remain available; `connect.credential.issue` and `connect.webhook.configure` are denied.
+- **Expiry or cancellation of Connect**: credentials stop authenticating and webhooks stop (contracted `after_expiry`). Events that occur while expired are not queued for later delivery; integrators reconcile through the API after renewal. `connect.credential.revoke`, `connect.webhook.disable`, `connect.order.refund` (`allow`) and log viewing remain available, and external orders created while Connect was active can still be finished through `connect.order.progress` (`complete_existing`); `connect.api.call`, `connect.catalog.write`, `connect.order.place`, `connect.credential.issue` and `connect.webhook.configure` are denied.
 - **Existing MCP**: connections granted before this module keep their `menu.read` and `menu.write` scopes; MCP is unaffected by Connect state.
 - **Payment grace**: `payment_grace_days` is `0`.
-- **Administrative or security suspension**: the contract `suspension` rule blocks only `after_expiry: deny` operations (`OperationalStatus::blocks`): `connect.api.call`, `connect.credential.issue` and `connect.webhook.configure` are refused; `connect.credential.revoke` stays available. Webhook deliveries pause while suspended (design choice, not contracted).
+- **Administrative or security suspension**: the contract `suspension` rule blocks only `after_expiry: deny` operations (`OperationalStatus::blocks`): `connect.api.call`, `connect.catalog.write`, `connect.order.place`, `connect.credential.issue` and `connect.webhook.configure` are refused; `connect.credential.revoke`, `connect.webhook.disable` and `connect.order.refund` stay available, and open external orders created earlier can still be finished through `connect.order.progress` (`complete_existing`). Webhook deliveries pause while suspended (design choice, not contracted).
 - **Module retirement**: announced deprecation period for `/api/v1/*`; credentials stop at `retired`.
 
 ## 25. Acceptance criteria
@@ -286,7 +308,7 @@ Connect works standalone on QR Core: credentials, scopes, revocation, logs, rate
 2. Credentials are hashed at rest and revocable; a revoked credential fails on the next request.
 3. Per-credential rate limits return `429` with `Retry-After`.
 4. OpenAPI lists exactly the implemented routes; a test diffs it against the router.
-5. Replayed writes with the same `Idempotency-Key` return the original response and create nothing (deferred with the first write route).
+5. Replayed writes with the same `Idempotency-Key` return the original response with `Idempotency-Replayed: true` and create nothing.
 6. Webhook signatures verify with the documented algorithm; private-network URLs are rejected.
 7. No cross-tenant data via API or webhooks.
 8. Only the owner can issue credentials, revoke them and configure webhooks; revocation works after expiry and during suspension.
@@ -301,7 +323,7 @@ Connect works standalone on QR Core: credentials, scopes, revocation, logs, rate
 | CN-03 | Credential without the needed scope | `403` with scope code. |
 | CN-04 | Valid credential, Connect expired | `403` with "not purchased" code. |
 | CN-05 | Revoke then call | `401`. |
-| CN-06 | Same `Idempotency-Key`, different body | Rejected; no side effect. Deferred with the first write route. |
+| CN-06 | Same `Idempotency-Key`, different body | `422 connect.error.idempotency_mismatch`; no side effect. |
 | CN-07 | Webhook URL resolving to `127.0.0.1` or `169.254.169.254` | Rejected at save and at send. |
 | CN-08 | `OrderCreated` dispatched twice | One delivery per endpoint. |
 | CN-09 | Receiver returns `500` repeatedly | Backoff, dead letter after 8 attempts, endpoint disabled and visible. |

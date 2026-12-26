@@ -19,6 +19,9 @@ pub struct PendingGoogleFlow {
     /// Normalized code typed on /register, kept in `google_oauth_flow_referrals`.
     #[sqlx(default)]
     pub referral_code: Option<String>,
+    /// SHA-256 hash of an invitation token, kept in `google_oauth_flow_invitations`.
+    #[sqlx(default)]
+    pub invite_token_hash: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -46,6 +49,15 @@ pub async fn save_flow(
         .execute(&mut *tx)
         .await?;
     }
+    if let Some(token_hash) = &flow.invite_token_hash {
+        sqlx::query(
+            "INSERT INTO google_oauth_flow_invitations (state_hash, token_hash) VALUES (?, ?)",
+        )
+        .bind(state_hash)
+        .bind(token_hash)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -66,6 +78,12 @@ pub async fn take_flow(
     .bind(state_hash)
     .fetch_optional(&mut *tx)
     .await?;
+    let invite_token_hash: Option<String> = sqlx::query_scalar(
+        "SELECT token_hash FROM google_oauth_flow_invitations WHERE state_hash = ?",
+    )
+    .bind(state_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
     let flow: Option<PendingGoogleFlow> = sqlx::query_as(
         "DELETE FROM google_oauth_flows WHERE state_hash = ? AND browser_hash = ? AND client_id = ? AND redirect_uri = ? AND expires_at > ?
          RETURNING nonce_hash, code_verifier, purpose, plan_key, mcp_flow_id, local_session_id",
@@ -73,6 +91,7 @@ pub async fn take_flow(
     tx.commit().await?;
     Ok(flow.map(|flow| PendingGoogleFlow {
         referral_code,
+        invite_token_hash,
         ..flow
     }))
 }

@@ -5,6 +5,7 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
   const section = $id("sf-tracking-section");
   const title = $id("sf-track-title");
   const content = $id("sf-track-body");
+  const loyaltyNote = $id("sf-track-loyalty");
   const error = $id("sf-track-error");
   const cancel = $id("sf-track-cancel");
   const cancelDialog = $id("sf-cancel-order-dialog");
@@ -41,6 +42,10 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
     pixKey.textContent = "";
     pix.hidden = true;
     copyStatus.hidden = true;
+    if (loyaltyNote) {
+      loyaltyNote.textContent = "";
+      loyaltyNote.hidden = true;
+    }
   }
 
   function render() {
@@ -72,6 +77,14 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
       items.append(line);
     }
     content.append(items);
+    if (loyaltyNote) {
+      const pts = view.estimated_loyalty_points;
+      const showPoints = Number.isSafeInteger(pts) && pts > 0;
+      loyaltyNote.hidden = !showPoints;
+      loyaltyNote.textContent = showPoints
+        ? t("storefront.loyalty_order_points").replace("{points}", String(pts))
+        : "";
+    }
   }
 
   async function cancelOrder() {

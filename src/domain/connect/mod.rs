@@ -1,5 +1,7 @@
 //! Pure domain rules for QR Connect credentials, scopes, webhooks, and retry schedules.
 
+pub mod writes;
+
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -47,17 +49,42 @@ pub enum ConnectScope {
     OrdersRead,
     #[serde(rename = "payments.read")]
     PaymentsRead,
+    #[serde(rename = "catalog.write")]
+    CatalogWrite,
+    #[serde(rename = "catalog.publish")]
+    CatalogPublish,
+    #[serde(rename = "orders.write")]
+    OrdersWrite,
 }
 
 impl ConnectScope {
-    pub const ALL: [Self; 3] = [Self::CatalogRead, Self::OrdersRead, Self::PaymentsRead];
+    pub const READ: [Self; 3] = [Self::CatalogRead, Self::OrdersRead, Self::PaymentsRead];
+    pub const WRITE: [Self; 3] = [Self::CatalogWrite, Self::CatalogPublish, Self::OrdersWrite];
+    pub const ALL: [Self; 6] = [
+        Self::CatalogRead,
+        Self::OrdersRead,
+        Self::PaymentsRead,
+        Self::CatalogWrite,
+        Self::CatalogPublish,
+        Self::OrdersWrite,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::CatalogRead => "catalog.read",
             Self::OrdersRead => "orders.read",
             Self::PaymentsRead => "payments.read",
+            Self::CatalogWrite => "catalog.write",
+            Self::CatalogPublish => "catalog.publish",
+            Self::OrdersWrite => "orders.write",
         }
+    }
+
+    pub const fn is_write(self) -> bool {
+        matches!(
+            self,
+            Self::CatalogWrite | Self::CatalogPublish | Self::OrdersWrite
+        )
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
@@ -69,6 +96,18 @@ impl ConnectScope {
             Self::CatalogRead => "connect.scope.catalog_read",
             Self::OrdersRead => "connect.scope.orders_read",
             Self::PaymentsRead => "connect.scope.payments_read",
+            Self::CatalogWrite => "connect.scope.catalog_write",
+            Self::CatalogPublish => "connect.scope.catalog_publish",
+            Self::OrdersWrite => "connect.scope.orders_write",
+        }
+    }
+
+    pub const fn hint_i18n_key(self) -> Option<&'static str> {
+        match self {
+            Self::CatalogWrite => Some("connect.scope.catalog_write_hint"),
+            Self::CatalogPublish => Some("connect.scope.catalog_publish_hint"),
+            Self::OrdersWrite => Some("connect.scope.orders_write_hint"),
+            Self::CatalogRead | Self::OrdersRead | Self::PaymentsRead => None,
         }
     }
 }

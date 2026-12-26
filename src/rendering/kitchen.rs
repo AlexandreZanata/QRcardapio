@@ -1,12 +1,14 @@
 use askama::Template;
 
 use super::PageMeta;
+use super::kitchen_extra::{KitchenDeviceView, OneTimePairingCodeView, SoldOutProductView};
 
 pub struct StationCardView {
     pub id: String,
     pub name: String,
     pub sector_name: String,
     pub is_default: bool,
+    pub is_active: bool,
     pub delay_warn_minutes: i64,
     pub delay_critical_minutes: i64,
     pub queued: i64,
@@ -19,6 +21,7 @@ pub struct HistoryTicketView {
     pub source_key: &'static str,
     pub status: String,
     pub status_key: &'static str,
+    pub screen_names: String,
     pub created_at: String,
 }
 
@@ -72,16 +75,26 @@ pub struct KitchenSettingsTemplate {
     pub products: Vec<(String, String)>,
     pub categories: Vec<(String, String)>,
     pub staff: Vec<KitchenStaffView>,
+    pub devices: Vec<KitchenDeviceView>,
+    pub device_count: usize,
+    pub device_limit: i64,
+    /// Address typed on the tablet.
+    pub pair_url: String,
+    pub one_time_code: Option<OneTimePairingCodeView>,
+    pub error_key: Option<&'static str>,
 }
 
 pub struct DisplayItemView {
     pub id: String,
+    pub product_id: Option<String>,
     pub item_name: String,
     pub quantity: i64,
     pub notes: String,
     pub state: String,
     pub state_key: &'static str,
     pub version: i64,
+    pub is_sold_out: bool,
+    pub can_mark_sold_out: bool,
     pub can_start: bool,
     pub can_ready: bool,
     pub can_handoff: bool,
@@ -114,13 +127,18 @@ pub struct KitchenDisplayTemplate {
     pub is_admin: bool,
     pub active_nav: &'static str,
     pub csrf_token: String,
+    pub action_prefix: &'static str,
+    pub return_to: String,
     pub station_id: String,
     pub station_name: String,
     pub sector_name: String,
+    pub etag_prefix: String,
     pub revision: u64,
     pub can_create: bool,
+    pub can_toggle_availability: bool,
     pub warn_minutes: i64,
     pub critical_minutes: i64,
+    pub sold_out_products: Vec<SoldOutProductView>,
     pub tickets: Vec<DisplayTicketView>,
 }
 
@@ -129,7 +147,11 @@ pub struct KitchenDisplayTemplate {
 pub struct KitchenDisplayBoardTemplate {
     pub page: PageMeta,
     pub csrf_token: String,
+    pub action_prefix: &'static str,
+    pub return_to: String,
     pub station_id: String,
+    pub can_toggle_availability: bool,
+    pub sold_out_products: Vec<SoldOutProductView>,
     pub tickets: Vec<DisplayTicketView>,
 }
 

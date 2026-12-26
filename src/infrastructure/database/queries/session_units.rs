@@ -172,6 +172,38 @@ pub(super) async fn activate(
     rotate_csrf_token(tx, session_id, new_csrf_token).await
 }
 
+/// Moves the session to the establishment the account just created, unless it is already there.
+///
+/// A first sign-up has no other unit on any open page, so its token stays valid and a repeated
+/// submit of the onboarding form is answered like the first one.
+pub(super) async fn activate_created(
+    tx: &mut SqliteConnection,
+    session_id: &str,
+    account_id: &str,
+    establishment_id: &str,
+    new_csrf_token: &str,
+    now: &str,
+) -> AppResult<()> {
+    let elsewhere: bool = sqlx::query_scalar(
+        "SELECT COALESCE(
+             (SELECT establishment_id <> ?3 FROM session_active_units WHERE session_id = ?1),
+             EXISTS (SELECT 1 FROM establishment_members
+                     WHERE account_id = ?2 AND establishment_id <> ?3)
+             OR EXISTS (SELECT 1 FROM establishment_member_roles
+                        WHERE account_id = ?2 AND establishment_id <> ?3)
+         )",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .bind(establishment_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if elsewhere {
+        activate(tx, session_id, establishment_id, new_csrf_token, now).await?;
+    }
+    Ok(())
+}
+
 async fn rotate_csrf_token(
     tx: &mut SqliteConnection,
     session_id: &str,

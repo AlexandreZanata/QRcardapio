@@ -90,15 +90,19 @@ pub async fn insert(pool: &SqlitePool, cred: &NewCredential<'_>) -> AppResult<()
     .await?;
 
     for scope in cred.scopes {
-        sqlx::query(
+        let sql = if scope.is_write() {
+            "INSERT INTO connect_credential_write_scopes (credential_id, establishment_id, scope)
+             VALUES (?, ?, ?)"
+        } else {
             "INSERT INTO connect_credential_scopes (credential_id, establishment_id, scope)
-             VALUES (?, ?, ?)",
-        )
-        .bind(cred.id)
-        .bind(cred.establishment_id)
-        .bind(scope.as_str())
-        .execute(&mut *tx)
-        .await?;
+             VALUES (?, ?, ?)"
+        };
+        sqlx::query(sql)
+            .bind(cred.id)
+            .bind(cred.establishment_id)
+            .bind(scope.as_str())
+            .execute(&mut *tx)
+            .await?;
     }
 
     tx.commit().await?;
@@ -123,7 +127,11 @@ pub async fn list_for_est(
     let scope_rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT credential_id, scope
          FROM connect_credential_scopes
-         WHERE establishment_id = ?
+         WHERE establishment_id = ?1
+         UNION ALL
+         SELECT credential_id, scope
+         FROM connect_credential_write_scopes
+         WHERE establishment_id = ?1
          ORDER BY scope ASC",
     )
     .bind(est_id)
@@ -166,7 +174,10 @@ pub async fn find_for_auth(
     };
     let raw_scopes: Vec<String> = sqlx::query_scalar(
         "SELECT scope FROM connect_credential_scopes
-         WHERE credential_id = ? AND establishment_id = ?
+         WHERE credential_id = ?1 AND establishment_id = ?2
+         UNION ALL
+         SELECT scope FROM connect_credential_write_scopes
+         WHERE credential_id = ?1 AND establishment_id = ?2
          ORDER BY scope ASC",
     )
     .bind(&cred.id)

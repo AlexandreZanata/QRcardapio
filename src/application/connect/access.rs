@@ -10,12 +10,15 @@ use crate::domain::commercial::{CommercialCatalog, GrantPolicy};
 use crate::domain::entitlements::{Capability, MemberRole, Operation};
 use crate::error::AppResult;
 use crate::infrastructure::database::queries::connect_credentials::has_integrations;
+use crate::infrastructure::database::queries::connect_external_orders::has_external_orders;
 
 #[derive(Debug, Clone, Default)]
 pub struct ConnectStaffAccess {
     pub view: bool,
-    /// Whether the page opens: the establishment holds Connect, or has integrations from before.
+    /// Whether the credentials page opens: the establishment holds Connect, or has integrations from before.
     pub linked: bool,
+    /// Whether the external orders page opens: role permits progress and Connect is active or past external orders exist.
+    pub orders_linked: bool,
     pub issue: bool,
     pub revoke: bool,
     pub configure_webhook: bool,
@@ -64,9 +67,12 @@ pub async fn staff_access(
     .await?
     .is_allowed();
     let linked = view && (entitled || has_integrations(pool, establishment_id).await?);
+    let orders_linked = Operation::ConnectOrderProgress.permits(role)
+        && (entitled || has_external_orders(pool, establishment_id).await?);
     Ok(ConnectStaffAccess {
         view,
         linked,
+        orders_linked,
         issue,
         revoke,
         configure_webhook,

@@ -1,9 +1,12 @@
 //! Pure domain types and invariants for QR Kitchen (Phase 6).
 
+pub mod devices;
+pub mod dispatch;
 pub mod routing;
 
 use chrono::{DateTime, Utc};
 
+use crate::domain::commerce::business_hours::zone;
 use crate::domain::commerce::state_machine::PreparationState;
 
 pub use routing::{RoutingRule, resolve_station};
@@ -143,6 +146,39 @@ pub fn validate_manual_ticket<'a>(
     Ok((label, notes, item_name, quantity, item_notes))
 }
 
+/// Formats an RFC 3339 timestamp in the establishment's Brazilian time zone
+/// (defaulting to `America/Sao_Paulo`): `HH:MM` when on the same local day as `now`,
+/// or `DD/MM HH:MM` otherwise.
+pub fn format_local_time(iso: &str, tz_name: &str, now: DateTime<Utc>) -> String {
+    let Some(tz) = zone(tz_name).or_else(|| zone("America/Sao_Paulo")) else {
+        return iso.to_owned();
+    };
+    let Ok(dt) = DateTime::parse_from_rfc3339(iso) else {
+        return iso.to_owned();
+    };
+    let (Ok(ts), Ok(now_ts)) = (
+        jiff::Timestamp::from_second(dt.timestamp()),
+        jiff::Timestamp::from_second(now.timestamp()),
+    ) else {
+        return iso.to_owned();
+    };
+    let local = tz.to_datetime(ts);
+    let local_now = tz.to_datetime(now_ts);
+    if (local.year(), local.month(), local.day())
+        == (local_now.year(), local_now.month(), local_now.day())
+    {
+        format!("{:02}:{:02}", local.hour(), local.minute())
+    } else {
+        format!(
+            "{:02}/{:02} {:02}:{:02}",
+            local.day(),
+            local.month(),
+            local.hour(),
+            local.minute()
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Duration;
@@ -208,6 +244,43 @@ mod tests {
                 25
             ),
             None
+        );
+    }
+
+    #[test]
+    fn formats_local_time_in_establishment_zone() {
+        let now: DateTime<Utc> = "2026-12-26T20:00:00Z".parse().unwrap();
+        // 22:30Z is 19:30 in Sao Paulo (UTC-3), 18:30 in Manaus (UTC-4), 17:30 in Rio Branco (UTC-5), 20:30 in Noronha (UTC-2).
+        assert_eq!(
+            format_local_time("2026-12-26T22:30:00Z", "America/Sao_Paulo", now),
+            "19:30"
+        );
+        assert_eq!(
+            format_local_time("2026-12-26T22:30:00Z", "America/Manaus", now),
+            "18:30"
+        );
+        assert_eq!(
+            format_local_time("2026-12-26T22:30:00Z", "America/Rio_Branco", now),
+            "17:30"
+        );
+        assert_eq!(
+            format_local_time("2026-12-26T22:30:00Z", "America/Noronha", now),
+            "20:30"
+        );
+        // Unknown zone falls back to America/Sao_Paulo.
+        assert_eq!(
+            format_local_time("2026-12-26T22:30:00Z", "Invalid/Zone", now),
+            "19:30"
+        );
+        // Different local day includes DD/MM.
+        assert_eq!(
+            format_local_time("2026-12-27T04:15:00Z", "America/Sao_Paulo", now),
+            "27/12 01:15"
+        );
+        // 2026-12-27T02:30Z is still 26/12 23:30 in Sao Paulo.
+        assert_eq!(
+            format_local_time("2026-12-27T02:30:00Z", "America/Sao_Paulo", now),
+            "23:30"
         );
     }
 }

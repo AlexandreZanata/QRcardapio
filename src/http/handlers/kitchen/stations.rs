@@ -1,25 +1,20 @@
 use axum::Form;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
+use super::devices::render_settings_page;
 use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
 use crate::application::kitchen::stations::{self, StationInput};
-use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::entitlements::Operation;
 use crate::error::AppResult;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
-use crate::infrastructure::database::queries::{list_categories_for_est, list_products_for_est};
-use crate::rendering::kitchen::{
-    KitchenSettingsTemplate, KitchenStaffView, RoutingRuleView, SectorOptionView, StationCardView,
-};
-use crate::rendering::{PageMeta, render_html};
 
 #[derive(Deserialize)]
 pub struct CsrfForm {
@@ -68,12 +63,6 @@ pub struct RoutingForm {
     category_id: String,
 }
 
-#[derive(Deserialize)]
-pub struct StaffForm {
-    _csrf: String,
-    email: String,
-}
-
 async fn ensure_configure(state: &AppState, tenant: &TenantContext) -> AppResult<()> {
     authorize_with_catalog(
         &state.pool,
@@ -96,72 +85,10 @@ pub async fn settings_page(
     jar: CookieJar,
 ) -> AppResult<Response> {
     ensure_configure(&state, &tenant).await?;
-    let est_id = &tenant.establishment.id;
-    let sectors = stations::list_sectors(&state.pool, est_id).await?;
-    let station_rows = stations::list_stations(&state.pool, est_id).await?;
-    let rules = stations::list_routing_rules(&state.pool, est_id).await?;
-    let products = list_products_for_est(&state.pool, est_id).await?;
-    let categories = list_categories_for_est(&state.pool, est_id).await?;
-    let staff = stations::list_staff(&state.pool, est_id).await?;
     let (jar, flash) = take_flash(jar);
-
-    let tpl = KitchenSettingsTemplate {
-        page: PageMeta::new(locale, "kitchen.settings.heading", flash),
-        brand_name: tenant.establishment.name,
-        has_establishment: true,
-        has_theme: true,
-        is_admin: tenant.auth.account.role == AccountRole::Admin,
-        active_nav: "kitchen",
-        csrf_token: tenant.auth.csrf_token,
-        sectors: sectors
-            .into_iter()
-            .map(|s| SectorOptionView {
-                id: s.id,
-                name: s.name,
-                position: s.position,
-            })
-            .collect(),
-        stations: station_rows
-            .into_iter()
-            .map(|s| StationCardView {
-                id: s.id,
-                name: s.name,
-                sector_name: s.sector_name,
-                is_default: s.is_default != 0,
-                delay_warn_minutes: s.delay_warn_minutes,
-                delay_critical_minutes: s.delay_critical_minutes,
-                queued: 0,
-                in_progress: 0,
-                ready: 0,
-            })
-            .collect(),
-        rules: rules
-            .into_iter()
-            .map(|r| {
-                let (target_kind_key, target_name) = if r.product_id.is_some() {
-                    ("kitchen.routing.product", r.product_name)
-                } else {
-                    ("kitchen.routing.category", r.category_name)
-                };
-                RoutingRuleView {
-                    id: r.id,
-                    station_name: r.station_name,
-                    target_kind_key,
-                    target_name,
-                }
-            })
-            .collect(),
-        products: products.into_iter().map(|p| (p.id, p.name)).collect(),
-        categories: categories.into_iter().map(|c| (c.id, c.name)).collect(),
-        staff: staff
-            .into_iter()
-            .map(|s| KitchenStaffView {
-                account_id: s.account_id,
-                email: s.email,
-            })
-            .collect(),
-    };
-    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+    let page =
+        render_settings_page(&state, locale, tenant, flash, None, None, StatusCode::OK).await?;
+    Ok(axum::response::IntoResponse::into_response((jar, page)))
 }
 
 pub async fn create_sector_submit(
@@ -215,7 +142,7 @@ pub async fn create_station_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     ensure_configure(&state, &tenant).await?;
-    stations::create_station(
+    let station_id = stations::create_station(
         &state.pool,
         StationInput {
             establishment_id: &tenant.establishment.id,
@@ -228,6 +155,9 @@ pub async fn create_station_submit(
         },
     )
     .await?;
+    state
+        .kitchen_revisions
+        .set(&tenant.establishment.id, &station_id, 1);
     Ok(with_flash_redirect(
         jar,
         "/dashboard/kitchen/settings",
@@ -291,43 +221,6 @@ pub async fn delete_routing_submit(
     verify_csrf(&tenant.auth, &form._csrf)?;
     ensure_configure(&state, &tenant).await?;
     stations::delete_routing_rule(&state.pool, &tenant.establishment.id, &id).await?;
-    Ok(with_flash_redirect(
-        jar,
-        "/dashboard/kitchen/settings",
-        false,
-        "kitchen.flash.saved",
-        state.config.cookie_secure,
-    ))
-}
-
-pub async fn assign_staff_submit(
-    State(state): State<AppState>,
-    tenant: TenantContext,
-    jar: CookieJar,
-    Form(form): Form<StaffForm>,
-) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    ensure_configure(&state, &tenant).await?;
-    stations::assign_kitchen_operator(&state.pool, &tenant.establishment.id, &form.email).await?;
-    Ok(with_flash_redirect(
-        jar,
-        "/dashboard/kitchen/settings",
-        false,
-        "kitchen.flash.saved",
-        state.config.cookie_secure,
-    ))
-}
-
-pub async fn remove_staff_submit(
-    State(state): State<AppState>,
-    tenant: TenantContext,
-    Path(account_id): Path<String>,
-    jar: CookieJar,
-    Form(form): Form<CsrfForm>,
-) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    ensure_configure(&state, &tenant).await?;
-    stations::remove_kitchen_operator(&state.pool, &tenant.establishment.id, &account_id).await?;
     Ok(with_flash_redirect(
         jar,
         "/dashboard/kitchen/settings",

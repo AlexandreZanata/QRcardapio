@@ -16,7 +16,7 @@
     {
       "id": "members",
       "status": "implemented",
-      "summary": "establishment_members with owner and manager roles."
+      "summary": "establishment_members (owner, manager), establishment_member_roles (cashier, waiter, kitchen_operator, courier), and single-use hashed member_invitations."
     },
     {
       "id": "permissions",

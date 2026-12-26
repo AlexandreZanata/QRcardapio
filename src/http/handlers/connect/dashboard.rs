@@ -275,11 +275,20 @@ pub(super) async fn render_credentials_page(
         })
         .collect();
 
-    let scope_options = ConnectScope::ALL
+    let read_scope_options = ConnectScope::READ
         .into_iter()
         .map(|s| ScopeOptionView {
             value: s.as_str(),
             label_key: s.i18n_key(),
+            hint_key: s.hint_i18n_key(),
+        })
+        .collect();
+    let write_scope_options = ConnectScope::WRITE
+        .into_iter()
+        .map(|s| ScopeOptionView {
+            value: s.as_str(),
+            label_key: s.i18n_key(),
+            hint_key: s.hint_i18n_key(),
         })
         .collect();
     let event_options = WEBHOOK_EVENTS
@@ -288,7 +297,7 @@ pub(super) async fn render_credentials_page(
         .collect();
 
     let tpl = ConnectCredentialsTemplate {
-        page: PageMeta::new(locale, "connect.page.title", flash),
+        page: PageMeta::new(locale, "connect.page.title", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -301,9 +310,11 @@ pub(super) async fn render_credentials_page(
         can_revoke: access.revoke,
         can_configure_webhook: access.configure_webhook,
         can_disable_webhook: access.disable_webhook,
+        can_view_orders: access.orders_linked,
         webhook_key_configured: state.connect_webhook_key.is_some(),
         one_time_secret,
-        scope_options,
+        read_scope_options,
+        write_scope_options,
         event_options,
         credentials,
         webhooks,

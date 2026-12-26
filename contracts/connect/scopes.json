@@ -1,7 +1,7 @@
 {
   "contract": "connect.scopes",
   "contract_version": 1,
-  "description": "OAuth-style scopes granted to QR Connect integration credentials. Implemented by domain::connect::ConnectScope; tests enforce parity. Read scopes expose zero consumer personal data.",
+  "description": "OAuth-style scopes granted to QR Connect integration credentials. Implemented by domain::connect::ConnectScope; tests enforce parity. Neither read nor write scopes expose or accept consumer personal data.",
   "scopes": [
     {
       "id": "catalog.read",
@@ -20,6 +20,24 @@
       "category": "payments",
       "access": "read",
       "summary": "Read order payment states and integer centavos amounts without consumer personal data."
+    },
+    {
+      "id": "catalog.write",
+      "category": "catalog",
+      "access": "write",
+      "summary": "Create and edit draft categories and products, delete draft products, and update variation and add-on option prices and availability."
+    },
+    {
+      "id": "catalog.publish",
+      "category": "catalog",
+      "access": "write",
+      "summary": "Publish the entire draft menu, including changes made by people in the dashboard."
+    },
+    {
+      "id": "orders.write",
+      "category": "orders",
+      "access": "write",
+      "summary": "Create external orders without consumer personal data and accept, advance, complete or cancel any external order of the establishment."
     }
   ]
 }

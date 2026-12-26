@@ -18,9 +18,9 @@ The active establishment is stored server-side in `session_active_units (session
 | Role | Scope | Status | Notes |
 |---|---|---|---|
 | Platform admin | platform | Implemented | `accounts.role = 'admin'`; `/admin/*`, operator CLI. |
-| Owner | establishment | Implemented | All establishment operations, billing management, MCP write. |
-| Manager | establishment | Implemented | Menu editing and publishing, billing view; never billing management. |
-| Cashier, waiter, kitchen operator, courier | establishment | Planned | Require an expand migration of the `member_role` CHECK. |
+| Owner | establishment | Implemented | All establishment operations, billing management, MCP write, managing every role except `owner`. |
+| Manager | establishment | Implemented | Menu editing and publishing, billing view, managing staff roles (`cashier`, `waiter`, `kitchen_operator`, `courier`); never billing management or managing owners/managers. |
+| Cashier, waiter, kitchen operator, courier | establishment | Implemented | Stored in `establishment_member_roles` and joined via single-use invitation links ([ADR-022](../decisions/ADR-022-team-invitations.md)). |
 | Consumer | storefront / table session | Planned | Guest by default; never a member. |
 | Integration credential | establishment | Planned (QR Connect) | Hashed, scoped, revocable. |
 | System | platform | Planned | Outbox consumers acting for one establishment. |

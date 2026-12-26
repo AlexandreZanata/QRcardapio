@@ -8,7 +8,7 @@ function parseCentavos(value) {
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
 
-export function setupCheckout({ data, $id, t, money, localized, productFor, cart, request, configuration, online, complete, cartChanged, readLocal, writeLocal }) {
+export function setupCheckout({ data, $id, t, money, localized, productFor, cart, request, configuration, chooseMode, online, complete, cartChanged, memory, readLocal, writeLocal }) {
   const form = $id("sf-checkout-form");
   const section = $id("sf-checkout-section");
   const zone = $id("sf-zone-select");
@@ -18,6 +18,9 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   const cartItems = $id("sf-cart-items");
   const error = $id("sf-checkout-error");
   const coupon = $id("sf-coupon-input");
+  const couponBanner = $id("sf-coupon-banner");
+  const loyaltyWrap = $id("sf-loyalty-opt-in");
+  const loyaltyCheck = $id("sf-loyalty-opt-in-input");
   const mismatchNotice = $id("sf-idempotency-warning");
   const remember = $id("sf-remember-address");
   const forget = $id("sf-forget-address");
@@ -28,6 +31,25 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   let busy = false;
   let mismatchedAttempt = false;
   let errorKey = "";
+
+  // A store published before the loyalty checkout has no banner and no opt-in until it is published again.
+  function renderCouponBanner() {
+    if (!couponBanner) return;
+    const saved = memory.coupon;
+    couponBanner.hidden = !saved;
+    couponBanner.textContent = saved ? t("storefront.coupon_loaded").replace("{code}", saved) : "";
+  }
+
+  function forgetCoupon() {
+    memory.forgetCoupon();
+    renderCouponBanner();
+  }
+
+  /** Clears the code that was used. A newer one from the loyalty card stays for the next order. */
+  function dropCoupon() {
+    if (coupon.value.trim().toUpperCase() === memory.coupon) forgetCoupon();
+    coupon.value = memory.coupon;
+  }
 
   function setError(key) {
     errorKey = key;
@@ -59,6 +81,10 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       });
     }
     box.hidden = !box.childElementCount;
+    if (data && loyaltyWrap) {
+      loyaltyWrap.hidden = !data.loyalty_program_active;
+      if (loyaltyWrap.hidden) loyaltyCheck.checked = false;
+    }
     setError(failure || (!data ? "" :
       data.issues?.[0] || (!data.open_now ? "delivery.closed" :
         data.lines?.some(line => !line.available) ? "storefront.cart_unavailable" :
@@ -109,6 +135,34 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     };
   }
 
+  /** Identity of what is being ordered. A republished catalog does not make it another order. */
+  function orderIdentity(payload) {
+    return JSON.stringify({ ...payload, catalog_version: undefined });
+  }
+
+  /** The order sent without an answer, while the customer is still asking for the same things. */
+  function pendingAttempt(payload) {
+    const attempt = memory.attempt;
+    return attempt?.order === orderIdentity(payload) ? attempt : null;
+  }
+
+  /** After a reload, brings back the order whose answer never arrived, so it is sent again as it was. */
+  function restoreAttempt() {
+    const attempt = memory.attempt;
+    if (!attempt) return;
+    if (attempt.key !== cart.idempotencyKey) {
+      memory.forgetAttempt();
+      return;
+    }
+    chooseMode(attempt.quote_mode);
+    for (const [name, value] of Object.entries(attempt.form)) {
+      const field = form.elements.namedItem(name);
+      if (field?.type === "checkbox") field.checked = true;
+      else if (field) field.value = value;
+    }
+    toggleChangeField();
+  }
+
   function abortQuote() {
     quoteController?.abort();
     quoteController = undefined;
@@ -119,13 +173,18 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
   async function refreshQuote() {
     if (busy || section.hidden) return;
     abortQuote();
+    const payload = quotePayload();
+    const attempt = pendingAttempt(payload);
+    if (attempt) {
+      renderQuote(attempt.quote, online() ? "storefront.unconfirmed_send" : "storefront.offline");
+      return;
+    }
     renderQuote(null);
     if (!cart.lines.length) return;
     if (!online()) {
       setError("storefront.offline");
       return;
     }
-    const payload = quotePayload();
     if (payload.fulfillment === "delivery" && !payload.zone_id) {
       setError("storefront.select_zone");
       return;
@@ -211,6 +270,16 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       return;
     }
     const payload = quotePayload();
+    const pending = pendingAttempt(payload);
+    // A send without an answer goes again with its own key and prices. The form is read again: with
+    // the same details the server repeats its answer, and a correction is never dropped in silence.
+    const attempt = {
+      key: pending?.key ?? cart.idempotencyKey,
+      order: orderIdentity(payload),
+      quote,
+      quote_mode: payload.fulfillment,
+      form: Object.fromEntries(fields),
+    };
     payload.catalog_version = quote.catalog_version;
     payload.expected_total_centavos = quote.total_centavos;
     payload.expected_totals = Object.fromEntries(TOTAL_FIELDS.map(key => [key, quote[key]]));
@@ -222,21 +291,26 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     payload.payment = { method: payment.value, change_for_centavos: changeFor };
     payload.note = value("note") || null;
     payload.website = value("website");
+    payload.loyalty_opt_in = Boolean(loyaltyWrap && !loyaltyWrap.hidden && loyaltyCheck.checked);
 
     const triggeredFrom = document.activeElement;
     busy = true;
     cart.persist();
+    memory.saveAttempt(attempt);
     setError("");
     updateButton();
-    const headers = { "Idempotency-Key": cart.idempotencyKey };
+    const headers = { "Idempotency-Key": attempt.key };
     const result = await request("/orders", payload, { headers }).catch(() => null);
     busy = false;
     updateButton();
 
-    if (!result) {
+    if (!result || result.response.status >= 500) {
       setError("storefront.unconfirmed_send");
     } else {
       const { response, body } = result;
+      // The rate limit answers before the server looks at the key, so it says nothing about an
+      // earlier send.
+      if (response.status !== 429 || !pending) memory.forgetAttempt();
       if (response.status === 201) {
         if (remember.checked && payload.address) {
           writeLocal(addressKey, {
@@ -244,7 +318,9 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
             ...Object.fromEntries(ADDRESS_FIELDS.map(key => [key, payload.address[key]])),
           });
         }
+        dropCoupon();
         form.reset();
+        coupon.value = memory.coupon;
         prefillAddress();
         toggleChangeField();
         abortQuote();
@@ -256,7 +332,7 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       if (response.status === 409 && body.quote) {
         cart.renewKey();
         const invalidCoupon = body.quote.coupon?.status === "invalid";
-        if (invalidCoupon) coupon.value = "";
+        if (invalidCoupon) dropCoupon();
         renderQuote(body.quote, invalidCoupon ? "storefront.invalid_coupon" : "commerce.checkout_repriced");
       } else if (body.code === "commerce.idempotency_mismatch") {
         mismatchedAttempt = true;
@@ -301,11 +377,30 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
     refreshQuote();
   });
   coupon.addEventListener("input", () => {
+    if (!coupon.value.trim()) forgetCoupon();
     abortQuote();
     renderQuote(null);
   });
-  coupon.addEventListener("change", refreshQuote);
-  $id("sf-apply-coupon").addEventListener("click", refreshQuote);
+  function applyCoupon() {
+    // Only a code from the loyalty card is remembered. Another code takes its place.
+    if (coupon.value.trim().toUpperCase() !== memory.coupon) forgetCoupon();
+    refreshQuote();
+  }
+  coupon.addEventListener("change", applyCoupon);
+  $id("sf-apply-coupon").addEventListener("click", applyCoupon);
+
+  /** The loyalty card opens the store with `#cupom=CODE`. The fragment never reaches the server. */
+  function readCouponHash() {
+    const code = new URLSearchParams(location.hash.slice(1)).get("cupom");
+    if (!code || !memory.saveCoupon(code)) return;
+    coupon.value = memory.coupon;
+    history.replaceState(null, "", location.pathname + location.search);
+    renderCouponBanner();
+    refreshQuote();
+  }
+  coupon.value = memory.coupon;
+  readCouponHash();
+  window.addEventListener("hashchange", readCouponHash);
 
   return {
     get busy() { return busy; },
@@ -319,9 +414,11 @@ export function setupCheckout({ data, $id, t, money, localized, productFor, cart
       const previousError = errorKey;
       const visibleQuote = quote;
       populateSelects();
+      renderCouponBanner();
       if (!initializedAddress) {
-        prefillAddress();
         initializedAddress = true;
+        prefillAddress();
+        restoreAttempt();
       }
       if (!section.hidden) {
         renderCart();

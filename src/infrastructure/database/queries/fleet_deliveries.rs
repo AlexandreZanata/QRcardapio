@@ -487,7 +487,7 @@ pub async fn order_delivery_view_in(
                  FROM order_delivery_details d
                  WHERE d.establishment_id = o.establishment_id AND d.order_id = o.id) AS addr
          FROM orders o
-         WHERE o.establishment_id = ? AND o.id = ?",
+         WHERE o.establishment_id = ? AND o.id = ? AND o.channel <> 'external'",
     )
     .bind(establishment_id)
     .bind(order_id)

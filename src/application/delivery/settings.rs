@@ -15,6 +15,7 @@ use crate::domain::delivery::storefront::{
 };
 use crate::domain::delivery::zone::{DeliveryZone, DeliveryZoneInput, ValidatedDeliveryZone};
 use crate::domain::entitlements::{MemberRole, Operation};
+use crate::domain::loyalty::is_loyalty_coupon_code_format;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::{
     business_hours, delivery_coupons, delivery_orders, delivery_storefronts, delivery_zones,
@@ -177,8 +178,25 @@ pub async fn save_coupon(
     let validated = ValidatedCoupon::validate(input)?;
     let now = Utc::now().to_rfc3339();
     match coupon_id.filter(|id| !id.trim().is_empty()) {
-        Some(id) => delivery_coupons::update(pool, est_id, id, &validated, &now).await,
-        None => delivery_coupons::create(pool, est_id, &validated, &now).await,
+        Some(id) => {
+            let existing = delivery_coupons::get_in(pool, est_id, id)
+                .await?
+                .ok_or(AppError::NotFound("error.not_found"))?;
+            if validated.code != existing.code && is_loyalty_coupon_code_format(&validated.code) {
+                return Err(AppError::Validation(
+                    "loyalty_card.error.coupon_reserved_format",
+                ));
+            }
+            delivery_coupons::update(pool, est_id, id, &validated, &now).await
+        }
+        None => {
+            if is_loyalty_coupon_code_format(&validated.code) {
+                return Err(AppError::Validation(
+                    "loyalty_card.error.coupon_reserved_format",
+                ));
+            }
+            delivery_coupons::create(pool, est_id, &validated, &now).await
+        }
     }
 }
 
