@@ -261,7 +261,7 @@
 
 .domain-action p { flex: 1 1 16rem; font-size: 0.9rem; }
 .domain-done { justify-content: space-between; }
-.domain-done p { margin: 0; color: #3d3e4a; }
+.domain-done > p { margin: 0; color: #3d3e4a; }
 
 .domain-alternative { border-top: 1px solid #ebe5d9; }
 
@@ -277,6 +277,8 @@
 .domain-alternative summary::before { content: "+"; flex: none; width: 1.25rem; }
 .domain-alternative[open] summary::before { content: "−"; }
 .domain-alternative .domain-record { margin-top: 0.75rem; }
+.domain-done .domain-alternative { flex: 1 0 100%; min-width: 0; }
+.domain-done .domain-record { background: #fff; }
 
 @media (max-width: 40rem) {
   .domain-head { align-items: flex-start; }
@@ -294,7 +296,7 @@
   .domain-task { padding: 1rem; }
   .domain-field { grid-template-columns: minmax(0, 1fr); }
   .domain-action .btn,
-  .domain-done .btn { width: 100%; }
+  .domain-done > .btn { width: 100%; }
 }
 
 .unit-metrics {

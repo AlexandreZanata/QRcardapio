@@ -21,6 +21,17 @@
 </div>
 {% endmacro %}
 
+{% macro a_record(id, hostname, ip) %}
+<dl class="domain-record">
+  <div class="domain-field">
+    <dt data-i18n="domains.dns_type_label">{{ page.t("domains.dns_type_label") }}</dt>
+    <dd><code>A</code></dd>
+  </div>
+  {{ field("a-name", id, "domains.dns_name_label", hostname) }}
+  {{ field("a-value", id, "domains.dns_value_label", ip) }}
+</dl>
+{% endmacro %}
+
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/domains.css">
 {% endblock %}
@@ -86,6 +97,12 @@
         <a class="btn panel-action" href="https://{{ d.hostname }}/" target="_blank" rel="noopener">
           {{ icons::panel("link") }} <span data-i18n="domains.open_address">{{ page.t("domains.open_address") }}</span>
         </a>
+        {% if let Some(ip) = target_ipv4 %}
+        <details class="domain-alternative">
+          <summary data-i18n="domains.show_record">{{ page.t("domains.show_record") }}</summary>
+          {{ a_record(d.id, d.hostname, ip) }}
+        </details>
+        {% endif %}
       </div>
       {% else %}
       <ol class="domain-steps">
@@ -104,20 +121,16 @@
         <h4 id="point-{{ d.id }}" data-i18n="domains.point_heading">{{ page.t("domains.point_heading") }}</h4>
         {% if let Some(ip) = target_ipv4 %}
         <p data-i18n="domains.point_instructions">{{ page.t("domains.point_instructions") }}</p>
-        <dl class="domain-record">
-          <div class="domain-field">
-            <dt data-i18n="domains.dns_type_label">{{ page.t("domains.dns_type_label") }}</dt>
-            <dd><code>A</code></dd>
-          </div>
-          {{ field("a-name", d.id, "domains.dns_name_label", d.hostname) }}
-          {{ field("a-value", d.id, "domains.dns_value_label", ip) }}
-        </dl>
+        {{ a_record(d.id, d.hostname, ip) }}
         <ul class="domain-notes">
           <li data-i18n="domains.point_note_others">{{ page.t("domains.point_note_others") }}</li>
           <li data-i18n="domains.point_note_proxy">{{ page.t("domains.point_note_proxy") }}</li>
         </ul>
         {% else %}
         <p data-i18n="domains.target_support">{{ page.t("domains.target_support") }}</p>
+        {% endif %}
+        {% if !is_published %}
+        <p class="field-hint" data-i18n="domains.publish_first">{{ page.t("domains.publish_first") }}</p>
         {% endif %}
         <div class="domain-action">
           <a class="btn panel-action panel-action-primary" href="https://{{ d.hostname }}/" target="_blank" rel="noopener" data-i18n="domains.test_address">{{ page.t("domains.test_address") }}</a>

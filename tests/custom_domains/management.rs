@@ -209,3 +209,25 @@ async fn records_of_previous_holders_stop_proving_a_hostname() {
         "dom-real"
     );
 }
+
+#[tokio::test]
+async fn domain_page_reflects_publication_and_keeps_dns_values_after_first_visit() {
+    let d = Domains::new(Lifecycle::InternalPreview).await;
+    let (login, est) = d.entitled_owner("dom-hints").await;
+    let host = "menu.dom-hints.example";
+    d.verified(&login, &est, host).await;
+
+    let unpublished = body_text(get(&d.app, &login, "/dashboard/domains").await).await;
+    assert!(unpublished.contains("data-i18n=\"domains.publish_first\""));
+
+    d.publish(&est).await;
+    qrcardapio::jobs::refresh_custom_domains(&d.state).await;
+    let published = body_text(get(&d.app, &login, "/dashboard/domains").await).await;
+    assert!(!published.contains("data-i18n=\"domains.publish_first\""));
+
+    assert_eq!(d.visit(host, "/").await.status(), StatusCode::OK);
+    qrcardapio::jobs::refresh_custom_domains(&d.state).await;
+    let configured = body_text(get(&d.app, &login, "/dashboard/domains").await).await;
+    assert!(configured.contains("data-i18n=\"domains.show_record\""));
+    assert!(configured.contains(">203.0.113.10</code>"));
+}

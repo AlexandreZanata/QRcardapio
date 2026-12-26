@@ -118,6 +118,7 @@ pub async fn domains_page(
         csrf_token: tenant.auth.csrf_token,
         domains,
         target_ipv4: state.config.custom_domain_ipv4.map(|ip| ip.to_string()),
+        is_published: tenant.establishment.is_published,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
