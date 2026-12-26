@@ -19,7 +19,8 @@ use crate::support::{assign_role_via_invite, manager, owner};
 use crate::{grant_module, setup, standalone_user};
 
 pub(crate) struct Gate {
-    pub dir: TempDir,
+    /// Keeps the database file until the test ends.
+    _dir: TempDir,
     pub pool: SqlitePool,
     pub app: axum::Router,
     pub est: String,
@@ -179,7 +180,7 @@ pub(crate) async fn gate(slug: &str) -> Gate {
         staff.push((role, login));
     }
     Gate {
-        dir,
+        _dir: dir,
         pool,
         app,
         est,
