@@ -56,10 +56,10 @@ Met for `internal_preview`:
 - `tests/custom_domains.rs` passes: hostname normalization, platform/lookalike refusal, uniqueness, token generation, fake verifier success/failure, SSRF IP classifier, lifecycle denial in `development`, manager/expiry/suspension denials, CSRF, cross-tenant `404`, internal `ask` reachability, gating and per-name budget, host-based snapshot serving with SQLite closed, platform-surface blocking on custom hosts, canonical URL following the domain that really serves the menu, and outbox event privacy.
 - `tests/commercial_contracts.rs` and `tests/i18n.rs` pass.
 - The Caddy `on_demand_tls` block of the runbook was rehearsed on 2026-12-26 with the real binary and a Caddy v2.10.2 container with an internal certificate authority: a certificate only for the verified name, the menu served, platform routes and `/internal/*` answered `404`, the canonical URL moved after the first visit and returned after the grant was revoked, and a removed name with a cached certificate answered `404`.
+- The block has been on the production Caddy (v2.11.2), which other sites share, since 2026-12-26, and `CUSTOM_DOMAIN_IPV4` is set. All 17 names of the other blocks kept their answers and certificates, and a name that nobody proved gets no certificate.
 
 Open, required before `beta`:
 
-- The block above is not installed on the production Caddy, which other sites share. No custom domain can be served until an operator installs it and sets `CUSTOM_DOMAIN_IPV4`.
 - Manual pilot with a real domain and public certificates: onboarding by DNS and by file, ACME rate limits, and refused renewal after expiry or suspension.
 - Stripe billing flow for `addon:custom_domain` validated in sandbox (ADR-014).
 
