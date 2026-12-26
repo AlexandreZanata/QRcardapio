@@ -169,3 +169,11 @@ Delete rules: `pos_operators.account_id` and the approver columns of `pos_cash_m
 ## QR Connect (internal preview)
 
 Migration `20261225000033_qr_connect_foundation.sql` adds five `STRICT`, tenant-cascading tables: `connect_credentials` (with `AFTER DELETE ON establishment_members` trigger revoking credentials created by the removed member), `connect_credential_scopes`, `connect_webhook_endpoints`, `connect_webhook_deliveries` (`UNIQUE (endpoint_id, event_id)` and per-aggregate index), and `connect_request_logs`. The webhook sender checks for due rows with a read before it takes the write lock, leases them for 30 seconds and never holds a transaction during an HTTP call. `connect_credentials.last_used_at` is updated at most once a minute per credential. Cleanup deletes expired logs in batches of 1,000 until none is left, with a pause between batches for other writers. `connect_idempotency_records` is deferred until the first non-GET `/api/v1/*` route (ADR-017).
+
+## QR Loyalty — Card Links & Delivery Checkout (Stage 3)
+
+Migration `20261226000040_loyalty_delivery_checkout.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`, [ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md)) adds:
+
+- `loyalty_card_links`: SHA-256 hash of each 32-byte private card link token (`UNIQUE (token_hash)`), partial unique active index `(wallet_id) WHERE revoked_at IS NULL`, `ON DELETE CASCADE` from `loyalty_wallets`. Revoked on rotate, manual revoke, wallet close, and LGPD erasure.
+- `loyalty_redemption_snapshots`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot of reward kind, localized names, point cost, coupon value (`coupon_value_centavos` or `coupon_value_bps`), `source` (`staff`/`card`), and local `redeemed_on` date for the 5/day card limit. Legacy redemptions without a row fall back to `loyalty_rewards`.
+- `loyalty_coupon_order_uses`: tracks loyalty coupons consumed by Delivery orders (`UNIQUE (order_id)`, partial unique `(redemption_id) WHERE status = 'consumed'`), preserving released history while preventing double use.

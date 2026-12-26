@@ -231,7 +231,7 @@ async fn authenticate(
         return Err(Refusal::UNAUTHORIZED);
     };
     let failures = &state.rate_limiters.connect_auth_failure_ip;
-    if let Some(wait) = failures.retry_after(ip) {
+    if let Some(wait) = failures.retry_after(&ip) {
         return Err(Refusal::rate_limited(wait));
     }
     match authenticate_credential(&state.pool, token, Utc::now()).await? {

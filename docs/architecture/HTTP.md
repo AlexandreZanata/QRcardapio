@@ -179,3 +179,15 @@ All routes under `/dashboard/pos/*` use `TenantContext`, `Cache-Control: no-stor
 ## QR Connect API and dashboard (internal preview)
 
 For establishments with an `internal_preview` grant, QR Connect serves `/api/v1/{openapi.json,establishment,catalog,orders,orders/{id},payments,payments/{id}}` (read-only JSON, `Authorization: Bearer` only, no cookies or CORS, `Cache-Control: no-store`, `X-Request-Id`, `application/problem+json` on errors, per-credential 60/min, per-establishment 120/min and 30 failed authentications per IP address per minute, each returning `429` with `Retry-After`) and `/dashboard/integrations/credentials` (plus credential revoke and webhook create/rotate/enable/disable/delete POSTs with CSRF). See [CONNECT.md](../modules/CONNECT.md#16-http-contracts).
+
+## QR Loyalty card links & Delivery checkout (internal preview)
+
+| Method | Path | Protection | Notes |
+|---|---|---|---|
+| `POST` | `/dashboard/loyalty/wallets/{id}/card-link` | `TenantContext` + `loyalty.points.credit` + CSRF | Issues or rotates private `/f/{token}` link and inline QR SVG (shown once, `no-store`, `no-referrer`, `noindex, nofollow`). |
+| `POST` | `/dashboard/loyalty/wallets/{id}/card-link/revoke` | `TenantContext` + `loyalty.points.credit` or `loyalty.points.reverse` + CSRF | Revokes the active private card link (stays available after expiry or suspension for owners/managers). |
+| `GET` | `/f/{token}` | IP rate limit (60/min) | Private customer card (`no-store`, `no-referrer`, `noindex, nofollow`, zero customer PII, three languages, works without JS). Unknown/revoked returns neutral `404`. |
+| `GET` | `/f/{token}/theme.css` | IP rate limit (60/min) | Brand accent CSS variables for strict CSP (`no-store`, `no-referrer`, `noindex, nofollow`). |
+| `POST` | `/f/{token}/redeem` | IP rate limit (10/min) + same-origin (`Origin: null` allowed with `Sec-Fetch-Site: same-origin` or absent) + `confirm` + `form_key` | Exchanges a coupon reward via `loyalty.reward.redeem` (`consumer` role), max 5/wallet/day, HMAC-derived code with `/s/{slug}/#cupom=...` when online ordering is available. `GET` redirects to `/f/{token}`. |
+
+Storefront `/api/storefront/v1/{slug}/quotes` returns optional `loyalty_program_active` (omitted when false) and limits unmatched loyalty-format quote guesses at 300/min per establishment (`FailureLimiter`, returning normal quote with `coupon.status = "invalid"`, never `429`; Delivery coupons are unaffected). `POST /orders` accepts optional `loyalty_opt_in` (default `false`, omitted when serializing `false`). `GET /orders/{order_id}` returns optional `estimated_loyalty_points` (never a balance).

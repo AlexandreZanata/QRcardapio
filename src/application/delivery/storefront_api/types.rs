@@ -89,6 +89,8 @@ pub struct StorefrontOrderInput {
     pub note: Option<String>,
     #[serde(default)]
     pub website: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loyalty_opt_in: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -116,6 +118,8 @@ pub struct StorefrontQuoteResponse {
     pub open_now: bool,
     pub eta_minutes: Option<[i64; 2]>,
     pub issues: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loyalty_program_active: bool,
 }
 
 #[derive(Serialize)]
@@ -197,4 +201,52 @@ pub struct StorefrontTrackingView {
     pub totals: TrackingTotals,
     pub payment: Option<TrackingPayment>,
     pub items: Vec<TrackingItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_loyalty_points: Option<i64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn order_input_omits_false_loyalty_opt_in_to_preserve_fingerprint() {
+        let base = StorefrontOrderInput {
+            catalog_version: 1,
+            fulfillment: "pickup".into(),
+            zone_id: None,
+            coupon_code: None,
+            lines: Vec::new(),
+            expected_total_centavos: 1000,
+            expected_totals: StorefrontExpectedTotals {
+                items_subtotal_centavos: 1000,
+                discount_centavos: 0,
+                delivery_fee_centavos: 0,
+                total_centavos: 1000,
+            },
+            customer: StorefrontCustomerInput {
+                name: "Ana".into(),
+                phone: "+5511999990000".into(),
+            },
+            address: None,
+            payment: StorefrontPaymentInput {
+                method: "cash".into(),
+                change_for_centavos: None,
+            },
+            note: None,
+            website: None,
+            loyalty_opt_in: false,
+        };
+        let without_opt_in = serde_json::to_value(&base).unwrap();
+        assert!(without_opt_in.get("loyalty_opt_in").is_none());
+
+        let with_opt_in = StorefrontOrderInput {
+            loyalty_opt_in: true,
+            ..base
+        };
+        assert_eq!(
+            serde_json::to_value(&with_opt_in).unwrap()["loyalty_opt_in"],
+            serde_json::json!(true)
+        );
+    }
 }

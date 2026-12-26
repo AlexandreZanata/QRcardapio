@@ -197,6 +197,12 @@ const LOYALTY_COUNTER_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Manager),
     ActorRole::Member(MemberRole::Cashier),
 ];
+const LOYALTY_REDEEM_ACTORS: &[ActorRole] = &[
+    ActorRole::Member(MemberRole::Owner),
+    ActorRole::Member(MemberRole::Manager),
+    ActorRole::Member(MemberRole::Cashier),
+    ActorRole::Consumer,
+];
 const POS_COUNTER_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Owner),
     ActorRole::Member(MemberRole::Manager),
@@ -367,9 +373,8 @@ impl Operation {
             | Self::PosCashMovementRegister
             | Self::PosCashRegisterClose => POS_COUNTER_ACTORS,
             Self::ConnectApiCall => INTEGRATION_CREDENTIAL_ONLY,
-            Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit | Self::LoyaltyRewardRedeem => {
-                LOYALTY_COUNTER_ACTORS
-            }
+            Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit => LOYALTY_COUNTER_ACTORS,
+            Self::LoyaltyRewardRedeem => LOYALTY_REDEEM_ACTORS,
             Self::FleetDeliveryComplete => FLEET_COMPLETE_ACTORS,
             Self::KitchenTicketProgress => KITCHEN_PROGRESS_ACTORS,
             Self::KitchenTicketCreate => KITCHEN_CREATE_ACTORS,

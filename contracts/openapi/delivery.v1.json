@@ -669,6 +669,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "loyalty_program_active": {
+            "type": "boolean",
+            "description": "True when an active QR Loyalty program allows checkout opt-in; omitted when false."
           }
         }
       },
@@ -838,6 +842,11 @@
                 "type": "null"
               }
             ]
+          },
+          "loyalty_opt_in": {
+            "type": "boolean",
+            "default": false,
+            "description": "Optional customer consent to open a QR Loyalty wallet for this order."
           }
         }
       },
@@ -1235,6 +1244,11 @@
                 }
               }
             }
+          },
+          "estimated_loyalty_points": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Estimated points this order earns under active program rules; omitted when not applicable."
           }
         }
       },

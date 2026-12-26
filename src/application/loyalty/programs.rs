@@ -81,6 +81,9 @@ pub async fn create_reward(pool: &SqlitePool, input: CreateRewardInput<'_>) -> A
     {
         return Err(AppError::Validation("loyalty.error.invalid_reward"));
     }
+    if input.coupon_value_centavos.is_some() && input.coupon_value_bps.is_some() {
+        return Err(AppError::Validation("loyalty.error.invalid_reward"));
+    }
     if let Some(bps) = input.coupon_value_bps
         && !(0..=10_000).contains(&bps)
     {

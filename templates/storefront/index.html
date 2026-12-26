@@ -79,6 +79,7 @@
 
       <section id="sf-catalog-view" tabindex="-1">
         <p id="sf-catalog-error" class="sf-error" hidden role="alert"></p>
+        <p id="sf-coupon-banner" class="sf-loyalty-note" role="status" hidden></p>
         {% if categories.is_empty() %}
         <p class="empty-state" data-i18n="public_menu.empty_menu">{{ empty_menu_text }}</p>
         {% else %}
@@ -199,6 +200,14 @@
             </div>
           </div>
 
+          <div id="sf-loyalty-opt-in" class="sf-loyalty-opt-in" hidden>
+            <label class="sf-option">
+              <input type="checkbox" name="loyalty_opt_in" id="sf-loyalty-opt-in-input" value="1">
+              <span data-i18n="storefront.loyalty_opt_in">{{ self.t("storefront.loyalty_opt_in") }}</span>
+            </label>
+            <p class="sf-payment-hint" data-i18n="storefront.loyalty_phone_note">{{ self.t("storefront.loyalty_phone_note") }}</p>
+          </div>
+
           <div class="sf-field-row">
             <label class="sf-field">
               <span data-i18n="billing.method_heading">{{ self.t("billing.method_heading") }}</span>
@@ -234,6 +243,7 @@
           <button type="button" class="sf-close-btn" id="sf-track-back" data-i18n="storefront.back_to_menu">{{ self.t("storefront.back_to_menu") }}</button>
         </div>
         <div id="sf-track-body" class="sf-stack"></div>
+        <p id="sf-track-loyalty" class="sf-loyalty-note" role="status" hidden></p>
         <button id="sf-track-cancel" type="button" class="sf-btn-secondary" data-i18n="delivery.orders.cancel" hidden>{{ self.t("delivery.orders.cancel") }}</button>
         <section id="sf-track-pix" class="sf-quote-box" aria-labelledby="sf-track-pix-heading" hidden>
           <h3 id="sf-track-pix-heading" data-i18n="storefront.merchant_pix_key">{{ self.t("storefront.merchant_pix_key") }}</h3>

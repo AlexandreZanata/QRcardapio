@@ -15,6 +15,7 @@ pub mod journey;
 pub mod kitchen;
 pub mod landing;
 pub mod loyalty;
+pub mod loyalty_card;
 pub mod mcp;
 pub mod menu_editor;
 pub mod ocr;

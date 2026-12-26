@@ -1,5 +1,6 @@
 //! Pure domain types, integer math, FEFO allocation and code verification for QR Loyalty (Phase 8).
 
+use aws_lc_rs::hmac;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday};
 
 use crate::infrastructure::security::{constant_time_eq, sha256_hex};
@@ -13,6 +14,9 @@ pub const DEFAULT_EXPIRATION_DAYS: i64 = 180;
 pub const DEFAULT_DAILY_MANUAL_CAP: i64 = 10_000;
 pub const DEFAULT_TIMEZONE: &str = "America/Sao_Paulo";
 pub const COUPON_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+pub const COUPON_CODE_LEN: usize = 8;
+pub const MAX_CARD_REDEMPTIONS_PER_DAY: i64 = 5;
+pub const CARD_TOKEN_LEN: usize = 43;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgramStatus {
@@ -299,12 +303,61 @@ pub fn allocate_fefo(lots: &[OpenCreditLot], amount: i64) -> Vec<LotAllocationPl
 }
 
 pub fn generate_coupon_code() -> Result<String, &'static str> {
-    let mut buf = [0u8; 8];
+    let mut buf = [0u8; COUPON_CODE_LEN];
     getrandom::fill(&mut buf).map_err(|_| "error.internal")?;
     Ok(buf
         .into_iter()
         .map(|b| COUPON_CODE_ALPHABET[usize::from(b) % COUPON_CODE_ALPHABET.len()] as char)
         .collect())
+}
+
+/// Deterministically derives a consumer-card coupon code from the one-time `form_key` and
+/// `redemption_id` so an idempotent replay can return the same code while it stays unused.
+/// Because `COUPON_CODE_ALPHABET.len() == 32`, reducing each byte modulo 32 has zero bias.
+pub fn derive_card_coupon_code(form_key: &str, redemption_id: &str) -> String {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, form_key.as_bytes());
+    let msg = format!("qr-loyalty-card-coupon:v1:{redemption_id}");
+    let tag = hmac::sign(&key, msg.as_bytes());
+    tag.as_ref()
+        .iter()
+        .take(COUPON_CODE_LEN)
+        .map(|b| COUPON_CODE_ALPHABET[usize::from(*b) % COUPON_CODE_ALPHABET.len()] as char)
+        .collect()
+}
+
+/// Returns true when a trimmed code matches the 8-character loyalty coupon alphabet.
+/// Delivery refuses creating manual coupons in this format so the two spaces never collide.
+pub fn is_loyalty_coupon_code_format(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.len() == COUPON_CODE_LEN
+        && trimmed
+            .bytes()
+            .all(|b| COUPON_CODE_ALPHABET.contains(&b.to_ascii_uppercase()))
+}
+
+/// Validates a 32-byte URL-safe base64 card link token without hitting SQLite.
+pub fn is_valid_card_token(raw: &str) -> bool {
+    raw.len() == CARD_TOKEN_LEN
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Resolves the checkout discount for a coupon reward or snapshot.
+/// Fixed centavos apply first when positive; otherwise basis points in `1..=10000`.
+pub fn coupon_discount_from_values(
+    coupon_value_centavos: Option<i64>,
+    coupon_value_bps: Option<i64>,
+) -> Option<crate::domain::commerce::discount::Discount> {
+    match (coupon_value_centavos, coupon_value_bps) {
+        (Some(amount), None) if amount > 0 => Some(
+            crate::domain::commerce::discount::Discount::FixedCentavos(amount),
+        ),
+        (None, Some(bps)) if (1..=10_000).contains(&bps) => Some(
+            crate::domain::commerce::discount::Discount::BasisPoints(bps),
+        ),
+        _ => None,
+    }
 }
 
 pub fn hash_coupon_code(establishment_id: &str, code: &str) -> String {
@@ -430,5 +483,43 @@ mod tests {
         let h = hash_coupon_code("est-1", &code);
         assert!(verify_coupon_code("est-1", &code.to_lowercase(), &h));
         assert!(!verify_coupon_code("est-2", &code, &h));
+        assert!(is_loyalty_coupon_code_format(&code));
+        assert!(is_loyalty_coupon_code_format(&code.to_lowercase()));
+        assert!(!is_loyalty_coupon_code_format("BEM10"));
+        assert!(!is_loyalty_coupon_code_format("ABCD01IO")); // 0, 1, I, O excluded
+        assert!(!is_loyalty_coupon_code_format("CAPACIDADE"));
+    }
+
+    #[test]
+    fn card_token_and_coupon_discount_validation() {
+        let valid = "a".repeat(CARD_TOKEN_LEN);
+        assert!(is_valid_card_token(&valid));
+        assert!(!is_valid_card_token("short"));
+        assert!(!is_valid_card_token(&format!("{}!", "a".repeat(42))));
+        assert_eq!(
+            coupon_discount_from_values(Some(1_000), None),
+            Some(crate::domain::commerce::discount::Discount::FixedCentavos(
+                1_000
+            ))
+        );
+        assert_eq!(
+            coupon_discount_from_values(None, Some(1_500)),
+            Some(crate::domain::commerce::discount::Discount::BasisPoints(
+                1_500
+            ))
+        );
+        assert_eq!(coupon_discount_from_values(None, None), None);
+        assert_eq!(coupon_discount_from_values(Some(500), Some(1_000)), None);
+        assert_eq!(coupon_discount_from_values(Some(0), None), None);
+        assert_eq!(coupon_discount_from_values(None, Some(10_001)), None);
+
+        let derived_a = derive_card_coupon_code("form-key-1234567890", "red-1");
+        let derived_b = derive_card_coupon_code("form-key-1234567890", "red-1");
+        let derived_c = derive_card_coupon_code("form-key-1234567890", "red-2");
+        let derived_d = derive_card_coupon_code("other-key-1234567890", "red-1");
+        assert_eq!(derived_a, derived_b);
+        assert_ne!(derived_a, derived_c);
+        assert_ne!(derived_a, derived_d);
+        assert!(is_loyalty_coupon_code_format(&derived_a));
     }
 }

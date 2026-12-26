@@ -27,10 +27,13 @@ pub struct AppRateLimiters {
     pub tool_qr_ip: Arc<KeyedLimiter<IpAddr>>,
     pub affiliate_click_ip: Arc<KeyedLimiter<IpAddr>>,
     pub delivery_quote_ip: Arc<KeyedLimiter<IpAddr>>,
+    pub loyalty_coupon_guess_est: Arc<FailureLimiter<String>>,
     pub delivery_order_ip: Arc<KeyedLimiter<IpAddr>>,
     pub delivery_order_phone: Arc<KeyedLimiter<String>>,
     pub delivery_track_ip: Arc<KeyedLimiter<IpAddr>>,
     pub delivery_cancel_ip: Arc<KeyedLimiter<IpAddr>>,
+    pub loyalty_card_ip: Arc<KeyedLimiter<IpAddr>>,
+    pub loyalty_card_redeem_ip: Arc<KeyedLimiter<IpAddr>>,
     /// Keyed by verified hostname; every other name shares the empty key.
     pub custom_domain_ask_host: Arc<KeyedLimiter<String>>,
     pub custom_domain_verify_est: Arc<KeyedLimiter<String>>,
@@ -99,6 +102,7 @@ impl AppRateLimiters {
             delivery_quote_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(60).expect("non-zero"),
             ))),
+            loyalty_coupon_guess_est: Arc::new(FailureLimiter::new(300, Duration::from_secs(60))),
             delivery_order_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(5).expect("non-zero"),
             ))),
@@ -108,6 +112,12 @@ impl AppRateLimiters {
             ))),
             delivery_cancel_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(5).expect("non-zero"),
+            ))),
+            loyalty_card_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(60).expect("non-zero"),
+            ))),
+            loyalty_card_redeem_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(10).expect("non-zero"),
             ))),
             custom_domain_ask_host: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(60).expect("non-zero"),
@@ -177,6 +187,7 @@ impl AppRateLimiters {
         self.affiliate_click_ip.shrink_to_fit();
         self.delivery_quote_ip.retain_recent();
         self.delivery_quote_ip.shrink_to_fit();
+        self.loyalty_coupon_guess_est.prune_stale();
         self.delivery_order_ip.retain_recent();
         self.delivery_order_ip.shrink_to_fit();
         self.delivery_order_phone.retain_recent();
@@ -185,6 +196,10 @@ impl AppRateLimiters {
         self.delivery_track_ip.shrink_to_fit();
         self.delivery_cancel_ip.retain_recent();
         self.delivery_cancel_ip.shrink_to_fit();
+        self.loyalty_card_ip.retain_recent();
+        self.loyalty_card_ip.shrink_to_fit();
+        self.loyalty_card_redeem_ip.retain_recent();
+        self.loyalty_card_redeem_ip.shrink_to_fit();
         self.custom_domain_ask_host.retain_recent();
         self.custom_domain_ask_host.shrink_to_fit();
         self.custom_domain_verify_est.retain_recent();

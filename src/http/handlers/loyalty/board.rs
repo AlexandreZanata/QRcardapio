@@ -20,13 +20,14 @@ use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::database::queries::{
-    customers, loyalty_ledger, loyalty_programs, loyalty_wallets,
+    customers, loyalty_card_links, loyalty_ledger, loyalty_programs, loyalty_wallets,
 };
 use crate::rendering::loyalty::{
-    CustomerOptionView, LedgerEntryView, LoyaltyBoardTemplate, LoyaltyWalletTemplate,
-    RedemptionView, RewardView, WalletCardView,
+    ActiveCardLinkView, CustomerOptionView, IssuedCardLinkView, LedgerEntryView,
+    LoyaltyBoardTemplate, LoyaltyWalletTemplate, RedemptionView, RewardView, WalletCardView,
 };
-use crate::rendering::{PageMeta, render_html};
+use crate::rendering::loyalty_card::format_coupon_label;
+use crate::rendering::{FlashMessage, PageMeta, render_html};
 
 #[derive(Deserialize)]
 pub struct BoardQuery {
@@ -140,6 +141,7 @@ pub async fn board_page(
         active_nav: "loyalty",
         csrf_token: tenant.auth.csrf_token,
         can_credit: access.credit,
+        can_revoke_card: access.credit || access.reverse,
         can_debit: access.debit,
         can_reverse: access.reverse,
         can_configure: access.configure,
@@ -214,6 +216,34 @@ pub async fn wallet_page(
     Query(query): Query<WalletQuery>,
     jar: CookieJar,
 ) -> AppResult<Response> {
+    let (jar, flash) = take_flash(jar);
+    let one_time_code = query
+        .code
+        .filter(|c| c.len() == 8 && c.chars().all(|ch| ch.is_ascii_alphanumeric()));
+    render_wallet_page(
+        &state,
+        locale,
+        tenant,
+        &wallet_id,
+        one_time_code,
+        None,
+        flash,
+        jar,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn render_wallet_page(
+    state: &AppState,
+    locale: crate::i18n::Locale,
+    tenant: TenantContext,
+    wallet_id: &str,
+    one_time_code: Option<String>,
+    issued_card_link: Option<IssuedCardLinkView>,
+    flash: Option<FlashMessage>,
+    jar: CookieJar,
+) -> AppResult<Response> {
     let est = &tenant.establishment;
     let access = staff_access(
         &state.pool,
@@ -226,15 +256,20 @@ pub async fn wallet_page(
     if !access.board {
         return Err(AppError::Forbidden("error.module_unavailable"));
     }
-    let w = loyalty_wallets::get_wallet_with_customer(&state.pool, &est.id, &wallet_id)
+    let w = loyalty_wallets::get_wallet_with_customer(&state.pool, &est.id, wallet_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
     let entries_db =
-        loyalty_ledger::list_for_wallet(&state.pool, &est.id, &wallet_id, 80, 0).await?;
+        loyalty_ledger::list_for_wallet(&state.pool, &est.id, wallet_id, 80, 0).await?;
     let rewards_db = loyalty_programs::list_rewards(&state.pool, &est.id).await?;
     let redemptions_db =
-        loyalty_wallets::list_redemptions_for_wallet(&state.pool, &est.id, &wallet_id).await?;
-    let (jar, flash) = take_flash(jar);
+        loyalty_wallets::list_redemptions_for_wallet(&state.pool, &est.id, wallet_id).await?;
+    let active_card_link =
+        loyalty_card_links::get_active_for_wallet(&state.pool, &est.id, wallet_id)
+            .await?
+            .map(|l| ActiveCardLinkView {
+                created_at: l.created_at,
+            });
 
     let tpl = LoyaltyWalletTemplate {
         page: PageMeta::new(locale, "loyalty.wallet.heading", flash),
@@ -245,6 +280,7 @@ pub async fn wallet_page(
         active_nav: "loyalty",
         csrf_token: tenant.auth.csrf_token,
         can_credit: access.credit,
+        can_revoke_card: access.credit || access.reverse,
         can_debit: access.debit,
         can_reverse: access.reverse,
         can_redeem: access.redeem,
@@ -260,9 +296,9 @@ pub async fn wallet_page(
             is_closed: w.closed_at.is_some(),
             opened_at: w.opened_at,
         },
-        one_time_code: query
-            .code
-            .filter(|c| c.len() == 8 && c.chars().all(|ch| ch.is_ascii_alphanumeric())),
+        one_time_code,
+        active_card_link,
+        issued_card_link,
         entries: map_entries(entries_db),
         rewards: rewards_db
             .into_iter()
@@ -272,6 +308,11 @@ pub async fn wallet_page(
                 kind: r.kind,
                 name: r.name,
                 cost_points: r.cost_points,
+                coupon_label: format_coupon_label(
+                    r.coupon_value_centavos,
+                    r.coupon_value_bps,
+                    locale,
+                ),
                 coupon_valid_days: r.coupon_valid_days,
                 is_active: true,
             })
@@ -283,13 +324,17 @@ pub async fn wallet_page(
                 reward_name: r.reward_name,
                 cost_points: r.cost_points,
                 code_expires_on: r.code_expires_on,
-                status: if r.fulfilled_at.is_some() {
+                status: if r.order_number.is_some() {
+                    "used_in_order"
+                } else if r.fulfilled_at.is_some() {
                     "fulfilled"
                 } else if r.voided_at.is_some() {
                     "voided"
                 } else {
                     "pending"
                 },
+                order_number: r.order_number,
+                order_business_date: r.order_business_date,
                 created_at: r.created_at,
             })
             .collect(),

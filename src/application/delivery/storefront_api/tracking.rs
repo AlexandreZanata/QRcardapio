@@ -7,6 +7,7 @@ use super::types::{
 };
 use crate::application::commerce::order_transitions;
 use crate::application::entitlements::{Enforcement, authorize_with_catalog};
+use crate::application::loyalty::checkout as loyalty_checkout;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::order::{
     CancelReason, Order, OrderAction, OrderEventContext, TransitionOrder,
@@ -22,13 +23,13 @@ use crate::infrastructure::security::{constant_time_eq, sha256_hex};
 
 pub async fn get_tracking(
     pool: &SqlitePool,
+    catalog: &CommercialCatalog,
+    enforcement: Enforcement,
     slug: &str,
     public_id: &str,
 ) -> AppResult<(StorefrontTrackingView, String)> {
     validate_public_id(public_id)?;
-    let est = delivery_storefronts::find_establishment_by_slug(pool, slug)
-        .await?
-        .ok_or(AppError::NotFound("delivery.storefront_not_found"))?;
+    let est = delivery_orders_est(pool, slug).await?;
     let order = delivery_orders::find_order_by_public_id(pool, &est.id, public_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
@@ -37,13 +38,27 @@ pub async fn get_tracking(
     let payment = order_payments::latest_for_order(pool, &est.id, &order.id).await?;
     let raw_items = delivery_orders::list_order_items(pool, &est.id, &order.id).await?;
     let raw_options = delivery_orders::list_order_item_options(pool, &est.id, &order.id).await?;
+    let mut tx = pool.begin().await?;
+    let estimated_loyalty_points = loyalty_checkout::estimate_order_points_in(
+        &mut tx,
+        catalog,
+        enforcement,
+        &est.id,
+        order.items_subtotal_centavos,
+        order.discount_centavos,
+        order.completed_at.unwrap_or_else(Utc::now),
+        order.state.as_str(),
+    )
+    .await?;
+    tx.commit().await?;
 
     let payment_marker = payment.as_ref().map_or_else(String::new, |p| {
         sha256_hex(&format!("{}-{}", p.id, p.version))
     });
     let contact_hash = sha256_hex(&storefront.contact_whatsapp);
+    let points_marker = estimated_loyalty_points.unwrap_or(0);
     let etag = format!(
-        "\"trk-{}-{}-{payment_marker}-{contact_hash}\"",
+        "\"trk-{}-{}-{payment_marker}-{contact_hash}-{points_marker}\"",
         order.public_id, order.version
     );
 
@@ -112,8 +127,18 @@ pub async fn get_tracking(
             change_for_centavos: p.change_for_centavos,
         }),
         items,
+        estimated_loyalty_points,
     };
     Ok((view, etag))
+}
+
+async fn delivery_orders_est(
+    pool: &SqlitePool,
+    slug: &str,
+) -> AppResult<crate::domain::establishment::Establishment> {
+    delivery_storefronts::find_establishment_by_slug(pool, slug)
+        .await?
+        .ok_or(AppError::NotFound("delivery.storefront_not_found"))
 }
 
 pub async fn cancel_order(

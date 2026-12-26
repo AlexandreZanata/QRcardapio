@@ -84,6 +84,15 @@ async fn apply_transition(
     if matches!(changed.state, OrderState::Rejected | OrderState::Cancelled) {
         delivery_coupons::release_for_order_in(tx, &changed.establishment_id, &changed.id, at)
             .await?;
+        if order.state == OrderState::Placed {
+            crate::application::loyalty::checkout::release_coupon_for_order_in(
+                tx,
+                &changed.establishment_id,
+                &changed.id,
+                at,
+            )
+            .await?;
+        }
     }
     append_order_event(
         tx,

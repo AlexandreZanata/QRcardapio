@@ -282,3 +282,27 @@
 }
 
 #sf-idempotency-warning p { margin: 0; }
+
+.sf-loyalty-opt-in {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.sf-loyalty-opt-in input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  flex-shrink: 0;
+}
+
+.sf-loyalty-note {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-weight: 650;
+}

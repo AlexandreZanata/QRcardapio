@@ -15,12 +15,14 @@ use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::entitlements::Operation;
 use crate::domain::loyalty::{DEFAULT_DAILY_MANUAL_CAP, DEFAULT_EXPIRATION_DAYS};
+use crate::domain::product::parse_price_centavos;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::database::queries::loyalty_programs;
 use crate::rendering::loyalty::{CampaignView, LoyaltyProgramTemplate, RewardView};
+use crate::rendering::loyalty_card::format_coupon_label;
 use crate::rendering::{PageMeta, render_html};
 
 #[derive(Deserialize)]
@@ -45,6 +47,10 @@ pub struct RewardForm {
     cost_points: i64,
     #[serde(default)]
     coupon_valid_days: i64,
+    #[serde(default)]
+    coupon_discount_kind: String,
+    #[serde(default)]
+    coupon_discount_value: String,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +122,11 @@ pub async fn program_page(
                 kind: r.kind,
                 name: r.name,
                 cost_points: r.cost_points,
+                coupon_label: format_coupon_label(
+                    r.coupon_value_centavos,
+                    r.coupon_value_bps,
+                    locale,
+                ),
                 coupon_valid_days: r.coupon_valid_days,
                 is_active: r.is_active == 1,
             })
@@ -217,6 +228,23 @@ pub async fn create_reward_submit(
     } else {
         form.coupon_valid_days
     };
+    let (coupon_value_centavos, coupon_value_bps) = match parse_coupon_discount(
+        &form.kind,
+        &form.coupon_discount_kind,
+        &form.coupon_discount_value,
+    ) {
+        Ok(pair) => pair,
+        Err(AppError::Validation(key)) => {
+            return Ok(with_flash_redirect(
+                jar,
+                "/dashboard/loyalty/program",
+                true,
+                key,
+                state.config.cookie_secure,
+            ));
+        }
+        Err(err) => return Err(err),
+    };
     match programs::create_reward(
         &state.pool,
         CreateRewardInput {
@@ -227,8 +255,8 @@ pub async fn create_reward_submit(
             name_es: &form.name_es,
             cost_points: form.cost_points,
             product_id: None,
-            coupon_value_centavos: None,
-            coupon_value_bps: None,
+            coupon_value_centavos,
+            coupon_value_bps,
             coupon_valid_days: valid_days,
         },
     )
@@ -359,4 +387,21 @@ pub async fn toggle_campaign_submit(
         "loyalty.flash.campaign_updated",
         state.config.cookie_secure,
     ))
+}
+
+fn parse_coupon_discount(
+    reward_kind: &str,
+    discount_kind: &str,
+    raw_value: &str,
+) -> AppResult<(Option<i64>, Option<i64>)> {
+    if reward_kind.trim() != "coupon" || raw_value.trim().is_empty() {
+        return Ok((None, None));
+    }
+    let parsed = parse_price_centavos(raw_value)
+        .map_err(|_| AppError::Validation("loyalty.error.invalid_reward"))?;
+    match discount_kind.trim() {
+        "amount_centavos" if parsed > 0 => Ok((Some(parsed), None)),
+        "percent_bps" if (1..=10_000).contains(&parsed) => Ok((None, Some(parsed))),
+        _ => Err(AppError::Validation("loyalty.error.invalid_reward")),
+    }
 }
