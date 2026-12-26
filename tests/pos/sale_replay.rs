@@ -122,7 +122,9 @@ async fn the_sale_form_is_sent_once_and_a_refused_one_can_be_corrected() {
 
     let html = counter().await;
     let (_, tag) = html.split_once("action=\"/dashboard/pos/sales\"").unwrap();
-    assert!(tag.split_once('>').unwrap().0.contains("data-submit-once"));
+    // Without a time the form would stay dead after a slow submission is stopped.
+    let tag = tag.split_once('>').unwrap().0;
+    assert!(tag.contains("data-submit-once=\"3000\""), "{tag}");
     let shown = rendered_key(&html);
 
     // A refusal leads to a page with another key, where the corrected sale goes through.
@@ -132,6 +134,10 @@ async fn the_sale_form_is_sent_once_and_a_refused_one_can_be_corrected() {
     let shown = rendered_key(&counter().await);
     let (receipt, _) = send(form(&shown, &one, "10")).await;
     assert!(receipt.starts_with("/dashboard/pos/receipts/"));
+    // Sent again as it was, after a stopped page load, it opens the same receipt.
+    let (again, flash) = send(form(&shown, &one, "10")).await;
+    assert_eq!(again, receipt);
+    assert!(flash.contains("pos.flash.sale_replayed"), "{flash}");
 
     // The same page sent again with one more item is not taken for the first sale.
     let (back, flash) = send(form(&shown, &two, "35")).await;

@@ -46,14 +46,21 @@
   });
 
   // The first submission makes the form obsolete, so a second click would only show an error.
+  // A form the server accepts twice gives the milliseconds to ignore clicks for: stopping a slow
+  // submission fires no event, and the page would stay dead.
   document.querySelectorAll("form[data-submit-once]").forEach((form) => {
-    form.addEventListener("submit", (event) => {
-      if (form.dataset.submitted) event.preventDefault();
-      form.dataset.submitted = "1";
-    });
-    window.addEventListener("pageshow", () => {
+    const release = () => {
       delete form.dataset.submitted;
+    };
+    form.addEventListener("submit", (event) => {
+      if (form.dataset.submitted) {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitted = "1";
+      if (form.dataset.submitOnce) setTimeout(release, Number(form.dataset.submitOnce));
     });
+    window.addEventListener("pageshow", release);
   });
 
   document.querySelectorAll("[data-character-count]").forEach((input) => {
