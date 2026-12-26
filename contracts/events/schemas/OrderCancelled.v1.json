@@ -27,7 +27,8 @@
       "enum": [
         "consumer",
         "owner",
-        "manager"
+        "manager",
+        "integration"
       ]
     }
   }

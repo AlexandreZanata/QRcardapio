@@ -150,6 +150,10 @@ pub enum Operation {
     PosStockAdjust,
     PosCashSessionReopen,
     ConnectApiCall,
+    ConnectCatalogWrite,
+    ConnectOrderPlace,
+    ConnectOrderProgress,
+    ConnectOrderRefund,
     ConnectIntegrationsView,
     ConnectCredentialIssue,
     ConnectCredentialRevoke,
@@ -211,7 +215,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 58] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -261,6 +265,10 @@ impl Operation {
         Self::PosStockAdjust,
         Self::PosCashSessionReopen,
         Self::ConnectApiCall,
+        Self::ConnectCatalogWrite,
+        Self::ConnectOrderPlace,
+        Self::ConnectOrderProgress,
+        Self::ConnectOrderRefund,
         Self::ConnectIntegrationsView,
         Self::ConnectCredentialIssue,
         Self::ConnectCredentialRevoke,
@@ -319,6 +327,10 @@ impl Operation {
             Self::PosStockAdjust => "pos.stock.adjust",
             Self::PosCashSessionReopen => "pos.cash_session.reopen",
             Self::ConnectApiCall => "connect.api.call",
+            Self::ConnectCatalogWrite => "connect.catalog.write",
+            Self::ConnectOrderPlace => "connect.order.place",
+            Self::ConnectOrderProgress => "connect.order.progress",
+            Self::ConnectOrderRefund => "connect.order.refund",
             Self::ConnectIntegrationsView => "connect.integrations.view",
             Self::ConnectCredentialIssue => "connect.credential.issue",
             Self::ConnectCredentialRevoke => "connect.credential.revoke",
@@ -346,6 +358,7 @@ impl Operation {
             | Self::DeliveryStorefrontPublish
             | Self::DeliveryStorefrontUnpublish
             | Self::DeliveryOrderRefund
+            | Self::ConnectOrderRefund
             | Self::DeliverySettingsUpdate
             | Self::TablesSettingsManage
             | Self::KitchenStationConfigure
@@ -366,16 +379,19 @@ impl Operation {
             | Self::PosCashRegisterOpen
             | Self::PosCashMovementRegister
             | Self::PosCashRegisterClose => POS_COUNTER_ACTORS,
-            Self::ConnectApiCall => INTEGRATION_CREDENTIAL_ONLY,
+            Self::ConnectApiCall | Self::ConnectCatalogWrite | Self::ConnectOrderPlace => {
+                INTEGRATION_CREDENTIAL_ONLY
+            }
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit | Self::LoyaltyRewardRedeem => {
                 LOYALTY_COUNTER_ACTORS
             }
             Self::FleetDeliveryComplete => FLEET_COMPLETE_ACTORS,
             Self::KitchenTicketProgress => KITCHEN_PROGRESS_ACTORS,
             Self::KitchenTicketCreate => KITCHEN_CREATE_ACTORS,
-            Self::DeliveryOrderProgress | Self::TablesBillClose | Self::TablesOrderProgress => {
-                DELIVERY_STAFF
-            }
+            Self::DeliveryOrderProgress
+            | Self::TablesBillClose
+            | Self::TablesOrderProgress
+            | Self::ConnectOrderProgress => DELIVERY_STAFF,
             Self::TablesSessionOpen | Self::TablesItemTransfer | Self::TablesSessionManage => {
                 TABLES_SESSION_STAFF
             }
@@ -419,7 +435,11 @@ impl Operation {
             Self::PosCashRegisterOpen | Self::PosCashMovementRegister => {
                 Some(Capability::PosCashRegisterManage)
             }
-            Self::ConnectApiCall | Self::ConnectCredentialIssue => Some(Capability::ConnectApiUse),
+            Self::ConnectApiCall
+            | Self::ConnectCatalogWrite
+            | Self::ConnectOrderPlace
+            | Self::ConnectOrderProgress
+            | Self::ConnectCredentialIssue => Some(Capability::ConnectApiUse),
             Self::ConnectWebhookConfigure => Some(Capability::ConnectWebhookManage),
             _ => None,
         }
@@ -434,7 +454,8 @@ impl Operation {
             | Self::TablesSessionManage
             | Self::KitchenTicketProgress
             | Self::FleetDeliveryAssign
-            | Self::PosCashMovementRegister => AfterExpiry::CompleteExisting,
+            | Self::PosCashMovementRegister
+            | Self::ConnectOrderProgress => AfterExpiry::CompleteExisting,
             _ if self.capability().is_some() => AfterExpiry::Deny,
             _ => AfterExpiry::Allow,
         }

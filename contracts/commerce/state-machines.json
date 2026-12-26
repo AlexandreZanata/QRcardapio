@@ -29,7 +29,8 @@
             "owner",
             "manager",
             "cashier",
-            "waiter"
+            "waiter",
+            "integration"
           ],
           "event": "OrderAccepted"
         },
@@ -49,7 +50,8 @@
           "from": "placed",
           "to": "cancelled",
           "actors": [
-            "consumer"
+            "consumer",
+            "integration"
           ],
           "event": "OrderCancelled"
         },
@@ -60,7 +62,8 @@
             "owner",
             "manager",
             "kitchen_operator",
-            "system"
+            "system",
+            "integration"
           ],
           "event": "OrderPreparing",
           "notes": "System transition on KitchenTicketStarted."
@@ -72,7 +75,8 @@
             "owner",
             "manager",
             "kitchen_operator",
-            "system"
+            "system",
+            "integration"
           ],
           "event": "OrderReady",
           "notes": "System transition when every kitchen ticket of the order emitted KitchenTicketReady."
@@ -84,7 +88,8 @@
             "owner",
             "manager",
             "cashier",
-            "waiter"
+            "waiter",
+            "integration"
           ],
           "event": "OrderReady",
           "notes": "Fast path for establishments without QR Kitchen, including counter (POS) sales."
@@ -98,7 +103,8 @@
             "cashier",
             "waiter",
             "courier",
-            "system"
+            "system",
+            "integration"
           ],
           "event": "OrderCompleted",
           "notes": "System transition on DeliveryCompleted or pickup confirmation."
@@ -108,7 +114,8 @@
           "to": "cancelled",
           "actors": [
             "owner",
-            "manager"
+            "manager",
+            "integration"
           ],
           "event": "OrderCancelled",
           "compensations": [
@@ -122,7 +129,8 @@
           "to": "cancelled",
           "actors": [
             "owner",
-            "manager"
+            "manager",
+            "integration"
           ],
           "event": "OrderCancelled",
           "compensations": [
@@ -136,7 +144,8 @@
           "to": "cancelled",
           "actors": [
             "owner",
-            "manager"
+            "manager",
+            "integration"
           ],
           "event": "OrderCancelled",
           "compensations": [

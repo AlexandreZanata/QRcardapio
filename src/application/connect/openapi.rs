@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
+use super::openapi_schemas;
 use crate::domain::connect::ConnectScope;
 
 /// Handlers are chosen by an exhaustive match on this enum when the router is built.
@@ -14,6 +15,16 @@ pub enum ApiOperation {
     GetOrder,
     ListPayments,
     GetPayment,
+    CreateProduct,
+    PatchProduct,
+    DeleteProduct,
+    CreateCategory,
+    PatchCategory,
+    PatchVariation,
+    PatchOption,
+    PublishCatalog,
+    CreateOrder,
+    TransitionOrder,
 }
 
 impl ApiOperation {
@@ -26,6 +37,16 @@ impl ApiOperation {
             Self::GetOrder => "getOrder",
             Self::ListPayments => "listPayments",
             Self::GetPayment => "getPayment",
+            Self::CreateProduct => "createProduct",
+            Self::PatchProduct => "patchProduct",
+            Self::DeleteProduct => "deleteProduct",
+            Self::CreateCategory => "createCategory",
+            Self::PatchCategory => "patchCategory",
+            Self::PatchVariation => "patchVariation",
+            Self::PatchOption => "patchOption",
+            Self::PublishCatalog => "publishCatalog",
+            Self::CreateOrder => "createExternalOrder",
+            Self::TransitionOrder => "transitionExternalOrder",
         }
     }
 }
@@ -64,6 +85,62 @@ pub const API_ROUTES: &[ApiRouteSpec] = &[
         required_scope: Some(ConnectScope::CatalogRead),
     },
     ApiRouteSpec {
+        method: "POST",
+        path: "/api/v1/catalog/products",
+        operation: ApiOperation::CreateProduct,
+        summary: "Create a draft product and mark unpublished changes.",
+        required_scope: Some(ConnectScope::CatalogWrite),
+    },
+    ApiRouteSpec {
+        method: "PATCH",
+        path: "/api/v1/catalog/products/{id}",
+        operation: ApiOperation::PatchProduct,
+        summary: "Update specified fields of a draft product and mark unpublished changes.",
+        required_scope: Some(ConnectScope::CatalogWrite),
+    },
+    ApiRouteSpec {
+        method: "DELETE",
+        path: "/api/v1/catalog/products/{id}",
+        operation: ApiOperation::DeleteProduct,
+        summary: "Delete a draft product and mark unpublished changes (historical orders stay unchanged).",
+        required_scope: Some(ConnectScope::CatalogWrite),
+    },
+    ApiRouteSpec {
+        method: "POST",
+        path: "/api/v1/catalog/categories",
+        operation: ApiOperation::CreateCategory,
+        summary: "Create a draft category and mark unpublished changes.",
+        required_scope: Some(ConnectScope::CatalogWrite),
+    },
+    ApiRouteSpec {
+        method: "PATCH",
+        path: "/api/v1/catalog/categories/{id}",
+        operation: ApiOperation::PatchCategory,
+        summary: "Update specified fields of a draft category and mark unpublished changes.",
+        required_scope: Some(ConnectScope::CatalogWrite),
+    },
+    ApiRouteSpec {
+        method: "PATCH",
+        path: "/api/v1/catalog/variations/{id}",
+        operation: ApiOperation::PatchVariation,
+        summary: "Update price and availability of a draft product variation.",
+        required_scope: Some(ConnectScope::CatalogWrite),
+    },
+    ApiRouteSpec {
+        method: "PATCH",
+        path: "/api/v1/catalog/options/{id}",
+        operation: ApiOperation::PatchOption,
+        summary: "Update price and availability of a draft add-on option.",
+        required_scope: Some(ConnectScope::CatalogWrite),
+    },
+    ApiRouteSpec {
+        method: "POST",
+        path: "/api/v1/catalog/publish",
+        operation: ApiOperation::PublishCatalog,
+        summary: "Publish the entire draft menu, including changes made by people in the dashboard (6/min per establishment).",
+        required_scope: Some(ConnectScope::CatalogPublish),
+    },
+    ApiRouteSpec {
         method: "GET",
         path: "/api/v1/orders",
         operation: ApiOperation::ListOrders,
@@ -71,11 +148,25 @@ pub const API_ROUTES: &[ApiRouteSpec] = &[
         required_scope: Some(ConnectScope::OrdersRead),
     },
     ApiRouteSpec {
+        method: "POST",
+        path: "/api/v1/orders",
+        operation: ApiOperation::CreateOrder,
+        summary: "Create a server-priced external order without consumer personal data. Do not put personal data in label or note.",
+        required_scope: Some(ConnectScope::OrdersWrite),
+    },
+    ApiRouteSpec {
         method: "GET",
         path: "/api/v1/orders/{id}",
         operation: ApiOperation::GetOrder,
         summary: "Read a single order and its items without consumer personal data.",
         required_scope: Some(ConnectScope::OrdersRead),
+    },
+    ApiRouteSpec {
+        method: "POST",
+        path: "/api/v1/orders/{id}/transitions",
+        operation: ApiOperation::TransitionOrder,
+        summary: "Advance an external order along the order state machine (accept, preparing, ready, completed, cancelled).",
+        required_scope: Some(ConnectScope::OrdersWrite),
     },
     ApiRouteSpec {
         method: "GET",
@@ -93,9 +184,16 @@ pub const API_ROUTES: &[ApiRouteSpec] = &[
     },
 ];
 
-/// Finds the route that Axum matched.
-pub fn route_spec(path: &str) -> Option<&'static ApiRouteSpec> {
-    API_ROUTES.iter().find(|spec| spec.path == path)
+/// Finds the route that Axum matched by HTTP method and path template.
+pub fn route_spec(method: &str, path: &str) -> Option<&'static ApiRouteSpec> {
+    let method = if method.eq_ignore_ascii_case("HEAD") {
+        "GET"
+    } else {
+        method
+    };
+    API_ROUTES
+        .iter()
+        .find(|spec| spec.method.eq_ignore_ascii_case(method) && spec.path == path)
 }
 
 /// Generates the OpenAPI 3.1.0 document strictly from `API_ROUTES`.
@@ -110,6 +208,15 @@ pub fn generate_openapi(base_url: &str) -> Value {
             op.insert("x-required-scope".into(), json!(scope.as_str()));
         }
         let mut params = Vec::new();
+        if spec.method != "GET" {
+            params.push(json!({
+                "name": "Idempotency-Key",
+                "in": "header",
+                "required": true,
+                "description": "1 to 128 visible ASCII characters. Scoped per credential for 7 days.",
+                "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+            }));
+        }
         if spec.path.contains("{id}") {
             params.push(json!({
                 "name": "id",
@@ -121,7 +228,8 @@ pub fn generate_openapi(base_url: &str) -> Value {
         if matches!(
             spec.path,
             "/api/v1/catalog" | "/api/v1/orders" | "/api/v1/payments"
-        ) {
+        ) && spec.method == "GET"
+        {
             params.push(json!({
                 "name": "limit",
                 "in": "query",
@@ -135,7 +243,7 @@ pub fn generate_openapi(base_url: &str) -> Value {
                 "schema": { "type": "string" }
             }));
         }
-        if spec.path == "/api/v1/orders" {
+        if spec.path == "/api/v1/orders" && spec.method == "GET" {
             params.push(json!({
                 "name": "state",
                 "in": "query",
@@ -143,7 +251,7 @@ pub fn generate_openapi(base_url: &str) -> Value {
                 "schema": { "type": "string" }
             }));
         }
-        if spec.path == "/api/v1/payments" {
+        if spec.path == "/api/v1/payments" && spec.method == "GET" {
             params.push(json!({
                 "name": "order_id",
                 "in": "query",
@@ -154,16 +262,12 @@ pub fn generate_openapi(base_url: &str) -> Value {
         if !params.is_empty() {
             op.insert("parameters".into(), Value::Array(params));
         }
+        if let Some(body) = openapi_schemas::request_body(spec.operation) {
+            op.insert("requestBody".into(), body);
+        }
         op.insert(
             "responses".into(),
-            json!({
-                "200": { "description": "OK" },
-                "401": { "description": "Missing, invalid, revoked, or expired credential" },
-                "403": { "description": "Lifecycle unavailable, suspended, not entitled, or missing scope" },
-                "404": { "description": "Resource not found in this establishment" },
-                "422": { "description": "Invalid query parameter" },
-                "429": { "description": "Rate limit exceeded (includes Retry-After header)" }
-            }),
+            openapi_schemas::responses(spec.operation),
         );
 
         let entry = paths
@@ -179,7 +283,7 @@ pub fn generate_openapi(base_url: &str) -> Value {
         "info": {
             "title": "QR Cardapio Connect API",
             "version": "1.0.0",
-            "description": "Versioned read-only REST API for QR Connect. Monetary values are integer centavos. No consumer personal data is exposed."
+            "description": "Versioned REST API for QR Connect. Monetary values are integer centavos. No consumer personal data is exposed or accepted; do not put personal data in external order label or note fields. All non-GET requests require an Idempotency-Key header (1-128 visible ASCII characters)."
         },
         "servers": [{ "url": base_url.trim_end_matches('/') }],
         "components": {

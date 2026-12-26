@@ -483,6 +483,62 @@
       ]
     },
     {
+      "operation": "connect.catalog.write",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "integration_credential"
+      ],
+      "capability": "connect.api.use",
+      "after_expiry": "deny",
+      "surfaces": [
+        "connect_api"
+      ]
+    },
+    {
+      "operation": "connect.order.place",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "integration_credential"
+      ],
+      "capability": "connect.api.use",
+      "after_expiry": "deny",
+      "surfaces": [
+        "connect_api"
+      ]
+    },
+    {
+      "operation": "connect.order.progress",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner",
+        "manager",
+        "cashier",
+        "waiter"
+      ],
+      "capability": "connect.api.use",
+      "after_expiry": "complete_existing",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "connect.order.refund",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
       "operation": "delivery.order.cancel",
       "status": "implemented",
       "lifecycle": "internal_preview",

@@ -1,7 +1,7 @@
 //! Tenant-scoped, PII-free order and payment reads for QR Connect `/api/v1/*`.
 
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::error::AppResult;
 
@@ -149,6 +149,15 @@ pub async fn order_detail(
     est_id: &str,
     order_id: &str,
 ) -> AppResult<Option<ApiOrderDetail>> {
+    let mut conn = pool.acquire().await?;
+    order_detail_in(&mut conn, est_id, order_id).await
+}
+
+pub async fn order_detail_in(
+    conn: &mut SqliteConnection,
+    est_id: &str,
+    order_id: &str,
+) -> AppResult<Option<ApiOrderDetail>> {
     let order: Option<ApiOrder> = sqlx::query_as(
         "SELECT id, order_number, business_date, channel, fulfillment,
                 state, version, catalog_channel, catalog_version,
@@ -161,7 +170,7 @@ pub async fn order_detail(
     )
     .bind(est_id)
     .bind(order_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?;
     let Some(order) = order else {
         return Ok(None);
@@ -176,7 +185,7 @@ pub async fn order_detail(
     )
     .bind(est_id)
     .bind(order_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let options: Vec<ApiOrderItemOption> = sqlx::query_as(
@@ -189,7 +198,7 @@ pub async fn order_detail(
     )
     .bind(est_id)
     .bind(order_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let items = raw_items

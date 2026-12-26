@@ -114,11 +114,12 @@
 </section>
 {% endif %}
 
-{% if connect.linked %}
+{% if connect.linked || connect.orders_linked %}
 <section class="card" aria-labelledby="panel-connect-title">
   {{ controls::section_heading("panel-connect-title", "connect.heading", "link", "blue") }}
   <div class="inline-actions">
-    {{ controls::link("/dashboard/integrations/credentials", "connect.open_integrations", "settings") }}
+    {% if connect.linked %}{{ controls::link("/dashboard/integrations/credentials", "connect.open_integrations", "settings") }}{% endif %}
+    {% if connect.orders_linked %}{{ controls::link("/dashboard/integrations/orders", "connect.open_orders", "activity") }}{% endif %}
   </div>
 </section>
 {% endif %}

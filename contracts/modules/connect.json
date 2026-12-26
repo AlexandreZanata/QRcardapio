@@ -31,6 +31,10 @@
   ],
   "operations": [
     "connect.api.call",
+    "connect.catalog.write",
+    "connect.order.place",
+    "connect.order.progress",
+    "connect.order.refund",
     "connect.integrations.view",
     "connect.credential.issue",
     "connect.credential.revoke",
@@ -42,7 +46,9 @@
     "CredentialScope",
     "WebhookEndpoint",
     "WebhookDelivery",
-    "ApiRequestLog"
+    "ApiRequestLog",
+    "IdempotencyRecord",
+    "ExternalOrder"
   ],
   "state_machines": [],
   "events": {
@@ -99,6 +105,90 @@
       "method": "GET",
       "path": "/api/v1/payments/{id}",
       "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/catalog/products",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/catalog/products/{id}",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/catalog/products/{id}",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/catalog/categories",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/catalog/categories/{id}",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/catalog/variations/{id}",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/catalog/options/{id}",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/catalog/publish",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/orders",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/orders/{id}/transitions",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/integrations/orders",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/orders/{id}/transition",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/orders/{id}/payments/{payment_id}/confirm",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/orders/{id}/payments/{payment_id}/refund",
+      "audience": "member",
       "status": "internal_preview"
     },
     {

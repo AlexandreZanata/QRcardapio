@@ -1,7 +1,12 @@
 mod api;
+mod api_order_writes;
 mod api_support;
+mod api_writes;
 mod dashboard;
+mod dashboard_orders;
 mod dashboard_webhooks;
+
+use std::collections::BTreeMap;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -9,7 +14,7 @@ use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, REFERRER_POLICY};
 use axum::http::{HeaderValue, Request};
 use axum::middleware::{Next, from_fn};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{MethodRouter, get, post};
 use tower_http::sensitive_headers::SetSensitiveRequestHeadersLayer;
 
 use crate::app::AppState;
@@ -25,6 +30,22 @@ pub fn dashboard_router() -> Router<AppState> {
         .route(
             "/dashboard/integrations/credentials/{id}/revoke",
             post(dashboard::revoke_credential_submit),
+        )
+        .route(
+            "/dashboard/integrations/orders",
+            get(dashboard_orders::orders_page),
+        )
+        .route(
+            "/dashboard/integrations/orders/{id}/transition",
+            post(dashboard_orders::transition_order_submit),
+        )
+        .route(
+            "/dashboard/integrations/orders/{id}/payments/{payment_id}/confirm",
+            post(dashboard_orders::confirm_payment_submit),
+        )
+        .route(
+            "/dashboard/integrations/orders/{id}/payments/{payment_id}/refund",
+            post(dashboard_orders::refund_payment_submit),
         )
         .route(
             "/dashboard/integrations/webhooks",
@@ -52,10 +73,19 @@ pub fn dashboard_router() -> Router<AppState> {
 
 /// Mounts exactly the routes of `API_ROUTES`, the list that `openapi.json` publishes.
 pub fn api_router() -> Router<AppState> {
-    API_ROUTES
-        .iter()
-        .fold(Router::new(), |router, spec| {
-            router.route(spec.path, api::handler(spec.operation))
+    let mut by_path: BTreeMap<&'static str, MethodRouter<AppState>> = BTreeMap::new();
+    for spec in API_ROUTES {
+        let method_router = api::handler(spec.operation);
+        if let Some(existing) = by_path.remove(spec.path) {
+            by_path.insert(spec.path, existing.merge(method_router));
+        } else {
+            by_path.insert(spec.path, method_router);
+        }
+    }
+    by_path
+        .into_iter()
+        .fold(Router::new(), |router, (path, methods)| {
+            router.route(path, methods)
         })
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(SetSensitiveRequestHeadersLayer::new([AUTHORIZATION]))

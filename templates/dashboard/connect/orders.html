@@ -1,0 +1,193 @@
+{% extends "layouts/dashboard.html" %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/connect.css">
+{% endblock %}
+
+{% block content %}
+<header class="connect-hero">
+  <div>
+    <h1 data-i18n="connect.orders.heading">{{ page.t("connect.orders.heading") }}</h1>
+    <p data-i18n="connect.orders.subtitle">{{ page.t("connect.orders.subtitle") }}</p>
+    <div class="connect-badge-row">
+      <span class="connect-pill connect-pill-cobalt" data-i18n="connect.badge.api">{{ page.t("connect.badge.api") }}</span>
+      {% if can_view_credentials %}
+      <a class="btn btn-secondary btn-sm connect-btn" href="/dashboard/integrations/credentials" data-i18n="connect.open_integrations">{{ page.t("connect.open_integrations") }}</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+
+{% if orders.is_empty() %}
+<section class="connect-card">
+  <p class="field-hint" data-i18n="connect.orders.empty">{{ page.t("connect.orders.empty") }}</p>
+</section>
+{% else %}
+<div class="connect-order-list">
+  {% for order in orders %}
+  <article class="connect-card connect-order-card{% if order.is_terminal %} connect-order-terminal{% endif %}">
+    <header class="connect-order-header">
+      <div>
+        <h2>#{{ order.order_number }} · <code>{{ order.external_reference }}</code></h2>
+        <p class="field-hint">
+          <time datetime="{{ order.placed_at }}">{{ order.placed_at_display }}</time>
+          {% if !order.label.is_empty() %} · {{ order.label }}{% endif %}
+        </p>
+      </div>
+      <div class="connect-badge-row">
+        <span class="connect-pill" data-i18n="{{ order.fulfillment_key }}">{{ page.t(order.fulfillment_key) }}</span>
+        <span class="connect-pill {% if order.is_terminal %}connect-pill-muted{% else %}connect-pill-cobalt{% endif %}" data-i18n="{{ order.state_key }}">{{ page.t(order.state_key) }}</span>
+      </div>
+    </header>
+
+    {% if order.payment_refund_due_centavos > 0 %}
+    <p class="connect-refund-warning" role="alert">
+      <span data-i18n="delivery.orders.refund_due_warning">{{ page.t("delivery.orders.refund_due_warning") }}</span>
+      {% if let Some(due) = order.payment_refund_due_display %} <strong>{{ due }}</strong>{% endif %}
+    </p>
+    {% endif %}
+
+    {% if !order.note.is_empty() %}
+    <p class="connect-order-note">{{ order.note }}</p>
+    {% endif %}
+
+    <ul class="connect-order-items">
+      {% for item in order.items %}
+      <li>
+        <strong>{{ item.quantity }}× {{ item.name }}</strong>
+        {% if let Some(variation) = item.variation %} — {{ variation }}{% endif %}
+        {% if !item.options_summary.is_empty() %}
+        <div class="field-hint">{{ item.options_summary }}</div>
+        {% endif %}
+        {% if !item.note.is_empty() %}
+        <div class="field-hint connect-order-item-note">{{ item.note }}</div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+
+    <div class="connect-order-summary">
+      <div>
+        <span class="field-hint" data-i18n="connect.orders.total">{{ page.t("connect.orders.total") }}</span>
+        <strong>{{ order.total_display }}</strong>
+      </div>
+      {% if let Some(method_key) = order.payment_method_key %}
+      <div>
+        <span class="field-hint" data-i18n="connect.orders.payment">{{ page.t("connect.orders.payment") }}</span>
+        <span data-i18n="{{ method_key }}">{{ page.t(method_key) }}</span>
+        {% if let Some(pay_state_key) = order.payment_state_key %}
+        · <span class="connect-pill connect-pill-muted" data-i18n="{{ pay_state_key }}">{{ page.t(pay_state_key) }}</span>
+        {% endif %}
+        {% if let Some(amount) = order.payment_amount_display %} ({{ amount }}){% endif %}
+        {% if let Some(change) = order.payment_change_for_display %}
+        · <span data-i18n="delivery.orders.change_for">{{ page.t("delivery.orders.change_for") }}</span> {{ change }}
+        {% endif %}
+        {% if let Some(refunded) = order.payment_refunded_display %}
+        · <span data-i18n="connect.orders.refunded">{{ page.t("connect.orders.refunded") }}</span> {{ refunded }}
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="connect-order-actions">
+      {% if order.can_accept %}
+      <form method="post" action="/dashboard/integrations/orders/{{ order.order_id }}/transition" data-submit-once="3000">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ order.version }}">
+        <input type="hidden" name="to" value="accepted">
+        <button class="btn panel-action panel-action-primary connect-btn" type="submit" data-i18n="connect.orders.action_accept">{{ page.t("connect.orders.action_accept") }}</button>
+      </form>
+      {% endif %}
+      {% if order.can_reject %}
+      <form class="connect-inline-form" method="post" action="/dashboard/integrations/orders/{{ order.order_id }}/transition" data-submit-once="3000">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ order.version }}">
+        <input type="hidden" name="to" value="rejected">
+        <select class="dashboard-control connect-select" name="reason_code" aria-label="{{ page.t("connect.orders.reason") }}" data-i18n-aria="connect.orders.reason">
+          <option value="item_unavailable" data-i18n="connect.orders.reason_item_unavailable">{{ page.t("connect.orders.reason_item_unavailable") }}</option>
+          <option value="too_busy" data-i18n="connect.orders.reason_too_busy">{{ page.t("connect.orders.reason_too_busy") }}</option>
+          <option value="closed" data-i18n="connect.orders.reason_closed">{{ page.t("connect.orders.reason_closed") }}</option>
+          <option value="other" data-i18n="connect.orders.reason_other">{{ page.t("connect.orders.reason_other") }}</option>
+        </select>
+        <button class="btn btn-secondary btn-sm connect-btn" type="submit" data-i18n="connect.orders.action_reject">{{ page.t("connect.orders.action_reject") }}</button>
+      </form>
+      {% endif %}
+      {% if order.can_prepare %}
+      <form method="post" action="/dashboard/integrations/orders/{{ order.order_id }}/transition" data-submit-once="3000">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ order.version }}">
+        <input type="hidden" name="to" value="preparing">
+        <button class="btn btn-secondary btn-sm connect-btn" type="submit" data-i18n="connect.orders.action_prepare">{{ page.t("connect.orders.action_prepare") }}</button>
+      </form>
+      {% endif %}
+      {% if order.can_ready %}
+      <form method="post" action="/dashboard/integrations/orders/{{ order.order_id }}/transition" data-submit-once="3000">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ order.version }}">
+        <input type="hidden" name="to" value="ready">
+        <button class="btn btn-secondary btn-sm connect-btn" type="submit" data-i18n="connect.orders.action_ready">{{ page.t("connect.orders.action_ready") }}</button>
+      </form>
+      {% endif %}
+      {% if order.can_complete %}
+      <form method="post" action="/dashboard/integrations/orders/{{ order.order_id }}/transition" data-submit-once="3000">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ order.version }}">
+        <input type="hidden" name="to" value="completed">
+        <button class="btn panel-action panel-action-primary connect-btn" type="submit" data-i18n="connect.orders.action_complete">{{ page.t("connect.orders.action_complete") }}</button>
+      </form>
+      {% endif %}
+      {% if order.can_cancel %}
+      <form class="connect-inline-form" method="post" action="/dashboard/integrations/orders/{{ order.order_id }}/transition" data-submit-once="3000">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ order.version }}">
+        <input type="hidden" name="to" value="cancelled">
+        <select class="dashboard-control connect-select" name="reason_code" aria-label="{{ page.t("connect.orders.reason") }}" data-i18n-aria="connect.orders.reason">
+          <option value="item_unavailable" data-i18n="connect.orders.reason_item_unavailable">{{ page.t("connect.orders.reason_item_unavailable") }}</option>
+          <option value="consumer_request" data-i18n="connect.orders.reason_consumer_request">{{ page.t("connect.orders.reason_consumer_request") }}</option>
+          <option value="delivery_failed" data-i18n="connect.orders.reason_delivery_failed">{{ page.t("connect.orders.reason_delivery_failed") }}</option>
+          <option value="payment_issue" data-i18n="connect.orders.reason_payment_issue">{{ page.t("connect.orders.reason_payment_issue") }}</option>
+          <option value="other" data-i18n="connect.orders.reason_other">{{ page.t("connect.orders.reason_other") }}</option>
+        </select>
+        <button class="btn btn-secondary btn-sm connect-btn" type="submit" data-i18n="connect.orders.action_cancel">{{ page.t("connect.orders.action_cancel") }}</button>
+      </form>
+      {% endif %}
+      {% if order.can_confirm_payment %}
+      {% if let Some(payment_id) = order.payment_id %}
+      {% if let Some(payment_version) = order.payment_version %}
+      <form class="connect-inline-form" method="post" action="/dashboard/integrations/orders/{{ order.order_id }}/payments/{{ payment_id }}/confirm" data-submit-once="3000">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ payment_version }}">
+        <select class="dashboard-control connect-select" name="method" aria-label="{{ page.t("connect.orders.payment") }}" data-i18n-aria="connect.orders.payment">
+          <option value="pix_on_delivery"{% if order.payment_method_raw == "pix_on_delivery" %} selected{% endif %} data-i18n="connect.orders.method_pix">{{ page.t("connect.orders.method_pix") }}</option>
+          <option value="card_on_delivery"{% if order.payment_method_raw == "card_on_delivery" %} selected{% endif %} data-i18n="connect.orders.method_card">{{ page.t("connect.orders.method_card") }}</option>
+          <option value="cash"{% if order.payment_method_raw == "cash" %} selected{% endif %} data-i18n="connect.orders.method_cash">{{ page.t("connect.orders.method_cash") }}</option>
+        </select>
+        <button class="btn btn-secondary btn-sm connect-btn" type="submit" data-i18n="connect.orders.action_confirm_payment">{{ page.t("connect.orders.action_confirm_payment") }}</button>
+      </form>
+      {% endif %}
+      {% endif %}
+      {% endif %}
+      {% if order.can_refund %}
+      {% if let Some(payment_id) = order.payment_id %}
+      {% if let Some(payment_version) = order.payment_version %}
+      <form class="connect-inline-form" method="post" action="/dashboard/integrations/orders/{{ order.order_id }}/payments/{{ payment_id }}/refund" data-submit-once="3000">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="expected_version" value="{{ payment_version }}">
+        <input class="dashboard-control connect-amount-input" type="text" name="amount" inputmode="decimal" aria-label="{{ page.t("delivery.orders.refund_amount") }}" data-i18n-aria="delivery.orders.refund_amount" placeholder="0,00" required>
+        <select class="dashboard-control connect-select" name="reason_code" aria-label="{{ page.t("connect.orders.reason") }}" data-i18n-aria="connect.orders.reason">
+          <option value="order_cancelled" data-i18n="delivery.reason.order_cancelled">{{ page.t("delivery.reason.order_cancelled") }}</option>
+          <option value="customer_request" data-i18n="delivery.reason.customer_request">{{ page.t("delivery.reason.customer_request") }}</option>
+          <option value="payment_error" data-i18n="delivery.reason.payment_error">{{ page.t("delivery.reason.payment_error") }}</option>
+          <option value="other" data-i18n="delivery.reason.other">{{ page.t("delivery.reason.other") }}</option>
+        </select>
+        <button class="btn btn-secondary btn-sm connect-btn" type="submit" data-i18n="delivery.orders.refund">{{ page.t("delivery.orders.refund") }}</button>
+      </form>
+      {% endif %}
+      {% endif %}
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

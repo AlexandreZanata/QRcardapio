@@ -216,7 +216,8 @@ pub(crate) async fn update_state(
             reason_code = COALESCE(?4, reason_code)
          WHERE id = ?5 AND establishment_id = ?6 AND state = ?7 AND version = ?8
            AND ((?9 IS NULL AND ?10 IN ('consumer', 'system'))
-                OR (?10 NOT IN ('consumer', 'system', 'gateway') AND ",
+                OR (?9 IS NULL AND ?10 = 'integration' AND channel = 'external')
+                OR (?10 NOT IN ('consumer', 'system', 'gateway', 'integration') AND ",
         member_role_exists!("?9", "?6", "?10"),
         ")) RETURNING *",
     ))

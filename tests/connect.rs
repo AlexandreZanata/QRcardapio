@@ -242,7 +242,8 @@ async fn openapi_matches_router_and_api_forbids_cookies_query_tokens_and_cors() 
     let unlisted = api_get(&app, "/api/v1/customers", Some(&tok)).await;
     assert_eq!(unlisted.status(), StatusCode::NOT_FOUND);
 
-    // Every documented OpenAPI route must exist on the router (never 405, and 404 only for missing id).
+    // Every documented OpenAPI route must exist on the router (never 405). Read-only tokens
+    // get 200 (or 404 for missing {id}) on GET routes and 403 scope_denied on write routes.
     for (method, path) in doc_paths {
         let concrete = path.replace("{id}", "nonexistent-id");
         let resp = app
@@ -262,11 +263,49 @@ async fn openapi_matches_router_and_api_forbids_cookies_query_tokens_and_cors() 
             StatusCode::METHOD_NOT_ALLOWED,
             "{method} {path}"
         );
-        if path.contains("{id}") {
+        if method != "GET" {
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{method} {path}");
+            let err: Value = serde_json::from_str(&body_text(resp).await).unwrap();
+            assert_eq!(err["code"], "connect.error.scope_denied", "{method} {path}");
+        } else if path.contains("{id}") {
             assert_eq!(resp.status(), StatusCode::NOT_FOUND);
         } else {
             assert_eq!(resp.status(), StatusCode::OK, "{method} {path}");
         }
+    }
+
+    // HEAD on read routes shares the GET route spec (200 with key, 401 without key).
+    for path in ["/api/v1/catalog", "/api/v1/openapi.json"] {
+        let ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(axum::http::Method::HEAD)
+                    .uri(path)
+                    .header(header::AUTHORIZATION, format!("Bearer {tok}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK, "HEAD {path} with token");
+
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(axum::http::Method::HEAD)
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            unauth.status(),
+            StatusCode::UNAUTHORIZED,
+            "HEAD {path} without token"
+        );
     }
 }
 
