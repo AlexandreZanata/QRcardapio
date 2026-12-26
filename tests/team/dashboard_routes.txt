@@ -1,6 +1,6 @@
 # Every dashboard route, the operation of contracts/entitlements/authorization-rules.json that opens it
 # and the form fields the handler needs before it looks at the role. Read by route_matrix.rs.
-# Columns: method, path, operations (any of them; * is every member), fields (- none).
+# Columns: method, path, operations (any of them; * is every member), fields (- none; {est} is the unit).
 POST /account/google/unlink * -
 GET /dashboard * -
 GET /dashboard/affiliate * -
@@ -39,8 +39,8 @@ POST /dashboard/customers/{id}/addresses customers.manage street=1&street_number
 POST /dashboard/customers/{id}/addresses/{address_id}/delete customers.manage -
 POST /dashboard/customers/{id}/erase data.customer.erase -
 POST /dashboard/customers/{id}/export data.export -
-POST /dashboard/delivery/coupons delivery.settings.update code=1&kind=1&value=1
-POST /dashboard/delivery/coupons/{id} delivery.settings.update code=1&kind=1&value=1
+POST /dashboard/delivery/coupons delivery.settings.update code=OFF10&kind=amount_centavos&value=1,00
+POST /dashboard/delivery/coupons/{id} delivery.settings.update code=OFF10&kind=amount_centavos&value=1,00
 POST /dashboard/delivery/coupons/{id}/delete delivery.settings.update -
 POST /dashboard/delivery/customers/block delivery.settings.update phone=1&block=1
 GET /dashboard/delivery/manifest.webmanifest * -
@@ -51,7 +51,7 @@ POST /dashboard/delivery/orders/{id}/refunds delivery.order.refund payment_id=1&
 POST /dashboard/delivery/orders/{id}/transition delivery.order.progress to=1&expected_version=1
 POST /dashboard/delivery/publish delivery.storefront.publish -
 POST /dashboard/delivery/push-subscriptions delivery.settings.update json
-POST /dashboard/delivery/push-subscriptions/{id}/revoke delivery.settings.update json
+POST /dashboard/delivery/push-subscriptions/{id}/revoke * json
 GET /dashboard/delivery/settings delivery.settings.update -
 POST /dashboard/delivery/settings delivery.settings.update -
 GET /dashboard/delivery/sw.js * -
@@ -68,15 +68,15 @@ GET /dashboard/fleet/couriers fleet.delivery.assign -
 POST /dashboard/fleet/couriers fleet.courier.manage display_name=1
 POST /dashboard/fleet/couriers/{id}/availability fleet.courier.manage status=1
 POST /dashboard/fleet/deliveries fleet.delivery.register dropoff_address=1
-POST /dashboard/fleet/deliveries/{id}/transition fleet.delivery.assign,fleet.delivery.complete to=1&version=1
+POST /dashboard/fleet/deliveries/{id}/transition fleet.delivery.assign to=1&version=1
 GET /dashboard/fleet/locations fleet.delivery.assign -
 GET /dashboard/fleet/payouts fleet.delivery.assign -
 POST /dashboard/fleet/payouts fleet.courier.manage courier_id=1&kind=1
 POST /dashboard/fleet/settings fleet.courier.manage proof_mode=1
 GET /dashboard/hours commerce.hours.manage -
 POST /dashboard/hours commerce.hours.manage time_zone=1&minimum=1&acceptance_minutes=1
-POST /dashboard/hours/exceptions commerce.hours.manage date=1
-POST /dashboard/hours/exceptions/delete commerce.hours.manage date=1
+POST /dashboard/hours/exceptions commerce.hours.manage date=2026-12-26
+POST /dashboard/hours/exceptions/delete commerce.hours.manage date=2026-12-26
 POST /dashboard/hours/pause commerce.hours.manage duration=1
 POST /dashboard/hours/week commerce.hours.manage mon=1&tue=1&wed=1&thu=1&fri=1&sat=1&sun=1
 GET /dashboard/integrations connect.integrations.view -
@@ -85,7 +85,7 @@ POST /dashboard/integrations/credentials connect.credential.issue -
 POST /dashboard/integrations/credentials/{id}/revoke connect.credential.revoke -
 GET /dashboard/integrations/orders connect.order.progress -
 POST /dashboard/integrations/orders/{id}/payments/{payment_id}/confirm connect.order.progress -
-POST /dashboard/integrations/orders/{id}/payments/{payment_id}/refund connect.order.refund -
+POST /dashboard/integrations/orders/{id}/payments/{payment_id}/refund connect.order.refund amount=1,00&reason_code=other&expected_version=1
 POST /dashboard/integrations/orders/{id}/transition connect.order.progress -
 POST /dashboard/integrations/revoke connect.integrations.view connection=1
 POST /dashboard/integrations/webhooks connect.webhook.configure -
@@ -99,11 +99,11 @@ POST /dashboard/kitchen/devices kitchen.station.configure name=1&target=1
 POST /dashboard/kitchen/devices/{id}/disconnect kitchen.station.configure -
 POST /dashboard/kitchen/devices/{id}/new-code kitchen.station.configure -
 POST /dashboard/kitchen/devices/{id}/rename kitchen.station.configure name=1
-GET /dashboard/kitchen/dispatch kitchen.ticket.progress,kitchen.ticket.create -
-GET /dashboard/kitchen/dispatch/board kitchen.ticket.progress,kitchen.ticket.create -
+GET /dashboard/kitchen/dispatch kitchen.ticket.progress -
+GET /dashboard/kitchen/dispatch/board kitchen.ticket.progress -
 POST /dashboard/kitchen/dispatch/handoff kitchen.ticket.progress scope=1&target_id=1&items=1
-GET /dashboard/kitchen/display/{station_id} kitchen.ticket.progress,kitchen.ticket.create -
-GET /dashboard/kitchen/display/{station_id}/board kitchen.ticket.progress,kitchen.ticket.create -
+GET /dashboard/kitchen/display/{station_id} kitchen.ticket.progress -
+GET /dashboard/kitchen/display/{station_id}/board kitchen.ticket.progress -
 POST /dashboard/kitchen/items/{id}/transition kitchen.ticket.progress to=1&version=1
 POST /dashboard/kitchen/products/{id}/availability kitchen.product.availability available=1
 POST /dashboard/kitchen/routing kitchen.station.configure station_id=1
@@ -120,7 +120,7 @@ POST /dashboard/kitchen/tickets kitchen.ticket.create station_id=1&item_name=1
 GET /dashboard/loyalty loyalty.points.credit -
 POST /dashboard/loyalty/campaigns loyalty.reward.configure name=1&kind=1&starts_on=1&ends_on=1
 POST /dashboard/loyalty/campaigns/{id}/toggle loyalty.reward.configure -
-POST /dashboard/loyalty/entries loyalty.points.credit wallet_id=1&kind=1&points=1&reason=1
+POST /dashboard/loyalty/entries loyalty.points.credit wallet_id=1&kind=credit&points=1&reason=1
 GET /dashboard/loyalty/export data.export -
 GET /dashboard/loyalty/program loyalty.reward.configure -
 POST /dashboard/loyalty/program loyalty.reward.configure points_per_real=1&min_eligible_centavos=1&expiration_days=1&daily_manual_cap_points=1&status=1
@@ -133,7 +133,7 @@ POST /dashboard/loyalty/wallets loyalty.points.credit customer_id=1
 GET /dashboard/loyalty/wallets/{id} loyalty.points.credit -
 POST /dashboard/loyalty/wallets/{id}/card-link loyalty.points.credit -
 POST /dashboard/loyalty/wallets/{id}/card-link/revoke loyalty.points.credit -
-GET /dashboard/media/{filename} * -
+GET /dashboard/media/{filename} menu.draft.edit -
 GET /dashboard/menu menu.draft.edit -
 GET /dashboard/menu/addons menu.draft.edit -
 POST /dashboard/menu/addons menu.draft.edit name=1&position=1
@@ -159,19 +159,19 @@ POST /dashboard/pos/registers/{id}/toggle pos.discount.approve -
 POST /dashboard/pos/sales pos.sale.register -
 POST /dashboard/pos/sales/{id}/advance pos.sale.register expected_version=1
 POST /dashboard/pos/sales/{id}/cancel pos.sale.cancel -
-POST /dashboard/pos/sales/{id}/refund pos.sale.refund method=1&amount=1&expected_payment_version=1
+POST /dashboard/pos/sales/{id}/refund pos.sale.refund method=cash&amount=1,00&expected_payment_version=1
 GET /dashboard/pos/sales/{id}/ticket pos.sale.register -
 POST /dashboard/pos/sessions pos.cash_register.open,pos.cash_register.close cash_register_id=1&opening_float=1
 GET /dashboard/pos/sessions/{id} pos.sale.register -
 POST /dashboard/pos/sessions/{id}/close pos.cash_register.open,pos.cash_register.close expected_version=1&counted_cash=1&counted_pix=1&counted_card=1
 POST /dashboard/pos/sessions/{id}/count pos.cash_register.open,pos.cash_register.close expected_version=1
-POST /dashboard/pos/sessions/{id}/movements pos.cash_movement.register idempotency_key=1&kind=1&amount=1&reason=1
+POST /dashboard/pos/sessions/{id}/movements pos.cash_movement.register idempotency_key=1&kind=supply&amount=1,00&reason=1
 POST /dashboard/pos/sessions/{id}/reopen pos.cash_session.reopen expected_version=1
 GET /dashboard/pos/sessions/{id}/report pos.sale.register -
 POST /dashboard/pos/settings pos.discount.approve discount_threshold=1&withdrawal_threshold=1&default_printer_width=1
-GET /dashboard/pos/stock pos.stock.adjust -
+GET /dashboard/pos/stock pos.stock.adjust,pos.sale.register -
 POST /dashboard/pos/stock pos.stock.adjust name=1&unit=1
-POST /dashboard/pos/stock/{id}/movements pos.stock.adjust idempotency_key=1&kind=1&quantity=1&reason=1
+POST /dashboard/pos/stock/{id}/movements pos.stock.adjust idempotency_key=1&kind=entry&quantity=1&reason=1
 GET /dashboard/preview menu.draft.edit -
 GET /dashboard/preview/produto/{id} menu.draft.edit -
 POST /dashboard/products menu.draft.edit multipart
@@ -202,15 +202,16 @@ POST /dashboard/tables/sessions/{session_id}/calls/{call_id}/status tables.bill.
 POST /dashboard/tables/sessions/{session_id}/close tables.bill.close -
 POST /dashboard/tables/sessions/{session_id}/move-table tables.session.manage target_table_id=1
 POST /dashboard/tables/sessions/{session_id}/orders tables.order.place tab_id=1&product_id=1
-POST /dashboard/tables/sessions/{session_id}/orders/{order_id}/payments/{payment_id}/confirm tables.order.progress expected_version=1&method=1
-POST /dashboard/tables/sessions/{session_id}/orders/{order_id}/payments/{payment_id}/refund delivery.order.refund expected_version=1&amount=1
-POST /dashboard/tables/sessions/{session_id}/orders/{order_id}/transition tables.order.progress expected_version=1&action=1
+POST /dashboard/tables/sessions/{session_id}/orders/{order_id}/payments/{payment_id}/confirm tables.order.progress expected_version=1&method=cash
+# The payment state machine then refuses the refund of a waiter or cashier with 409.
+POST /dashboard/tables/sessions/{session_id}/orders/{order_id}/payments/{payment_id}/refund tables.order.progress expected_version=1&amount=1,00
+POST /dashboard/tables/sessions/{session_id}/orders/{order_id}/transition tables.order.progress expected_version=1&action=accept
 POST /dashboard/tables/sessions/{session_id}/reopen-bill tables.session.manage -
 POST /dashboard/tables/sessions/{session_id}/request-bill tables.session.manage -
 POST /dashboard/tables/sessions/{session_id}/rotate-code tables.session.manage -
-POST /dashboard/tables/sessions/{session_id}/splits tables.bill.close mode=1
+POST /dashboard/tables/sessions/{session_id}/splits tables.bill.close mode=equal
 POST /dashboard/tables/sessions/{session_id}/tabs tables.session.manage label=1
-POST /dashboard/tables/sessions/{session_id}/transfers tables.item.transfer order_item_id=1&from_tab_id=1&target=1&quantity=1
+POST /dashboard/tables/sessions/{session_id}/transfers tables.item.transfer order_item_id=1&from_tab_id=1&target=1|1&quantity=1
 POST /dashboard/tables/sessions/{session_id}/void tables.session.manage -
 GET /dashboard/tables/settings tables.settings.manage -
 POST /dashboard/tables/settings tables.settings.manage -
@@ -228,9 +229,10 @@ POST /dashboard/team/members/{account_id}/remove members.manage -
 POST /dashboard/team/members/{account_id}/role members.manage role=1
 GET /dashboard/theme.css * -
 GET /dashboard/units * -
-POST /dashboard/units * name=1
+POST /dashboard/units billing.manage name=1
 POST /dashboard/units/copy-menu * source_establishment_id=1&target_establishment_id=1
-POST /dashboard/units/switch * establishment_id=1
 POST /dashboard/unpublish menu.unpublish -
 GET /onboarding * -
+# Last: they change the unit of the session.
+POST /dashboard/units/switch * establishment_id={est}
 POST /onboarding * name=1

@@ -14,6 +14,10 @@ use crate::gate_fixture::{Gate, gate};
 
 const TABLE: &str = include_str!("dashboard_routes.txt");
 
+const REOPEN: &str = "UPDATE table_sessions
+     SET state = 'open', closed_at = NULL, closed_by_account_id = NULL, voided_at = NULL
+     WHERE id = ? AND state <> 'open'";
+
 struct Route {
     method: &'static str,
     path: &'static str,
@@ -76,8 +80,20 @@ fn address(path: &str, gate: &Gate) -> String {
         ("/dashboard/ocr/{id}", &gate.import),
         ("/dashboard/tables/sessions/{session_id}", &gate.session),
         ("/dashboard/tables/{id}", &gate.table),
+        ("/dashboard/pos/sessions/{id}", &gate.cash_session),
+        ("/dashboard/delivery/orders/{id}", &gate.delivery_order),
+        ("/dashboard/integrations/orders/{id}", &gate.external_order),
     ];
-    let mut out = path.to_owned();
+    let table_order = "/dashboard/tables/sessions/{session_id}/orders/{order_id}";
+    let path = match path.strip_prefix(table_order) {
+        Some(rest) => {
+            let rest = rest.replace("{payment_id}", &gate.payment);
+            let order = &gate.table_order;
+            format!("/dashboard/tables/sessions/{{session_id}}/orders/{order}{rest}")
+        }
+        None => path.to_owned(),
+    };
+    let mut out = path.clone();
     for (prefix, id) in own {
         if let Some(rest) = path.strip_prefix(prefix) {
             out = format!("{}{id}{rest}", &prefix[..prefix.find('{').unwrap()]);
@@ -97,7 +113,14 @@ async fn send(gate: &Gate, login: &AuthSuccess, route: &Route) -> StatusCode {
             header::COOKIE,
             format!("qr_session={}", login.raw_session_token),
         );
-    let csrf = &login.csrf_token;
+    // Changing the unit renews the token.
+    let csrf: String = sqlx::query_scalar(
+        "SELECT csrf_token FROM sessions WHERE account_id = ? ORDER BY rowid DESC LIMIT 1",
+    )
+    .bind(&login.account.id)
+    .fetch_one(&gate.pool)
+    .await
+    .unwrap();
     let body = match (route.method, route.fields) {
         ("GET", _) => String::new(),
         (_, "multipart") => {
@@ -112,7 +135,7 @@ async fn send(gate: &Gate, login: &AuthSuccess, route: &Route) -> StatusCode {
         (_, "json") => {
             request = request
                 .header(header::CONTENT_TYPE, "application/json")
-                .header("x-csrf-token", csrf);
+                .header("x-csrf-token", &csrf);
             serde_json::json!({
                 "_csrf": csrf,
                 "endpoint": "https://push.example.test/1",
@@ -125,7 +148,7 @@ async fn send(gate: &Gate, login: &AuthSuccess, route: &Route) -> StatusCode {
             request = request.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
             match fields {
                 "-" => format!("_csrf={csrf}"),
-                fields => format!("_csrf={csrf}&{fields}"),
+                fields => format!("_csrf={csrf}&{}", fields.replace("{est}", &gate.est)),
             }
         }
     };
@@ -149,6 +172,12 @@ async fn every_dashboard_route_follows_the_authorization_rules() {
                 if route.permits(*role) != allowed {
                     continue;
                 }
+                // Closing and voiding are routes too: each request finds the session open.
+                sqlx::query(REOPEN)
+                    .bind(&gate.session)
+                    .execute(&gate.pool)
+                    .await
+                    .unwrap();
                 let status = send(&gate, login, route).await;
                 if (status == StatusCode::FORBIDDEN) == allowed {
                     wrong.push(format!(

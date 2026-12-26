@@ -157,8 +157,12 @@ impl Kitchen {
             )
             .await
             .unwrap();
-        let etag = answer.headers()[header::ETAG].to_str().unwrap().to_owned();
-        (answer.status(), etag, body_text(answer).await)
+        let status = answer.status();
+        let etag = match answer.headers().get(header::ETAG) {
+            Some(new) => new.to_str().unwrap().to_owned(),
+            None => etag.to_owned(),
+        };
+        (status, etag, body_text(answer).await)
     }
 }
 

@@ -105,11 +105,12 @@ async fn open_bills_are_finished_after_the_tables_grant_ends() {
     let call = uuid::Uuid::now_v7().to_string();
     sqlx::query(
         "INSERT INTO table_waiter_calls (id, establishment_id, session_id, kind, status, created_at)
-         VALUES (?, ?, ?, 'bill', 'open', datetime('now'))",
+         VALUES (?, ?, ?, 'bill', 'open', ?)",
     )
     .bind(&call)
     .bind(&gate.est)
     .bind(&gate.session)
+    .bind(chrono::Utc::now().to_rfc3339())
     .execute(&gate.pool)
     .await
     .unwrap();
