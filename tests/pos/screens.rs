@@ -1,6 +1,7 @@
 //! What the counter and session pages must offer for work to be finished from the screen.
 
 use axum::http::StatusCode;
+use qrcardapio::application::pos::setup;
 use qrcardapio::domain::pos::tenders::TenderMethod;
 use qrcardapio::infrastructure::database::queries::pos_sales;
 use qrcardapio::infrastructure::database::queries::pos_sessions::{self, PosCashSession};
@@ -170,6 +171,35 @@ async fn the_chosen_drawer_must_hold_the_cash_it_gives_back() {
         .refund(&pos.owner, &left.order_id, TenderMethod::Cash, 1, None)
         .await;
     assert_eq!(key(refused), "pos.error.refund_requires_completed");
+}
+
+#[tokio::test]
+async fn only_owners_and_managers_create_registers() {
+    let pos = Pos::new("pos-registers").await;
+    let cashier = pos.cashier("cashier-registers@example.test").await;
+    let manager = pos.manager("manager-registers@example.test").await;
+    let create = async |member: &Member, name: &str| {
+        key(setup::create_register(
+            &pos.pool,
+            &pos.catalog,
+            ENFORCED,
+            &pos.est,
+            member.role,
+            name,
+        )
+        .await)
+    };
+    assert_eq!(
+        create(&cashier, "Caixa Paralelo").await,
+        "error.permission_denied"
+    );
+    assert_eq!(create(&manager, "Caixa 2").await, "ok");
+    assert_eq!(create(&pos.owner, "Caixa 3").await, "ok");
+
+    let form = "action=\"/dashboard/pos/registers\"";
+    assert!(!page(&pos, &cashier, COUNTER).await.contains(form));
+    assert!(page(&pos, &manager, COUNTER).await.contains(form));
+    assert!(page(&pos, &pos.owner, COUNTER).await.contains(form));
 }
 
 #[tokio::test]

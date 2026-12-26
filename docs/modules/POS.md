@@ -123,7 +123,7 @@ POS **never**: issues fiscal documents, stores card data, talks to card terminal
 | Receipt | Shows establishment, lines, discounts, payments, change, operator code, session (the last eight characters of its id, also on the session page and the closing report), add-ons, number, timestamp and "Documento sem valor fiscal" / "Non-fiscal document" / "Documento sin valor fiscal". No CPF field, no fiscal key, no SEFAZ QR Code. |
 | Closing report | Per-method expected vs counted, movements, sales count and totals, unattributed bills and refunds; labelled operational, non-fiscal. A sale cancelled in its own session counts neither as a sale nor as a refund, so sales less refunds add up to the methods. |
 | Unfinished work | The session page offers every step that is still allowed, also after the module ended: advance a sale in progress, count, close, cancel and refund. The counter lists every session not closed yet, whatever its age, and the 12 latest closed ones. |
-| Setup | Settings, operators and registers belong to `owner`/`manager` and need the module, or a cash session in the history: someone who left can still be deactivated after the module ended. The panel follows the same rule. |
+| Setup | Settings, operators and registers, creating them included, belong to `owner`/`manager` and need the module, or a cash session in the history: someone who left can still be deactivated after the module ended. The panel follows the same rule. |
 
 ## 10. State machines
 
@@ -209,7 +209,7 @@ All routes below are in `internal_preview` (gated by `application::pos::access`;
 | `POST` | `/dashboard/pos/settings` | `member` | `internal_preview` | Updates discount/withdrawal thresholds and printer width (`pos.discount.approve`). |
 | `POST` | `/dashboard/pos/operators` | `member` | `internal_preview` | Binds establishment member (`owner`/`manager`/`cashier`) to a POS operator code. |
 | `POST` | `/dashboard/pos/operators/{id}/toggle` | `member` | `internal_preview` | Activates or deactivates an operator. |
-| `POST` | `/dashboard/pos/registers` | `member` | `internal_preview` | Creates a cash register. |
+| `POST` | `/dashboard/pos/registers` | `member` | `internal_preview` | Creates a cash register (`owner`/`manager`). |
 | `POST` | `/dashboard/pos/registers/{id}/toggle` | `member` | `internal_preview` | Activates or deactivates a register. |
 | `POST` | `/dashboard/pos/sessions` | `member` | `internal_preview` | Opens a cash session (`pos.cash_register.open`); `_csrf`. |
 | `GET` | `/dashboard/pos/sessions/{id}` | `member` | `internal_preview` | Session detail, reconciliation, movements, sales with their next steps, and unattributed table bills and refunds. |
@@ -347,6 +347,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | POS-22 | Grant revoked with a session open | The session page has no movement form, and still counts and closes. |
 | POS-23 | Cash refund or cancellation of a sale from a closed session, with the only register in use by someone else | Leaves the open session chosen on the page; a closed, foreign or short drawer is refused. |
 | POS-24 | Sale left in progress behind 20 newer sales | Completed from its session page. |
+| POS-25 | `cashier` creates a register | Denied; the form is not shown. |
 
 ## 27. Commercial launch requirements
 
