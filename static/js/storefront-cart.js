@@ -163,7 +163,7 @@ export function showProductOptions(dialog, product, labels, onAdd, catalogContex
     halfSelect.replaceChildren();
     const wholeOpt = document.createElement("option");
     wholeOpt.value = "";
-    wholeOpt.textContent = t("storefront.whole_item");
+    wholeOpt.textContent = t("storefront.whole_item") + " · " + money(firstWhole);
     halfSelect.append(wholeOpt);
     for (const entry of candidates) {
       const secondWhole = entry.variation ? entry.variation.price_centavos : entry.product.price_centavos;

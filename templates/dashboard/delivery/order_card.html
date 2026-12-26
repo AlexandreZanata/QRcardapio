@@ -1,15 +1,14 @@
-    <article class="commerce-card commerce-stack" data-order-id="{{ o.id }}" data-order-state="{{ o.state }}">
+    <article class="commerce-card commerce-stack commerce-order" data-order-id="{{ o.id }}" data-order-state="{{ o.state }}">
       <header class="commerce-row">
         <div>
           <strong>#{{ o.order_number }}</strong>
-          <span>· {{ o.public_id }}</span>
           {% let state_key = ("storefront.state_" ~ o.state).to_string() %}
           <span class="badge" data-i18n="{{ state_key }}">{{ page.t(state_key) }}</span>
           {% let mode_key = ("commerce.hours." ~ o.fulfillment).to_string() %}
           <span class="badge" data-i18n="{{ mode_key }}">{{ page.t(mode_key) }}</span>
           {% if let Some(when) = o.scheduled_label %}
           <span class="badge badge-warn">
-            <span data-i18n="delivery.orders.scheduled_for">{{ page.t("delivery.orders.scheduled_for") }}</span>:
+            <span data-i18n="delivery.orders.scheduled_for">{{ page.t("delivery.orders.scheduled_for") }}</span>
             {% if let Some(iso) = o.scheduled_for %}<time datetime="{{ iso }}">{{ when }}</time>{% else %}{{ when }}{% endif %}
           </span>
           {% endif %}
@@ -37,8 +36,9 @@
         {% if let Some(code) = o.coupon_code %}
         <span>{{ code }} (-{{ o.discount_display }})</span> ·
         {% endif %}
-        <span>{{ o.business_date }}</span>
+        <time datetime="{{ o.business_date }}">{{ o.business_date_label }}</time>
         {% if !o.fee_display.is_empty() %} · <span data-i18n="delivery.orders.fee">{{ page.t("delivery.orders.fee") }}</span> {{ o.fee_display }}{% endif %}
+        · <small class="commerce-order-code">{{ o.public_id }}</small>
       </p>
 
       {% if !o.order_note.is_empty() %}
@@ -113,7 +113,7 @@
           {{ fields::csrf() }}
           <input type="hidden" name="to" value="ready">
           <input type="hidden" name="expected_version" value="{{ o.version }}">
-          <button type="submit" class="btn btn-primary" data-i18n="delivery.orders.ready">{{ page.t("delivery.orders.ready") }}</button>
+          <button type="submit" class="btn {% if o.can_prepare %}btn-secondary{% else %}btn-primary{% endif %}" data-i18n="delivery.orders.ready">{{ page.t("delivery.orders.ready") }}</button>
         </form>
         {% endif %}
 

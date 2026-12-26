@@ -32,6 +32,7 @@ use crate::infrastructure::database::queries::{
 use crate::rendering::delivery::{
     DeliveryOrderListTemplate, DeliveryOrdersTemplate, OrderCenterCardView, OrderCenterItemView,
 };
+use crate::rendering::loyalty_card::format_card_date;
 use crate::rendering::{PageMeta, render_html};
 
 const ORDERS_PATH: &str = "/dashboard/delivery/orders";
@@ -286,6 +287,7 @@ pub async fn orders_page(
             public_id: order.public_id.clone(),
             order_number: order.order_number,
             business_date: order.business_date.to_string(),
+            business_date_label: format_card_date(&order.business_date.to_string(), locale),
             scheduled_for,
             scheduled_label,
             channel: order.channel.as_str().to_owned(),

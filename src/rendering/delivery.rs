@@ -43,6 +43,7 @@ pub struct OrderCenterCardView {
     pub public_id: String,
     pub order_number: i64,
     pub business_date: String,
+    pub business_date_label: String,
     pub scheduled_for: Option<String>,
     pub scheduled_label: Option<String>,
     pub channel: String,
