@@ -21,10 +21,13 @@ pub fn billing_date(at: DateTime<Utc>) -> NaiveDate {
     in_billing_offset(at).date_naive()
 }
 
-/// Last second of `day` in the billing offset.
-pub fn end_of_billing_day(day: NaiveDate) -> DateTime<Utc> {
+/// Last second of `day` in the billing offset, or `None` beyond the dates that can be stored.
+pub fn end_of_billing_day(day: NaiveDate) -> Option<DateTime<Utc>> {
     let last_second = NaiveTime::from_hms_opt(23, 59, 59).expect("valid time of day");
-    (day.and_time(last_second) + Duration::hours(3)).and_utc()
+    let end = day
+        .and_time(last_second)
+        .checked_add_signed(Duration::hours(3))?;
+    Some(end.and_utc())
 }
 
 fn in_billing_offset(at: DateTime<Utc>) -> DateTime<FixedOffset> {

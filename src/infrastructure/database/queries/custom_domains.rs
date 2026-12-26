@@ -8,6 +8,7 @@ use crate::domain::events::{EventType, NewEvent};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::domain_events;
+use crate::infrastructure::security::generate_token_32;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct CustomDomainRow {
@@ -148,20 +149,26 @@ pub async fn insert_pending(
     }
 }
 
-/// Marks a domain verified. Proof of control wins: any other establishment holding the same
-/// hostname as verified is revoked in the same transaction.
+/// Marks a domain verified, if `proven_token` is still its token. Proof of control wins: any other
+/// establishment holding the same hostname as verified is revoked in the same transaction.
+///
+/// Every other row of the hostname gets a new token. TXT records coexist, so a record published
+/// for a previous holder would otherwise let that holder take the domain back.
 pub async fn mark_verified(
     pool: &SqlitePool,
     establishment_id: &str,
     domain_id: &str,
+    proven_token: &str,
     now: &str,
 ) -> AppResult<bool> {
     let mut tx = begin_immediate(pool).await?;
     let hostname: Option<String> = sqlx::query_scalar(
-        "SELECT hostname FROM custom_domains WHERE establishment_id = ? AND id = ?",
+        "SELECT hostname FROM custom_domains
+         WHERE establishment_id = ? AND id = ? AND verification_token = ?",
     )
     .bind(establishment_id)
     .bind(domain_id)
+    .bind(proven_token)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(hostname) = hostname else {
@@ -181,6 +188,19 @@ pub async fn mark_verified(
     .await?;
     for (old_id, old_establishment_id) in &displaced {
         append_domain_event(&mut tx, old_establishment_id, old_id, "revoked").await?;
+    }
+    let others: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM custom_domains WHERE hostname = ? AND id <> ?")
+            .bind(&hostname)
+            .bind(domain_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    for other_id in &others {
+        sqlx::query("UPDATE custom_domains SET verification_token = ? WHERE id = ?")
+            .bind(generate_token_32()?)
+            .bind(other_id)
+            .execute(&mut *tx)
+            .await?;
     }
     sqlx::query(
         "UPDATE custom_domains

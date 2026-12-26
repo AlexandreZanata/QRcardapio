@@ -26,6 +26,7 @@ pub struct WebhookEndpointRow {
 pub struct NewWebhookEndpoint<'a> {
     pub id: &'a str,
     pub establishment_id: &'a str,
+    pub secret_version: i64,
     pub label: &'a str,
     pub url: &'a str,
     pub event_types_json: &'a str,
@@ -71,13 +72,14 @@ pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult
             id, establishment_id, label, url, event_types_json,
             secret_version, enabled, consecutive_failures,
             created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 1, 1, 0, ?, ?, ?)",
+         ) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)",
     )
     .bind(ep.id)
     .bind(ep.establishment_id)
     .bind(ep.label)
     .bind(ep.url)
     .bind(ep.event_types_json)
+    .bind(ep.secret_version)
     .bind(ep.created_by)
     .bind(ep.now)
     .bind(ep.now)
@@ -85,7 +87,7 @@ pub async fn insert(pool: &SqlitePool, ep: &NewWebhookEndpoint<'_>) -> AppResult
     .await?;
 
     tx.commit().await?;
-    Ok(1)
+    Ok(ep.secret_version)
 }
 
 pub async fn list_for_est(pool: &SqlitePool, est_id: &str) -> AppResult<Vec<WebhookEndpointRow>> {

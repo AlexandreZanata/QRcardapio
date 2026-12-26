@@ -79,9 +79,12 @@ pub async fn verify_domain(
         .await
     {
         Ok(()) => {
-            let updated = queries::mark_verified(pool, establishment_id, domain_id, &now).await?;
+            let proven = &row.verification_token;
+            let updated =
+                queries::mark_verified(pool, establishment_id, domain_id, proven, &now).await?;
+            // Another establishment proved the domain during this check, so the token changed.
             if !updated {
-                return Err(AppError::NotFound("error.not_found"));
+                return Err(AppError::Validation(dns_txt::TXT_MISMATCH));
             }
             let _ = host_map
                 .refresh(pool, catalog, enforcement, billing_now().date_naive())

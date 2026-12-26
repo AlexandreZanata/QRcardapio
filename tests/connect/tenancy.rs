@@ -55,6 +55,7 @@ async fn owners_cannot_change_integrations_of_another_establishment() {
         .unwrap()
     };
 
+    let before = state().await;
     let mut paths = vec![format!("{CREDENTIALS}/{credential}/revoke")];
     for action in ["rotate", "enable", "disable", "delete"] {
         paths.push(format!("{WEBHOOKS}/{endpoint}/{action}"));
@@ -65,7 +66,7 @@ async fn owners_cannot_change_integrations_of_another_establishment() {
         assert_eq!(foreign.status(), StatusCode::NOT_FOUND, "{path}");
         let forged = post_form(&app, &login_b, path, "_csrf=wrong".into()).await;
         assert_eq!(forged.status(), StatusCode::FORBIDDEN, "{path}");
-        assert_eq!(state().await, (None, 1, 1), "{path}");
+        assert_eq!(state().await, before, "{path}");
     }
 }
 

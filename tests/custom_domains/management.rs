@@ -170,3 +170,42 @@ async fn proof_of_control_takes_a_hostname_over_and_revokes_the_previous_holder(
     let events = d.domain_events(&est_s).await;
     assert!(events.last().unwrap().contains("revoked"));
 }
+
+#[tokio::test]
+async fn records_of_previous_holders_stop_proving_a_hostname() {
+    let d = Domains::new(Lifecycle::InternalPreview).await;
+    let mut holders = Vec::new();
+    let mut zone = Vec::new();
+    for slug in ["dom-agency", "dom-waiting", "dom-real"] {
+        let (login, est) = d.entitled_owner(slug).await;
+        let domain = custom_domains::add_domain(&d.pool, &est, BASE_URL, "menu.shared.example")
+            .await
+            .unwrap();
+        // Records of the three coexist, and nobody deletes the old ones.
+        zone.push(domain.verification_token);
+        holders.push((login, est, domain.id));
+    }
+    let [agency, waiting, real] = &holders[..] else {
+        unreachable!()
+    };
+    d.verifier.publish(zone.clone());
+    d.act(&agency.0, &agency.2, "verify").await;
+    assert_eq!(d.statuses(&agency.1).await, ["verified"]);
+
+    // The first proof already gave the other two new tokens, so the real owner publishes again.
+    let rows = custom_domains::list_domains(&d.pool, &real.1).await;
+    zone.push(rows.unwrap().remove(0).verification_token);
+    d.verifier.publish(zone);
+    d.act(&real.0, &real.2, "verify").await;
+    assert_eq!(d.statuses(&real.1).await, ["verified"]);
+
+    for (login, est, id) in [agency, waiting] {
+        d.act(login, id, "verify").await;
+        assert_ne!(d.statuses(est).await, ["verified"]);
+    }
+    assert_eq!(d.statuses(&real.1).await, ["verified"]);
+    assert_eq!(
+        d.hosts.route("menu.shared.example").unwrap().slug,
+        "dom-real"
+    );
+}

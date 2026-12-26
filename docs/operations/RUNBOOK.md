@@ -364,7 +364,7 @@ What the owner does at `/dashboard/domains`:
 2. Presses verify. The platform asks Cloudflare's public resolver (DNS over HTTPS), so the server needs outbound HTTPS to `cloudflare-dns.com`. A new record can take a few minutes to appear.
 3. Creates the A record shown, with `CUSTOM_DOMAIN_IPV4`, and deletes other A, AAAA or CNAME records of the same name. A CNAME to `qrcardapio.com.br` does not work: that name is behind the Cloudflare proxy, which does not know the customer's name. For the same reason, an owner who uses Cloudflare leaves the proxy off for this record.
 
-A hostname held by the wrong establishment is recovered by its real owner: they add it, publish their token and verify, which revokes the previous row.
+A hostname held by the wrong establishment is recovered by its real owner: they add it, publish their token and verify. This revokes the previous row and changes its token, so records and files published for the previous holder stop working.
 
 Caddy `on_demand_tls` block (also block `/internal/*` on the platform site):
 
@@ -440,7 +440,7 @@ QR POS is in `internal_preview` (sales disabled; access only through an explicit
 
 ## QR Connect (internal preview)
 
-QR Connect is in `internal_preview` (sales disabled; access only through an explicit operator grant, `--offer connect --kind internal_preview`). Without a grant, `/dashboard/integrations/credentials` is denied and no credential can be issued. Webhooks also need the signing master key below; the API works without it.
+QR Connect is in `internal_preview` (sales disabled; access only through an explicit operator grant, `--offer connect --kind internal_preview`). Without a grant, nothing can be created, and `/dashboard/integrations/credentials` is denied to establishments that have no integration. Former holders keep the page while a credential or webhook exists, to revoke, disable or delete it. Webhooks also need the signing master key below; the API works without it.
 
 - **Address of the caller**: the limit of failed authentications is per address, read from `X-Forwarded-For`. Behind Cloudflare, the global options of Caddy need `servers { trusted_proxies static <Cloudflare ranges>; trusted_proxies_strict; client_ip_headers CF-Connecting-IP }`; otherwise every caller shares the address of a Cloudflare server and one client can block the others. The production Caddy has these options (checked on 2026-12-26).
 - **Optional signing master key**: set `CONNECT_WEBHOOK_MASTER_KEY` to 64 hexadecimal characters (32 random bytes, e.g. `openssl rand -hex 32`) in the server environment (`.env` with Docker Compose) to enable webhook creation, rotation, re-enabling, and outbound delivery. When unset, webhooks remain unavailable with a dashboard notice; credential management stays unaffected once Connect is active.

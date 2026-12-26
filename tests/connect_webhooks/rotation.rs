@@ -51,37 +51,48 @@ async fn repeating_a_rotation_changes_nothing_and_shows_the_same_secret() {
         (endpoint.secret_version, endpoint.previous_secret_version)
     };
     let page = body_text(get(&app, &tenant.login, CREDENTIALS).await).await;
-    assert!(page.contains(r#"name="secret_version" value="1""#));
+    let (first_version, _) = versions().await;
+    assert!(page.contains(&format!(r#"name="secret_version" value="{first_version}""#)));
+    let form = |rotations: i64| format!("&secret_version={}", first_version + rotations);
 
     // A double click, then a reload of the result.
+    let original = form(0);
     let (first, second) = tokio::join!(
-        rotate(&app, &tenant, id, "&secret_version=1"),
-        rotate(&app, &tenant, id, "&secret_version=1"),
+        rotate(&app, &tenant, id, &original),
+        rotate(&app, &tenant, id, &original),
     );
-    let reloaded = rotate(&app, &tenant, id, "&secret_version=1").await;
-    let expected = hub.key.derive_endpoint_secret(&tenant.id, id, 2);
+    let reloaded = rotate(&app, &tenant, id, &original).await;
+    let expected = hub
+        .key
+        .derive_endpoint_secret(&tenant.id, id, first_version + 1);
     for shown in [first, second, reloaded] {
         assert_eq!(shown, (StatusCode::OK, Some(expected.clone())));
     }
-    assert_eq!(versions().await, (2, Some(1)));
+    assert_eq!(versions().await, (first_version + 1, Some(first_version)));
 
-    // A new rotation starts from the page that shows version 2. Older pages change nothing.
-    let next = rotate(&app, &tenant, id, "&secret_version=2").await;
+    // A new rotation starts from the page that shows the new version. Older pages change nothing.
+    let next = rotate(&app, &tenant, id, &form(1)).await;
     assert_eq!(next.0, StatusCode::OK);
-    for outdated in ["&secret_version=1", "&secret_version=x", ""] {
+    for outdated in [original.as_str(), "&secret_version=x", ""] {
         let refused = rotate(&app, &tenant, id, outdated).await;
         assert_eq!(refused, (StatusCode::SEE_OTHER, None), "{outdated}");
     }
-    assert_eq!(versions().await, (3, Some(2)));
+    assert_eq!(
+        versions().await,
+        (first_version + 2, Some(first_version + 1))
+    );
 
     // Once the overlap ends, a repeated form is just an outdated page.
     sqlx::query("UPDATE connect_webhook_endpoints SET previous_secret_expires_at_ms = 0")
         .execute(&hub.pool)
         .await
         .unwrap();
-    let late = rotate(&app, &tenant, id, "&secret_version=2").await;
+    let late = rotate(&app, &tenant, id, &form(1)).await;
     assert_eq!(late, (StatusCode::SEE_OTHER, None));
-    assert_eq!(versions().await, (3, Some(2)));
+    assert_eq!(
+        versions().await,
+        (first_version + 2, Some(first_version + 1))
+    );
 }
 
 #[tokio::test]
@@ -119,4 +130,12 @@ async fn a_creation_form_sent_twice_shows_the_same_secret() {
         .await
         .unwrap();
     assert_eq!(endpoints, 1);
+    // After a deletion, the old form creates a new endpoint, never with the secret of the old one.
+    sqlx::query("DELETE FROM connect_webhook_endpoints")
+        .execute(&hub.pool)
+        .await
+        .unwrap();
+    let again = send("ERP").await;
+    assert_eq!(again.0, StatusCode::CREATED);
+    assert_ne!(again.1, first.1);
 }

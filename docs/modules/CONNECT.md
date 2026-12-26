@@ -231,7 +231,7 @@ Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `
 | `connect_webhook_deliveries` | unique `(endpoint_id, event_id)` | `aggregate_type`, `aggregate_id`, `envelope_json`, status, attempts, `next_attempt_at_ms`, `first_attempt_deadline_ms`, lease token/expiry, last status/error. |
 | `connect_request_logs` | `id`; index `(establishment_id, created_at_ms)` | Metadata only; batched insert via bounded channel; pruned after 30 days. |
 
-Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (`src/config/connect.rs`), establishment id, endpoint id, and `secret_version` so no plaintext secret is stored. `connect_idempotency_records` is intentionally omitted until a write endpoint is added (ADR-017). Migration: `migrations/20261225000033_qr_connect_foundation.sql`. Queries live in `src/infrastructure/database/queries/connect_*.rs`.
+Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (`src/config/connect.rs`), establishment id, endpoint id, and `secret_version` so no plaintext secret is stored. The version starts at the creation time in milliseconds, so an endpoint created again with the id of a deleted one never repeats its secret. `connect_idempotency_records` is intentionally omitted until a write endpoint is added (ADR-017). Migration: `migrations/20261225000033_qr_connect_foundation.sql`. Queries live in `src/infrastructure/database/queries/connect_*.rs`.
 
 ## 19. Security requirements
 

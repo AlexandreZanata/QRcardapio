@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use qrcardapio::app::{AppState, build_router};
 use qrcardapio::application::auth::AuthSuccess;
+use qrcardapio::application::custom_domains::dns_txt::TXT_MISMATCH;
 use qrcardapio::application::custom_domains::verifier::{BoxVerifyFuture, DomainVerifier};
 use qrcardapio::application::custom_domains::{self, CustomDomainHostMap};
 use qrcardapio::application::menus::{
@@ -45,6 +46,8 @@ const BASE_URL: &str = "https://menu.example.test";
 #[derive(Clone)]
 struct FakeVerifier {
     result: Arc<Mutex<Result<(), &'static str>>>,
+    /// Tokens published for the hostname, as in a DNS zone. `None` accepts any token.
+    published: Arc<Mutex<Option<Vec<String>>>>,
     calls: Arc<Mutex<usize>>,
 }
 
@@ -52,6 +55,7 @@ impl FakeVerifier {
     fn allow() -> Self {
         Self {
             result: Arc::new(Mutex::new(Ok(()))),
+            published: Arc::default(),
             calls: Arc::default(),
         }
     }
@@ -60,14 +64,26 @@ impl FakeVerifier {
         *self.result.lock().unwrap() = next;
     }
 
+    fn publish(&self, tokens: Vec<String>) {
+        *self.published.lock().unwrap() = Some(tokens);
+    }
+
     fn call_count(&self) -> usize {
         *self.calls.lock().unwrap()
     }
 }
 
 impl DomainVerifier for FakeVerifier {
-    fn verify<'a>(&'a self, _hostname: &'a str, _token: &'a str) -> BoxVerifyFuture<'a> {
-        let result = *self.result.lock().unwrap();
+    fn verify<'a>(&'a self, _hostname: &'a str, token: &'a str) -> BoxVerifyFuture<'a> {
+        let published = self.published.lock().unwrap();
+        let found = published
+            .as_ref()
+            .is_none_or(|tokens| tokens.iter().any(|published| published == token));
+        let result = if found {
+            *self.result.lock().unwrap()
+        } else {
+            Err(TXT_MISMATCH)
+        };
         *self.calls.lock().unwrap() += 1;
         Box::pin(async move { result })
     }

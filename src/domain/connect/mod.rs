@@ -164,10 +164,10 @@ pub fn parse_optional_expiry_date(
     };
     let date = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
         .map_err(|_| AppError::Validation("connect.error.invalid_expiry"))?;
-    if date < billing_date(now) {
-        return Err(AppError::Validation("connect.error.invalid_expiry"));
-    }
-    Ok(Some(end_of_billing_day(date).to_rfc3339()))
+    end_of_billing_day(date)
+        .filter(|_| date >= billing_date(now))
+        .map(|end| Some(end.to_rfc3339()))
+        .ok_or(AppError::Validation("connect.error.invalid_expiry"))
 }
 
 pub fn validate_webhook_event_types(raw: &[String]) -> AppResult<Vec<String>> {

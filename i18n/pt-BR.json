@@ -1306,7 +1306,7 @@
   "domains.step_point": "Apontar para o cardápio",
   "domains.verify_heading": "Comprove que o domínio é seu",
   "domains.status.revoked": "Revogado",
-  "domains.dns_instructions": "Entre no painel onde o domínio foi registrado (por exemplo, Registro.br ou Cloudflare) e crie um registro de DNS com estes dados:",
+  "domains.dns_instructions": "Entre no painel onde você administra o DNS do domínio (por exemplo, Registro.br ou Cloudflare) e crie um registro com estes dados:",
   "domains.dns_note_name": "Se o painel completar o nome com o domínio, informe só a parte que falta.",
   "domains.dns_note_wait": "A mudança pode levar de alguns minutos a algumas horas para aparecer.",
   "domains.verify_hint": "Clique depois de criar o registro. O domínio só deve ser apontado no próximo passo.",

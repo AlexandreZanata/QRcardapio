@@ -5,7 +5,7 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get as route_get;
 use qrcardapio::application::custom_domains::dns_txt::{
-    DNS_UNAVAILABLE, DnsTxtVerifier, TXT_MISMATCH, TXT_MISSING,
+    DNS_UNAVAILABLE, DnsTxtVerifier, TXT_MISSING,
 };
 use serde_json::json;
 

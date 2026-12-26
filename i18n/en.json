@@ -1306,7 +1306,7 @@
   "domains.step_point": "Point it to the menu",
   "domains.verify_heading": "Prove that the domain is yours",
   "domains.status.revoked": "Revoked",
-  "domains.dns_instructions": "Open the panel where the domain was registered (for example, Registro.br or Cloudflare) and create a DNS record with these values:",
+  "domains.dns_instructions": "Open the panel where you manage the DNS of the domain (for example, Registro.br or Cloudflare) and create a record with these values:",
   "domains.dns_note_name": "If the panel adds the domain to the name by itself, type only the missing part.",
   "domains.dns_note_wait": "The change can take from a few minutes to a few hours to show up.",
   "domains.verify_hint": "Click after you create the record. Point the domain only in the next step.",

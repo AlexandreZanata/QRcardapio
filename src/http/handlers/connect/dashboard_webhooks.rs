@@ -9,6 +9,7 @@ use chrono::Utc;
 
 use super::dashboard::{PAGE_PATH, form_id, render_credentials_page};
 use crate::app::AppState;
+use crate::application::connect::access::staff_access;
 use crate::application::connect::webhooks::{self, CreateWebhookInput};
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::billing_changes::{first_value, parse_form_pairs};
@@ -251,9 +252,22 @@ pub async fn delete_webhook_submit(
         Utc::now(),
     )
     .await?;
+    // Without the module, the page closes with its last integration.
+    let access = staff_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+    )
+    .await?;
     Ok(with_flash_redirect(
         jar,
-        PAGE_PATH,
+        if access.linked {
+            PAGE_PATH
+        } else {
+            "/dashboard"
+        },
         false,
         "connect.flash.webhook_deleted",
         state.config.cookie_secure,

@@ -219,7 +219,8 @@ impl ApiCall {
 /// Resolves the Bearer credential. An address with too many recent failures is refused before
 /// its token reaches SQLite. The owner sees in the log that a revoked or expired key is in use.
 /// Such a key carries the right secret, so it is not a guess: it spends its own limit and leaves
-/// the other integrations of the same address alone.
+/// the other integrations of the same address alone. Like an active key above its limit, it still
+/// costs the credential lookup.
 async fn authenticate(
     state: &AppState,
     headers: &HeaderMap,

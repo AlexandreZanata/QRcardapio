@@ -28,6 +28,8 @@ pub trait DomainVerifier: Send + Sync {
     fn verify<'a>(&'a self, hostname: &'a str, expected_token: &'a str) -> BoxVerifyFuture<'a>;
 }
 
+const TOKEN_MISMATCH: &str = "domains.error.token_mismatch";
+
 /// Accepts the DNS record first, then the file on the owner's current web server.
 #[derive(Debug, Default)]
 pub struct OwnershipVerifier {
@@ -53,7 +55,7 @@ impl DomainVerifier for OwnershipVerifier {
 fn failure_to_show(dns: &'static str, http: &'static str) -> &'static str {
     match (dns, http) {
         (TXT_MISMATCH, _) => dns,
-        (_, "domains.error.token_mismatch") => http,
+        (_, TOKEN_MISMATCH) => http,
         (DNS_UNAVAILABLE, _) => dns,
         _ => TXT_MISSING,
     }
@@ -119,11 +121,11 @@ impl WellKnownHttpVerifier {
             buf.extend_from_slice(&chunk);
         }
 
-        let body = std::str::from_utf8(&buf).map_err(|_| "domains.error.token_mismatch")?;
+        let body = std::str::from_utf8(&buf).map_err(|_| TOKEN_MISMATCH)?;
         if verify_token_body(expected_token, body) {
             Ok(())
         } else {
-            Err("domains.error.token_mismatch")
+            Err(TOKEN_MISMATCH)
         }
     }
 }
@@ -134,6 +136,10 @@ impl DomainVerifier for WellKnownHttpVerifier {
             match Self::fetch_and_check("https", 443, hostname, expected_token).await {
                 Ok(()) => Ok(()),
                 Err("domains.error.ssrf_blocked") => Err("domains.error.ssrf_blocked"),
+                // The file was read and is wrong. Port 80 often only redirects, which says less.
+                Err(TOKEN_MISMATCH) => Self::fetch_and_check("http", 80, hostname, expected_token)
+                    .await
+                    .map_err(|_| TOKEN_MISMATCH),
                 // The owner's current web server may only speak plain HTTP.
                 Err(_) => Self::fetch_and_check("http", 80, hostname, expected_token).await,
             }

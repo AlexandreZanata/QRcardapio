@@ -74,6 +74,9 @@ pub async fn create_endpoint(
         &NewWebhookEndpoint {
             id: &endpoint_id,
             establishment_id,
+            // The id may come from a form whose endpoint was deleted. Starting at the current time
+            // keeps the new endpoint from repeating a secret of the deleted one.
+            secret_version: now.timestamp_millis(),
             label: &label,
             url: trimmed_url,
             event_types_json: &events_json,

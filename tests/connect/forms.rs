@@ -105,9 +105,11 @@ async fn a_credential_works_until_its_last_day_ends_in_brasilia() {
         end.to_rfc3339(),
         format!("{}T02:59:59+00:00", now.date_naive())
     );
-    let past = issue(today.pred_opt().unwrap().to_string()).await;
-    assert!(matches!(
-        past.err(),
-        Some(AppError::Validation("connect.error.invalid_expiry"))
-    ));
+    let yesterday = today.pred_opt().unwrap().to_string();
+    for refused in [yesterday, "+262142-12-31".to_owned()] {
+        assert!(matches!(
+            issue(refused).await.err(),
+            Some(AppError::Validation("connect.error.invalid_expiry"))
+        ));
+    }
 }
