@@ -10,6 +10,8 @@ mod access;
 mod actions;
 #[path = "pos/analytics.rs"]
 mod analytics;
+#[path = "pos/approval.rs"]
+mod approval;
 #[path = "pos/bill_refunds.rs"]
 mod bill_refunds;
 #[path = "pos/cash_sessions.rs"]

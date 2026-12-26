@@ -111,6 +111,7 @@ POS **never**: issues fiscal documents, stores card data, talks to card terminal
 | Opening | `pos.cash_register.open`. Opening float ≥ 0 centavos; emits `CashRegisterOpened` at creation. |
 | Sale | `pos.sale.register`. Lines from the catalog with price snapshot; total must be > 0 unless an approved 100% discount. Idempotency key per submission. A product is offered with its variations and add-ons, one unit of each chosen option; one whose required group has too few available options is not offered. |
 | Discount | Cannot exceed the line or order total; above the establishment threshold requires `owner`/`manager` approval recorded on the order. |
+| Approval | A `cashier` gives the e-mail and password of an `owner` or `manager` of the establishment. An approver who signed up with Google has no password: the answer says so, and they do the operation from their own login. Any other e-mail gets the answer of a wrong password. |
 | Payment | Cash records tendered amount and change; Pix and external-card payments are confirmed by the operator (`pending → confirmed`, actors include `cashier`, `owner`, `manager`). Online gateway confirmation is not in MVP. |
 | Withdrawal | `pos.cash_movement.register`. Cannot exceed the expected cash of the drawer, a limit shared with cash refunds and cancellations; reason required; above threshold requires `owner`/`manager`. Idempotency key per submission. |
 | Supply | `pos.cash_movement.register`. Positive amount; reason required. Idempotency key per submission. |
@@ -264,7 +265,7 @@ Queries go in `src/infrastructure/database/queries/pos_*.rs`, one file per entit
 
 - `TenantContext` on every route; no browser-supplied tenant ids; all FKs cross-verified.
 - `_csrf` on every `POST`; `authorize(...)` on every operation; manager approvals re-authenticated server-side, never trusted from the client.
-- Per-establishment and per-account rate limits on sale registration and movements, and a per-account limit on manager password attempts.
+- Per-establishment and per-account rate limits on sale registration and movements, and a per-account limit on approval attempts.
 - No card data, no PAN, no CVV ever entered or stored; external terminals are confirmed by method only.
 - Receipts and reports are tenant-private; printing pages carry `no-store`.
 - Audit: every movement, discount approval, cancellation and refund stores actor and timestamp; outbox rows double as audit trail.
@@ -348,6 +349,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | POS-23 | Cash refund or cancellation of a sale from a closed session, with the only register in use by someone else | Leaves the open session chosen on the page; a closed, foreign or short drawer is refused. |
 | POS-24 | Sale left in progress behind 20 newer sales | Completed from its session page. |
 | POS-25 | `cashier` creates a register | Denied; the form is not shown. |
+| POS-26 | Approval by an `owner` or `manager` who signed up with Google | Refused with its own message, under the same attempt limit; the e-mail of anyone else keeps the usual answer. |
 
 ## 27. Commercial launch requirements
 

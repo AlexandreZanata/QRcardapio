@@ -1850,6 +1850,7 @@
   "pos.error.product_unavailable": "One or more products are unavailable in the catalog.",
   "pos.error.invalid_addons": "Check the add-ons: each group has a minimum and a maximum number of choices.",
   "pos.error.discount_approval_required": "Discount above threshold or 100% requires owner or manager approval.",
+  "pos.error.approver_without_password": "This account signs in with Google and has no password. The owner or manager must do this from their own login.",
   "pos.error.tender_mismatch": "Tender amounts must sum exactly to the sale total.",
   "pos.error.insufficient_cash_tendered": "Cash received is less than the cash tender amount.",
   "pos.error.non_cash_change_forbidden": "Change is allowed only on cash payments.",

@@ -1850,6 +1850,7 @@
   "pos.error.product_unavailable": "Uno o más productos no están disponibles en el catálogo.",
   "pos.error.invalid_addons": "Revisa los adicionales: cada grupo tiene un mínimo y un máximo de opciones.",
   "pos.error.discount_approval_required": "El descuento sobre el límite o del 100% requiere aprobación de propietario o gerente.",
+  "pos.error.approver_without_password": "Esta cuenta entra con Google y no tiene contraseña. El propietario o gerente debe hacer la operación con su propio acceso.",
   "pos.error.tender_mismatch": "La suma de los pagos debe coincidir exactamente con el total de la venta.",
   "pos.error.insufficient_cash_tendered": "El efectivo recibido es menor que la parte en efectivo.",
   "pos.error.non_cash_change_forbidden": "El cambio solo se permite en pagos en efectivo.",

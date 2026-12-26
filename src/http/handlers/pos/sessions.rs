@@ -115,7 +115,8 @@ pub async fn register_movement_submit(
     check_approval_rate(
         &state,
         &tenant,
-        Some(form.approver_password.as_str()).filter(|password| !password.is_empty()),
+        &form.approver_email,
+        &form.approver_password,
     )?;
     let kind = CashMovementKind::parse(&form.kind)
         .ok_or(AppError::Validation("pos.error.invalid_movement_kind"))?;

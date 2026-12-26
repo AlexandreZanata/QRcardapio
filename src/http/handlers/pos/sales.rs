@@ -78,7 +78,12 @@ pub async fn register_sale_submit(
     {
         return Err(AppError::RateLimited);
     }
-    check_approval_rate(&state, &tenant, form.filled("approver_password"))?;
+    check_approval_rate(
+        &state,
+        &tenant,
+        form.value("approver_email"),
+        form.value("approver_password"),
+    )?;
 
     let result = register_sale(&state, &tenant, locale, &form)
         .await

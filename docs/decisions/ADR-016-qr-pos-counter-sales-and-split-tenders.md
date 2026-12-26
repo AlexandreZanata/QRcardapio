@@ -34,7 +34,7 @@ Counter sales use `catalog_channel = 'counter'` in `catalog_snapshots`. Inside `
 
 All four decisions are implemented in `domain::entitlements::Operation` and `contracts/entitlements/authorization-rules.json`:
 - `pos.sale.refund`: roles `owner`, `manager`; capability `null`; `after_expiry: allow` (matches `delivery.order.refund`).
-- `pos.discount.approve`: roles `owner`, `manager`; capability `null`; `after_expiry: allow`. Enforced against `pos_settings.discount_approval_threshold_bps` on the server. When a `cashier` exceeds the threshold (or makes a 100% discount), server-side Argon2id re-authentication of an `owner` or `manager` belonging to the same establishment is required.
+- `pos.discount.approve`: roles `owner`, `manager`; capability `null`; `after_expiry: allow`. Enforced against `pos_settings.discount_approval_threshold_bps` on the server. When a `cashier` exceeds the threshold (or makes a 100% discount), server-side Argon2id re-authentication of an `owner` or `manager` belonging to the same establishment is required. An approver who signed up with Google has no password to check. There is no PIN: the answer names the reason, and that person does the operation from their own login.
 - `pos.stock.adjust`: roles `owner`, `manager`; capability `pos.sale.create`; `after_expiry: deny`.
 - `pos.cash_session.reopen`: roles `owner`, `manager`; capability `null`; `after_expiry: allow`. Allowed only for `counting -> open`; a SQLite trigger also forbids leaving `closed`.
 
