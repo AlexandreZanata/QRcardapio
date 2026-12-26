@@ -1843,7 +1843,7 @@
   "pos.error.session_state_conflict": "La sesión fue modificada por otra operación. Actualice la página.",
   "pos.error.invalid_notes": "Las notas superan el límite de 300 caracteres.",
   "pos.error.invalid_idempotency_key": "Clave de idempotencia inválida.",
-  "pos.error.idempotency_mismatch": "Este formulario ya registró otro movimiento. Actualiza la página y revisa la lista.",
+  "pos.error.idempotency_mismatch": "Este formulario ya se registró con otros datos. Revise la lista y, si falta algo, regístrelo de nuevo.",
   "pos.error.empty_sale": "Agregue al menos un producto para registrar la venta.",
   "pos.error.invalid_quantity": "Indica una cantidad entre 1 y 99 para cada producto.",
   "pos.error.too_many_lines": "Una venta puede tener hasta 50 artículos.",

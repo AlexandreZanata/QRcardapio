@@ -34,6 +34,8 @@ mod persistence;
 mod refund_sessions;
 #[path = "pos/refunds.rs"]
 mod refunds;
+#[path = "pos/sale_replay.rs"]
+mod sale_replay;
 #[path = "pos/sales.rs"]
 mod sales;
 #[path = "pos/screens.rs"]

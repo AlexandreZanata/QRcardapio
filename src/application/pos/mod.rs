@@ -11,6 +11,7 @@ mod sale_pricing;
 pub mod sale_progress;
 mod sale_records;
 pub mod sale_refunds;
+mod sale_replay;
 pub mod sales;
 pub mod sessions;
 pub mod setup;

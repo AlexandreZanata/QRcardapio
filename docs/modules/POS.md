@@ -109,7 +109,7 @@ POS **never**: issues fiscal documents, stores card data, talks to card terminal
 |---|---|
 | Amounts | Typed in reais (`12`, `12,50`, `1.250,00`) and in percent for discounts, and stored as integer centavos and basis points. Text that is not clearly an amount is refused. |
 | Opening | `pos.cash_register.open`. Opening float ≥ 0 centavos; emits `CashRegisterOpened` at creation. |
-| Sale | `pos.sale.register`. Lines from the catalog with price snapshot; total must be > 0 unless an approved 100% discount. Idempotency key per submission. A product is offered with its variations and add-ons, one unit of each chosen option; one whose required group has too few available options is not offered. |
+| Sale | `pos.sale.register`. Lines from the catalog with price snapshot; total must be > 0 unless an approved 100% discount. Idempotency key per submission: the same content returns the first sale, and other content (session, lines, discounts, tenders, handover) is refused, as in movements and stock. A product is offered with its variations and add-ons, one unit of each chosen option; one whose required group has too few available options is not offered. |
 | Discount | Cannot exceed the line or order total; above the establishment threshold requires `owner`/`manager` approval recorded on the order. |
 | Approval | A `cashier` gives the e-mail and password of an `owner` or `manager` of the establishment. An approver who signed up with Google has no password: the answer says so, and they do the operation from their own login. Any other e-mail gets the answer of a wrong password. |
 | Payment | Cash records tendered amount and change; Pix and external-card payments are confirmed by the operator (`pending → confirmed`, actors include `cashier`, `owner`, `manager`). Online gateway confirmation is not in MVP. |
@@ -219,7 +219,7 @@ All routes below are in `internal_preview` (gated by `application::pos::access`;
 | `POST` | `/dashboard/pos/sessions/{id}/reopen` | `member` | `internal_preview` | Moves `counting → open` (`pos.cash_session.reopen`; `owner`/`manager`). |
 | `POST` | `/dashboard/pos/sessions/{id}/close` | `member` | `internal_preview` | Closes `counting → closed` with counted totals (`pos.cash_register.close`). |
 | `GET` | `/dashboard/pos/sessions/{id}/report` | `member` | `internal_preview` | Printable operational closing report (`58mm`/`80mm`, non-fiscal). |
-| `POST` | `/dashboard/pos/sales` | `member` | `internal_preview` | Registers counter sale (`pos.sale.register`; idempotent; draft `'counter'` catalog snapshot). |
+| `POST` | `/dashboard/pos/sales` | `member` | `internal_preview` | Registers counter sale (`pos.sale.register`; idempotent, other content under the same key is refused; draft `'counter'` catalog snapshot). |
 | `POST` | `/dashboard/pos/sales/{id}/advance` | `member` | `internal_preview` | Advances counter order (`placed → accepted → ready → completed`). |
 | `POST` | `/dashboard/pos/sales/{id}/cancel` | `member` | `internal_preview` | Cancels non-completed sale (`pos.sale.cancel`), refunds payment, reverses stock, issues cancellation receipt; optional `cash_session_id`, checked as in a refund. |
 | `POST` | `/dashboard/pos/sales/{id}/refund` | `member` | `internal_preview` | Refunds a completed sale up to the balance of its payment (`pos.sale.refund`; `expected_payment_version`; optional `cash_session_id` of this establishment; cash requires an open session that holds the amount). |
@@ -251,6 +251,7 @@ All routes below are in `internal_preview` (gated by `application::pos::access`;
 | `pos_cash_session_transitions` | `(establishment_id, cash_session_id, version)` | Append-only state history. |
 | `pos_cash_movements` | `id`; `(establishment_id, cash_session_id)` | Kind, `amount_centavos`, reason, operator; form key unique per establishment on supplies and withdrawals; no UPDATE/DELETE. |
 | `pos_sales` | `order_id` PK; unique `(establishment_id, idempotency_key)` | Links Commerce Core order to session, operator, receipt. |
+| `pos_sale_requests` | `order_id` PK | Hash of the content the sale was registered with. |
 | `pos_sale_line_discounts` | `(establishment_id, order_item_id)` | Gross, discount and net of each line. |
 | `pos_sale_tenders` / `pos_sale_tender_refunds` | `id`; `(establishment_id, order_id)` | How the payment was split and given back; immutable. |
 | `pos_receipts` | `id`; unique `(establishment_id, receipt_number)` | Immutable rendered snapshot, copy counter. |
@@ -331,7 +332,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | POS-05 | Sale split 1000 cash + 990 Pix on a 1990 total | One confirmed payment of 1990 with two tenders; change computed in integers; `PosSaleRegistered` carries both amounts. |
 | POS-06 | `cashier` cancels an accepted order | Denied (`pos.sale.cancel` roles and state-machine actors). |
 | POS-07 | `manager` refunds a cash payment with no open session | Rejected; refund by another method allowed. |
-| POS-08 | Same sale submitted twice | One order, one receipt number. |
+| POS-08 | Same sale submitted twice | One order, one receipt number. With other content under the same key, refused. |
 | POS-09 | Session of establishment A accessed by member of B | `404`, no data leak. |
 | POS-10 | Capability expired with session open | Sale and new session denied; withdrawal, count and close succeed. |
 | POS-11 | `TableBillClosed` redelivered | Attributed once. |

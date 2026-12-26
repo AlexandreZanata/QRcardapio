@@ -9,7 +9,7 @@ use super::sale_pricing::{PricedSale, price_sale};
 use super::sale_records::{
     SaleLink, SaleRecord, append_registered_event_in, issue_receipt_in, link_in, settle_in,
 };
-use super::{sale_progress, stock};
+use super::{sale_progress, sale_replay, stock};
 use crate::application::commerce::{order_creation, payments};
 use crate::application::entitlements::Enforcement;
 use crate::domain::commerce::order::{
@@ -26,9 +26,7 @@ use crate::domain::pos::{DiscountInput, discount_requires_approval, normalize_id
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
 use crate::infrastructure::database::commerce_writes;
-use crate::infrastructure::database::queries::{
-    catalog_snapshots, pos_sales, pos_sessions, pos_settings,
-};
+use crate::infrastructure::database::queries::{catalog_snapshots, pos_sessions, pos_settings};
 use crate::infrastructure::events::dispatcher::notify_committed;
 use crate::infrastructure::security::PasswordService;
 
@@ -67,8 +65,8 @@ pub struct RegisterSaleResult {
     pub replayed: bool,
 }
 
-/// Registers a counter sale in one `BEGIN IMMEDIATE` transaction. The same idempotency key
-/// returns the first sale and writes nothing.
+/// Registers a counter sale in one `BEGIN IMMEDIATE` transaction. The same idempotency key and
+/// content return the first sale and write nothing; other content is a conflict.
 pub async fn register_sale(
     pool: &SqlitePool,
     catalog: &CommercialCatalog,
@@ -94,6 +92,7 @@ pub async fn register_sale(
     if discount_reason.chars().count() > 160 {
         return Err(AppError::Validation("pos.error.invalid_discount"));
     }
+    let request_hash = sale_replay::request_hash(&input)?;
 
     // Argon2id runs before the write lock, so an approval never blocks other sales.
     let approver = approve_discounts(pool, catalog, enforcement, passwords, &input).await?;
@@ -105,13 +104,15 @@ pub async fn register_sale(
             .await?;
 
     let (_turn, mut tx) = commerce_writes::begin(pool).await?;
-    if let Some(order_id) =
-        pos_sales::find_by_idempotency_in(&mut tx, input.establishment_id, idempotency_key).await?
+    if let Some(first) = sale_replay::find_in(
+        &mut tx,
+        input.establishment_id,
+        idempotency_key,
+        &request_hash,
+    )
+    .await?
     {
-        let sale = pos_sales::get_by_order(&mut *tx, input.establishment_id, &order_id)
-            .await?
-            .ok_or_else(|| AppError::Internal("replayed counter sale is missing".into()))?;
-        return replay(sale);
+        return Ok(first);
     }
 
     let now = Utc::now();
@@ -177,6 +178,7 @@ pub async fn register_sale(
         &sale,
         SaleLink {
             idempotency_key,
+            request_hash: &request_hash,
             discount_reason,
             discount_approved_by: discount_approved_by.as_deref(),
         },
@@ -302,21 +304,4 @@ fn required_approval(
     approver
         .map(Some)
         .ok_or(AppError::Forbidden("pos.error.discount_approval_required"))
-}
-
-fn replay(sale: pos_sales::PosSaleRow) -> AppResult<RegisterSaleResult> {
-    let (Some(receipt_id), Some(receipt_number)) = (sale.sale_receipt_id, sale.sale_receipt_number)
-    else {
-        return Err(AppError::Internal("counter sale has no receipt".into()));
-    };
-    Ok(RegisterSaleResult {
-        order_id: sale.order_id,
-        order_number: sale.order_number,
-        receipt_id,
-        receipt_number,
-        total_centavos: sale.total_centavos,
-        total_change_centavos: sale.total_change_centavos,
-        low_stock_warning: false,
-        replayed: true,
-    })
 }

@@ -1843,7 +1843,7 @@
   "pos.error.session_state_conflict": "This session was updated elsewhere. Refresh the page.",
   "pos.error.invalid_notes": "Notes exceed the 300-character limit.",
   "pos.error.invalid_idempotency_key": "Invalid idempotency key.",
-  "pos.error.idempotency_mismatch": "This form already registered another movement. Refresh the page and check the list.",
+  "pos.error.idempotency_mismatch": "This form was already recorded with other data. Check the list and, if something is missing, record it again.",
   "pos.error.empty_sale": "Add at least one product to register a sale.",
   "pos.error.invalid_quantity": "Enter a quantity from 1 to 99 for each product.",
   "pos.error.too_many_lines": "A sale can have up to 50 items.",
