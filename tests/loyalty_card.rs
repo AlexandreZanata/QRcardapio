@@ -531,6 +531,9 @@ async fn card_page_content_expiry_privacy_i18n_and_tracing_redaction() {
     .await;
     let token = extract_card_token(&body_text(created).await);
 
+    // With a single subscriber alive, tracing asks only the thread that first reaches a span whether
+    // anyone listens, and a parallel test would answer "no" for all. A second one avoids that.
+    let _second_subscriber = tracing::Dispatch::new(tracing_subscriber::registry());
     let log_path = dir.path().join("card-trace.log");
     let subscriber = tracing_subscriber::fmt()
         .with_ansi(false)
