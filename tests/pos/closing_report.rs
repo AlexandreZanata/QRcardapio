@@ -1,8 +1,9 @@
 //! Table money in the closing: what a drawer took after the bill has a line of its own, and
 //! what came while the establishment did not hold the module belongs to no shift.
 
-use chrono::{Duration, SecondsFormat, Utc};
+use chrono::{Duration, NaiveDate, SecondsFormat, Utc};
 use qrcardapio::application::pos::late_payments::handle_payment_confirmed_with_catalog;
+use qrcardapio::domain::billing::billing_now;
 use qrcardapio::domain::commerce::order_payment::OfflineMethod;
 use qrcardapio::domain::events::EventType;
 use qrcardapio::infrastructure::database::queries::pos_sessions::PosCashSession;
@@ -188,4 +189,75 @@ async fn what_came_between_two_periods_of_the_module_is_in_no_report() {
     dispatch(&pos).await;
     let expected = expected_cash(&pos, &session.id).await;
     assert_eq!(expected, 2_500);
+}
+
+/// UTC RFC 3339 timestamp for `hour:00:00` on `day` in the billing offset (UTC-3).
+fn at_billing(day: NaiveDate, hour: u32) -> String {
+    let utc = (day.and_hms_opt(hour, 0, 0).unwrap() + Duration::hours(3)).and_utc();
+    utc.to_rfc3339_opts(SecondsFormat::Micros, false)
+}
+
+#[tokio::test]
+async fn a_grant_revoked_late_at_night_ends_on_its_billing_day() {
+    let (pos, juice) = with_tables("pos-gap-tz").await;
+    let revoked_day = billing_now().date_naive() - Duration::days(40);
+    let trial = pos.open_own(0).await;
+    let counted = pos.count(&pos.owner, &trial).await.unwrap();
+    pos.close(&pos.owner, &counted, [0; 3], "").await.unwrap();
+
+    let trial_at = at_billing(revoked_day - Duration::days(5), 12);
+    let changed = sqlx::query(
+        "UPDATE pos_cash_sessions SET opened_at = ?1, closed_at = ?1
+         WHERE establishment_id = ?2",
+    )
+    .bind(trial_at)
+    .bind(&pos.est)
+    .execute(&pos.pool)
+    .await
+    .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+
+    // 22:00 in UTC-3 is 01:00Z of the next UTC day.
+    let starts_on = revoked_day - Duration::days(20);
+    let revoked_at = at_billing(revoked_day, 22);
+    let changed = sqlx::query(
+        "UPDATE entitlement_grants
+         SET starts_on = ?1, revoked_at = ?2,
+             revoked_by_account_id = granted_by_account_id
+         WHERE establishment_id = ?3 AND offer_code = 'pos'",
+    )
+    .bind(starts_on)
+    .bind(revoked_at)
+    .bind(&pos.est)
+    .execute(&pos.pool)
+    .await
+    .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+
+    let on_day = settle_table(&pos, &juice, "Mesa 1", OfflineMethod::Cash).await;
+    let day_after = settle_table(&pos, &juice, "Mesa 2", OfflineMethod::Cash).await;
+    dispatch(&pos).await;
+    for (bill, at) in [
+        (&on_day, at_billing(revoked_day, 12)),
+        (&day_after, at_billing(revoked_day + Duration::days(1), 12)),
+    ] {
+        let changed = sqlx::query(
+            "UPDATE pos_table_bill_attributions SET attributed_at = ?1
+             WHERE establishment_id = ?2 AND table_session_id = ?3",
+        )
+        .bind(at)
+        .bind(&pos.est)
+        .bind(bill)
+        .execute(&pos.pool)
+        .await
+        .unwrap();
+        assert_eq!(changed.rows_affected(), 1);
+    }
+
+    grant(&pos.pool, &pos.est, "pos", pos.owner.id()).await;
+    let session = pos.open_own(0).await;
+    for html in pages(&pos, &session).await {
+        assert!(html.contains(on_day.as_str()), "{on_day}");
+        assert!(!html.contains(day_after.as_str()), "{day_after}");
+    }
 }
