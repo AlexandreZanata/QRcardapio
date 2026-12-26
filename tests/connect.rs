@@ -127,6 +127,35 @@ async fn development_lifecycle_blocks_dashboard_and_api() {
 }
 
 #[tokio::test]
+async fn the_page_opens_only_for_those_who_have_or_had_the_module() {
+    let (_dir, pool, app, cat, _logs) = setup(Lifecycle::InternalPreview, true).await;
+    let page = "/dashboard/integrations/credentials";
+    let (stranger, _est) = owner(&pool, "conn-never").await;
+    assert_eq!(
+        get(&app, &stranger, page).await.status(),
+        StatusCode::FORBIDDEN
+    );
+
+    let (former, est) = owner(&pool, "conn-former").await;
+    let by = &former.account.id;
+    grant_connect(&pool, &est, by, 30).await;
+    assert_eq!(get(&app, &former, page).await.status(), StatusCode::OK);
+    issue_token(&pool, &cat, &est, by, "ERP", &["catalog.read"]).await;
+
+    // Without the module, the owner still sees the credential to revoke it.
+    sqlx::query(
+        "UPDATE entitlement_grants SET revoked_at = datetime('now'), revoked_by_account_id = ?
+         WHERE establishment_id = ?",
+    )
+    .bind(by)
+    .bind(&est)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(get(&app, &former, page).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn openapi_matches_router_and_api_forbids_cookies_query_tokens_and_cors() {
     let (_dir, pool, app, cat, _logs) = setup(Lifecycle::InternalPreview, true).await;
     let (owner_a, est_a) = owner(&pool, "conn-oas").await;

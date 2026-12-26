@@ -1,13 +1,13 @@
 # QR Connect
 
-> **Status: In development — not sellable, disabled behind lifecycle `development`.** Implemented behind `GrantPolicy::Never` (no customer access until `internal_preview`). The existing MCP connector (`/mcp`) is **not** part of Connect and stays available as described in [MCP.md](../architecture/MCP.md). Decision record: [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md).
+> **Status: Internal preview — not sellable, lifecycle `internal_preview`.** Access needs an explicit operator grant. The existing MCP connector (`/mcp`) is **not** part of Connect and stays available as described in [MCP.md](../architecture/MCP.md). Decision record: [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md).
 
 | Field | Value |
 |---|---|
 | Module code | `connect` (commercial name "QR Connect") |
-| Status | In development — gated behind lifecycle `development`, not sellable |
+| Status | Internal preview — explicit operator grant, not sellable |
 | Phase | 11 |
-| Lifecycle | `development` (sale: `never`, grants: `never`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
+| Lifecycle | `internal_preview` (sale: `never`, grants: `explicit_grant_only`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
 | Monthly price | R$ 24,90 (`monthly_price_centavos: 2490`, catalog version 1, effective 2026-11-24) |
 | Bundles | `complete` (QR Complete) only |
 | Affiliate eligible | Yes |
@@ -191,25 +191,25 @@ The consumer is idempotent by `event_id`; each `(endpoint_id, event_id)` pair pr
 
 ## 16. HTTP contracts
 
-All routes are implemented in `development` (blocked by `GrantPolicy::Never` until `internal_preview`). The OpenAPI 3.1 document, the router and the scope check all read `API_ROUTES`; its handlers are chosen by an exhaustive match.
+All routes are in `internal_preview` and need an operator grant. The OpenAPI 3.1 document, the router and the scope check all read `API_ROUTES`; its handlers are chosen by an exhaustive match.
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
-| `GET` | `/api/v1/openapi.json` | `integration_credential` | Development | OpenAPI 3.1 of implemented `/api/v1/*` routes only; `Authorization: Bearer` required. |
-| `GET` | `/api/v1/establishment` | `integration_credential` | Development | Establishment profile (`catalog.read`, no owner PII). |
-| `GET` | `/api/v1/catalog` | `integration_credential` | Development | Categories, cursor-paginated products, variations, add-ons (`catalog.read`). |
-| `GET` | `/api/v1/orders` | `integration_credential` | Development | Cursor-paginated orders (`orders.read`, optional `state`, no consumer PII). |
-| `GET` | `/api/v1/orders/{id}` | `integration_credential` | Development | Single order and items (`orders.read`, no consumer PII and no consumer tracking id). |
-| `GET` | `/api/v1/payments` | `integration_credential` | Development | Cursor-paginated payments (`payments.read`, optional `order_id`, no consumer PII). |
-| `GET` | `/api/v1/payments/{id}` | `integration_credential` | Development | Single payment (`payments.read`, no consumer PII). |
-| `GET` | `/dashboard/integrations/credentials` | `member` | Development | Askama SSR credentials, webhooks, request and delivery logs (`connect.integrations.view`). |
-| `POST` | `/dashboard/integrations/credentials` | `member` | Development | Issue credential (`connect.credential.issue`); secret shown once in `no-store` response. |
-| `POST` | `/dashboard/integrations/credentials/{id}/revoke` | `member` | Development | Revoke credential (`connect.credential.revoke`, `after_expiry: allow`). |
-| `POST` | `/dashboard/integrations/webhooks` | `member` | Development | Register HTTPS webhook (`connect.webhook.configure`); secret shown once. |
-| `POST` | `/dashboard/integrations/webhooks/{id}/rotate` | `member` | Development | Rotate the signing secret given as `secret_version`, with 24 h overlap (`connect.webhook.configure`). Safe to repeat. |
-| `POST` | `/dashboard/integrations/webhooks/{id}/enable` | `member` | Development | Re-validate and re-enable webhook (`connect.webhook.configure`). |
-| `POST` | `/dashboard/integrations/webhooks/{id}/disable` | `member` | Development | Disable webhook (`connect.webhook.disable`, `after_expiry: allow`). |
-| `POST` | `/dashboard/integrations/webhooks/{id}/delete` | `member` | Development | Delete webhook (`connect.webhook.disable`, `after_expiry: allow`). |
+| `GET` | `/api/v1/openapi.json` | `integration_credential` | Internal preview | OpenAPI 3.1 of implemented `/api/v1/*` routes only; `Authorization: Bearer` required. |
+| `GET` | `/api/v1/establishment` | `integration_credential` | Internal preview | Establishment profile (`catalog.read`, no owner PII). |
+| `GET` | `/api/v1/catalog` | `integration_credential` | Internal preview | Categories, cursor-paginated products, variations, add-ons (`catalog.read`). |
+| `GET` | `/api/v1/orders` | `integration_credential` | Internal preview | Cursor-paginated orders (`orders.read`, optional `state`, no consumer PII). |
+| `GET` | `/api/v1/orders/{id}` | `integration_credential` | Internal preview | Single order and items (`orders.read`, no consumer PII and no consumer tracking id). |
+| `GET` | `/api/v1/payments` | `integration_credential` | Internal preview | Cursor-paginated payments (`payments.read`, optional `order_id`, no consumer PII). |
+| `GET` | `/api/v1/payments/{id}` | `integration_credential` | Internal preview | Single payment (`payments.read`, no consumer PII). |
+| `GET` | `/dashboard/integrations/credentials` | `member` | Internal preview | Askama SSR credentials, webhooks, request and delivery logs (`connect.integrations.view`). |
+| `POST` | `/dashboard/integrations/credentials` | `member` | Internal preview | Issue credential (`connect.credential.issue`); secret shown once in `no-store` response. |
+| `POST` | `/dashboard/integrations/credentials/{id}/revoke` | `member` | Internal preview | Revoke credential (`connect.credential.revoke`, `after_expiry: allow`). |
+| `POST` | `/dashboard/integrations/webhooks` | `member` | Internal preview | Register HTTPS webhook (`connect.webhook.configure`); secret shown once. |
+| `POST` | `/dashboard/integrations/webhooks/{id}/rotate` | `member` | Internal preview | Rotate the signing secret given as `secret_version`, with 24 h overlap (`connect.webhook.configure`). Safe to repeat. |
+| `POST` | `/dashboard/integrations/webhooks/{id}/enable` | `member` | Internal preview | Re-validate and re-enable webhook (`connect.webhook.configure`). |
+| `POST` | `/dashboard/integrations/webhooks/{id}/disable` | `member` | Internal preview | Disable webhook (`connect.webhook.disable`, `after_expiry: allow`). |
+| `POST` | `/dashboard/integrations/webhooks/{id}/delete` | `member` | Internal preview | Delete webhook (`connect.webhook.disable`, `after_expiry: allow`). |
 
 Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `Authorization: Bearer <credential>` header only (never query strings or session cookies), cursor pagination, invalid or oversized query parameters answered with `422`, `X-Request-Id` on every response, `Cache-Control: no-store`, no `Set-Cookie`, CORS disabled.
 

@@ -336,11 +336,13 @@ async fn sold_catalog_versions_and_lifecycles_cannot_change_silently() {
         error.to_string().contains("changed after it was sold"),
         "{error}"
     );
-    // Every module has left `planned`, so one goes back there first.
-    let planned = catalog_with(|m| m["modules"][7]["lifecycle"] = "planned".into());
-    commercial_catalog::sync_registry(&h.pool, &planned)
-        .await
-        .unwrap();
+    // Every module has left `planned`, so one goes back there first, one step at a time.
+    for state in ["development", "planned"] {
+        let earlier = catalog_with(|m| m["modules"][7]["lifecycle"] = state.into());
+        commercial_catalog::sync_registry(&h.pool, &earlier)
+            .await
+            .unwrap();
+    }
     let launched_early = catalog_with(|m| m["modules"][7]["lifecycle"] = "available".into());
     let error = commercial_catalog::sync_registry(&h.pool, &launched_early)
         .await

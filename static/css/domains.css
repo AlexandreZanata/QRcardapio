@@ -98,6 +98,30 @@
   border-radius: 0.75rem;
 }
 
+.domain-token-box h4 {
+  margin: 0.35rem 0 0;
+  font-size: 1rem;
+}
+
+.domain-token-box .field-hint { margin: 0; color: #161721; }
+
+.domain-token-box details {
+  margin-top: 0.35rem;
+  border-top: 1px solid #161721;
+}
+
+.domain-token-box summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.domain-token-box summary::before { content: "+"; width: 1.25rem; }
+.domain-token-box details[open] summary::before { content: "−"; }
+.domain-token-box details > p { margin-bottom: 0.4rem; }
+
 .domain-mono {
   margin: 0;
   font-size: 0.85rem;

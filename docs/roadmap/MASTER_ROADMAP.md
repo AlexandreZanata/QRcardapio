@@ -31,9 +31,9 @@ A new operational phase never starts while the previous phase has an open failur
 | 7 | QR Fleet | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 8 | QR Loyalty | **Internal preview** (enabled via explicit operator grant; sales disabled) |
 | 9 | QR Analytics | **Internal preview** (enabled via explicit operator grant; sales disabled) |
-| 10 | QR POS | **In development** (`development`, `tests/pos.rs`, ADR-016) |
-| 11 | QR Connect | **In development** (gated behind lifecycle `development`; sales disabled) |
-| 12 | Advanced expansion | **In progress** (custom domains in `development`, multi-unit and ephemeral courier location implemented; external items remain **Planned** per [ADR-021](../decisions/ADR-021-external-expansion-items.md)) |
+| 10 | QR POS | **Internal preview** (enabled via explicit operator grant; sales disabled) |
+| 11 | QR Connect | **Internal preview** (enabled via explicit operator grant; sales disabled) |
+| 12 | Advanced expansion | **In progress** (custom domains in `internal_preview`, multi-unit and ephemeral courier location implemented; external items remain **Planned** per [ADR-021](../decisions/ADR-021-external-expansion-items.md)) |
 
 ```text
 0 -> 1 -> 2 -> 3 (Commerce Core) -> 4 Delivery -> 5 Tables -> 6 Kitchen -> 7 Fleet

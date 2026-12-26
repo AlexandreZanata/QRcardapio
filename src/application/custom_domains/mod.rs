@@ -1,5 +1,6 @@
 //! Custom domain management use cases (add, verify, remove, ask, canonical origin).
 
+pub mod dns_txt;
 pub mod host_map;
 pub mod verifier;
 
@@ -17,7 +18,7 @@ use crate::infrastructure::database::queries::custom_domains::{self as queries, 
 use crate::infrastructure::security::generate_token_32;
 
 pub use host_map::{CustomDomainHostMap, is_establishment_domain_eligible};
-pub use verifier::{DomainVerifier, WellKnownHttpVerifier};
+pub use verifier::{DomainVerifier, OwnershipVerifier};
 
 pub async fn list_domains(
     pool: &SqlitePool,

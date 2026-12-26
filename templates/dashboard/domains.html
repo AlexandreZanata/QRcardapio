@@ -56,8 +56,17 @@
       {% if d.status != "verified" %}
       <div class="domain-token-box">
         <p class="field-hint" data-i18n="domains.verify_instructions">{{ page.t("domains.verify_instructions") }}</p>
-        <p class="domain-mono"><strong>URL:</strong> <code>{{ d.verification_url }}</code></p>
-        <p class="domain-mono"><strong data-i18n="domains.token_label">{{ page.t("domains.token_label") }}</strong>: <code>{{ d.verification_token }}</code></p>
+        <h4 data-i18n="domains.dns_heading">{{ page.t("domains.dns_heading") }}</h4>
+        <p class="field-hint" data-i18n="domains.dns_instructions">{{ page.t("domains.dns_instructions") }}</p>
+        <p class="domain-mono"><strong data-i18n="domains.dns_type_label">{{ page.t("domains.dns_type_label") }}</strong>: <code>TXT</code></p>
+        <p class="domain-mono"><strong data-i18n="domains.dns_name_label">{{ page.t("domains.dns_name_label") }}</strong>: <code>{{ d.txt_name }}</code></p>
+        <p class="domain-mono"><strong data-i18n="domains.dns_value_label">{{ page.t("domains.dns_value_label") }}</strong>: <code>{{ d.txt_value }}</code></p>
+        <details>
+          <summary data-i18n="domains.file_heading">{{ page.t("domains.file_heading") }}</summary>
+          <p class="field-hint" data-i18n="domains.file_instructions">{{ page.t("domains.file_instructions") }}</p>
+          <p class="domain-mono"><strong>URL:</strong> <code>{{ d.verification_url }}</code></p>
+          <p class="domain-mono"><strong data-i18n="domains.token_label">{{ page.t("domains.token_label") }}</strong>: <code>{{ d.verification_token }}</code></p>
+        </details>
         {% if let Some(err) = d.last_check_error %}
         <p class="domain-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
         {% endif %}

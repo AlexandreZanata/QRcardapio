@@ -11,9 +11,7 @@ use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
 use crate::application::analytics::menu_views::MenuViews;
-use crate::application::custom_domains::{
-    CustomDomainHostMap, DomainVerifier, WellKnownHttpVerifier,
-};
+use crate::application::custom_domains::{CustomDomainHostMap, DomainVerifier, OwnershipVerifier};
 use crate::application::fleet::locations::CourierLocationStore;
 use crate::application::payments::BillingGateways;
 use crate::application::publishing::PublishLocks;
@@ -87,7 +85,7 @@ impl AppState {
             connect_logs: crate::application::connect::log_buffer::ConnectLogBuffer::new(),
             public_html: Arc::default(),
             custom_domains: CustomDomainHostMap::default(),
-            domain_verifier: Arc::new(WellKnownHttpVerifier::new()),
+            domain_verifier: Arc::new(OwnershipVerifier::default()),
             courier_locations: CourierLocationStore::default(),
         }
     }

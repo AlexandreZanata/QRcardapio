@@ -72,7 +72,7 @@ All items in this section are [Planned].
 - Product variations, add-on groups and options. These depend on the `catalog` core component, whose status is `partial`.
 - Display of business hours (`business_hours` core component) and of service modes (`commercial_settings`).
 - Counting menu views without cookies or personal data and without adding database queries to `/c/{slug}` is implemented via in-memory `MenuViews` ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
-- Consumption of `CatalogPublished` by QR Analytics and by QR Connect webhooks (`development`) is implemented.
+- Consumption of `CatalogPublished` by QR Analytics and by QR Connect webhooks (`internal_preview`) is implemented.
 - Custom domains through the `branding.custom_domain` add-on, plus a per-establishment PWA manifest. See [White-label architecture](../architecture/WHITE_LABEL.md).
 - CDN purge on publish. Today staleness is bounded by `max-age=60, stale-while-revalidate=300`.
 - A general admin audit log, a storage quota per establishment and a monthly OCR page quota.

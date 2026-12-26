@@ -114,31 +114,31 @@
     {
       "id": "pos.sale.create",
       "offer": "pos",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Register counter sales with non-fiscal receipts."
     },
     {
       "id": "pos.cash_register.manage",
       "offer": "pos",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Open cash register sessions and register withdrawals and supplies; closing stays available after expiry."
     },
     {
       "id": "connect.api.use",
       "offer": "connect",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Use the versioned commercial REST API with scoped credentials."
     },
     {
       "id": "connect.webhook.manage",
       "offer": "connect",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Manage outbound webhooks to external systems."
     },
     {
       "id": "branding.custom_domain",
       "offer": "custom_domain",
-      "status": "development",
+      "status": "internal_preview",
       "summary": "Serve public pages from an establishment-owned domain."
     }
   ],

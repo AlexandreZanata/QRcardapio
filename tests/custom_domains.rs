@@ -5,6 +5,8 @@
 mod ask;
 #[path = "custom_domains/canonical.rs"]
 mod canonical;
+#[path = "custom_domains/dns_txt.rs"]
+mod dns_txt;
 #[path = "custom_domains/hosting.rs"]
 mod hosting;
 #[path = "custom_domains/management.rs"]

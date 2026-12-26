@@ -44,7 +44,7 @@ Receipts and closing reports are strictly non-fiscal across all locales (`"Docum
 
 ### 5. Lifecycle and gating
 
-QR POS moves exactly one step from `planned` to `development`. `application::pos::access` denies all POS operations (including `after_expiry: allow` helpers) whenever `Capability::PosSaleCreate` has `GrantPolicy::Never`.
+QR POS shipped in `development` and moved to `internal_preview` on 2026-12-26. `application::pos::access` denies all POS operations (including `after_expiry: allow` helpers) whenever `Capability::PosSaleCreate` has `GrantPolicy::Never`.
 
 ### 6. Refunds, cancellation, and which drawer pays
 

@@ -1,6 +1,6 @@
 # ADR-017 — QR Connect API, Scopes, Credentials, and Outbound Webhooks
 
-- **Status**: Accepted (development lifecycle)
+- **Status**: Accepted (`internal_preview` since 2026-12-26)
 - **Date**: 2026-12-25
 - **Scope**: Phase 11 — QR Connect (`docs/modules/CONNECT.md`, `contracts/modules/connect.json`)
 
@@ -53,6 +53,6 @@ QR Connect sells programmatic access to an establishment's data through a versio
 
 ## Consequences
 
-- Connect ships in `development` (`GrantPolicy::Never`), blocking customer use until moved to `internal_preview` in a subsequent release.
+- Connect shipped in `development` (`GrantPolicy::Never`) and moved to `internal_preview` on 2026-12-26: an operator grants it to each establishment.
 - No new crate dependencies were added.
 - Write APIs and `IdempotencyRecord` remain cleanly scoped to future phases.

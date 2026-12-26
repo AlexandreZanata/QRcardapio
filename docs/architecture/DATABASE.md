@@ -164,6 +164,6 @@ Migration `20261225000032_qr_pos_foundation.sql` (expand-only, idempotent, `STRI
 
 Delete rules: `pos_operators.account_id` and the approver columns of `pos_cash_movements` and `pos_sales` are `RESTRICT`, and references to operators, registers, and sessions have no delete action, except that session transitions belong to their session. The append-only triggers refuse deletes while the establishment exists, so deleting an establishment is the only way to remove POS history. See [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md).
 
-## QR Connect (Development)
+## QR Connect (internal preview)
 
 Migration `20261225000033_qr_connect_foundation.sql` adds five `STRICT`, tenant-cascading tables: `connect_credentials` (with `AFTER DELETE ON establishment_members` trigger revoking credentials created by the removed member), `connect_credential_scopes`, `connect_webhook_endpoints`, `connect_webhook_deliveries` (`UNIQUE (endpoint_id, event_id)` and per-aggregate index), and `connect_request_logs`. The webhook sender checks for due rows with a read before it takes the write lock, leases them for 30 seconds and never holds a transaction during an HTTP call. `connect_credentials.last_used_at` is updated at most once a minute per credential. Cleanup deletes expired logs in batches of 1,000 until none is left, with a pause between batches for other writers. `connect_idempotency_records` is deferred until the first non-GET `/api/v1/*` route (ADR-017).

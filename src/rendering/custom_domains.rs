@@ -7,6 +7,8 @@ pub struct CustomDomainView {
     pub hostname: String,
     pub verification_token: String,
     pub verification_url: String,
+    pub txt_name: String,
+    pub txt_value: String,
     pub status: String,
     pub last_check_error: Option<String>,
     pub verified_at: Option<String>,
@@ -24,6 +26,5 @@ pub struct DomainsTemplate {
     pub is_admin: bool,
     pub active_nav: &'static str,
     pub csrf_token: String,
-    pub well_known_path: &'static str,
     pub domains: Vec<CustomDomainView>,
 }

@@ -1,13 +1,13 @@
 # QR POS
 
-> **Status: In development (`development`) — not sellable.** Access is gated behind `development` lifecycle until promoted to `internal_preview`. Endpoints, tables, and flows below are implemented in this branch behind the lifecycle gate.
+> **Status: Internal preview (`internal_preview`) — not sellable.** Access needs an explicit operator grant. The endpoints, tables and flows below are implemented.
 
 | Field | Value |
 |---|---|
 | Module code | `pos` (commercial name "QR POS") |
-| Status | In development — not sellable |
+| Status | Internal preview — not sellable |
 | Phase | 10 |
-| Lifecycle | `development` (sale: `never`, grants: `never`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
+| Lifecycle | `internal_preview` (sale: `never`, grants: `explicit_grant_only`, per [module-lifecycle.json](../../contracts/commercial/module-lifecycle.json)) |
 | Monthly price | R$ 69,90 (`monthly_price_centavos: 6990`, catalog version 1, effective 2026-11-24) |
 | Bundles | `complete` (QR Complete) only |
 | Affiliate eligible | Yes |
@@ -200,34 +200,34 @@ All are appended in the same transaction as the state change. `OrderCreated`, `O
 
 ## 16. HTTP contracts
 
-All routes below are in `development` (gated by `application::pos::access`; never exposed while lifecycle is `development`). No OpenAPI document is published.
+All routes below are in `internal_preview` (gated by `application::pos::access`; they need an operator grant). No OpenAPI document is published.
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
-| `GET` | `/dashboard/pos` | `member` | `development` | Counter screen (Askama SSR + progressive `static/js/pos.js`); `TenantContext`; `no-store`. |
-| `POST` | `/dashboard/pos/settings` | `member` | `development` | Updates discount/withdrawal thresholds and printer width (`pos.discount.approve`). |
-| `POST` | `/dashboard/pos/operators` | `member` | `development` | Binds establishment member (`owner`/`manager`/`cashier`) to a POS operator code. |
-| `POST` | `/dashboard/pos/operators/{id}/toggle` | `member` | `development` | Activates or deactivates an operator. |
-| `POST` | `/dashboard/pos/registers` | `member` | `development` | Creates a cash register. |
-| `POST` | `/dashboard/pos/registers/{id}/toggle` | `member` | `development` | Activates or deactivates a register. |
-| `POST` | `/dashboard/pos/sessions` | `member` | `development` | Opens a cash session (`pos.cash_register.open`); `_csrf`. |
-| `GET` | `/dashboard/pos/sessions/{id}` | `member` | `development` | Session detail, reconciliation, movements, sales, and unattributed table bills and refunds. |
-| `POST` | `/dashboard/pos/sessions/{id}/movements` | `member` | `development` | Registers supply or withdrawal (`pos.cash_movement.register`; idempotent; manager re-auth above threshold). |
-| `POST` | `/dashboard/pos/sessions/{id}/count` | `member` | `development` | Moves `open → counting` (freezes sales and movements). |
-| `POST` | `/dashboard/pos/sessions/{id}/reopen` | `member` | `development` | Moves `counting → open` (`pos.cash_session.reopen`; `owner`/`manager`). |
-| `POST` | `/dashboard/pos/sessions/{id}/close` | `member` | `development` | Closes `counting → closed` with counted totals (`pos.cash_register.close`). |
-| `GET` | `/dashboard/pos/sessions/{id}/report` | `member` | `development` | Printable operational closing report (`58mm`/`80mm`, non-fiscal). |
-| `POST` | `/dashboard/pos/sales` | `member` | `development` | Registers counter sale (`pos.sale.register`; idempotent; draft `'counter'` catalog snapshot). |
-| `POST` | `/dashboard/pos/sales/{id}/advance` | `member` | `development` | Advances counter order (`placed → accepted → ready → completed`). |
-| `POST` | `/dashboard/pos/sales/{id}/cancel` | `member` | `development` | Cancels non-completed sale (`pos.sale.cancel`), refunds payment, reverses stock, issues cancellation receipt. |
-| `POST` | `/dashboard/pos/sales/{id}/refund` | `member` | `development` | Refunds a completed sale up to the balance of its payment (`pos.sale.refund`; `expected_payment_version`; cash requires an open session that holds the amount). |
-| `GET` | `/dashboard/pos/sales/{id}/ticket` | `member` | `development` | Printable non-fiscal pickup/production ticket (`58mm`/`80mm`). |
-| `GET` | `/dashboard/pos/receipts/{id}` | `member` | `development` | Printable non-fiscal receipt (`58mm`/`80mm`). |
-| `POST` | `/dashboard/pos/receipts/{id}/reprint` | `member` | `development` | Increments monotonic `reprint_count` and redirects to copy view. |
-| `GET` | `/dashboard/pos/stock` | `member` | `development` | Basic stock dashboard and movement history. |
-| `POST` | `/dashboard/pos/stock` | `member` | `development` | Creates stock item (`pos.stock.adjust`). |
-| `POST` | `/dashboard/pos/stock/{id}/movements` | `member` | `development` | Records `entry`, `adjustment`, or `loss` (`pos.stock.adjust`; idempotent). |
-| `GET` | `/dashboard/pos/export` | `member` | `development` | Owner-only JSON export (`data.export`; no PII). |
+| `GET` | `/dashboard/pos` | `member` | `internal_preview` | Counter screen (Askama SSR + progressive `static/js/pos.js`); `TenantContext`; `no-store`. |
+| `POST` | `/dashboard/pos/settings` | `member` | `internal_preview` | Updates discount/withdrawal thresholds and printer width (`pos.discount.approve`). |
+| `POST` | `/dashboard/pos/operators` | `member` | `internal_preview` | Binds establishment member (`owner`/`manager`/`cashier`) to a POS operator code. |
+| `POST` | `/dashboard/pos/operators/{id}/toggle` | `member` | `internal_preview` | Activates or deactivates an operator. |
+| `POST` | `/dashboard/pos/registers` | `member` | `internal_preview` | Creates a cash register. |
+| `POST` | `/dashboard/pos/registers/{id}/toggle` | `member` | `internal_preview` | Activates or deactivates a register. |
+| `POST` | `/dashboard/pos/sessions` | `member` | `internal_preview` | Opens a cash session (`pos.cash_register.open`); `_csrf`. |
+| `GET` | `/dashboard/pos/sessions/{id}` | `member` | `internal_preview` | Session detail, reconciliation, movements, sales, and unattributed table bills and refunds. |
+| `POST` | `/dashboard/pos/sessions/{id}/movements` | `member` | `internal_preview` | Registers supply or withdrawal (`pos.cash_movement.register`; idempotent; manager re-auth above threshold). |
+| `POST` | `/dashboard/pos/sessions/{id}/count` | `member` | `internal_preview` | Moves `open → counting` (freezes sales and movements). |
+| `POST` | `/dashboard/pos/sessions/{id}/reopen` | `member` | `internal_preview` | Moves `counting → open` (`pos.cash_session.reopen`; `owner`/`manager`). |
+| `POST` | `/dashboard/pos/sessions/{id}/close` | `member` | `internal_preview` | Closes `counting → closed` with counted totals (`pos.cash_register.close`). |
+| `GET` | `/dashboard/pos/sessions/{id}/report` | `member` | `internal_preview` | Printable operational closing report (`58mm`/`80mm`, non-fiscal). |
+| `POST` | `/dashboard/pos/sales` | `member` | `internal_preview` | Registers counter sale (`pos.sale.register`; idempotent; draft `'counter'` catalog snapshot). |
+| `POST` | `/dashboard/pos/sales/{id}/advance` | `member` | `internal_preview` | Advances counter order (`placed → accepted → ready → completed`). |
+| `POST` | `/dashboard/pos/sales/{id}/cancel` | `member` | `internal_preview` | Cancels non-completed sale (`pos.sale.cancel`), refunds payment, reverses stock, issues cancellation receipt. |
+| `POST` | `/dashboard/pos/sales/{id}/refund` | `member` | `internal_preview` | Refunds a completed sale up to the balance of its payment (`pos.sale.refund`; `expected_payment_version`; cash requires an open session that holds the amount). |
+| `GET` | `/dashboard/pos/sales/{id}/ticket` | `member` | `internal_preview` | Printable non-fiscal pickup/production ticket (`58mm`/`80mm`). |
+| `GET` | `/dashboard/pos/receipts/{id}` | `member` | `internal_preview` | Printable non-fiscal receipt (`58mm`/`80mm`). |
+| `POST` | `/dashboard/pos/receipts/{id}/reprint` | `member` | `internal_preview` | Increments monotonic `reprint_count` and redirects to copy view. |
+| `GET` | `/dashboard/pos/stock` | `member` | `internal_preview` | Basic stock dashboard and movement history. |
+| `POST` | `/dashboard/pos/stock` | `member` | `internal_preview` | Creates stock item (`pos.stock.adjust`). |
+| `POST` | `/dashboard/pos/stock/{id}/movements` | `member` | `internal_preview` | Records `entry`, `adjustment`, or `loss` (`pos.stock.adjust`; idempotent). |
+| `GET` | `/dashboard/pos/export` | `member` | `internal_preview` | Owner-only JSON export (`data.export`; no PII). |
 
 ## 17. Integration contracts
 

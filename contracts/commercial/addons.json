@@ -5,7 +5,7 @@
     {
       "code": "custom_domain",
       "name": "Custom domain",
-      "lifecycle": "development",
+      "lifecycle": "internal_preview",
       "pricing": "recurring",
       "affiliate_eligible": false,
       "current_version": 1,

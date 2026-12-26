@@ -8,6 +8,8 @@ use crate::infrastructure::security::constant_time_eq;
 pub const MAX_DOMAINS_PER_ESTABLISHMENT: i64 = 5;
 pub const WELL_KNOWN_VERIFICATION_PATH: &str = "/.well-known/qrcardapio-domain-verification";
 pub const MAX_VERIFICATION_BODY_BYTES: usize = 256;
+pub const TXT_VALUE_PREFIX: &str = "qrcardapio-verification=";
+const TXT_NAME_LABEL: &str = "_qrcardapio";
 
 const RESERVED_PLATFORM_DOMAINS: &[&str] = &[
     "qrcardapio.com.br",
@@ -221,6 +223,16 @@ pub fn is_loopback_or_private_ip(ip: IpAddr) -> bool {
             }
         }
     }
+}
+
+/// Name of the TXT record that proves control of `hostname`.
+pub fn verification_txt_name(hostname: &str) -> String {
+    format!("{TXT_NAME_LABEL}.{hostname}")
+}
+
+/// Value the owner publishes in that TXT record.
+pub fn verification_txt_value(token: &str) -> String {
+    format!("{TXT_VALUE_PREFIX}{token}")
 }
 
 /// Constant-time verification of the HTTP/HTTPS well-known verification token body.

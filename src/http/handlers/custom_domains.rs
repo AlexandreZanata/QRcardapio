@@ -17,6 +17,7 @@ use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::custom_domain::{
     WELL_KNOWN_VERIFICATION_PATH, is_loopback_or_private_ip, parse_host_header,
+    verification_txt_name, verification_txt_value,
 };
 use crate::domain::entitlements::Operation;
 use crate::error::{AppError, AppResult};
@@ -86,6 +87,8 @@ pub async fn domains_page(
         .into_iter()
         .map(|row| CustomDomainView {
             verification_url: format!("https://{}{WELL_KNOWN_VERIFICATION_PATH}", row.hostname),
+            txt_name: verification_txt_name(&row.hostname),
+            txt_value: verification_txt_value(&row.verification_token),
             id: row.id,
             hostname: row.hostname,
             verification_token: row.verification_token,
@@ -103,7 +106,6 @@ pub async fn domains_page(
         is_admin: tenant.auth.account.role == AccountRole::Admin,
         active_nav: "domains",
         csrf_token: tenant.auth.csrf_token,
-        well_known_path: WELL_KNOWN_VERIFICATION_PATH,
         domains,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())

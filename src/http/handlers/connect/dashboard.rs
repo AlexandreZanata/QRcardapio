@@ -47,7 +47,8 @@ pub async fn credentials_page(
         tenant.role,
     )
     .await?;
-    if !access.view {
+    // `view` survives expiry, so alone it would also open the page to those who never had the module.
+    if !access.linked {
         return Err(AppError::Forbidden("error.permission_denied"));
     }
     let (jar, flash) = take_flash(jar);
