@@ -126,8 +126,8 @@ pub struct PosTableBillView {
     pub received_centavos: i64,
 }
 
-/// Payment or refund that no session took, for the note of the closing.
-pub struct PosUnattributedView {
+/// Payment or refund of one order, for the lists of the closing.
+pub struct PosOrderAmountView {
     pub order_number: i64,
     pub method_key: String,
     pub amount_centavos: i64,
@@ -213,9 +213,10 @@ pub struct PosSessionTemplate {
     /// Drawers that can give cash back for a sale of this session, once it is no longer open.
     pub open_sessions: Vec<PosSessionCardView>,
     pub attributed_bills: Vec<PosTableBillView>,
+    pub late_payments: Vec<PosOrderAmountView>,
     pub unattributed_bills: Vec<PosTableBillView>,
-    pub unattributed_payments: Vec<PosUnattributedView>,
-    pub unattributed_refunds: Vec<PosUnattributedView>,
+    pub unattributed_payments: Vec<PosOrderAmountView>,
+    pub unattributed_refunds: Vec<PosOrderAmountView>,
 }
 
 #[derive(Template)]
@@ -234,9 +235,10 @@ pub struct PosReportTemplate {
     pub close_notes: String,
     pub summary: PosSummaryView,
     pub movements: Vec<PosMovementView>,
+    pub late_payments: Vec<PosOrderAmountView>,
     pub unattributed_bills: Vec<PosTableBillView>,
-    pub unattributed_payments: Vec<PosUnattributedView>,
-    pub unattributed_refunds: Vec<PosUnattributedView>,
+    pub unattributed_payments: Vec<PosOrderAmountView>,
+    pub unattributed_refunds: Vec<PosOrderAmountView>,
 }
 
 #[derive(Template)]

@@ -17,6 +17,23 @@
 </section>
 {% endif %}
 
+{% if !late_payments.is_empty() %}
+<section class="pos-card mb-4" aria-labelledby="pos-late-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("check") }}
+    <h2 id="pos-late-heading" data-i18n="pos.report.late_payments_heading">{{ page.t("pos.report.late_payments_heading") }}</h2>
+  </div>
+  <div class="pos-list">
+    {% for p in late_payments %}
+    <div class="pos-list-item">
+      <span><span data-i18n="pos.receipt.order_ref">{{ page.t("pos.receipt.order_ref") }}</span> #{{ p.order_number }} · <span data-i18n="{{ p.method_key }}">{{ page.t(p.method_key) }}</span></span>
+      <strong>{{ page.price(*p.amount_centavos) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% if !unattributed_bills.is_empty() %}
 <section class="pos-card mb-4" aria-labelledby="pos-unattr-heading">
   <div class="pos-card-head">

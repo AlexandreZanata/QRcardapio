@@ -9,7 +9,7 @@ use qrcardapio::infrastructure::database::queries::pos_sessions::PosCashSession;
 use crate::harness::*;
 
 async fn report(pos: &Pos, session: &PosCashSession) -> ClosingReport {
-    load_closing_report(&pos.pool, &pos.est, &session.id)
+    load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
         .await
         .unwrap()
 }

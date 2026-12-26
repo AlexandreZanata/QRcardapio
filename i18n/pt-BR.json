@@ -1768,6 +1768,7 @@
   "pos.report.counted_pix": "Pix conferido",
   "pos.report.counted_card": "Cartão conferido",
   "pos.report.attributed_heading": "Comandas de mesa com dinheiro nesta gaveta",
+  "pos.report.late_payments_heading": "Pagamentos de mesa recebidos depois de fechar a comanda",
   "pos.report.unattributed_heading": "Comandas de mesa sem sessão aberta",
   "pos.report.unattributed_payments_heading": "Pagamentos de mesa sem sessão aberta",
   "pos.report.unattributed_refunds_heading": "Estornos sem sessão aberta",

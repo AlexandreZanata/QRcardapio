@@ -186,7 +186,7 @@ async fn pos_11_a_bill_paid_in_cash_enters_the_open_drawer_once() {
     tx.commit().await.unwrap();
     assert_eq!(expected_cash(&pos, &session.id).await, 4_500);
     assert_eq!(pos.number(RECEIPTS).await, 1);
-    let report = load_closing_report(&pos.pool, &pos.est, &session.id)
+    let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
         .await
         .unwrap();
     assert_eq!(report.attributed_bills.len(), 1);
@@ -201,7 +201,7 @@ async fn a_bill_paid_by_pix_counts_in_the_method_and_not_in_the_drawer() {
     let session = pos.open_own(1_000).await;
     settle_table(&pos, &juice, "Mesa 1", OfflineMethod::PixOnDelivery).await;
     dispatch(&pos).await;
-    let report = load_closing_report(&pos.pool, &pos.est, &session.id)
+    let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
         .await
         .unwrap();
     assert_eq!(report.cash.expected_centavos, 1_000);
@@ -227,7 +227,7 @@ async fn a_cash_bill_ends_unattributed_when_the_drawer_is_already_being_counted(
         .unwrap();
     let next = pos.open_own(0).await;
     for (cash_session, listed) in [(&session.id, 1), (&next.id, 0)] {
-        let report = load_closing_report(&pos.pool, &pos.est, cash_session)
+        let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, cash_session)
             .await
             .unwrap();
         assert_eq!(report.unattributed_bills.len(), listed);
@@ -243,7 +243,7 @@ async fn a_drawer_opened_after_the_bill_does_not_receive_it() {
     dispatch(&pos).await;
     assert_eq!(expected_cash(&pos, &session.id).await, 1_000);
     assert_eq!(pos.number(UNATTRIBUTED).await, 1);
-    let report = load_closing_report(&pos.pool, &pos.est, &session.id)
+    let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
         .await
         .unwrap();
     assert_eq!(report.unattributed_bills.len(), 1);
@@ -267,7 +267,7 @@ async fn bills_from_before_the_first_use_of_the_counter_are_not_in_its_reports()
     let register = pos.register("Caixa 2").await;
     let second = pos.open(&manager, &register, 0).await.unwrap();
     for session in [&first, &second] {
-        let report = load_closing_report(&pos.pool, &pos.est, &session.id)
+        let report = load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
             .await
             .unwrap();
         let listed: Vec<_> = report

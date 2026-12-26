@@ -8,7 +8,8 @@ use crate::error::AppResult;
 /// Whether the report of session `s` lists something recorded at this moment: after the
 /// previous closing of any register and up to the closing of `s`, so each entry is in one
 /// report only. Without a previous closing it starts at the first session, because what came
-/// before the establishment used the counter belongs to no shift. `?1` is the establishment.
+/// before the establishment used the counter belongs to no shift. The application also leaves
+/// out what came between two periods of the module. `?1` is the establishment.
 macro_rules! in_report_of_session {
     ($recorded_at:literal) => {
         concat!(
@@ -27,12 +28,13 @@ macro_rules! in_report_of_session {
     };
 }
 
-/// Money that moved while no session could take it.
+/// Payment or refund of one order, as a closing report lists it.
 #[derive(Debug, Clone, sqlx::FromRow)]
-pub struct UnattributedAmount {
+pub struct OrderAmount {
     pub order_number: i64,
     pub method: String,
     pub amount_centavos: i64,
+    pub recorded_at: String,
 }
 
 pub async fn list_bills<'e>(
@@ -61,9 +63,9 @@ pub async fn list_payments<'e>(
     executor: impl SqliteExecutor<'e>,
     establishment_id: &str,
     cash_session_id: &str,
-) -> AppResult<Vec<UnattributedAmount>> {
+) -> AppResult<Vec<OrderAmount>> {
     Ok(sqlx::query_as(concat!(
-        "SELECT o.order_number, b.method, b.amount_centavos
+        "SELECT o.order_number, b.method, b.amount_centavos, b.created_at AS recorded_at
          FROM pos_table_bill_payments b
          JOIN orders o ON o.establishment_id = ?1 AND o.id = b.order_id
          JOIN pos_cash_sessions s ON s.establishment_id = ?1 AND s.id = ?2
@@ -83,7 +85,7 @@ pub async fn list_refunds<'e>(
     executor: impl SqliteExecutor<'e>,
     establishment_id: &str,
     cash_session_id: &str,
-) -> AppResult<Vec<UnattributedAmount>> {
+) -> AppResult<Vec<OrderAmount>> {
     Ok(sqlx::query_as(concat!(
         "WITH refunds AS (
              SELECT order_id, method, amount_centavos, created_at
@@ -94,7 +96,7 @@ pub async fn list_refunds<'e>(
              FROM pos_table_bill_refunds
              WHERE establishment_id = ?1 AND cash_session_id IS NULL AND in_bill = 0
          )
-         SELECT o.order_number, r.method, r.amount_centavos
+         SELECT o.order_number, r.method, r.amount_centavos, r.created_at AS recorded_at
          FROM refunds r
          JOIN orders o ON o.establishment_id = ?1 AND o.id = r.order_id
          JOIN pos_cash_sessions s ON s.establishment_id = ?1 AND s.id = ?2

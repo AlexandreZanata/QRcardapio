@@ -4,6 +4,7 @@
 use sqlx::{Sqlite, SqliteExecutor, Transaction};
 
 use super::pos_refunds::tender_method;
+use super::pos_unattributed::OrderAmount;
 use crate::error::AppResult;
 
 /// A payment confirmed after its bill was attributed.
@@ -85,6 +86,26 @@ pub async fn insert_late_in(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Late payments this session took. Its totals count them, and the lines of their bills do not.
+pub async fn list_late_for_session<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+    cash_session_id: &str,
+) -> AppResult<Vec<OrderAmount>> {
+    Ok(sqlx::query_as(
+        "SELECT o.order_number, b.method, b.amount_centavos, b.created_at AS recorded_at
+         FROM pos_table_bill_payments b
+         JOIN orders o ON o.establishment_id = b.establishment_id AND o.id = b.order_id
+         WHERE b.establishment_id = ? AND b.cash_session_id = ? AND b.in_bill = 0
+           AND b.amount_centavos > 0
+         ORDER BY b.created_at, o.order_number",
+    )
+    .bind(establishment_id)
+    .bind(cash_session_id)
+    .fetch_all(executor)
+    .await?)
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

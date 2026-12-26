@@ -49,7 +49,7 @@ async fn dispatch(pos: &Pos, consumers: &[Consumer]) {
 }
 
 async fn report(pos: &Pos, session: &PosCashSession) -> ClosingReport {
-    load_closing_report(&pos.pool, &pos.est, &session.id)
+    load_closing_report(&pos.pool, &pos.catalog, ENFORCED, &pos.est, &session.id)
         .await
         .unwrap()
 }

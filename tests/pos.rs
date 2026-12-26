@@ -16,6 +16,8 @@ mod approval;
 mod bill_refunds;
 #[path = "pos/cash_sessions.rs"]
 mod cash_sessions;
+#[path = "pos/closing_report.rs"]
+mod closing_report;
 #[path = "pos/export.rs"]
 mod export;
 #[path = "pos/forms.rs"]

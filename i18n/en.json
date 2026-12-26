@@ -1768,6 +1768,7 @@
   "pos.report.counted_pix": "Confirmed Pix",
   "pos.report.counted_card": "Confirmed card",
   "pos.report.attributed_heading": "Table bills with cash in this drawer",
+  "pos.report.late_payments_heading": "Table payments received after the bill was closed",
   "pos.report.unattributed_heading": "Table bills without an open session",
   "pos.report.unattributed_payments_heading": "Table payments without an open session",
   "pos.report.unattributed_refunds_heading": "Refunds without an open session",

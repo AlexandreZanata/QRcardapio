@@ -18,5 +18,6 @@ pub mod sessions;
 pub mod setup;
 pub mod stock;
 pub mod tender_facts;
+mod unattributed;
 
 pub const COUNTER_CATALOG_CHANNEL: &str = "counter";

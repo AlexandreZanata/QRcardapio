@@ -5,6 +5,7 @@ use serde_json::json;
 use sqlx::SqlitePool;
 
 use super::access::{authorize_op, member_to_actor, require_operator};
+use super::unattributed;
 use crate::application::entitlements::Enforcement;
 use crate::domain::commerce::state_machine::{CashSessionState, Machine, can_transition};
 use crate::domain::commercial::CommercialCatalog;
@@ -15,8 +16,8 @@ use crate::domain::pos::{CashSummary, count_difference};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
 use crate::infrastructure::database::queries::{
-    domain_events, pos_movements, pos_sales, pos_sessions, pos_table_bills, pos_tenders,
-    pos_unattributed,
+    domain_events, pos_bill_payments, pos_movements, pos_sales, pos_sessions, pos_table_bills,
+    pos_tenders, pos_unattributed,
 };
 use crate::infrastructure::events::dispatcher::notify_committed;
 
@@ -170,13 +171,17 @@ pub struct ClosingReport {
     pub sales: Vec<pos_sales::PosSaleRow>,
     pub transitions: Vec<pos_sessions::PosSessionTransitionRow>,
     pub attributed_bills: Vec<pos_table_bills::TableBillAttribution>,
+    /// Table payments this session took after their bill was attributed.
+    pub late_payments: Vec<pos_unattributed::OrderAmount>,
     pub unattributed_bills: Vec<pos_table_bills::TableBillAttribution>,
-    pub unattributed_payments: Vec<pos_unattributed::UnattributedAmount>,
-    pub unattributed_refunds: Vec<pos_unattributed::UnattributedAmount>,
+    pub unattributed_payments: Vec<pos_unattributed::OrderAmount>,
+    pub unattributed_refunds: Vec<pos_unattributed::OrderAmount>,
 }
 
 pub async fn load_closing_report(
     pool: &SqlitePool,
+    catalog: &CommercialCatalog,
+    enforcement: Enforcement,
     establishment_id: &str,
     session_id: &str,
 ) -> AppResult<ClosingReport> {
@@ -209,6 +214,7 @@ pub async fn load_closing_report(
         counted_centavos: session.counted_card_centavos,
         difference_centavos: session.difference_card_centavos,
     };
+    let unattributed = unattributed::load(pool, catalog, enforcement, &session).await?;
     Ok(ClosingReport {
         cash_summary,
         cash,
@@ -220,12 +226,11 @@ pub async fn load_closing_report(
         transitions: pos_sessions::list_transitions(pool, establishment_id, session_id).await?,
         attributed_bills: pos_table_bills::list_for_session(pool, establishment_id, session_id)
             .await?,
-        unattributed_bills: pos_unattributed::list_bills(pool, establishment_id, session_id)
+        late_payments: pos_bill_payments::list_late_for_session(pool, establishment_id, session_id)
             .await?,
-        unattributed_payments: pos_unattributed::list_payments(pool, establishment_id, session_id)
-            .await?,
-        unattributed_refunds: pos_unattributed::list_refunds(pool, establishment_id, session_id)
-            .await?,
+        unattributed_bills: unattributed.bills,
+        unattributed_payments: unattributed.payments,
+        unattributed_refunds: unattributed.refunds,
         session,
     })
 }

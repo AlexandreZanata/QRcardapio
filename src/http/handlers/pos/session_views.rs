@@ -22,11 +22,11 @@ use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::take_flash;
 use crate::infrastructure::database::queries::pos_movements::PosCashMovement;
 use crate::infrastructure::database::queries::pos_table_bills::TableBillAttribution;
-use crate::infrastructure::database::queries::pos_unattributed::UnattributedAmount;
+use crate::infrastructure::database::queries::pos_unattributed::OrderAmount;
 use crate::infrastructure::database::queries::{pos_sessions, pos_settings};
 use crate::rendering::pos::{
-    PosMethodView, PosMovementView, PosReportTemplate, PosSessionTemplate, PosSummaryView,
-    PosTableBillView, PosUnattributedView,
+    PosMethodView, PosMovementView, PosOrderAmountView, PosReportTemplate, PosSessionTemplate,
+    PosSummaryView, PosTableBillView,
 };
 use crate::rendering::{PageMeta, render_html};
 
@@ -55,7 +55,14 @@ pub async fn session_page(
     if !access.board {
         return Err(AppError::Forbidden("error.module_unavailable"));
     }
-    let report = load_closing_report(&state.pool, &est.id, &id).await?;
+    let report = load_closing_report(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        &id,
+    )
+    .await?;
     access.register_movement = may_move_cash(
         &state.pool,
         &state.commercial_catalog,
@@ -100,13 +107,14 @@ pub async fn session_page(
             .collect(),
         open_sessions: open_sessions.into_iter().map(map_session_card).collect(),
         attributed_bills: report.attributed_bills.into_iter().map(map_bill).collect(),
+        late_payments: map_amounts(report.late_payments),
         unattributed_bills: report
             .unattributed_bills
             .into_iter()
             .map(map_bill)
             .collect(),
-        unattributed_payments: map_unattributed(report.unattributed_payments),
-        unattributed_refunds: map_unattributed(report.unattributed_refunds),
+        unattributed_payments: map_amounts(report.unattributed_payments),
+        unattributed_refunds: map_amounts(report.unattributed_refunds),
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -131,7 +139,14 @@ pub async fn report_page(
         return Err(AppError::Forbidden("error.module_unavailable"));
     }
     let settings = pos_settings::get_or_default(&state.pool, &est.id).await?;
-    let report = load_closing_report(&state.pool, &est.id, &id).await?;
+    let report = load_closing_report(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        &id,
+    )
+    .await?;
     let tpl = PosReportTemplate {
         page: PageMeta::new(locale, "pos.report.heading", None),
         brand_name: est.name.clone(),
@@ -145,13 +160,14 @@ pub async fn report_page(
         business_date: report.session.business_date,
         close_notes: report.session.close_notes,
         movements: report.movements.into_iter().map(map_movement).collect(),
+        late_payments: map_amounts(report.late_payments),
         unattributed_bills: report
             .unattributed_bills
             .into_iter()
             .map(map_bill)
             .collect(),
-        unattributed_payments: map_unattributed(report.unattributed_payments),
-        unattributed_refunds: map_unattributed(report.unattributed_refunds),
+        unattributed_payments: map_amounts(report.unattributed_payments),
+        unattributed_refunds: map_amounts(report.unattributed_refunds),
     };
     render_html(&tpl, StatusCode::OK)
 }
@@ -203,10 +219,10 @@ fn map_bill(bill: TableBillAttribution) -> PosTableBillView {
     }
 }
 
-fn map_unattributed(amounts: Vec<UnattributedAmount>) -> Vec<PosUnattributedView> {
+fn map_amounts(amounts: Vec<OrderAmount>) -> Vec<PosOrderAmountView> {
     amounts
         .into_iter()
-        .map(|entry| PosUnattributedView {
+        .map(|entry| PosOrderAmountView {
             order_number: entry.order_number,
             method_key: format!("pos.method.{}", entry.method),
             amount_centavos: entry.amount_centavos,
