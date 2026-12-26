@@ -14,6 +14,7 @@ pub enum Intent<'a> {
     Plan(BillingPlan),
     Mcp(&'a str),
     Link(&'a str),
+    Invite(&'a str),
 }
 
 /// Longest raw value accepted for a typed referral code: the sign-up field's `maxlength`.
@@ -37,11 +38,12 @@ pub async fn begin(
         .filter(|raw| raw.len() <= MAX_TYPED_REFERRAL)
         .and_then(|raw| AffiliateCode::parse_typed(raw).ok())
         .map(|code| code.as_str().to_owned());
-    let (purpose, plan_key, mcp_flow, session_id) = match intent {
-        Intent::SignIn => ("signin", None, None, None),
-        Intent::Plan(plan) => ("plan", Some(plan.key().to_owned()), None, None),
-        Intent::Mcp(flow) => ("mcp", None, Some(flow.to_owned()), None),
-        Intent::Link(session) => ("link", None, None, Some(session.to_owned())),
+    let (purpose, plan_key, mcp_flow, session_id, invite_token_hash) = match intent {
+        Intent::SignIn => ("signin", None, None, None, None),
+        Intent::Plan(plan) => ("plan", Some(plan.key().to_owned()), None, None, None),
+        Intent::Mcp(flow) => ("mcp", None, Some(flow.to_owned()), None, None),
+        Intent::Link(session) => ("link", None, None, Some(session.to_owned()), None),
+        Intent::Invite(token_hash) => ("signin", None, None, None, Some(token_hash.to_owned())),
     };
     let config = provider.config();
     let flow = PendingGoogleFlow {
@@ -52,6 +54,7 @@ pub async fn begin(
         nonce_hash: sha256_hex(&nonce),
         code_verifier: verifier.clone(),
         referral_code,
+        invite_token_hash,
     };
     queries::save_flow(
         pool,

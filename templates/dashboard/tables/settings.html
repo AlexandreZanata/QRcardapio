@@ -79,24 +79,15 @@
 
 <section class="card tables-section">
   <h2 data-i18n="tables.settings.staff_heading">{{ page.t("tables.settings.staff_heading") }}</h2>
-  <form method="post" action="/dashboard/tables/staff" class="tables-inline-form">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    <input class="dashboard-control" name="email" type="email" placeholder="{{ page.t("tables.placeholder.staff_email") }}" data-i18n-placeholder="tables.placeholder.staff_email" required>
-    <select class="dashboard-control" name="role">
-      <option value="waiter" data-i18n="tables.role.waiter">{{ page.t("tables.role.waiter") }}</option>
-      <option value="cashier" data-i18n="tables.role.cashier">{{ page.t("tables.role.cashier") }}</option>
-    </select>
-    <button class="btn btn-secondary" type="submit" data-i18n="tables.settings.assign_staff">{{ page.t("tables.settings.assign_staff") }}</button>
-  </form>
+  <div class="inline-actions">
+    <a class="btn btn-secondary" href="/dashboard/team?role=waiter" data-i18n="team.invite_waiter_link">{{ page.t("team.invite_waiter_link") }}</a>
+    <a class="btn btn-secondary" href="/dashboard/team" data-i18n="team.manage_link">{{ page.t("team.manage_link") }}</a>
+  </div>
   {% if !staff.is_empty() %}
   <ul class="tables-list">
     {% for s in staff %}
     <li class="tables-list-row">
       <span><strong>{{ s.email }}</strong> · <span data-i18n="tables.role.{{ s.member_role }}">{{ page.t_ns("tables.role", s.member_role) }}</span></span>
-      <form method="post" action="/dashboard/tables/staff/{{ s.account_id }}/remove">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button class="btn btn-secondary" type="submit" data-i18n="common.remove">{{ page.t("common.remove") }}</button>
-      </form>
     </li>
     {% endfor %}
   </ul>

@@ -149,7 +149,7 @@ Ticket-level `KitchenTicketCreated`, `KitchenTicketStarted` and `KitchenTicketRe
 | `assigned` → `pending` | owner, manager, courier | none | Unassign or courier declines |
 | `assigned` → `picked_up` | courier | none | |
 | `picked_up` → `delivered` | courier, owner, manager | `DeliveryCompleted` | Proof of delivery when configured; owners and managers may record on the courier's behalf |
-| `picked_up` → `failed` | courier | `DeliveryFailed` | |
+| `picked_up` → `failed` | courier, owner, manager | `DeliveryFailed` | |
 | `failed` → `assigned` | owner, manager | `DeliveryAssigned` | Retry |
 | `failed` → `returned` | courier, owner, manager | none | |
 | `pending` → `cancelled` | owner, manager, system | none | |

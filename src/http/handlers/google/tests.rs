@@ -1,4 +1,5 @@
 mod fixture;
+mod invite;
 mod linking;
 mod mcp;
 mod referral;
@@ -97,15 +98,17 @@ async fn google_signs_up_and_returns_by_subject_after_onboarding_and_logout() {
 
     let security = html(get(&app, "/account/security", &session).await).await;
     assert!(security.contains("google.unlink_requires_password"));
+    let dash_html = html(get(&app, "/dashboard", &session).await).await;
+    let fresh_csrf = csrf(&dash_html);
     let locked = post(
         &app,
         "/account/google/unlink",
         &session,
-        &[("_csrf", csrf(&page))],
+        &[("_csrf", fresh_csrf)],
     )
     .await;
     assert_eq!(locked.status(), 409);
-    let logout = post(&app, "/logout", &session, &[("_csrf", csrf(&page))]).await;
+    let logout = post(&app, "/logout", &session, &[("_csrf", fresh_csrf)]).await;
     assert_eq!(logout.status(), 303);
 
     let again = Flow::start(&app, "/auth/google/start", &flow.browser).await;

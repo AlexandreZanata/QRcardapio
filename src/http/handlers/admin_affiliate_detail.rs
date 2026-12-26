@@ -13,12 +13,13 @@ use crate::domain::affiliate::{
     ReferralStatus, format_commission_input_value, format_commission_rate,
 };
 use crate::domain::billing::billing_now;
+use crate::domain::entitlements::MemberRole;
 use crate::error::AppResult;
 use crate::http::middleware::auth::{AdminContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::format_price;
-use crate::infrastructure::database::queries::find_establishment_for_account;
+use crate::infrastructure::database::queries::find_membership_for_account;
 use crate::rendering::affiliates::{
     AdminAffiliateDetailTemplate, ReferralView, affiliate_status_meta, commission_unit_key,
     map_commission_view, map_payout_view, referral_source_key, referral_status_meta,
@@ -34,11 +35,16 @@ pub async fn admin_affiliate_detail_page(
     Query(query): Query<EnvQuery>,
 ) -> AppResult<Response> {
     let env = resolve_env(&state, &query.env);
-    let has_establishment = find_establishment_for_account(&state.pool, &admin.auth.account.id)
-        .await?
-        .is_some();
+    let membership = find_membership_for_account(&state.pool, &admin.auth.account.id).await?;
+    let has_establishment = membership.is_some();
     let detail = service::load_admin_affiliate_detail(&state.pool, &affiliate_id, env).await?;
     let (jar, flash) = take_flash(jar);
+    let mut page = PageMeta::new(locale, "admin_affiliates.detail_title", flash);
+    if let Some((_, role)) = membership
+        && let Some(role) = MemberRole::parse(&role)
+    {
+        page = page.with_member_role(role);
+    }
 
     let (status_key, status_badge) = affiliate_status_meta(detail.affiliate.status);
     let referrals_total = detail.referrals.len() as i64;
@@ -79,7 +85,7 @@ pub async fn admin_affiliate_detail_page(
         .collect();
 
     let tpl = AdminAffiliateDetailTemplate {
-        page: PageMeta::new(locale, "admin_affiliates.detail_title", flash),
+        page,
         brand_name: "QR Cardápio".to_owned(),
         has_establishment,
         has_theme: false,

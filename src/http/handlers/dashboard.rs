@@ -6,10 +6,11 @@ use axum::response::{Html, IntoResponse, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
+use super::authorize_tenant;
 use crate::app::AppState;
 use crate::application::custom_domains::active_canonical_origin;
 use crate::application::delivery::access::staff_access;
-use crate::application::entitlements::{Denial, authorize, can_publish_menu};
+use crate::application::entitlements::{Denial, authorize_with_catalog, can_publish_menu};
 use crate::application::publishing::{
     publish_establishment_with_canonical, unpublish_establishment,
 };
@@ -43,7 +44,10 @@ pub async fn overview_page(
     let est = &tenant.establishment;
     let categories = list_categories_for_est(&state.pool, &est.id).await?;
     let products = list_products_for_est(&state.pool, &est.id).await?;
-    let can_publish = can_publish_menu(&state.pool, state.billing.enforcement(), &est.id).await?;
+    let can_manage_menu = Operation::EditMenuDraft.permits(tenant.role);
+    let can_view_billing = Operation::ViewBilling.permits(tenant.role);
+    let can_publish = Operation::PublishMenu.permits(tenant.role)
+        && can_publish_menu(&state.pool, state.billing.enforcement(), &est.id).await?;
     let delivery = staff_access(
         &state.pool,
         &state.commercial_catalog,
@@ -112,7 +116,7 @@ pub async fn overview_page(
     let (jar, flash) = take_flash(jar);
 
     let tpl = OverviewTemplate {
-        page: PageMeta::new(locale, "dashboard.page_title", flash),
+        page: PageMeta::new(locale, "dashboard.page_title", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -128,6 +132,8 @@ pub async fn overview_page(
         category_count: categories.len(),
         product_count: products.len(),
         billing_enabled: state.billing.enabled(),
+        can_view_billing,
+        can_manage_menu,
         can_publish,
         delivery,
         tables,
@@ -158,6 +164,7 @@ pub async fn preview_menu_page(
     RequestLocale(locale): RequestLocale,
     tenant: TenantContext,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let snapshot = load_menu_preview(&state.pool, &tenant.establishment.id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
@@ -180,6 +187,7 @@ pub async fn preview_product_page(
     tenant: TenantContext,
     Path(id): Path<String>,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let snapshot = load_menu_preview(&state.pool, &tenant.establishment.id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
@@ -212,6 +220,7 @@ pub async fn serve_tenant_media(
     tenant: TenantContext,
     Path(filename): Path<String>,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let path = state
         .assets
         .asset_file_path(&tenant.establishment.id, &filename)?;
@@ -246,6 +255,9 @@ pub async fn publish_submit(
     verify_csrf(&tenant.auth, &form._csrf)?;
 
     if let Err(denial) = authorize_operation(&state, &tenant, Operation::PublishMenu).await? {
+        if matches!(denial, Denial::PermissionDenied) {
+            return Err(denial.into_error());
+        }
         let target = match denial {
             Denial::NotEntitled(_) => "/dashboard/billing",
             _ => "/dashboard",
@@ -324,8 +336,9 @@ async fn authorize_operation(
     tenant: &TenantContext,
     operation: Operation,
 ) -> AppResult<Result<(), Denial>> {
-    Ok(authorize(
+    Ok(authorize_with_catalog(
         &state.pool,
+        &state.commercial_catalog,
         state.billing.enforcement(),
         &tenant.establishment.id,
         tenant.role,

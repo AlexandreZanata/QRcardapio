@@ -109,7 +109,7 @@ pub async fn domains_page(
         })
         .collect();
     let tpl = DomainsTemplate {
-        page: PageMeta::new(locale, "domains.page_title", flash),
+        page: PageMeta::new(locale, "domains.page_title", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,

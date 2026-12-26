@@ -452,3 +452,15 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
 - **Incident response**: suspend an affected establishment with `qrcardapio operator suspend` to pause API calls and webhook deliveries immediately; owners can still revoke credentials and disable or delete webhooks while suspended or expired.
 - **Retention**: `connect_request_logs` and finished (`delivered`/`dead_letter`) `connect_webhook_deliveries` are pruned automatically after 30 days. A delivery that could not leave within 24 hours becomes `dead_letter` with `connect.webhook.window_expired`.
 - **Disabled endpoint**: a receiver that fails for about 5 hours is disabled (`repeated_failures`). The owner enables it again in the dashboard. Deliveries still inside their 24 hours are then sent; events that occurred while it was disabled are not, so the integrator reads them from the API.
+
+## Team invitations (QR Core, ADR-022)
+
+- Owners and managers invite staff from `/dashboard/team` (couriers require an existing unlinked active profile in `/dashboard/fleet/couriers`). Each generated link is shown once; if lost before sending, revoke the pending invitation and generate a new one.
+- No e-mail sender is used: copy the link or click **Share on WhatsApp** to send it through any channel.
+- Removing a member takes effect on their next request (active unit reset with CSRF rotation). Removing a courier unlinks `fleet_couriers.account_id` and keeps delivery and payout history; removing a cashier keeps POS history.
+- The hourly maintenance task deletes invitations that were accepted, revoked, or expired more than 30 days ago. Rollback of `20261226000038_member_invitations.sql` is a symlink switch (`ignore_missing = true`).
+- **Open Caddy gate (manual)**: add `/invite/* /login /register` to the `@private_oauth` matcher in production Caddy (matching `Caddyfile` and `deploy/vps/qrcardapio.caddy.example`) because the deploy agent does not edit Caddy. Otherwise Caddy's deferred `Referrer-Policy` header overrides the app's `no-referrer` on invitation and auth pages. Verify after reload:
+
+  ```bash
+  curl -sI https://<host>/invite/x | grep -i referrer-policy  # no-referrer
+  ```

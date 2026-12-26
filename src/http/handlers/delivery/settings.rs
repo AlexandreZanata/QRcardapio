@@ -117,7 +117,8 @@ pub async fn settings_page(
     let view = delivery_settings::load_settings_view(&state.pool, &est.id).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = DeliverySettingsTemplate {
-        page: PageMeta::new(locale, "delivery.settings.page_title", flash),
+        page: PageMeta::new(locale, "delivery.settings.page_title", flash)
+            .with_member_role(tenant.role),
         brand_name: est.name.clone(),
         csrf_token: tenant.auth.csrf_token,
         is_admin: tenant.auth.account.role == AccountRole::Admin,

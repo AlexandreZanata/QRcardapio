@@ -56,7 +56,7 @@ pub async fn settings_page(
         .map(|s| s.version);
     let (jar, flash) = take_flash(jar);
     let tpl = TablesSettingsTemplate {
-        page: PageMeta::new(locale, "tables.settings.heading", flash),
+        page: PageMeta::new(locale, "tables.settings.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -244,60 +244,6 @@ pub async fn publish_catalog_submit(
         SETTINGS_PATH,
         false,
         "tables.settings.catalog_published",
-        state.config.cookie_secure,
-    ))
-}
-
-#[derive(Deserialize)]
-pub struct AssignStaffForm {
-    _csrf: String,
-    email: String,
-    role: String,
-}
-
-pub async fn assign_staff_submit(
-    State(state): State<AppState>,
-    tenant: TenantContext,
-    jar: CookieJar,
-    Form(form): Form<AssignStaffForm>,
-) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    authorize_settings(&state, &tenant).await?;
-    let assigned = queries::assign_staff_role(
-        &state.pool,
-        &tenant.establishment.id,
-        &form.email,
-        &form.role,
-    )
-    .await?;
-    Ok(with_flash_redirect(
-        jar,
-        SETTINGS_PATH,
-        !assigned,
-        if assigned {
-            "tables.settings.staff_saved"
-        } else {
-            "error.tables_staff_not_found"
-        },
-        state.config.cookie_secure,
-    ))
-}
-
-pub async fn remove_staff_submit(
-    State(state): State<AppState>,
-    tenant: TenantContext,
-    Path(account_id): Path<String>,
-    jar: CookieJar,
-    Form(form): Form<CsrfOnlyForm>,
-) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    authorize_settings(&state, &tenant).await?;
-    queries::remove_staff_role(&state.pool, &tenant.establishment.id, &account_id).await?;
-    Ok(with_flash_redirect(
-        jar,
-        SETTINGS_PATH,
-        false,
-        "tables.settings.staff_removed",
         state.config.cookie_secure,
     ))
 }

@@ -263,3 +263,14 @@ QR Connect is in `internal_preview` since 2026-12-26 (access only through an exp
 - Runtime: 256-bit CSPRNG SHA-256 credentials shown once, PII-free read-only `/api/v1/*` (`openapi.json`, `establishment`, `catalog`, `orders`, `orders/{id}`, `payments`, `payments/{id}`), OpenAPI generated from `API_ROUTES`, per-credential/establishment GCRA rate limits, a per-IP limit of failed authentications, batched request logging, optional `CONNECT_WEBHOOK_MASTER_KEY` HMAC-SHA256 secret derivation with 24 h rotation overlap, DB-only `connect.webhooks` outbox consumer + separate SSRF-pinned async HTTP sender (2 sends per establishment, 8 in total), dashboard `/dashboard/integrations/credentials` in `pt-BR`/`en`/`es`.
 - Tests: `tests/connect.rs` + `tests/connect/`, `tests/connect_webhooks.rs` + `tests/connect_webhooks/`, SSRF unit tests in `src/infrastructure/connect/ssrf.rs`. Existing MCP connector (`src/**/mcp*`) untouched.
 - Shared code: `commerce::worker::run` takes the deployment's `Enforcement`, because the webhook consumer follows its billing mode; `resolve_capability_with_catalog` also runs inside a transaction; opening a SQLite connection no longer takes the write lock. The QR Loyalty consumers still assume the `production` billing environment, which has no effect while the module depends on internal preview grants.
+
+## Team page and invitations by link — Stage 1 (2026-12-26)
+
+Implemented in QR Core behind [ADR-022](../decisions/ADR-022-team-invitations.md):
+
+- Migration `20261226000038_member_invitations.sql`: `member_invitations` (256-bit random tokens stored as SHA-256 hex, 7-day expiry, single use, 30 pending cap, 30-day hourly cleanup) and `google_oauth_flow_invitations` (hash-only side table for Google OAuth return).
+- Operations `members.view` and `members.manage` (QR Core, `owner`/`manager`, `after_expiry: allow`) and audit event `MemberRoleChanged` v1 (`joined`/`changed`/`removed`, ids only).
+- Routes: `/dashboard/team`, `/dashboard/team/invitations`, `/dashboard/team/invitations/{id}/revoke`, `/dashboard/team/members/{account_id}/role`, `/dashboard/team/members/{account_id}/remove`, `/invite/{token}`, and `/invite/{token}/accept` (`no-store`, `no-referrer`, `noindex`, `robots.txt` disallow, template-only access logs).
+- Auth return: `/login?invite=`, `/register?invite=`, and `/auth/google/start?invite=` accept only strict 43-char base64url tokens, skip `/onboarding` for new invitees, and return directly to `/invite/{token}`.
+- Removed the legacy e-mail forms/routes/queries from QR Tables, QR Kitchen, and QR Fleet courier creation, replacing them with links/actions to `/dashboard/team`.
+- Integration tests: `tests/team.rs` + `tests/team/{invitations,permissions,auth_and_integrations}.rs`, `src/http/handlers/google/tests/invite.rs`, `tests/http_tracing.rs`, and shared helper `assign_role_via_invite` in `tests/commercial/support.rs`.

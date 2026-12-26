@@ -57,7 +57,8 @@ pub async fn report_page(
     let (jar, flash) = take_flash(jar);
 
     let tpl = ReportTemplate {
-        page: PageMeta::new(locale, "analytics.report.heading", flash),
+        page: PageMeta::new(locale, "analytics.report.heading", flash)
+            .with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

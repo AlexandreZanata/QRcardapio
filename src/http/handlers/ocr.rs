@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
+use super::authorize_tenant;
 use super::ocr_form::{build_review_template, parse_apply_form_pairs};
 
 use crate::app::AppState;
@@ -13,6 +14,7 @@ use crate::application::ocr::{
     list_recent_imports,
 };
 use crate::domain::account::AccountRole;
+use crate::domain::entitlements::Operation;
 use crate::domain::ocr::{ApplyOcrItemInput, ApplyOcrOptions};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
@@ -41,10 +43,11 @@ pub async fn ocr_index_page(
     tenant: TenantContext,
     jar: CookieJar,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let (jar, flash) = take_flash(jar);
     let imports = build_summary_rows(&state, &tenant.establishment.id).await?;
     let tpl = OcrIndexTemplate {
-        page: PageMeta::new(locale, "ocr.page_title", flash),
+        page: PageMeta::new(locale, "ocr.page_title", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -64,6 +67,8 @@ pub async fn ocr_extract_submit(
     jar: CookieJar,
     mut multipart: Multipart,
 ) -> AppResult<Response> {
+    // Check role before parsing the multipart body.
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let mut csrf = String::new();
     let mut filename = String::from("cardapio");
     let mut file_bytes: Option<Vec<u8>> = None;
@@ -149,6 +154,7 @@ pub async fn ocr_text_submit(
     Form(form): Form<PasteTextForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     if state
         .rate_limiters
         .ocr_account
@@ -193,6 +199,7 @@ pub async fn ocr_review_page(
     jar: CookieJar,
     Path(import_id): Path<String>,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let rec = get_import(&state.pool, &tenant.establishment.id, &import_id).await?;
     let (jar, flash) = take_flash(jar);
     let rows = rows_from_record(&rec);
@@ -211,6 +218,7 @@ pub async fn ocr_apply_submit(
 ) -> AppResult<Response> {
     let parsed_form = parse_apply_form_pairs(pairs);
     verify_csrf(&tenant.auth, &parsed_form.csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
 
     let rec = get_import(&state.pool, &tenant.establishment.id, &import_id).await?;
     let selected: Vec<ApplyOcrItemInput> = parsed_form
@@ -274,6 +282,7 @@ pub async fn ocr_discard_submit(
     Form(form): Form<CsrfOnlyForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     discard_import(&state.pool, &tenant.establishment.id, &import_id).await?;
     Ok(with_flash_redirect(
         jar,
@@ -293,7 +302,7 @@ async fn render_index_error(
 ) -> AppResult<Response> {
     let imports = build_summary_rows(state, &tenant.establishment.id).await?;
     let tpl = OcrIndexTemplate {
-        page: PageMeta::new(locale, "ocr.page_title", None),
+        page: PageMeta::new(locale, "ocr.page_title", None).with_member_role(tenant.role),
         brand_name: tenant.establishment.name.clone(),
         has_establishment: true,
         has_theme: true,

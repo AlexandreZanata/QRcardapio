@@ -72,7 +72,7 @@ fn render(
 ) -> AppResult<Response> {
     render_html(
         &CatalogTemplate {
-            page: PageMeta::new(locale, title, None),
+            page: PageMeta::new(locale, title, None).with_member_role(tenant.role),
             brand_name: tenant.establishment.name,
             csrf_token: tenant.auth.csrf_token,
             is_admin: tenant.auth.account.role == AccountRole::Admin,

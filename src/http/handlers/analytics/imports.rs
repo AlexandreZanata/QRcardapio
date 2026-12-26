@@ -112,7 +112,8 @@ pub async fn import_page(
     let rows = analytics_imports::sample_rows(&state.pool, &est.id, &job.id, SAMPLE_ROWS).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = ImportDetailTemplate {
-        page: PageMeta::new(locale, "analytics.import.detail_heading", flash),
+        page: PageMeta::new(locale, "analytics.import.detail_heading", flash)
+            .with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -203,7 +204,8 @@ async fn render_imports(
         StatusCode::OK
     };
     let tpl = ImportsTemplate {
-        page: PageMeta::new(locale, "analytics.import.heading", flash),
+        page: PageMeta::new(locale, "analytics.import.heading", flash)
+            .with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

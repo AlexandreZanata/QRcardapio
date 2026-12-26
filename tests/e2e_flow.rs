@@ -268,6 +268,20 @@ async fn complete_definition_of_done_e2e_flow_including_restart() {
     assert_eq!(onb_post.status(), StatusCode::SEE_OTHER);
     assert_eq!(onb_post.headers().get(LOCATION).unwrap(), "/dashboard/menu");
 
+    // Onboarding activates the new unit and rotates the session CSRF token.
+    let menu_get = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/dashboard/menu")
+                .header(COOKIE, &cookie1)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let csrf1 = extract_csrf_token(&body_string(menu_get).await);
+
     let settings = app
         .clone()
         .oneshot(
@@ -711,6 +725,20 @@ async fn complete_definition_of_done_e2e_flow_including_restart() {
         .await
         .unwrap();
     assert_eq!(idor_cat.status(), StatusCode::NOT_FOUND);
+
+    // Onboarding activates the new unit and rotates the session CSRF token.
+    let menu2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/dashboard/menu")
+                .header(COOKIE, &cookie2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let csrf2 = extract_csrf_token(&body_string(menu2).await);
 
     let idor_prod_del = app
         .clone()

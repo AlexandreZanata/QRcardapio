@@ -37,14 +37,6 @@ pub fn router() -> Router<AppState> {
             post(stations::delete_routing_submit),
         )
         .route(
-            "/dashboard/kitchen/staff",
-            post(stations::assign_staff_submit),
-        )
-        .route(
-            "/dashboard/kitchen/staff/{account_id}/remove",
-            post(stations::remove_staff_submit),
-        )
-        .route(
             "/dashboard/kitchen/display/{station_id}",
             get(display::display_page),
         )

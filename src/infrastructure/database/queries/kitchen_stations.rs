@@ -454,44 +454,6 @@ pub async fn list_staff(
     .await?)
 }
 
-pub async fn assign_kitchen_operator(
-    pool: &SqlitePool,
-    establishment_id: &str,
-    email: &str,
-) -> AppResult<()> {
-    let account_id: Option<String> = sqlx::query_scalar("SELECT id FROM accounts WHERE email = ?")
-        .bind(email.trim().to_ascii_lowercase())
-        .fetch_optional(pool)
-        .await?;
-    let account_id = account_id.ok_or(AppError::NotFound("kitchen.error.staff_not_found"))?;
-    sqlx::query(
-        "INSERT INTO establishment_member_roles (establishment_id, account_id, member_role, created_at)
-         VALUES (?, ?, 'kitchen_operator', datetime('now'))
-         ON CONFLICT(establishment_id, account_id) DO UPDATE SET member_role = excluded.member_role",
-    )
-    .bind(establishment_id)
-    .bind(&account_id)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-pub async fn remove_kitchen_operator(
-    pool: &SqlitePool,
-    establishment_id: &str,
-    account_id: &str,
-) -> AppResult<bool> {
-    let done = sqlx::query(
-        "DELETE FROM establishment_member_roles
-         WHERE establishment_id = ? AND account_id = ? AND member_role = 'kitchen_operator'",
-    )
-    .bind(establishment_id)
-    .bind(account_id)
-    .execute(pool)
-    .await?;
-    Ok(done.rows_affected() == 1)
-}
-
 /// Commerce Core read port: accepted order metadata + items with product category ids for routing.
 pub async fn accepted_order_items_in(
     tx: &mut Transaction<'_, Sqlite>,

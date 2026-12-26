@@ -10,12 +10,13 @@ use serde::Deserialize;
 
 use crate::app::AppState;
 use crate::application::outbox;
+use crate::domain::entitlements::MemberRole;
 use crate::error::AppResult;
 use crate::http::middleware::auth::{AdminContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::database::queries::{
-    event_dispatch_status, find_establishment_for_account,
+    event_dispatch_status, find_membership_for_account,
 };
 use crate::rendering::admin::AdminOutboxTemplate;
 use crate::rendering::{PageMeta, render_html};
@@ -34,12 +35,17 @@ pub async fn recovery_page(
     jar: CookieJar,
 ) -> AppResult<Response> {
     let status = event_dispatch_status::status(&state.pool, Utc::now()).await?;
-    let has_establishment = find_establishment_for_account(&state.pool, &admin.auth.account.id)
-        .await?
-        .is_some();
+    let membership = find_membership_for_account(&state.pool, &admin.auth.account.id).await?;
+    let has_establishment = membership.is_some();
     let (jar, flash) = take_flash(jar);
+    let mut page = PageMeta::new(locale, "admin_outbox.title", flash);
+    if let Some((_, role)) = membership
+        && let Some(role) = MemberRole::parse(&role)
+    {
+        page = page.with_member_role(role);
+    }
     let template = AdminOutboxTemplate {
-        page: PageMeta::new(locale, "admin_outbox.title", flash),
+        page,
         brand_name: "QR Cardápio",
         has_establishment,
         has_theme: false,

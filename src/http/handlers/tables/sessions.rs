@@ -50,6 +50,9 @@ pub async fn board_page(
         tenant.role,
     )
     .await?;
+    if !staff_access.board {
+        return Err(AppError::Forbidden("error.permission_denied"));
+    }
     let all_tables = queries::list_tables(&state.pool, &est.id).await?;
     let active_sessions = table_sessions::list_active_sessions(&state.pool, &est.id).await?;
     let cards: Vec<BoardTableCard> = all_tables
@@ -71,7 +74,7 @@ pub async fn board_page(
         .collect();
     let (jar, flash) = take_flash(jar);
     let tpl = TablesBoardTemplate {
-        page: PageMeta::new(locale, "tables.board.heading", flash),
+        page: PageMeta::new(locale, "tables.board.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -112,6 +115,17 @@ pub async fn session_page(
     jar: CookieJar,
 ) -> AppResult<Response> {
     let est = &tenant.establishment;
+    let staff_access = access::staff_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+    )
+    .await?;
+    if !staff_access.board {
+        return Err(AppError::Forbidden("error.permission_denied"));
+    }
     let session = table_sessions::get_session(&state.pool, &est.id, &session_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
@@ -220,7 +234,7 @@ pub async fn session_page(
 
     let (jar, flash) = take_flash(jar);
     let tpl = TablesSessionTemplate {
-        page: PageMeta::new(locale, "tables.session.heading", flash),
+        page: PageMeta::new(locale, "tables.session.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

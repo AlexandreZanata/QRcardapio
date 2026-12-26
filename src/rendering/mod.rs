@@ -24,6 +24,7 @@ pub mod qr;
 pub mod seo;
 pub mod storefront;
 pub mod tables;
+pub mod team;
 pub mod units;
 
 use askama::Template;
@@ -51,6 +52,8 @@ pub struct PageMeta {
     pub flash: Option<FlashMessage>,
     pub catalog: &'static Catalog,
     pub seo: SeoMeta,
+    /// Shows the Team sidebar link only for owners and managers.
+    pub can_manage_team: bool,
 }
 
 impl PageMeta {
@@ -88,7 +91,18 @@ impl PageMeta {
             flash,
             catalog,
             seo,
+            can_manage_team: false,
         }
+    }
+
+    /// Enables the Team navigation link for owners and managers only.
+    pub fn with_member_role(mut self, role: crate::domain::entitlements::MemberRole) -> Self {
+        self.can_manage_team = matches!(
+            role,
+            crate::domain::entitlements::MemberRole::Owner
+                | crate::domain::entitlements::MemberRole::Manager
+        );
+        self
     }
 
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {

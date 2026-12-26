@@ -179,3 +179,20 @@ All routes under `/dashboard/pos/*` use `TenantContext`, `Cache-Control: no-stor
 ## QR Connect API and dashboard (internal preview)
 
 For establishments with an `internal_preview` grant, QR Connect serves `/api/v1/{openapi.json,establishment,catalog,orders,orders/{id},payments,payments/{id}}` (read-only JSON, `Authorization: Bearer` only, no cookies or CORS, `Cache-Control: no-store`, `X-Request-Id`, `application/problem+json` on errors, per-credential 60/min, per-establishment 120/min and 30 failed authentications per IP address per minute, each returning `429` with `Retry-After`) and `/dashboard/integrations/credentials` (plus credential revoke and webhook create/rotate/enable/disable/delete POSTs with CSRF). See [CONNECT.md](../modules/CONNECT.md#16-http-contracts).
+
+## Team and invitations (QR Core, ADR-022)
+
+All routes emit `Cache-Control: no-store` and `Referrer-Policy: no-referrer`; public invite routes also emit `X-Robots-Tag: noindex, nofollow`. All authenticated `POST` routes verify `_csrf`.
+
+| Method | Path | Protection | Notes |
+|---|---|---|---|
+| `GET` | `/dashboard/team` | `TenantContext` + `members.view` | Lists members (`establishment_members` + `establishment_member_roles`), pending invitations, and unlinked active courier profiles. Accepts optional `?role=` and `?courier_id=` to preselect the invite form. |
+| `GET` | `/dashboard/team/invitations` | `TenantContext` + `members.view` | Redirects (`303`) to `/dashboard/team` so language-switch fallbacks never hit `405`. |
+| `POST` | `/dashboard/team/invitations` | `TenantContext` + `members.manage` + CSRF + 10/min/est | Creates a single-use 7-day invitation (max 30 pending). Renders `201` with the raw link once, copy control, and `https://wa.me/?text=` share link; never stored raw or put in URLs. |
+| `POST` | `/dashboard/team/invitations/{id}/revoke` | `TenantContext` + `members.manage` + CSRF | Revokes a pending invitation of a role the actor may manage (`404` cross-tenant, `403` for a role the actor may not manage, `303` with an error flash if already accepted). |
+| `POST` | `/dashboard/team/members/{account_id}/role` | `TenantContext` + `members.manage` + CSRF | Changes role across membership tables with single-row invariant; demoting a `manager` deletes `establishment_members` (revoking Connect keys and cascading MCP grants). |
+| `POST` | `/dashboard/team/members/{account_id}/remove` | `TenantContext` + `members.manage` + CSRF | Removes member, unlinks `fleet_couriers.account_id` while keeping profile/history, emits `MemberRoleChanged`. Takes effect on the next request. |
+| `GET` | `/invite/{token}` | Public (`OptionalAuth`), `noindex`, `no-referrer` | Shows establishment name, role and description, or an identical neutral `404` for unknown/malformed/used/revoked/expired tokens. Signed-out buttons link to `/login?invite={token}` and `/register?invite={token}`. |
+| `POST` | `/invite/{token}/accept` | Session + CSRF + 10/min/IP | Atomic `BEGIN IMMEDIATE`: checks token and `suspended_security`, blocks downgrades, links courier profile, switches active unit with CSRF rotation, appends `MemberRoleChanged` v1, redirects to role start page. |
+
+Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tables/staff/{account_id}/remove`, `POST /dashboard/kitchen/staff`, `POST /dashboard/kitchen/staff/{account_id}/remove`) and the `email` field of QR Fleet courier creation were removed.

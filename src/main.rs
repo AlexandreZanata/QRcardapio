@@ -256,6 +256,11 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         loop {
             interval.tick().await;
             let _ = cleanup_expired_sessions(&maint_pool).await;
+            if let Err(error) =
+                qrcardapio::application::team::cleanup_old_invitations(&maint_pool).await
+            {
+                tracing::warn!(%error, "Member invitation cleanup failed");
+            }
             if mcp_enabled
                 && let Err(error) =
                     qrcardapio::infrastructure::database::queries::mcp_oauth::cleanup(

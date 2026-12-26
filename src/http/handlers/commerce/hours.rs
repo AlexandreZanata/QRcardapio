@@ -93,7 +93,7 @@ pub async fn page(
     .collect();
     render_html(
         &HoursPage {
-            page: PageMeta::new(locale, "commerce.hours.title", None),
+            page: PageMeta::new(locale, "commerce.hours.title", None).with_member_role(tenant.role),
             brand_name: tenant.establishment.name,
             csrf_token: tenant.auth.csrf_token,
             is_admin: tenant.auth.account.role == AccountRole::Admin,

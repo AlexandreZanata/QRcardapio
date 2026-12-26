@@ -31,4 +31,5 @@ pub mod pos;
 pub mod publishing;
 pub mod seed;
 pub mod tables;
+pub mod team;
 pub mod units;

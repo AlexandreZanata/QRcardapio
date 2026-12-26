@@ -843,6 +843,32 @@
       "surfaces": [
         "dashboard"
       ]
+    },
+    {
+      "operation": "members.view",
+      "status": "implemented",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "members.manage",
+      "status": "implemented",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     }
   ],
   "suspension": "Administrative and security suspension block operations whose after_expiry is deny. Operations marked allow or complete_existing (unpublishing, regularizing billing, closing cash sessions, revoking credentials, exports) stay available."

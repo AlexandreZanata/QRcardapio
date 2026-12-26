@@ -34,7 +34,6 @@
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input class="dashboard-control" name="display_name" maxlength="60" required placeholder="{{ page.t("fleet.placeholder.courier_name") }}" data-i18n-placeholder="fleet.placeholder.courier_name">
     <input class="dashboard-control" name="phone" maxlength="30" placeholder="{{ page.t("fleet.placeholder.courier_phone") }}" data-i18n-placeholder="fleet.placeholder.courier_phone">
-    <input class="dashboard-control" name="email" type="email" placeholder="{{ page.t("fleet.placeholder.courier_email") }}" data-i18n-placeholder="fleet.placeholder.courier_email">
     <select class="dashboard-control" name="vehicle_kind" aria-label="{{ page.t("fleet.couriers.vehicle") }}" data-i18n-aria="fleet.couriers.vehicle">
       <option value="motorcycle" data-i18n="fleet.vehicle.motorcycle">{{ page.t("fleet.vehicle.motorcycle") }}</option>
       <option value="bicycle" data-i18n="fleet.vehicle.bicycle">{{ page.t("fleet.vehicle.bicycle") }}</option>
@@ -57,17 +56,35 @@
           <strong>{{ c.display_name }}</strong>
           <span class="field-hint"> · <span data-i18n="fleet.vehicle.{{ c.vehicle_kind }}">{{ page.t_ns("fleet.vehicle", c.vehicle_kind) }}</span> · {{ c.fee_formatted }}</span>
           <span class="badge {% if c.availability == "available" %}badge-success{% else if c.availability == "paused" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="fleet.availability.{{ c.availability }}">{{ page.t_ns("fleet.availability", c.availability) }}</span>
+          {% if c.account_linked %}
+          <span class="badge badge-success" data-i18n="team.courier_linked">{{ page.t("team.courier_linked") }}</span>
+          {% else %}
+          <span class="badge badge-neutral" data-i18n="team.courier_unlinked">{{ page.t("team.courier_unlinked") }}</span>
+          {% endif %}
         </div>
       </div>
-      <form method="post" action="/dashboard/fleet/couriers/{{ c.id }}/availability" class="fleet-inline-form">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <select class="dashboard-control" name="status" aria-label="{{ page.t("fleet.couriers.availability_label") }}" data-i18n-aria="fleet.couriers.availability_label">
-          <option value="available"{% if c.availability == "available" %} selected{% endif %} data-i18n="fleet.availability.available">{{ page.t("fleet.availability.available") }}</option>
-          <option value="paused"{% if c.availability == "paused" %} selected{% endif %} data-i18n="fleet.availability.paused">{{ page.t("fleet.availability.paused") }}</option>
-          <option value="offline"{% if c.availability == "offline" %} selected{% endif %} data-i18n="fleet.availability.offline">{{ page.t("fleet.availability.offline") }}</option>
-        </select>
-        <button class="btn btn-secondary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
-      </form>
+      <div class="inline-actions">
+        {% if c.is_active && !c.account_linked %}
+        <form method="post" action="/dashboard/team/invitations" class="fleet-inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="role" value="courier">
+          <input type="hidden" name="courier_id" value="{{ c.id }}">
+          <input type="hidden" name="label" value="{{ c.display_name }}">
+          <button class="btn btn-secondary" type="submit" data-i18n="team.invite_courier_link">{{ page.t("team.invite_courier_link") }}</button>
+        </form>
+        {% else if c.account_linked %}
+        <a class="btn btn-secondary" href="/dashboard/team" data-i18n="team.manage_link">{{ page.t("team.manage_link") }}</a>
+        {% endif %}
+        <form method="post" action="/dashboard/fleet/couriers/{{ c.id }}/availability" class="fleet-inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <select class="dashboard-control" name="status" aria-label="{{ page.t("fleet.couriers.availability_label") }}" data-i18n-aria="fleet.couriers.availability_label">
+            <option value="available"{% if c.availability == "available" %} selected{% endif %} data-i18n="fleet.availability.available">{{ page.t("fleet.availability.available") }}</option>
+            <option value="paused"{% if c.availability == "paused" %} selected{% endif %} data-i18n="fleet.availability.paused">{{ page.t("fleet.availability.paused") }}</option>
+            <option value="offline"{% if c.availability == "offline" %} selected{% endif %} data-i18n="fleet.availability.offline">{{ page.t("fleet.availability.offline") }}</option>
+          </select>
+          <button class="btn btn-secondary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+        </form>
+      </div>
     </li>
     {% endfor %}
   </ul>

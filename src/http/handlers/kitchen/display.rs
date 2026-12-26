@@ -132,7 +132,7 @@ pub async fn board_page(
     let (jar, flash) = take_flash(jar);
 
     let tpl = KitchenBoardTemplate {
-        page: PageMeta::new(locale, "kitchen.board.heading", flash),
+        page: PageMeta::new(locale, "kitchen.board.heading", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,
@@ -327,7 +327,7 @@ pub async fn display_page(
     let (jar, flash) = take_flash(jar);
 
     let tpl = KitchenDisplayTemplate {
-        page: PageMeta::new(locale, "kitchen.display.heading", flash),
+        page: PageMeta::new(locale, "kitchen.display.heading", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
         has_establishment: true,
         has_theme: true,

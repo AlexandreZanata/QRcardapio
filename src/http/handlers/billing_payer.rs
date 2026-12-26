@@ -8,8 +8,10 @@ use axum_extra::extract::CookieJar;
 use chrono::Utc;
 use serde::Deserialize;
 
+use super::authorize_tenant;
 use crate::app::AppState;
 use crate::application::billing::provider_error;
+use crate::domain::entitlements::Operation;
 use crate::domain::payer::{PayerInput, PayerProfile};
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::billing::authorize_mutation;
@@ -99,6 +101,7 @@ fn private(mut response: Response, content_type: &'static str) -> Response {
 
 /// QR Code of the current charge's Pix copy-and-paste code (rendered locally).
 pub async fn pix_svg(State(state): State<AppState>, tenant: TenantContext) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::ViewBilling).await?;
     let charge = current_charge(&state, &tenant).await?;
     let code = charge
         .pix_copy_paste
@@ -115,6 +118,7 @@ pub async fn boleto_pdf(
     State(state): State<AppState>,
     tenant: TenantContext,
 ) -> AppResult<Response> {
+    authorize_tenant(&state, &tenant, Operation::ViewBilling).await?;
     let charge = current_charge(&state, &tenant).await?;
     let code = charge
         .request_code

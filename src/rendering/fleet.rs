@@ -10,6 +10,7 @@ pub struct CourierOptionView {
     pub availability: String,
     pub fee_formatted: String,
     pub is_active: bool,
+    pub account_linked: bool,
 }
 
 pub struct DeliveryCardView {

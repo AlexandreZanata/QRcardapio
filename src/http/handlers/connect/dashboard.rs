@@ -288,7 +288,7 @@ pub(super) async fn render_credentials_page(
         .collect();
 
     let tpl = ConnectCredentialsTemplate {
-        page: PageMeta::new(locale, "connect.page.title", flash),
+        page: PageMeta::new(locale, "connect.page.title", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,

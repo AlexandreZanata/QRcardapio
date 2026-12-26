@@ -118,7 +118,7 @@ pub(super) async fn build_review_template(
     let selected_count = rows.iter().filter(|r| r.include).count();
 
     Ok(OcrReviewTemplate {
-        page: PageMeta::new(locale, "ocr.review_page_title", flash),
+        page: PageMeta::new(locale, "ocr.review_page_title", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name.clone(),
         has_establishment: true,
         has_theme: true,

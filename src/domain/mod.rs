@@ -30,3 +30,4 @@ pub mod pos;
 pub mod product;
 pub mod publication;
 pub mod tables;
+pub mod team;

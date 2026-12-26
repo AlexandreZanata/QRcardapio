@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MemberRoleChanged v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["member_account_id", "actor_account_id", "action", "role"],
+  "properties": {
+    "member_account_id": { "type": "string", "minLength": 1 },
+    "actor_account_id": { "type": "string", "minLength": 1 },
+    "action": {
+      "type": "string",
+      "enum": ["joined", "changed", "removed"]
+    },
+    "role": {
+      "type": "string",
+      "enum": ["owner", "manager", "cashier", "waiter", "kitchen_operator", "courier"]
+    }
+  }
+}

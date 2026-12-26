@@ -15,12 +15,13 @@ use crate::application::affiliates::{
     self as service, AdminEnrollAffiliateInput, UpdateProgramSettingsInput,
 };
 use crate::domain::affiliate::{format_commission_input_value, format_commission_rate};
+use crate::domain::entitlements::MemberRole;
 use crate::error::AppResult;
 use crate::http::middleware::auth::{AdminContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::format_price;
-use crate::infrastructure::database::queries::find_establishment_for_account;
+use crate::infrastructure::database::queries::find_membership_for_account;
 use crate::rendering::affiliates::{
     AdminAffiliatesTemplate, AffiliateSummaryView, affiliate_status_meta, commission_unit_key,
 };
@@ -50,11 +51,16 @@ pub async fn admin_affiliates_page(
     Query(query): Query<EnvQuery>,
 ) -> AppResult<Response> {
     let env = resolve_env(&state, &query.env);
-    let has_establishment = find_establishment_for_account(&state.pool, &admin.auth.account.id)
-        .await?
-        .is_some();
+    let membership = find_membership_for_account(&state.pool, &admin.auth.account.id).await?;
+    let has_establishment = membership.is_some();
     let (settings, stats, rows) = service::load_admin_overview(&state.pool, env).await?;
     let (jar, flash) = take_flash(jar);
+    let mut page = PageMeta::new(locale, "admin_affiliates.page_title", flash);
+    if let Some((_, role)) = membership
+        && let Some(role) = MemberRole::parse(&role)
+    {
+        page = page.with_member_role(role);
+    }
 
     let affiliates = rows
         .into_iter()
@@ -84,7 +90,7 @@ pub async fn admin_affiliates_page(
         .collect();
 
     let tpl = AdminAffiliatesTemplate {
-        page: PageMeta::new(locale, "admin_affiliates.page_title", flash),
+        page,
         brand_name: "QR Cardápio".to_owned(),
         has_establishment,
         has_theme: false,

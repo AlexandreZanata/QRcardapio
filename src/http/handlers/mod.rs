@@ -5,6 +5,7 @@ pub mod admin_outbox;
 pub mod affiliates;
 pub mod analytics;
 pub mod auth;
+mod auth_query;
 pub mod billing;
 pub mod billing_changes;
 pub mod billing_links;
@@ -35,4 +36,32 @@ pub mod qr;
 pub mod seo;
 pub mod settings;
 pub mod tables;
+pub mod team;
 pub mod units;
+
+use crate::app::AppState;
+use crate::application::entitlements::{Denial, authorize_with_catalog};
+use crate::domain::billing::billing_now;
+use crate::domain::entitlements::Operation;
+use crate::error::AppResult;
+use crate::http::middleware::auth::TenantContext;
+
+/// Checks an operational contract rule for the current tenant using the configured catalog.
+pub(crate) async fn authorize_tenant(
+    state: &AppState,
+    tenant: &TenantContext,
+    operation: Operation,
+) -> AppResult<()> {
+    authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        operation,
+        billing_now().date_naive(),
+    )
+    .await?
+    .map_err(Denial::into_error)?;
+    Ok(())
+}
