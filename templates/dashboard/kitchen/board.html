@@ -12,6 +12,7 @@
     <h1 data-i18n="kitchen.board.heading">{{ page.t("kitchen.board.heading") }}</h1>
     <p data-i18n="kitchen.board.intro">{{ page.t("kitchen.board.intro") }}</p>
     <div class="inline-actions mt-4">
+      {{ controls::link("/dashboard/kitchen/dispatch", "kitchen.dispatch.heading", "check") }}
       {% if can_configure %}
       {{ controls::link("/dashboard/kitchen/settings", "kitchen.settings.heading", "settings") }}
       {% endif %}
@@ -75,7 +76,9 @@
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <select class="dashboard-control" name="station_id" required aria-label="{{ page.t("kitchen.settings.station_label") }}" data-i18n-aria="kitchen.settings.station_label">
       {% for st in stations %}
-      <option value="{{ st.id }}">{{ st.name }}</option>
+        {% if st.is_active %}
+        <option value="{{ st.id }}">{{ st.name }}</option>
+        {% endif %}
       {% endfor %}
     </select>
     <input class="dashboard-control" name="label" maxlength="80" placeholder="{{ page.t("kitchen.ticket.label_placeholder") }}" data-i18n-placeholder="kitchen.ticket.label_placeholder">
@@ -97,6 +100,7 @@
           <th scope="col" data-i18n="kitchen.history.col_ticket">{{ page.t("kitchen.history.col_ticket") }}</th>
           <th scope="col" data-i18n="kitchen.history.col_source">{{ page.t("kitchen.history.col_source") }}</th>
           <th scope="col" data-i18n="kitchen.history.col_status">{{ page.t("kitchen.history.col_status") }}</th>
+          <th scope="col" data-i18n="kitchen.history.col_screen">{{ page.t("kitchen.history.col_screen") }}</th>
           <th scope="col" data-i18n="kitchen.history.col_time">{{ page.t("kitchen.history.col_time") }}</th>
         </tr>
       </thead>
@@ -106,6 +110,7 @@
           <td>{{ controls::mobile_cell_label("kitchen.history.col_ticket") }}<div class="mobile-table-value"><strong>{{ h.label }}</strong></div></td>
           <td>{{ controls::mobile_cell_label("kitchen.history.col_source") }}<div class="mobile-table-value" data-i18n="{{ h.source_key }}">{{ page.t(h.source_key) }}</div></td>
           <td>{{ controls::mobile_cell_label("kitchen.history.col_status") }}<div class="mobile-table-value"><span class="badge {% if h.status == "handed_off" %}badge-success{% else %}badge-neutral{% endif %}" data-i18n="{{ h.status_key }}">{{ page.t(h.status_key) }}</span></div></td>
+          <td>{{ controls::mobile_cell_label("kitchen.history.col_screen") }}<div class="mobile-table-value">{% if h.screen_names.is_empty() %}—{% else %}{{ h.screen_names }}{% endif %}</div></td>
           <td>{{ controls::mobile_cell_label("kitchen.history.col_time") }}<div class="mobile-table-value"><time datetime="{{ h.created_at }}">{{ page.timestamp(h.created_at) }}</time></div></td>
         </tr>
         {% endfor %}

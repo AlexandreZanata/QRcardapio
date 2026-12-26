@@ -169,3 +169,10 @@ Delete rules: `pos_operators.account_id` and the approver columns of `pos_cash_m
 ## QR Connect (internal preview)
 
 Migration `20261225000033_qr_connect_foundation.sql` adds five `STRICT`, tenant-cascading tables: `connect_credentials` (with `AFTER DELETE ON establishment_members` trigger revoking credentials created by the removed member), `connect_credential_scopes`, `connect_webhook_endpoints`, `connect_webhook_deliveries` (`UNIQUE (endpoint_id, event_id)` and per-aggregate index), and `connect_request_logs`. The webhook sender checks for due rows with a read before it takes the write lock, leases them for 30 seconds and never holds a transaction during an HTTP call. `connect_credentials.last_used_at` is updated at most once a minute per credential. Cleanup deletes expired logs in batches of 1,000 until none is left, with a pause between batches for other writers. `connect_idempotency_records` is deferred until the first non-GET `/api/v1/*` route (ADR-017).
+
+## QR Kitchen Devices (internal preview)
+
+Migration `20261226000041_kitchen_devices.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`, [ADR-025](../decisions/ADR-025-kitchen-devices-and-dispatch.md)) adds:
+
+- `kitchen_devices`: screen name (1..=40 chars), `mode` (`station`/`dispatch`), nullable `station_id` (`CHECK` enforces station iff mode is `station`, composite FK to `kitchen_stations`), `pairing_code_hash` (partial unique while unused), `pairing_code_expires_at`, `pairing_code_used_at`, `token_hash` (partial unique when present), `token_expires_at`, `paired_at`, `last_seen_at`, and `revoked_at`.
+- `kitchen_ticket_transition_devices`: side table linking `transition_id` (FK `kitchen_ticket_transitions`) to `(device_id, establishment_id)` and storing `device_name_snapshot` (1..=40 chars), keeping `actor_account_id` `NULL` and preserving compatibility with older binaries.

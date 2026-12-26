@@ -1,0 +1,26 @@
+{% extends "layouts/base.html" %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/panel-controls.css">
+<link rel="stylesheet" href="/static/css/kitchen.css">
+{% endblock %}
+
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+
+{% block content %}
+<main id="main-content" class="kds-pair-shell">
+  <section class="kds-pair-card" aria-labelledby="kitchen-pair-heading">
+    <h1 id="kitchen-pair-heading" data-i18n="kitchen.pair.heading">{{ page.t("kitchen.pair.heading") }}</h1>
+    <p class="field-hint" data-i18n="kitchen.pair.intro">{{ page.t("kitchen.pair.intro") }}</p>
+    {% if let Some(key) = error_key %}
+    <div class="kds-alert-bar kds-alert-critical" role="alert" data-i18n="{{ key }}">{{ page.t(key) }}</div>
+    {% endif %}
+    <form method="post" action="/kitchen/pair" class="kitchen-stack">
+      <label for="pairing-code" data-i18n="kitchen.pair.code_label">{{ page.t("kitchen.pair.code_label") }}</label>
+      <input id="pairing-code" class="dashboard-control kds-pair-input" name="code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" maxlength="16" required placeholder="{{ page.t("kitchen.pair.code_placeholder") }}" data-i18n-placeholder="kitchen.pair.code_placeholder">
+      <button class="btn panel-action panel-action-primary kds-touch-btn" type="submit" data-i18n="kitchen.pair.submit">{{ page.t("kitchen.pair.submit") }}</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

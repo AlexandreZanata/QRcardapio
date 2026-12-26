@@ -263,13 +263,24 @@ pub async fn update_product_submit(
     .await;
 
     match res {
-        Ok(()) => Ok(with_flash_redirect(
-            jar,
-            &editor.menu_url(),
-            false,
-            "flash.product_updated",
-            state.config.cookie_secure,
-        )),
+        Ok(()) => {
+            if let Err(error) = crate::application::kitchen::availability::refresh_boards(
+                &state.pool,
+                &state.kitchen_revisions,
+                &tenant.establishment.id,
+            )
+            .await
+            {
+                tracing::warn!(%error, "Kitchen revision refresh after product update failed");
+            }
+            Ok(with_flash_redirect(
+                jar,
+                &editor.menu_url(),
+                false,
+                "flash.product_updated",
+                state.config.cookie_secure,
+            ))
+        }
         Err(err) => {
             let cats = list_categories_for_est(&state.pool, &tenant.establishment.id).await?;
             let category_options = cats.into_iter().map(CategoryOptionView::from).collect();
@@ -301,6 +312,15 @@ pub async fn toggle_product_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     toggle_product_availability(&state.pool, &tenant.establishment.id, &prod_id).await?;
+    if let Err(error) = crate::application::kitchen::availability::refresh_boards(
+        &state.pool,
+        &state.kitchen_revisions,
+        &tenant.establishment.id,
+    )
+    .await
+    {
+        tracing::warn!(%error, "Kitchen revision refresh after availability toggle failed");
+    }
     Ok(Redirect::to(&editor.menu_url()).into_response())
 }
 
@@ -320,6 +340,15 @@ pub async fn delete_product_submit(
         &prod_id,
     )
     .await?;
+    if let Err(error) = crate::application::kitchen::availability::refresh_boards(
+        &state.pool,
+        &state.kitchen_revisions,
+        &tenant.establishment.id,
+    )
+    .await
+    {
+        tracing::warn!(%error, "Kitchen revision refresh after product delete failed");
+    }
     Ok(with_flash_redirect(
         jar,
         &editor.menu_url(),

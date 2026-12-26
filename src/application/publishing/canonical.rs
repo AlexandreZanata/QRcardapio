@@ -34,7 +34,7 @@ pub async fn republish_all_with_domains(
     let mut count = 0usize;
     for id in ids {
         let canonical = active_canonical_origin(pool, catalog, enforcement, &id).await?;
-        if publish_menu(pool, config, locks, &id, true, canonical.as_deref())
+        if publish_menu(pool, config, locks, &id, true, canonical.as_deref(), None)
             .await?
             .is_some()
         {
@@ -62,7 +62,7 @@ pub async fn reconcile_canonical_origins(
             if wanted == published {
                 return Ok(None);
             }
-            publish_menu(pool, config, locks, &id, true, wanted.as_deref()).await
+            publish_menu(pool, config, locks, &id, true, wanted.as_deref(), None).await
         };
         match updated.await {
             Ok(outcome) => count += usize::from(outcome.is_some()),

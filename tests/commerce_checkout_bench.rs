@@ -262,10 +262,15 @@ async fn sustained_checkout() {
         .await;
     }
     let worker_pool = pool.clone();
-    let dispatcher =
-        tokio::spawn(
-            async move { worker::run(&worker_pool, None, Enforcement::NotEnforced).await },
-        );
+    let dispatcher = tokio::spawn(async move {
+        worker::run(
+            &worker_pool,
+            None,
+            Enforcement::NotEnforced,
+            qrcardapio::application::kitchen::revisions::KitchenRevisions::default(),
+        )
+        .await
+    });
     let start = Instant::now();
     let finish = start + duration;
     let static_work = mixed.then(|| {

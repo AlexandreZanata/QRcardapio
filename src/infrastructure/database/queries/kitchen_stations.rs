@@ -250,15 +250,18 @@ pub async fn set_default_station(
     station_id: &str,
 ) -> AppResult<bool> {
     let mut tx = begin_immediate(pool).await?;
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM kitchen_stations WHERE establishment_id = ? AND id = ?)",
+    let is_active: Option<i64> = sqlx::query_scalar(
+        "SELECT is_active FROM kitchen_stations WHERE establishment_id = ? AND id = ?",
     )
     .bind(establishment_id)
     .bind(station_id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
-    if !exists {
+    let Some(is_active) = is_active else {
         return Ok(false);
+    };
+    if is_active == 0 {
+        return Err(AppError::Conflict("kitchen.error.station_inactive"));
     }
     sqlx::query(
         "UPDATE kitchen_stations SET is_default = 0, updated_at = datetime('now')
@@ -324,8 +327,11 @@ pub async fn load_domain_routing_rules_in(
     establishment_id: &str,
 ) -> AppResult<(Vec<RoutingRule>, Option<String>)> {
     let rows = sqlx::query(
-        "SELECT id, station_id, product_id, category_id
-         FROM kitchen_routing_rules WHERE establishment_id = ?",
+        "SELECT r.id, r.station_id, r.product_id, r.category_id
+         FROM kitchen_routing_rules r
+         JOIN kitchen_stations s
+           ON s.id = r.station_id AND s.establishment_id = r.establishment_id
+         WHERE r.establishment_id = ? AND s.is_active = 1",
     )
     .bind(establishment_id)
     .fetch_all(&mut **tx)
@@ -361,15 +367,18 @@ pub async fn upsert_routing_rule(
         return Err(AppError::Validation("kitchen.error.invalid_rule"));
     }
     let mut tx = begin_immediate(pool).await?;
-    let station_ok: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM kitchen_stations WHERE establishment_id = ? AND id = ?)",
+    let is_active: Option<i64> = sqlx::query_scalar(
+        "SELECT is_active FROM kitchen_stations WHERE establishment_id = ? AND id = ?",
     )
     .bind(establishment_id)
     .bind(station_id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
-    if !station_ok {
+    let Some(is_active) = is_active else {
         return Err(AppError::NotFound("error.not_found"));
+    };
+    if is_active == 0 {
+        return Err(AppError::Conflict("kitchen.error.station_inactive"));
     }
     let id = Uuid::now_v7().to_string();
     if let Some(pid) = product_id {

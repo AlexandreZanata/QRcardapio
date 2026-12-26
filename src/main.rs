@@ -300,9 +300,15 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind(bind_addr).await?;
     let commerce_pool = pool.clone();
     let enforcement = state.billing.enforcement();
+    let commerce_kitchen_revisions = state.kitchen_revisions.clone();
     let commerce = tokio::spawn(async move {
-        qrcardapio::application::commerce::worker::run(&commerce_pool, push_sender, enforcement)
-            .await;
+        qrcardapio::application::commerce::worker::run(
+            &commerce_pool,
+            push_sender,
+            enforcement,
+            commerce_kitchen_revisions,
+        )
+        .await;
     });
     let connect_sender = state.connect_webhook_key.clone().map(|key| {
         let sender = qrcardapio::infrastructure::connect::WebhookSender::new(key);

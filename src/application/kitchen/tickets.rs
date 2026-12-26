@@ -60,6 +60,9 @@ pub async fn create_manual_ticket(
     let station = kitchen_stations::get_station(&mut *tx, input.establishment_id, input.station_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
+    if station.is_active == 0 {
+        return Err(AppError::Conflict("kitchen.error.station_inactive"));
+    }
     let ticket_id = kitchen_tickets::insert_ticket_with_items_in(
         &mut tx,
         kitchen_tickets::NewTicket {
@@ -260,13 +263,14 @@ pub async fn acknowledge_alert(
     alert_id: &str,
     account_id: &str,
 ) -> AppResult<String> {
-    let now_iso = Utc::now().to_rfc3339();
-    let station_id =
-        kitchen_tickets::acknowledge_alert(pool, establishment_id, alert_id, account_id, &now_iso)
-            .await?
-            .ok_or(AppError::NotFound("error.not_found"))?;
-    revisions.bump(establishment_id, &station_id);
-    Ok(station_id)
+    super::transitions::acknowledge_alert_for_member(
+        pool,
+        revisions,
+        establishment_id,
+        alert_id,
+        account_id,
+    )
+    .await
 }
 
 /// Evaluates delay thresholds for active tickets on a station and inserts missing alerts once.

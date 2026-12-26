@@ -8,6 +8,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep};
 use super::{notifications, order_expiry, payments};
 use crate::application::connect::consumers as connect;
 use crate::application::entitlements::Enforcement;
+use crate::application::kitchen::revisions::{self, KitchenRevisions};
 use crate::domain::events::EventType;
 use crate::infrastructure::database::queries::{checkout_attempts, commerce_notifications};
 use crate::infrastructure::events::dispatcher::{Consumer, dispatch_batch, wait_for_commit};
@@ -152,19 +153,28 @@ pub fn consumers(enforcement: Enforcement) -> Vec<Consumer> {
     consumers
 }
 
-pub async fn run(pool: &SqlitePool, sender: Option<WebPushSender>, enforcement: Enforcement) {
+pub async fn run(
+    pool: &SqlitePool,
+    sender: Option<WebPushSender>,
+    enforcement: Enforcement,
+    kitchen_revisions: KitchenRevisions,
+) {
     let consumers = consumers(enforcement);
     if let Some(sender) = sender {
         tokio::join!(
-            process_events(pool, &consumers),
+            process_events(pool, &consumers, &kitchen_revisions),
             deliver_push(pool, Arc::new(sender))
         );
     } else {
-        process_events(pool, &consumers).await;
+        process_events(pool, &consumers, &kitchen_revisions).await;
     }
 }
 
-async fn process_events(pool: &SqlitePool, consumers: &[Consumer]) {
+async fn process_events(
+    pool: &SqlitePool,
+    consumers: &[Consumer],
+    kitchen_revisions: &KitchenRevisions,
+) {
     let mut dispatch = interval(Duration::from_millis(250));
     let mut deadlines = interval(Duration::from_secs(1));
     let mut cleanup = interval(Duration::from_secs(15));
@@ -189,7 +199,13 @@ async fn process_events(pool: &SqlitePool, consumers: &[Consumer]) {
                 for _ in 0..8 {
                     match dispatch_batch(pool, consumers, Utc::now()).await {
                         Ok(0) => break,
-                        Ok(_) => (),
+                        Ok(_) => {
+                            if let Err(error) =
+                                revisions::refresh_from_db(pool, kitchen_revisions).await
+                            {
+                                tracing::warn!(%error, "Kitchen revision refresh failed");
+                            }
+                        }
                         Err(error) => {
                             tracing::warn!(%error, "Commerce outbox dispatch failed");
                             break;

@@ -125,6 +125,30 @@ pub async fn publish_product_availability(
     .await
 }
 
+/// Derives an availability-only version inside an existing write transaction.
+/// Returns `Ok(None)` when the channel has no current snapshot, the product is absent,
+/// or the product is already in the requested availability state.
+pub async fn publish_product_availability_in(
+    conn: &mut SqliteConnection,
+    est_id: &str,
+    channel: &str,
+    product_id: &str,
+    is_available: bool,
+    now: &str,
+) -> AppResult<Option<CatalogSnapshot>> {
+    let Some(previous) = current_in(&mut *conn, est_id, channel).await? else {
+        return Ok(None);
+    };
+    let mut content = previous.decode()?;
+    match content.set_availability(AvailabilityTarget::Product(product_id), is_available) {
+        Ok(true) => Ok(Some(
+            insert_version(conn, est_id, channel, now, &content, true).await?,
+        )),
+        Ok(false) | Err(AppError::NotFound(_)) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
 /// Derive an availability-only version for a channel that the caller has authorized.
 pub async fn publish_availability(
     pool: &SqlitePool,

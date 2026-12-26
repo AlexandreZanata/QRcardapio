@@ -220,10 +220,15 @@ async fn sustained_delivery_capacity() {
     );
 
     let worker_pool = pool.clone();
-    let dispatcher =
-        tokio::spawn(
-            async move { worker::run(&worker_pool, None, Enforcement::NotEnforced).await },
-        );
+    let dispatcher = tokio::spawn(async move {
+        worker::run(
+            &worker_pool,
+            None,
+            Enforcement::NotEnforced,
+            qrcardapio::application::kitchen::revisions::KitchenRevisions::default(),
+        )
+        .await
+    });
     let started = Instant::now();
     let deadline = started + duration;
     let menu = tokio::spawn(read_stream(

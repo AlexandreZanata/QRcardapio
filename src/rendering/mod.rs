@@ -13,6 +13,7 @@ pub mod fleet;
 pub mod google;
 pub mod journey;
 pub mod kitchen;
+pub mod kitchen_extra;
 pub mod landing;
 pub mod loyalty;
 pub mod mcp;

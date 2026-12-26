@@ -145,6 +145,12 @@ pub struct MenuPublicationSource {
     draft_revision: i64,
 }
 
+impl MenuPublicationSource {
+    pub(crate) fn draft_revision(&self) -> i64 {
+        self.draft_revision
+    }
+}
+
 pub async fn capture_menu_publication(
     pool: &SqlitePool,
     est_id: &str,
