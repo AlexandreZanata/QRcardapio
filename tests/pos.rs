@@ -24,6 +24,8 @@ mod forms;
 mod harness;
 #[path = "pos/http.rs"]
 mod http;
+#[path = "pos/late_payments.rs"]
+mod late_payments;
 #[path = "pos/limits.rs"]
 mod limits;
 #[path = "pos/module_access.rs"]

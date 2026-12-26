@@ -1,0 +1,69 @@
+{% import "components/icons.html" as icons %}
+
+{% if !attributed_bills.is_empty() %}
+<section class="pos-card mb-4" aria-labelledby="pos-attr-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("check") }}
+    <h2 id="pos-attr-heading" data-i18n="pos.report.attributed_heading">{{ page.t("pos.report.attributed_heading") }}</h2>
+  </div>
+  <div class="pos-list">
+    {% for b in attributed_bills %}
+    <div class="pos-list-item">
+      <span>{{ b.table_session_id }}</span>
+      <strong>{{ page.price(*b.received_centavos) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if !unattributed_bills.is_empty() %}
+<section class="pos-card mb-4" aria-labelledby="pos-unattr-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("pending") }}
+    <h2 id="pos-unattr-heading" data-i18n="pos.report.unattributed_heading">{{ page.t("pos.report.unattributed_heading") }}</h2>
+  </div>
+  <div class="pos-list">
+    {% for b in unattributed_bills %}
+    <div class="pos-list-item">
+      <span>{{ b.table_session_id }}</span>
+      <strong>{{ page.price(*b.received_centavos) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if !unattributed_payments.is_empty() %}
+<section class="pos-card mb-4" aria-labelledby="pos-unattr-payments-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("pending") }}
+    <h2 id="pos-unattr-payments-heading" data-i18n="pos.report.unattributed_payments_heading">{{ page.t("pos.report.unattributed_payments_heading") }}</h2>
+  </div>
+  <div class="pos-list">
+    {% for p in unattributed_payments %}
+    <div class="pos-list-item">
+      <span><span data-i18n="pos.receipt.order_ref">{{ page.t("pos.receipt.order_ref") }}</span> #{{ p.order_number }} · <span data-i18n="{{ p.method_key }}">{{ page.t(p.method_key) }}</span></span>
+      <strong>{{ page.price(*p.amount_centavos) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if !unattributed_refunds.is_empty() %}
+<section class="pos-card mb-4" aria-labelledby="pos-unattr-refunds-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("pending") }}
+    <h2 id="pos-unattr-refunds-heading" data-i18n="pos.report.unattributed_refunds_heading">{{ page.t("pos.report.unattributed_refunds_heading") }}</h2>
+  </div>
+  <div class="pos-list">
+    {% for r in unattributed_refunds %}
+    <div class="pos-list-item">
+      <span><span data-i18n="pos.receipt.order_ref">{{ page.t("pos.receipt.order_ref") }}</span> #{{ r.order_number }} · <span data-i18n="{{ r.method_key }}">{{ page.t(r.method_key) }}</span></span>
+      <strong>-{{ page.price(*r.amount_centavos) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}

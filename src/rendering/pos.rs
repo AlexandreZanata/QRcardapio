@@ -122,11 +122,12 @@ impl PosSummaryView {
 
 pub struct PosTableBillView {
     pub table_session_id: String,
-    pub total_centavos: i64,
+    /// What the bill brought when it was attributed, without what was still to be paid.
+    pub received_centavos: i64,
 }
 
-/// Refund that left no drawer, for the note of the closing.
-pub struct PosUnattributedRefundView {
+/// Payment or refund that no session took, for the note of the closing.
+pub struct PosUnattributedView {
     pub order_number: i64,
     pub method_key: String,
     pub amount_centavos: i64,
@@ -210,7 +211,8 @@ pub struct PosSessionTemplate {
     pub open_sessions: Vec<PosSessionCardView>,
     pub attributed_bills: Vec<PosTableBillView>,
     pub unattributed_bills: Vec<PosTableBillView>,
-    pub unattributed_refunds: Vec<PosUnattributedRefundView>,
+    pub unattributed_payments: Vec<PosUnattributedView>,
+    pub unattributed_refunds: Vec<PosUnattributedView>,
 }
 
 #[derive(Template)]
@@ -230,7 +232,8 @@ pub struct PosReportTemplate {
     pub summary: PosSummaryView,
     pub movements: Vec<PosMovementView>,
     pub unattributed_bills: Vec<PosTableBillView>,
-    pub unattributed_refunds: Vec<PosUnattributedRefundView>,
+    pub unattributed_payments: Vec<PosUnattributedView>,
+    pub unattributed_refunds: Vec<PosUnattributedView>,
 }
 
 #[derive(Template)]

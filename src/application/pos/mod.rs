@@ -4,6 +4,7 @@ pub mod access;
 pub mod closing;
 pub mod consumers;
 pub mod export;
+pub mod late_payments;
 pub mod movements;
 pub mod receipts;
 pub mod sale_cancellation;

@@ -158,7 +158,7 @@ pub async fn refunded_in(
     .await?)
 }
 
-/// Per-method nets and sale counts of a session, with its table bills. A refund belongs to the
+/// Per-method nets and sale counts of a session, with its table bills and late payments. A refund belongs to the
 /// session open where it was made. A sale cancelled in its own session, before it closed,
 /// leaves both the sales and the refunds, so what was sold less what was given back still adds
 /// up to the nets.
@@ -218,11 +218,20 @@ pub async fn session_totals<'e>(
          ),
          table_stats AS (
              SELECT
-                 COALESCE(SUM(cash_centavos), 0) AS cash_tb,
-                 COALESCE(SUM(pix_centavos), 0) AS pix_tb,
-                 COALESCE(SUM(card_centavos), 0) AS card_tb
-             FROM pos_table_bill_attributions
-             WHERE establishment_id = ?1 AND cash_session_id = ?2
+                 COALESCE(SUM(cash), 0) AS cash_tb,
+                 COALESCE(SUM(pix), 0) AS pix_tb,
+                 COALESCE(SUM(card), 0) AS card_tb
+             FROM (
+                 SELECT cash_centavos AS cash, pix_centavos AS pix, card_centavos AS card
+                 FROM pos_table_bill_attributions
+                 WHERE establishment_id = ?1 AND cash_session_id = ?2
+                 UNION ALL
+                 SELECT CASE method WHEN 'cash' THEN amount_centavos ELSE 0 END,
+                        CASE method WHEN 'pix' THEN amount_centavos ELSE 0 END,
+                        CASE method WHEN 'card' THEN amount_centavos ELSE 0 END
+                 FROM pos_table_bill_payments
+                 WHERE establishment_id = ?1 AND cash_session_id = ?2 AND in_bill = 0
+             )
          )
          SELECT
              (ts.cash_t - rs.cash_r + tb.cash_tb) AS cash_net_centavos,

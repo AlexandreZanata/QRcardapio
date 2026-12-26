@@ -62,6 +62,10 @@ async fn the_export_has_every_amount_of_the_closing_the_sale_and_the_receipt() {
     let table_bill = only(&data, "table_bills");
     assert_eq!(table_bill["table_session_id"], bill);
     assert_eq!(table_bill["cash_centavos"], 3_500);
+    let table_payment = only(&data, "table_bill_payments");
+    assert_eq!(table_payment["table_session_id"], bill);
+    assert_eq!(table_payment["amount_centavos"], 3_500);
+    assert_eq!(table_payment["already_in_bill"], true);
     assert_eq!(data["table_bill_refunds"], Value::Array(Vec::new()));
     assert!(!data.to_string().contains("@example.test"));
 }

@@ -1,4 +1,4 @@
-//! Table bills and refunds that no cash session took, as the closing reports list them.
+//! Table bills, payments and refunds that no cash session took, as the closing reports list them.
 
 use sqlx::SqliteExecutor;
 
@@ -49,6 +49,28 @@ pub async fn list_bills<'e>(
          WHERE b.establishment_id = ?1 AND b.cash_session_id IS NULL AND ",
         in_report_of_session!("b.attributed_at"),
         " ORDER BY b.attributed_at DESC, b.id DESC"
+    ))
+    .bind(establishment_id)
+    .bind(cash_session_id)
+    .fetch_all(executor)
+    .await?)
+}
+
+/// Payments confirmed after their table bill was attributed.
+pub async fn list_payments<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+    cash_session_id: &str,
+) -> AppResult<Vec<UnattributedAmount>> {
+    Ok(sqlx::query_as(concat!(
+        "SELECT o.order_number, b.method, b.amount_centavos
+         FROM pos_table_bill_payments b
+         JOIN orders o ON o.establishment_id = ?1 AND o.id = b.order_id
+         JOIN pos_cash_sessions s ON s.establishment_id = ?1 AND s.id = ?2
+         WHERE b.establishment_id = ?1 AND b.cash_session_id IS NULL AND b.in_bill = 0
+           AND b.amount_centavos > 0 AND ",
+        in_report_of_session!("b.created_at"),
+        " ORDER BY b.created_at DESC, o.order_number DESC"
     ))
     .bind(establishment_id)
     .bind(cash_session_id)

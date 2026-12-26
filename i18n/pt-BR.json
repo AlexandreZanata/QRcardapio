@@ -1766,6 +1766,7 @@
   "pos.report.counted_card": "Cartão conferido",
   "pos.report.attributed_heading": "Comandas de mesa com dinheiro nesta gaveta",
   "pos.report.unattributed_heading": "Comandas de mesa sem sessão aberta",
+  "pos.report.unattributed_payments_heading": "Pagamentos de mesa sem sessão aberta",
   "pos.report.unattributed_refunds_heading": "Estornos sem sessão aberta",
   "pos.receipt.heading": "Comprovante não fiscal",
   "pos.receipt.order_ref": "Pedido",

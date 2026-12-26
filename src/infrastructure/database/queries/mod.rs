@@ -75,6 +75,7 @@ pub mod order_payments;
 pub mod order_transitions;
 pub mod orders;
 pub mod payment_refunds;
+pub mod pos_bill_payments;
 pub mod pos_movements;
 pub mod pos_operators;
 pub mod pos_receipts;

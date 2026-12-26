@@ -171,6 +171,7 @@ pub struct ClosingReport {
     pub transitions: Vec<pos_sessions::PosSessionTransitionRow>,
     pub attributed_bills: Vec<pos_table_bills::TableBillAttribution>,
     pub unattributed_bills: Vec<pos_table_bills::TableBillAttribution>,
+    pub unattributed_payments: Vec<pos_unattributed::UnattributedAmount>,
     pub unattributed_refunds: Vec<pos_unattributed::UnattributedAmount>,
 }
 
@@ -220,6 +221,8 @@ pub async fn load_closing_report(
         attributed_bills: pos_table_bills::list_for_session(pool, establishment_id, session_id)
             .await?,
         unattributed_bills: pos_unattributed::list_bills(pool, establishment_id, session_id)
+            .await?,
+        unattributed_payments: pos_unattributed::list_payments(pool, establishment_id, session_id)
             .await?,
         unattributed_refunds: pos_unattributed::list_refunds(pool, establishment_id, session_id)
             .await?,

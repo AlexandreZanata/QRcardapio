@@ -67,6 +67,7 @@
       "OrderCompleted"
     ],
     "consumes": [
+      "PaymentConfirmed",
       "PaymentRefunded",
       "TableBillClosed"
     ]

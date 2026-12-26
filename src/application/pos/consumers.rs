@@ -58,7 +58,8 @@ pub async fn handle_table_bill_closed_with_catalog(
     }
 
     // The dispatcher records one receipt per consumer and event, and the attribution is
-    // unique per table session, so a second delivery changes nothing.
+    // unique per table session, so a second delivery changes nothing. A trigger marks the
+    // payments it counts, and `late_payments` records the ones confirmed after it.
     let now = Utc::now().to_rfc3339();
     let settled_by =
         table_sessions::closed_by_account_in(tx, &event.establishment_id, &payload.session_id)
@@ -104,6 +105,7 @@ pub async fn handle_table_bill_closed_with_catalog(
             tx,
             &event.establishment_id,
             &payload.session_id,
+            None,
             &now,
         )
         .await?;
@@ -220,15 +222,15 @@ pub async fn handle_payment_refunded_with_catalog(
     Ok(())
 }
 
-/// Same order as a counter refund: the session of the bill while it is open, then the one
-/// that whoever refunded had open at the time.
+/// Same order as a counter refund: the session that took the payment while it is open, then
+/// the one that whoever refunded had open at the time.
 async fn refund_session_in(
     tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,
     refund: &pos_refunds::BillRefund,
     refunded_at: &str,
 ) -> AppResult<Option<String>> {
-    if let Some(session_id) = refund.bill_cash_session_id.as_deref() {
+    if let Some(session_id) = refund.payment_cash_session_id.as_deref() {
         let open = pos_sessions::get(&mut **tx, establishment_id, session_id)
             .await?
             .is_some_and(|session| session.state == CashSessionState::Open.as_str());

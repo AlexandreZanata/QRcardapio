@@ -247,7 +247,7 @@ The `session_id` in a URL is never trusted on its own. It must match the partici
 
 - **QR Menu** (optional): `/t/{table_token}` may link to the published `/c/{slug}`. A menu QR Code never opens a session, and a table QR Code never resolves under `/c/`.
 - **QR Kitchen** (optional): consumes `OrderAccepted` and `OrderCancelled` to create or cancel tickets (as the `system` role). Commerce Core moves the order `accepted → preparing` on `KitchenTicketStarted` and `preparing → ready` once every ticket is ready. QR Tables consumes `KitchenTicketReady`. The waiter carries out `ready → handed_off` in the `preparation` machine (`kitchen.ticket.progress` includes the waiter role).
-- **QR POS** (optional): consumes `TableBillClosed` to reconcile the bill in the open cash session.
+- **QR POS** (optional): consumes `TableBillClosed` to reconcile the bill in the open cash session, and the `PaymentConfirmed` and `PaymentRefunded` that come after it.
 - **QR Loyalty** (optional): consumes `OrderCompleted`, `PaymentConfirmed`, `PaymentRefunded` and `OrderCancelled` from table orders.
 - **QR Analytics** and **QR Connect** (optional): consume the order and payment events. Connect exposes them through the versioned API and webhooks.
 - **Notifications core**: web push or an in-app signal to staff devices for waiter calls and ready tickets.
@@ -310,7 +310,7 @@ QR Tables is `standalone: true`.
 |---|---|
 | QR Menu | The table page links to the published `/c/{slug}`. The menu stays read-only and keeps its own QR Code. |
 | QR Kitchen | Accepted table orders become station tickets. `KitchenTicketReady` alerts the waiter. The `system` role moves orders to `preparing` on `KitchenTicketStarted` and to `ready` when every ticket is ready. |
-| QR POS | `TableBillClosed` enters the open cash session. Payments are reconciled to the centavo. |
+| QR POS | `TableBillClosed` enters the open cash session, and so does a pending balance confirmed later. Payments are reconciled to the centavo. |
 | QR Loyalty | Points on completed and paid table orders, reversed automatically on refund. |
 | QR Analytics | Table, tab and channel aggregates built from events. |
 | QR Connect | Table order events go out through webhooks and the versioned API. |

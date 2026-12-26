@@ -26,7 +26,7 @@ use crate::infrastructure::database::queries::pos_unattributed::UnattributedAmou
 use crate::infrastructure::database::queries::{pos_sessions, pos_settings};
 use crate::rendering::pos::{
     PosMethodView, PosMovementView, PosReportTemplate, PosSessionTemplate, PosSummaryView,
-    PosTableBillView, PosUnattributedRefundView,
+    PosTableBillView, PosUnattributedView,
 };
 use crate::rendering::{PageMeta, render_html};
 
@@ -105,11 +105,8 @@ pub async fn session_page(
             .into_iter()
             .map(map_bill)
             .collect(),
-        unattributed_refunds: report
-            .unattributed_refunds
-            .into_iter()
-            .map(map_unattributed_refund)
-            .collect(),
+        unattributed_payments: map_unattributed(report.unattributed_payments),
+        unattributed_refunds: map_unattributed(report.unattributed_refunds),
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -153,11 +150,8 @@ pub async fn report_page(
             .into_iter()
             .map(map_bill)
             .collect(),
-        unattributed_refunds: report
-            .unattributed_refunds
-            .into_iter()
-            .map(map_unattributed_refund)
-            .collect(),
+        unattributed_payments: map_unattributed(report.unattributed_payments),
+        unattributed_refunds: map_unattributed(report.unattributed_refunds),
     };
     render_html(&tpl, StatusCode::OK)
 }
@@ -205,14 +199,17 @@ fn map_movement(movement: PosCashMovement) -> PosMovementView {
 fn map_bill(bill: TableBillAttribution) -> PosTableBillView {
     PosTableBillView {
         table_session_id: bill.table_session_id,
-        total_centavos: bill.total_centavos,
+        received_centavos: bill.cash_centavos + bill.pix_centavos + bill.card_centavos,
     }
 }
 
-fn map_unattributed_refund(refund: UnattributedAmount) -> PosUnattributedRefundView {
-    PosUnattributedRefundView {
-        order_number: refund.order_number,
-        method_key: format!("pos.method.{}", refund.method),
-        amount_centavos: refund.amount_centavos,
-    }
+fn map_unattributed(amounts: Vec<UnattributedAmount>) -> Vec<PosUnattributedView> {
+    amounts
+        .into_iter()
+        .map(|entry| PosUnattributedView {
+            order_number: entry.order_number,
+            method_key: format!("pos.method.{}", entry.method),
+            amount_centavos: entry.amount_centavos,
+        })
+        .collect()
 }

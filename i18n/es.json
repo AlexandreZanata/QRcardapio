@@ -1766,6 +1766,7 @@
   "pos.report.counted_card": "Tarjeta verificada",
   "pos.report.attributed_heading": "Cuentas de mesa con efectivo en esta caja",
   "pos.report.unattributed_heading": "Cuentas de mesa sin sesión abierta",
+  "pos.report.unattributed_payments_heading": "Pagos de mesa sin sesión abierta",
   "pos.report.unattributed_refunds_heading": "Devoluciones sin sesión abierta",
   "pos.receipt.heading": "Comprobante no fiscal",
   "pos.receipt.order_ref": "Pedido",
