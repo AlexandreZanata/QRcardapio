@@ -5,7 +5,7 @@ const i18nEl = $id("qr-storefront-i18n");
 if (dataEl && i18nEl) {
   const assetVersion = new URL(import.meta.url).search;
   const [
-    { createCart, readLocal, writeLocal, showProductOptions },
+    { createCart, readLocal, writeLocal, showProductOptions, validHalfCandidates },
     { setupCheckout },
     { createSchedule },
     { setupTracking },
@@ -59,8 +59,12 @@ if (dataEl && i18nEl) {
     install.hidden = true;
   });
 
+  function textOr(key, fallback) {
+    return bundle[locale]?.[key] || bundle["pt-BR"]?.[key] || fallback;
+  }
+
   function t(key) {
-    return bundle[locale]?.[key] || bundle["pt-BR"]?.[key] || (key ? bundle[locale]["error.internal"] : "");
+    return textOr(key, key ? bundle[locale]["error.internal"] : "");
   }
 
   function money(centavos) {
@@ -94,7 +98,8 @@ if (dataEl && i18nEl) {
     const quantity = cart.lines.reduce((total, line) => total + line.quantity, 0);
     $id("sf-cart-bar").hidden = quantity < 1 || screen !== "catalog";
     const key = quantity === 1 ? "storefront.cart_count_one" : "storefront.cart_count_other";
-    $id("sf-cart-summary").textContent = t(key).replace("{count}", String(quantity));
+    const label = textOr(key, "");
+    $id("sf-cart-summary").textContent = label ? label.replace("{count}", String(quantity)) : String(quantity);
     $id("sf-order-history").hidden = screen !== "catalog" || !orders().length;
   }
 
@@ -166,9 +171,9 @@ if (dataEl && i18nEl) {
     filter();
   }
 
-  const tracking = setupTracking({ $id, t, localized, money, request, orders, show });
+  const tracking = setupTracking({ $id, t, locale: () => locale, localized, money, request, orders, show });
   const checkout = setupCheckout({
-    data, $id, t, locale: () => locale, money, localized, request, cart, readLocal, writeLocal, createSchedule,
+    data, $id, t, textOr, locale: () => locale, money, localized, request, cart, readLocal, writeLocal, createSchedule,
     memory: createCheckoutMemory(data.establishment_id),
     productFor: id => productIndex.get(id),
     configuration: () => ({ mode, catalogVersion: data.catalog_version }),
@@ -212,7 +217,8 @@ if (dataEl && i18nEl) {
     button.addEventListener("click", () => {
       const product = productIndex.get(button.dataset.sfOpenProduct);
       if (!product?.is_available) return;
-      if (product.variations.length || product.addon_groups.length || product.half_and_half) {
+      if (product.variations.length || product.addon_groups.length ||
+          validHalfCandidates(product, null, categoryProductsIndex.get(product.id) || []).length) {
         showProductOptions(modal, product, { t, localized, money }, addLine, {
           categoryProducts: categoryProductsIndex.get(product.id) || [],
           halfPricingRule: data.half_and_half_pricing || "highest",

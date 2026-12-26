@@ -9,7 +9,7 @@ function parseCentavos(value) {
 }
 
 export function setupCheckout({
-  data, $id, t, locale, money, localized, productFor, cart, request, configuration,
+  data, $id, t, textOr = key => t(key), locale, money, localized, productFor, cart, request, configuration,
   chooseMode, online, complete, cartChanged, memory, readLocal, writeLocal, createSchedule,
 }) {
   const form = $id("sf-checkout-form");
@@ -82,7 +82,9 @@ export function setupCheckout({
     errorKey = key;
     error.hidden = !key;
     error.dataset.i18n = key;
-    error.textContent = key ? t(key) : "";
+    error.textContent = key === "storefront.choose_zone"
+      ? textOr(key, t("storefront.select_zone"))
+      : key ? t(key) : "";
   }
 
   function updateButton() {
@@ -124,7 +126,7 @@ export function setupCheckout({
       ? "storefront.closed_choose_schedule"
       : "delivery.closed";
     const missingSlotKey = schedule.errorKey() ||
-      (schedule.hasSlots() ? "storefront.choose_slot" : "storefront.no_slots");
+      (schedule.hasSlots() ? "storefront.choose_slot" : schedule.emptyConfirmed() ? "storefront.no_slots" : "");
     setError(failure || (!quoteData ? "" :
       quoteData.issues?.[0] || (!schedulingOk
         ? (schedule.isScheduled() ? missingSlotKey : closedKey)
@@ -233,7 +235,7 @@ export function setupCheckout({
       return;
     }
     if (schedule.isScheduled() && !payload.scheduled_for) {
-      setError(schedule.errorKey() || (schedule.hasSlots() ? "storefront.choose_slot" : "storefront.no_slots"));
+      setError(schedule.errorKey() || (schedule.hasSlots() ? "storefront.choose_slot" : schedule.emptyConfirmed() ? "storefront.no_slots" : ""));
       return;
     }
     const controller = new AbortController();
@@ -273,7 +275,7 @@ export function setupCheckout({
   function populateSelects() {
     const previousZone = zone.value;
     const previousPayment = payment.value;
-    zone.replaceChildren(new Option(t("storefront.choose_zone"), ""));
+    zone.replaceChildren(new Option(textOr("storefront.choose_zone", t("storefront.select_zone")), ""));
     data.zones.forEach(item => {
       zone.add(new Option(item.neighborhood + " — " + item.city + " · " + money(item.fee_centavos), item.id));
     });
@@ -356,6 +358,7 @@ export function setupCheckout({
     payload.loyalty_opt_in = Boolean(loyaltyWrap && !loyaltyWrap.hidden && loyaltyCheck.checked);
 
     const triggeredFrom = document.activeElement;
+    schedule.abort();
     busy = true;
     cart.persist();
     memory.saveAttempt(attempt);
@@ -444,6 +447,9 @@ export function setupCheckout({
     abortQuote();
     renderQuote(null);
   });
+  coupon.addEventListener("blur", () => {
+    if (!quote && !quoteController) refreshQuote();
+  });
   function applyCoupon() {
     // Only a code from the loyalty card is remembered. Another code takes its place.
     if (coupon.value.trim().toUpperCase() !== memory.coupon) forgetCoupon();
@@ -474,6 +480,7 @@ export function setupCheckout({
     setMode,
     refreshQuote,
     reconnect() {
+      if (busy) return;
       if (!schedule.reconnect()) refreshQuote();
     },
     localize() {

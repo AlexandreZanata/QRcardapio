@@ -84,6 +84,13 @@ pub async fn set_enabled(
         .bind(est_id)
         .execute(&mut *tx)
         .await?;
+        sqlx::query(
+            "UPDATE storefronts SET has_unpublished_changes = 1, updated_at = ? WHERE establishment_id = ?",
+        )
+        .bind(now)
+        .bind(est_id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(())

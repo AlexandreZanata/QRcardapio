@@ -222,3 +222,30 @@ pub async fn map_ticket_releases_for_orders<'e>(
     }
     Ok(out)
 }
+
+/// Loads each order's delivery zone `eta_max_minutes` when the zone still exists.
+pub async fn map_zone_etas_for_orders<'e>(
+    executor: impl SqliteExecutor<'e>,
+    est_id: &str,
+    order_ids: &[String],
+) -> AppResult<HashMap<String, i64>> {
+    if order_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut qb: sqlx::QueryBuilder<Sqlite> = sqlx::QueryBuilder::new(
+        "SELECT m.order_id, z.eta_max_minutes
+         FROM delivery_order_metadata m
+         CROSS JOIN delivery_zones z
+           ON z.establishment_id = m.establishment_id AND z.id = m.zone_id
+         WHERE m.establishment_id = ",
+    );
+    qb.push_bind(est_id);
+    qb.push(" AND m.order_id IN (");
+    let mut sep = qb.separated(", ");
+    for id in order_ids {
+        sep.push_bind(id);
+    }
+    sep.push_unseparated(")");
+    let rows: Vec<(String, i64)> = qb.build_query_as().fetch_all(executor).await?;
+    Ok(rows.into_iter().collect())
+}

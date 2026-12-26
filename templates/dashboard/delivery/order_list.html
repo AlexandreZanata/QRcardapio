@@ -1,5 +1,18 @@
 {% import "dashboard/commerce/fields.html" as fields %}
   <section id="delivery-orders-list" data-delivery-orders class="commerce-stack">
+    {% if has_active_orders %}
+    <section class="commerce-stack"{% if !scheduled_orders.is_empty() || has_finished_orders %} aria-labelledby="delivery-active-heading"{% endif %} data-delivery-active-group>
+      {% if !scheduled_orders.is_empty() || has_finished_orders %}
+      <h2 id="delivery-active-heading" data-i18n="delivery.orders.active_heading">{{ page.t("delivery.orders.active_heading") }}</h2>
+      {% endif %}
+      {% for o in orders %}
+        {% if !o.is_finished %}
+          {% include "dashboard/delivery/order_card.html" %}
+        {% endif %}
+      {% endfor %}
+    </section>
+    {% endif %}
+
     {% if !scheduled_orders.is_empty() %}
     <section class="commerce-stack" aria-labelledby="delivery-scheduled-heading" data-delivery-scheduled-group>
       <h2 id="delivery-scheduled-heading" data-i18n="delivery.orders.scheduled_heading">{{ page.t("delivery.orders.scheduled_heading") }}</h2>
@@ -9,13 +22,20 @@
     </section>
     {% endif %}
 
+    {% if has_finished_orders %}
+    <section class="commerce-stack" aria-labelledby="delivery-finished-heading" data-delivery-finished-group>
+      <h2 id="delivery-finished-heading" data-i18n="delivery.orders.finished_heading">{{ page.t("delivery.orders.finished_heading") }}</h2>
+      {% for o in orders %}
+        {% if o.is_finished %}
+          {% include "dashboard/delivery/order_card.html" %}
+        {% endif %}
+      {% endfor %}
+    </section>
+    {% endif %}
+
     {% if orders.is_empty() && scheduled_orders.is_empty() %}
     <div class="commerce-card">
       <p data-i18n="delivery.orders.empty">{{ page.t("delivery.orders.empty") }}</p>
     </div>
     {% endif %}
-
-    {% for o in orders %}
-      {% include "dashboard/delivery/order_card.html" %}
-    {% endfor %}
   </section>

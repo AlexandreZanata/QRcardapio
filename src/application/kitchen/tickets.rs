@@ -14,7 +14,7 @@ use crate::domain::commerce::state_machine::{
 };
 use crate::domain::commercial::{GrantPolicy, catalog};
 use crate::domain::delivery::schedule::{
-    clamped_ticket_release_at, normalize_slot_utc, truncate_to_minute,
+    clamped_ticket_release_at, normalize_slot_utc, scheduled_lead_minutes, truncate_to_minute,
 };
 use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::{Capability, GrantKind, OperationalStatus};
@@ -27,7 +27,7 @@ use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::domain_events::StoredEvent;
 use crate::infrastructure::database::queries::{
-    delivery_schedule, delivery_storefronts, domain_events, entitlements as entitlement_queries,
+    delivery_orders, delivery_schedule, domain_events, entitlements as entitlement_queries,
     kitchen_stations, kitchen_tickets, orders,
 };
 use crate::infrastructure::events::dispatcher::notify_committed;
@@ -421,15 +421,20 @@ pub async fn handle_order_accepted(
         delivery_schedule::get_for_order(&mut **tx, &event.establishment_id, &event.aggregate_id)
             .await?;
     let release_at_utc = if let Some(sched) = scheduled_for {
-        let storefront =
-            delivery_storefronts::get_or_default(&mut **tx, &event.establishment_id).await?;
-        let prep = if storefront.default_prep_minutes > 0 {
-            storefront.default_prep_minutes
-        } else {
-            DEFAULT_PREP_MINUTES
-        };
+        let is_delivery = info.fulfillment == "delivery";
+        let (default_prep, zone_eta) = delivery_orders::acceptance_estimates(
+            &mut **tx,
+            &event.establishment_id,
+            &event.aggregate_id,
+            is_delivery,
+        )
+        .await?;
+        let prep = default_prep
+            .filter(|&v| v > 0)
+            .unwrap_or(DEFAULT_PREP_MINUTES);
+        let lead = scheduled_lead_minutes(prep, is_delivery, Some(zone_eta));
         Some(normalize_slot_utc(clamped_ticket_release_at(
-            sched, prep, now,
+            sched, lead, now,
         )))
     } else {
         None

@@ -37,3 +37,13 @@ fn a_staff_notification_opens_only_the_known_order_pages() {
 fn a_kitchen_board_never_hides_a_new_order() {
     run("kitchen_display.mjs");
 }
+
+#[test]
+fn order_center_refresh_preserves_edited_form_values() {
+    run("delivery_order_center.mjs");
+}
+
+#[test]
+fn storefront_supports_legacy_bundles_and_skips_empty_half_dialog() {
+    run("storefront_legacy_and_halves.mjs");
+}

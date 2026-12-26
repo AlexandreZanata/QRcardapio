@@ -16,7 +16,9 @@ use crate::domain::commerce::order::{OrderAddonSelection, OrderHalfSelection, Or
 use crate::domain::commerce::order_payment::{OfflineMethod, OfflinePaymentChoice};
 use crate::domain::commerce::pricing::MAX_LINE_QUANTITY;
 use crate::domain::commercial::CommercialCatalog;
-use crate::domain::delivery::schedule::{scheduled_acceptance_deadline, validate_requested_slot};
+use crate::domain::delivery::schedule::{
+    scheduled_acceptance_deadline, scheduled_lead_minutes, validate_requested_slot,
+};
 use crate::domain::delivery::storefront::StorefrontStatus;
 use crate::domain::delivery::zone::normalize_neighborhood_key;
 use crate::domain::entitlements::{ActorRole, Operation};
@@ -265,11 +267,16 @@ pub async fn place_order(
                     return Err(AppError::Validation("delivery.slot_unavailable"));
                 }
             }
+            let lead_minutes = scheduled_lead_minutes(
+                storefront.default_prep_minutes,
+                matches!(mode, ServiceMode::Delivery),
+                zone.as_ref().map(|z| z.eta_max_minutes),
+            );
             let deadline = scheduled_acceptance_deadline(
                 now,
                 schedule.settings.acceptance_minutes,
                 slot_utc,
-                storefront.default_prep_minutes,
+                lead_minutes,
             )?;
             (Some(slot_utc), Some(deadline))
         }

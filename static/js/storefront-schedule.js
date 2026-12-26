@@ -1,13 +1,24 @@
+const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 function parseIsoDateUtc(isoDate) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || ""));
   if (!match) return null;
   return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0);
 }
 
+function formatDayMonth(parts, currentLocale) {
+  const norm = String(currentLocale || "").toLowerCase();
+  if (norm === "en" || norm.startsWith("en-")) {
+    const month = EN_MONTHS[Number(parts[1]) - 1];
+    if (month) return `${parts[2]} ${month}`;
+  }
+  return `${parts[2]}/${parts[1]}`;
+}
+
 export function formatScheduleDateLabel(isoDate, todayIso, currentLocale, t) {
   const parts = String(isoDate || "").split("-");
   if (parts.length !== 3) return isoDate;
-  const dm = `${parts[2]}/${parts[1]}`;
+  const dm = formatDayMonth(parts, currentLocale);
   const targetMs = parseIsoDateUtc(isoDate);
   const todayMs = parseIsoDateUtc(todayIso);
   if (targetMs !== null && todayMs !== null) {
@@ -93,7 +104,7 @@ export function createSchedule({
     const key = slotsErrorKey || "storefront.no_slots";
     scheduleEmpty.dataset.i18n = key;
     scheduleEmpty.textContent = t(key);
-    scheduleEmpty.hidden = !isScheduled() || hasSlots;
+    scheduleEmpty.hidden = !isScheduled() || hasSlots || (!slotsLoaded && !slotsErrorKey);
   }
 
   function renderTimes(preferredSlot = "", options = {}) {
@@ -119,7 +130,7 @@ export function createSchedule({
       matching.forEach(slot => scheduleTime.add(new Option(slot.local_time, slot.scheduled_for)));
       scheduleTime.value = "";
       missingSlotPrompt = true;
-      if (preferredSlot && !available.some(slot => slot.scheduled_for === preferredSlot) && !refusedSlotError) {
+      if (preferredSlot && !available.some(slot => slot.scheduled_for === preferredSlot) && !refusedSlotError && !slotsErrorKey) {
         refusedSlotError = "delivery.slot_unavailable";
       }
     } else {
@@ -153,13 +164,14 @@ export function createSchedule({
         : matchedDate || (dates.includes(lastChosenDate) ? lastChosenDate
           : dates.includes(previousDate) ? previousDate : dates[0]);
       scheduleDate.value = nextDate;
-      renderTimes(preferredSlot, { keepMissingSelection, pinnedSlot });
+      const lostDay = Boolean(lastChosenDate && !dates.includes(lastChosenDate));
+      renderTimes(preferredSlot, { keepMissingSelection: keepMissingSelection || lostDay, pinnedSlot });
     } else if (scheduleTime) {
       scheduleTime.replaceChildren();
       scheduleTime.value = "";
       if (keepMissingSelection || (hasChosenSlot && preferredSlot)) {
         missingSlotPrompt = true;
-        if (preferredSlot && !available.some(slot => slot.scheduled_for === preferredSlot) && !refusedSlotError) {
+        if (preferredSlot && !available.some(slot => slot.scheduled_for === preferredSlot) && !refusedSlotError && !slotsErrorKey) {
           refusedSlotError = "delivery.slot_unavailable";
         }
       }
@@ -263,6 +275,9 @@ export function createSchedule({
       updateVisibility();
       onBeforeLoad();
       load();
+    });
+    whenScheduled?.addEventListener("click", () => {
+      if (isScheduled() && slotsErrorKey) load();
     });
     scheduleDate?.addEventListener("change", () => {
       selectionSeq += 1;
@@ -383,6 +398,7 @@ export function createSchedule({
       }
     },
     captureForSubmit() {
+      userChoseWhen = true;
       if (!isScheduled() || !scheduleTime?.value) return null;
       const value = scheduleTime.value;
       const chosenSlot = effectiveSlots().find(slot => slot.scheduled_for === value) || {

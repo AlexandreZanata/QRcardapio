@@ -1486,7 +1486,7 @@ async fn center_etag_and_worker_release_queries_use_expected_indexes() {
             .bind(Option::<String>::None)
             .bind(Option::<String>::None)
             .bind("2026-12-26T12:00:00Z")
-            .bind("-30 minutes")
+            .bind(30_i64)
             .fetch_all(&h.pool)
             .await
             .unwrap();
@@ -1504,10 +1504,24 @@ async fn center_etag_and_worker_release_queries_use_expected_indexes() {
         "expected kitchen_ticket_releases lookup by PK, got {etag_plan:?}"
     );
     assert!(
+        etag_plan
+            .iter()
+            .any(|d| d.contains("m USING INDEX sqlite_autoindex_delivery_order_metadata_")),
+        "expected delivery_order_metadata lookup by PK, got {etag_plan:?}"
+    );
+    assert!(
+        etag_plan
+            .iter()
+            .any(|d| d.contains("z USING INDEX sqlite_autoindex_delivery_zones_")),
+        "expected delivery_zones lookup by unique key, got {etag_plan:?}"
+    );
+    assert!(
         !etag_plan
             .iter()
-            .any(|d| d.contains("idx_kitchen_ticket_releases_est_at")),
-        "subquery must not walk idx_kitchen_ticket_releases_est_at: {etag_plan:?}"
+            .any(|d| d.contains("idx_kitchen_ticket_releases_est_at")
+                || d.contains("SCAN m")
+                || d.contains("SCAN z")),
+        "subquery must stay bounded by indexes: {etag_plan:?}"
     );
 
     let worker_plan_sql = format!(
@@ -1537,6 +1551,486 @@ async fn center_etag_and_worker_release_queries_use_expected_indexes() {
         !worker_plan.iter().any(|d| d.contains("SCAN t")),
         "worker release query must not scan kitchen_tickets: {worker_plan:?}"
     );
+}
+
+#[tokio::test]
+async fn delivery_scheduled_order_releases_before_travel_time_and_updates_center_and_etag() {
+    let h = harness(false).await;
+    let app = preview_router(&h).await;
+    let shop = Shop::create(&h, "sched-eta", 0).await;
+    grant_preview(&h, &shop).await;
+    grant_kitchen(&h.pool, &shop.id, &shop.owner.account.id).await;
+    shop.publish(&app).await;
+    enable_scheduling(&h, &app, &shop, 30, None).await;
+    create_default_station(&h.pool, &shop.id, "Forno").await;
+
+    let zone_id = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO delivery_zones (
+            id, establishment_id, neighborhood, city, normalized_key,
+            fee_centavos, eta_min_minutes, eta_max_minutes, is_active, position, created_at, updated_at
+         ) VALUES (?, ?, 'Centro', 'São Paulo', 'centro|sao paulo', 500, 30, 60, 1, 0, datetime('now'), datetime('now'))",
+    )
+    .bind(&zone_id)
+    .bind(&shop.id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+
+    let now = Utc::now();
+    let slot_dt = truncate_to_minute(now + Duration::hours(4));
+    let slot_iso = normalize_slot_utc(slot_dt);
+    let delivery_release_dt = slot_dt - Duration::minutes(90);
+    let pickup_release_dt = slot_dt - Duration::minutes(30);
+
+    // Place a scheduled delivery order (prep 30 + eta_max 60 = 90 min lead)
+    // and a scheduled pickup order (prep 30 = 30 min lead) for the same slot.
+    let del_id = Uuid::now_v7().to_string();
+    let del_pub = Uuid::new_v4().simple().to_string();
+    let pick_id = Uuid::now_v7().to_string();
+    let pick_pub = Uuid::new_v4().simple().to_string();
+    for (oid, pub_id, num, ch, z) in [
+        (&del_id, &del_pub, 101, "delivery", Some(zone_id.as_str())),
+        (&pick_id, &pick_pub, 102, "pickup", None),
+    ] {
+        let placed = normalize_slot_utc(now);
+        sqlx::query(
+            "INSERT INTO orders (
+                id, public_id, establishment_id, order_number, business_date, channel, fulfillment,
+                state, version, catalog_channel, catalog_version, items_subtotal_centavos,
+                discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
+                acceptance_deadline_at, updated_at
+             ) VALUES (?, ?, ?, ?, date('now'), ?, ?, 'placed', 1, 'storefront', 1,
+                       1000, 0, 0, 1000, ?, ?, ?)",
+        )
+        .bind(oid)
+        .bind(pub_id)
+        .bind(&shop.id)
+        .bind(num)
+        .bind(ch)
+        .bind(ch)
+        .bind(&placed)
+        .bind(normalize_slot_utc(slot_dt - Duration::minutes(30)))
+        .bind(&placed)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO scheduled_orders (order_id, establishment_id, scheduled_for) VALUES (?, ?, ?)",
+        )
+        .bind(oid)
+        .bind(&shop.id)
+        .bind(&slot_iso)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (
+                id, establishment_id, order_id, position, product_id, name, name_en, name_es,
+                base_price_centavos, unit_price_centavos, quantity, line_total_centavos
+             ) VALUES (?, ?, ?, 0, 'p1', 'Pizza', 'Pizza', 'Pizza', 1000, 1000, 1, 1000)",
+        )
+        .bind(Uuid::now_v7().to_string())
+        .bind(&shop.id)
+        .bind(oid)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO delivery_order_metadata (
+                establishment_id, order_id, cancel_token_hash, zone_id, neighborhood_label, created_at
+             ) VALUES (?, ?, 'hash', ?, 'Centro', ?)",
+        )
+        .bind(&shop.id)
+        .bind(oid)
+        .bind(z)
+        .bind(&placed)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    }
+
+    // Before acceptance, CENTER_ETAG_SQL flips at slot - 90 min (delivery) and again at slot - 30 min (pickup).
+    let before_del = delivery_orders::center_etag_summary(
+        &h.pool,
+        &shop.id,
+        None,
+        None,
+        &normalize_slot_utc(delivery_release_dt - Duration::seconds(1)),
+        30,
+    )
+    .await
+    .unwrap();
+    let at_del = delivery_orders::center_etag_summary(
+        &h.pool,
+        &shop.id,
+        None,
+        None,
+        &normalize_slot_utc(delivery_release_dt),
+        30,
+    )
+    .await
+    .unwrap();
+    let at_pick = delivery_orders::center_etag_summary(
+        &h.pool,
+        &shop.id,
+        None,
+        None,
+        &normalize_slot_utc(pickup_release_dt),
+        30,
+    )
+    .await
+    .unwrap();
+    assert!(before_del.ends_with("-2\""), "got {before_del}");
+    assert!(at_del.ends_with("-1\""), "got {at_del}");
+    assert!(at_pick.ends_with("-0\""), "got {at_pick}");
+    assert_ne!(before_del, at_del);
+    assert_ne!(at_del, at_pick);
+
+    // Accepting both orders writes kitchen_ticket_releases with lead 90 min (delivery) and 30 min (pickup).
+    for oid in [&del_id, &pick_id] {
+        delivery_order_ops::transition_staff_order(
+            &h.pool,
+            &preview_catalog(),
+            Enforcement::NotEnforced,
+            &shop.id,
+            MemberRole::Owner,
+            &shop.owner.account.id,
+            oid,
+            "accepted",
+            1,
+            None,
+            None,
+            now,
+        )
+        .await
+        .unwrap();
+    }
+    dispatch_batch(&h.pool, CONSUMERS, now).await.unwrap();
+    let releases =
+        delivery_schedule::map_ticket_releases_for_orders(&h.pool, &shop.id, &[del_id, pick_id])
+            .await
+            .unwrap();
+    assert_eq!(releases.len(), 2);
+    let mut vals: Vec<_> = releases.into_values().collect();
+    vals.sort();
+    assert_eq!(vals[0], delivery_release_dt);
+    assert_eq!(vals[1], pickup_release_dt);
+
+    // Before acceptance, the order center HTML moves a delivery order with slot = now + 60 min
+    // (lead = 90 -> release = now - 30 min) into active orders while pickup (lead = 30 -> release = now + 30 min)
+    // remains in "Agendados".
+    let soon_slot = normalize_slot_utc(truncate_to_minute(now + Duration::minutes(60)));
+    let soon_del_id = Uuid::now_v7().to_string();
+    let soon_del_pub = Uuid::new_v4().simple().to_string();
+    let soon_pick_id = Uuid::now_v7().to_string();
+    let soon_pick_pub = Uuid::new_v4().simple().to_string();
+    for (oid, pub_id, num, ch, z) in [
+        (
+            &soon_del_id,
+            &soon_del_pub,
+            103,
+            "delivery",
+            Some(zone_id.as_str()),
+        ),
+        (&soon_pick_id, &soon_pick_pub, 104, "pickup", None),
+    ] {
+        let placed = normalize_slot_utc(now);
+        sqlx::query(
+            "INSERT INTO orders (
+                id, public_id, establishment_id, order_number, business_date, channel, fulfillment,
+                state, version, catalog_channel, catalog_version, items_subtotal_centavos,
+                discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
+                acceptance_deadline_at, updated_at
+             ) VALUES (?, ?, ?, ?, date('now'), ?, ?, 'placed', 1, 'storefront', 1,
+                       1000, 0, 0, 1000, ?, ?, ?)",
+        )
+        .bind(oid)
+        .bind(pub_id)
+        .bind(&shop.id)
+        .bind(num)
+        .bind(ch)
+        .bind(ch)
+        .bind(&placed)
+        .bind(&soon_slot)
+        .bind(&placed)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO scheduled_orders (order_id, establishment_id, scheduled_for) VALUES (?, ?, ?)",
+        )
+        .bind(oid)
+        .bind(&shop.id)
+        .bind(&soon_slot)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO delivery_order_metadata (
+                establishment_id, order_id, cancel_token_hash, zone_id, neighborhood_label, created_at
+             ) VALUES (?, ?, 'hash', ?, 'Centro', ?)",
+        )
+        .bind(&shop.id)
+        .bind(oid)
+        .bind(z)
+        .bind(&placed)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    }
+    let center_html = body(get(&app, &shop.owner, "/dashboard/delivery/orders").await).await;
+    let active_pos = center_html
+        .find("data-delivery-active-group")
+        .expect("active group");
+    let sched_pos = center_html
+        .find("data-delivery-scheduled-group")
+        .expect("scheduled group");
+    let del_pos = center_html.find(&soon_del_pub).expect("delivery order");
+    let pick_pos = center_html.find(&soon_pick_pub).expect("pickup order");
+    assert!(
+        del_pos > active_pos && del_pos < sched_pos,
+        "delivery order released before travel time must appear in active group"
+    );
+    assert!(
+        pick_pos > sched_pos,
+        "pickup order must remain in scheduled group"
+    );
+
+    // Also verify storefront_api::quote + place_order sets delivery acceptance_deadline_at using lead 90 min
+    // and that a deleted zone falls back to 0 extra minutes.
+    let del_ver = shop.catalog_version(&h).await;
+    let aligned_6h = ((now.timestamp() + 6 * 3600 + 1799) / 1800) * 1800;
+    let del_zone_slot = normalize_slot_utc(DateTime::from_timestamp(aligned_6h, 0).unwrap());
+    let del_quote = shop.quote(del_ver, Some(&zone_id), None);
+    let mut del_q_json = del_quote;
+    del_q_json["scheduled_for"] = json!(del_zone_slot);
+    let parsed_q: storefront_api::StorefrontQuoteInput =
+        serde_json::from_value(del_q_json.clone()).unwrap();
+    let limiters = AppRateLimiters::new();
+    let priced = storefront_api::quote(
+        &h.pool,
+        &preview_catalog(),
+        Enforcement::NotEnforced,
+        &limiters,
+        shop.slug,
+        parsed_q,
+        now,
+    )
+    .await
+    .unwrap();
+    let totals = json!({
+        "items_subtotal_centavos": priced.items_subtotal_centavos,
+        "discount_centavos": priced.discount_centavos,
+        "delivery_fee_centavos": priced.delivery_fee_centavos,
+        "total_centavos": priced.total_centavos,
+    });
+    let mut order_input: storefront_api::StorefrontOrderInput =
+        serde_json::from_value(checkout(&del_q_json, &totals, Some(&zone_id))).unwrap();
+    order_input.customer.phone = "+5592999990077".to_owned();
+    let storefront_api::StorefrontOrderOutcome::Placed(receipt) = storefront_api::place_order(
+        &h.pool,
+        &preview_catalog(),
+        Enforcement::NotEnforced,
+        &limiters,
+        shop.slug,
+        Uuid::new_v4(),
+        order_input,
+        now,
+    )
+    .await
+    .unwrap() else {
+        panic!("expected placed delivery order");
+    };
+    let placed_del = delivery_orders::find_order_by_public_id(&h.pool, &shop.id, &receipt.order_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let slot5: DateTime<Utc> = del_zone_slot.parse().unwrap();
+    assert_eq!(
+        placed_del.acceptance_deadline_at,
+        scheduled_acceptance_deadline(now, 10, slot5, 90).unwrap()
+    );
+
+    // Deleting the zone makes the order center fallback + ETag use 0 extra minutes.
+    sqlx::query("DELETE FROM delivery_zones WHERE establishment_id = ? AND id = ?")
+        .bind(&shop.id)
+        .bind(&zone_id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    let after_del_zone = delivery_orders::center_etag_summary(
+        &h.pool,
+        &shop.id,
+        None,
+        None,
+        &normalize_slot_utc(slot5 - Duration::minutes(90)),
+        30,
+    )
+    .await
+    .unwrap();
+    // Only the deleted-zone delivery order (slot5) remains unreleased at slot5 - 90 min (falls back to 0 extra).
+    assert!(after_del_zone.ends_with("-1\""), "got {after_del_zone}");
+    let after_del_zone_prep = delivery_orders::center_etag_summary(
+        &h.pool,
+        &shop.id,
+        None,
+        None,
+        &normalize_slot_utc(slot5 - Duration::minutes(30)),
+        30,
+    )
+    .await
+    .unwrap();
+    assert!(
+        after_del_zone_prep.ends_with("-0\""),
+        "got {after_del_zone_prep}"
+    );
+}
+
+#[tokio::test]
+async fn order_center_renders_active_scheduled_and_finished_groups_in_order() {
+    let h = harness(false).await;
+    let app = preview_router(&h).await;
+    let shop = Shop::create(&h, "sched-groups", 0).await;
+    grant_preview(&h, &shop).await;
+    shop.publish(&app).await;
+    enable_scheduling(&h, &app, &shop, 30, None).await;
+
+    let now = Utc::now();
+    let aligned_6h = ((now.timestamp() + 6 * 3600 + 1799) / 1800) * 1800;
+    let slot_iso = normalize_slot_utc(DateTime::from_timestamp(aligned_6h, 0).unwrap());
+    let (sched_receipt, _) = place_scheduled_order_api(
+        &h,
+        &AppRateLimiters::new(),
+        &shop,
+        &slot_iso,
+        "+5511999990081",
+        now,
+    )
+    .await;
+
+    let active_pub = Uuid::new_v4().simple().to_string();
+    let finished_pub = Uuid::new_v4().simple().to_string();
+    for (num, pub_id, state) in [(2, &active_pub, "placed"), (3, &finished_pub, "completed")] {
+        let placed = normalize_slot_utc(now - Duration::minutes(num));
+        sqlx::query(
+            "INSERT INTO orders (
+                id, public_id, establishment_id, order_number, business_date, channel, fulfillment,
+                state, version, catalog_channel, catalog_version, items_subtotal_centavos,
+                discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
+                acceptance_deadline_at, updated_at
+             ) VALUES (?, ?, ?, ?, date('now'), 'pickup', 'pickup', ?, 1, 'storefront', 1,
+                       1000, 0, 0, 1000, ?, ?, ?)",
+        )
+        .bind(Uuid::now_v7().to_string())
+        .bind(pub_id)
+        .bind(&shop.id)
+        .bind(num)
+        .bind(state)
+        .bind(&placed)
+        .bind(&placed)
+        .bind(&placed)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    }
+
+    for path in [
+        "/dashboard/delivery/orders",
+        "/dashboard/delivery/orders?fragment=1",
+    ] {
+        let html = body(get(&app, &shop.owner, path).await).await;
+        let active_pos = html
+            .find("data-delivery-active-group")
+            .expect("active group");
+        let sched_pos = html
+            .find("data-delivery-scheduled-group")
+            .expect("scheduled group");
+        let finished_pos = html
+            .find("data-delivery-finished-group")
+            .expect("finished group");
+        assert!(active_pos < sched_pos && sched_pos < finished_pos);
+        assert!(html.contains("delivery-active-heading"));
+        assert!(html.contains("delivery-scheduled-heading"));
+        assert!(html.contains("delivery-finished-heading"));
+        assert!(html.find(&active_pub).unwrap() < sched_pos);
+        let sched_order_pos = html.find(&sched_receipt.order_id).unwrap();
+        assert!(sched_order_pos > sched_pos && sched_order_pos < finished_pos);
+        assert!(html.find(&finished_pub).unwrap() > finished_pos);
+    }
+
+    // English order center renders scheduled date as DD Mon HH:MM (never DD/MM).
+    let jan_slot = "2027-01-02T04:30:00Z";
+    let jan_id = Uuid::now_v7().to_string();
+    let jan_pub = Uuid::new_v4().simple().to_string();
+    let placed = normalize_slot_utc(now);
+    sqlx::query(
+        "INSERT INTO orders (
+            id, public_id, establishment_id, order_number, business_date, channel, fulfillment,
+            state, version, catalog_channel, catalog_version, items_subtotal_centavos,
+            discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
+            acceptance_deadline_at, updated_at
+         ) VALUES (?, ?, ?, 4, date('now'), 'pickup', 'pickup', 'placed', 1, 'storefront', 1,
+                   1000, 0, 0, 1000, ?, ?, ?)",
+    )
+    .bind(&jan_id)
+    .bind(&jan_pub)
+    .bind(&shop.id)
+    .bind(&placed)
+    .bind(jan_slot)
+    .bind(&placed)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO scheduled_orders (order_id, establishment_id, scheduled_for) VALUES (?, ?, ?)",
+    )
+    .bind(&jan_id)
+    .bind(&shop.id)
+    .bind(jan_slot)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    let en_html = body(get(&app, &shop.owner, "/dashboard/delivery/orders?lang=en").await).await;
+    assert!(
+        en_html.contains("02 Jan 01:30"),
+        "expected English month format in {en_html}"
+    );
+}
+
+#[tokio::test]
+async fn order_center_hides_active_heading_when_only_active_orders_exist() {
+    let h = harness(false).await;
+    let app = preview_router(&h).await;
+    let shop = Shop::create(&h, "sched-only-active", 0).await;
+    grant_preview(&h, &shop).await;
+    shop.publish(&app).await;
+
+    let placed = normalize_slot_utc(Utc::now());
+    sqlx::query(
+        "INSERT INTO orders (
+            id, public_id, establishment_id, order_number, business_date, channel, fulfillment,
+            state, version, catalog_channel, catalog_version, items_subtotal_centavos,
+            discount_centavos, delivery_fee_centavos, total_centavos, placed_at,
+            acceptance_deadline_at, updated_at
+         ) VALUES (?, ?, ?, 1, date('now'), 'pickup', 'pickup', 'placed', 1, 'storefront', 1,
+                   1000, 0, 0, 1000, ?, ?, ?)",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(Uuid::new_v4().simple().to_string())
+    .bind(&shop.id)
+    .bind(&placed)
+    .bind(&placed)
+    .bind(&placed)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+
+    let html = body(get(&app, &shop.owner, "/dashboard/delivery/orders").await).await;
+    assert!(html.contains("data-delivery-active-group"));
+    assert!(!html.contains("delivery-active-heading"));
+    assert!(!html.contains("delivery-scheduled-heading"));
+    assert!(!html.contains("delivery-finished-heading"));
 }
 
 #[tokio::test]

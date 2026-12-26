@@ -53,6 +53,45 @@ function formInUse() {
   return list.contains(document.activeElement) && document.activeElement.closest("form");
 }
 
+function fieldDefaultValue(field) {
+  if (field.tagName === "SELECT") {
+    const options = Array.from(field.options || []);
+    const selected = options.find((opt) => opt.defaultSelected);
+    return selected ? selected.value : (options[0]?.value ?? "");
+  }
+  return field.defaultValue ?? "";
+}
+
+function formKey(form) {
+  const action = form.getAttribute("action") ?? "";
+  const to = form.querySelector('input[type="hidden"][name="to"]')?.value ?? "";
+  return `${action}\0${to}`;
+}
+
+function preserveFormValues(oldRoot, newRoot) {
+  const nextForms = new Map();
+  for (const form of newRoot.querySelectorAll("form")) {
+    nextForms.set(formKey(form), form);
+  }
+  for (const form of oldRoot.querySelectorAll("form")) {
+    const targetForm = nextForms.get(formKey(form));
+    if (!targetForm) continue;
+    for (const field of form.querySelectorAll('select, input[type="text"]')) {
+      if (!field.name || field.value === fieldDefaultValue(field)) continue;
+      const match = Array.from(targetForm.querySelectorAll('select, input[type="text"]'))
+        .find((el) => el.name === field.name && el.tagName === field.tagName);
+      if (!match) continue;
+      if (match.tagName === "SELECT") {
+        if (Array.from(match.options || []).some((opt) => opt.value === field.value)) {
+          match.value = field.value;
+        }
+      } else {
+        match.value = field.value;
+      }
+    }
+  }
+}
+
 async function refresh() {
   if (document.hidden || polling || formInUse() || document.body.classList.contains("is-printing-delivery")) return;
   polling = true;
@@ -71,6 +110,7 @@ async function refresh() {
     if (!next || formInUse()) return;
     const incoming = Array.from(next.querySelectorAll('[data-order-state="placed"]'));
     if (incoming.some((order) => !knownOrders.has(order.dataset.orderId))) chime();
+    preserveFormValues(list, next);
     knownOrders = orderIds(next);
     list.replaceWith(next);
     list = next;

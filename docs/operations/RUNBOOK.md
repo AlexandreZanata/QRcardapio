@@ -486,3 +486,21 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
 - **Enable scheduling**: in `/dashboard/delivery/settings`, check "Aceitar pedidos agendados", configure minimum notice (`30..=1440` min), days ahead (`0..=14`), interval (`15`, `30`, or `60` min), and optional max orders per slot (blank = unlimited). Saving rebuilds a derived storefront snapshot when published.
 - **Enable half-and-half**: in `/dashboard/delivery/settings`, choose `highest` (default) or `average` pricing. On each product's options page (`/dashboard/products/{id}/options`), check "Pode ser meio a meio" and republish the storefront. Static `/c/{slug}` menus stay unchanged for menus without the mark.
 - **Rollback**: migration `20261226000042_scheduled_orders_and_halves.sql` is expand-only (`ignore_missing = true`). Snapshot JSON fields use `#[serde(default, skip_serializing_if = ...)]` with no `deny_unknown_fields`, so rolling back the binary leaves existing snapshots decodable and preserves legacy snapshot hashes.
+- **Rolling back to a release older than ADR-026 after stores have enabled scheduling or half-and-half**:
+  1. Before switching the binary, list open scheduled orders whose slot is still in the future:
+
+     ```sql
+     SELECT e.slug, o.order_number, o.state, o.fulfillment, s.scheduled_for
+     FROM scheduled_orders s
+     INNER JOIN orders o
+       ON o.establishment_id = s.establishment_id AND o.id = s.order_id
+     INNER JOIN establishments e
+       ON e.id = s.establishment_id
+     WHERE o.state IN ('placed', 'accepted', 'preparing')
+       AND s.scheduled_for > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+     ORDER BY s.scheduled_for ASC;
+     ```
+
+  2. Warn those stores that the previous release ignores `kitchen_ticket_releases` and `scheduled_orders`, so those orders appear immediately on active kitchen boards and in the order center without a scheduled time (and accepting a waiting scheduled order promises `now + prep + eta`).
+  3. After switching the symlink and restarting the service, run `republish-all` with the previous binary so published store pages revert to the old scripts and catalog JSON.
+  4. Republishing does not clear carts saved in visitors' `localStorage`. The previous checkout sends `cart.lines` unchanged without rejecting the unknown `half` field, so any half-and-half line still in a customer's cart is charged and prepared as the whole first product.

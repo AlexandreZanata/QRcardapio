@@ -17,6 +17,7 @@ use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::schedule::{format_scheduled_local, normalize_slot_utc};
 use crate::domain::entitlements::{ActorRole, Operation};
 use crate::error::{AppError, AppResult};
+use crate::i18n::Locale;
 use crate::infrastructure::database::queries::{
     business_hours, delivery_orders, delivery_schedule, delivery_storefronts, order_payments,
 };
@@ -49,7 +50,9 @@ pub async fn get_tracking(
         String::new()
     };
     let scheduled_for = scheduled_at.map(normalize_slot_utc);
-    let scheduled_local = scheduled_at.map(|dt| format_scheduled_local(dt, &time_zone));
+    // Keep the API field locale-neutral (DD/MM HH:MM); storefront-tracking.js adapts English.
+    let scheduled_local =
+        scheduled_at.map(|dt| format_scheduled_local(dt, &time_zone, Locale::PtBr));
     let mut tx = pool.begin().await?;
     let estimated_loyalty_points = loyalty_checkout::estimate_order_points_in(
         &mut tx,

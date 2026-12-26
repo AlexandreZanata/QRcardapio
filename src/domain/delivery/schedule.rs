@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::commerce::business_hours::{Schedule, ServiceMode, zone};
 use crate::error::{AppError, AppResult};
+use crate::i18n::Locale;
+
+const EN_MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 pub const DEFAULT_MIN_NOTICE_MINUTES: i64 = 60;
 pub const MIN_NOTICE_MINUTES: i64 = 30;
@@ -81,8 +86,9 @@ pub fn parse_scheduled_for(raw: &str) -> AppResult<DateTime<Utc>> {
     Ok(utc)
 }
 
-/// Formats a scheduled UTC instant as `DD/MM HH:MM` in the establishment's time zone.
-pub fn format_scheduled_local(dt: DateTime<Utc>, tz_name: &str) -> String {
+/// Formats a scheduled UTC instant in the establishment's time zone:
+/// `DD Mon HH:MM` in English, `DD/MM HH:MM` in Portuguese and Spanish.
+pub fn format_scheduled_local(dt: DateTime<Utc>, tz_name: &str, locale: Locale) -> String {
     let Some(tz) = zone(tz_name).or_else(|| zone("America/Sao_Paulo")) else {
         return normalize_slot_utc(dt);
     };
@@ -90,13 +96,25 @@ pub fn format_scheduled_local(dt: DateTime<Utc>, tz_name: &str) -> String {
         return normalize_slot_utc(dt);
     };
     let local = tz.to_datetime(ts);
-    format!(
-        "{:02}/{:02} {:02}:{:02}",
-        local.day(),
-        local.month(),
-        local.hour(),
-        local.minute()
-    )
+    match locale {
+        Locale::En => {
+            let month_idx = usize::try_from(local.month() - 1).unwrap_or(0);
+            let month = EN_MONTHS.get(month_idx).copied().unwrap_or("Jan");
+            format!(
+                "{:02} {month} {:02}:{:02}",
+                local.day(),
+                local.hour(),
+                local.minute()
+            )
+        }
+        Locale::PtBr | Locale::Es => format!(
+            "{:02}/{:02} {:02}:{:02}",
+            local.day(),
+            local.month(),
+            local.hour(),
+            local.minute()
+        ),
+    }
 }
 
 /// Generates all open, unpaused, aligned slots in `[earliest, last_local_day]` excluding full slots.
@@ -230,20 +248,36 @@ pub fn validate_requested_slot(
     Ok(slot)
 }
 
+/// Computes total lead time (in minutes) before `scheduled_for`:
+/// `default_prep_minutes` plus the delivery zone's `eta_max_minutes` for delivery orders,
+/// or 0 extra minutes for pickup orders and delivery orders without a zone.
+pub fn scheduled_lead_minutes(
+    default_prep_minutes: i64,
+    is_delivery: bool,
+    zone_eta_max_minutes: Option<i64>,
+) -> i64 {
+    let extra = if is_delivery {
+        zone_eta_max_minutes.unwrap_or(0).max(0)
+    } else {
+        0
+    };
+    default_prep_minutes.saturating_add(extra)
+}
+
 /// Computes the acceptance deadline for a scheduled order:
-/// the later of `now + acceptance_minutes` and `scheduled_for - default_prep_minutes`,
+/// the later of `now + acceptance_minutes` and `scheduled_for - lead_minutes`,
 /// always strictly before `scheduled_for`.
 pub fn scheduled_acceptance_deadline(
     now: DateTime<Utc>,
     acceptance_minutes: i64,
     scheduled_for: DateTime<Utc>,
-    default_prep_minutes: i64,
+    lead_minutes: i64,
 ) -> AppResult<DateTime<Utc>> {
     let from_now = now
         .checked_add_signed(Duration::minutes(acceptance_minutes))
         .ok_or(AppError::Validation("commerce.invalid_acceptance_deadline"))?;
     let release_at = scheduled_for
-        .checked_sub_signed(Duration::minutes(default_prep_minutes))
+        .checked_sub_signed(Duration::minutes(lead_minutes))
         .ok_or(AppError::Validation("commerce.invalid_acceptance_deadline"))?;
     let max_before_slot = scheduled_for
         .checked_sub_signed(Duration::seconds(1))
@@ -261,18 +295,18 @@ pub fn truncate_to_minute(dt: DateTime<Utc>) -> DateTime<Utc> {
 }
 
 /// Computes the UTC instant when a scheduled ticket is released to the kitchen board.
-pub fn ticket_release_at(scheduled_for: DateTime<Utc>, default_prep_minutes: i64) -> DateTime<Utc> {
-    scheduled_for - Duration::minutes(default_prep_minutes)
+pub fn ticket_release_at(scheduled_for: DateTime<Utc>, lead_minutes: i64) -> DateTime<Utc> {
+    scheduled_for - Duration::minutes(lead_minutes)
 }
 
 /// Computes the ticket release moment clamped to at least `now` truncated down to the minute,
 /// so a ticket accepted after its nominal release appears immediately with zero elapsed time.
 pub fn clamped_ticket_release_at(
     scheduled_for: DateTime<Utc>,
-    default_prep_minutes: i64,
+    lead_minutes: i64,
     now: DateTime<Utc>,
 ) -> DateTime<Utc> {
-    ticket_release_at(scheduled_for, default_prep_minutes).max(truncate_to_minute(now))
+    ticket_release_at(scheduled_for, lead_minutes).max(truncate_to_minute(now))
 }
 
 #[cfg(test)]
@@ -435,6 +469,38 @@ mod tests {
         assert_eq!(
             scheduled_acceptance_deadline(now, 30, soon, 25).unwrap(),
             "2026-12-27T10:29:59Z".parse::<DateTime<Utc>>().unwrap()
+        );
+    }
+
+    #[test]
+    fn scheduled_lead_adds_zone_eta_only_for_delivery() {
+        assert_eq!(scheduled_lead_minutes(30, true, Some(60)), 90);
+        assert_eq!(scheduled_lead_minutes(30, true, None), 30);
+        assert_eq!(scheduled_lead_minutes(30, true, Some(-5)), 30);
+        assert_eq!(scheduled_lead_minutes(30, false, Some(60)), 30);
+        assert_eq!(scheduled_lead_minutes(30, false, None), 30);
+        let slot: DateTime<Utc> = "2026-12-27T20:00:00Z".parse().unwrap();
+        let lead = scheduled_lead_minutes(30, true, Some(60));
+        assert_eq!(
+            ticket_release_at(slot, lead),
+            "2026-12-27T18:30:00Z".parse::<DateTime<Utc>>().unwrap()
+        );
+    }
+
+    #[test]
+    fn formats_scheduled_local_by_locale() {
+        let dt: DateTime<Utc> = "2026-01-02T04:30:00Z".parse().unwrap();
+        assert_eq!(
+            format_scheduled_local(dt, "America/Sao_Paulo", Locale::PtBr),
+            "02/01 01:30"
+        );
+        assert_eq!(
+            format_scheduled_local(dt, "America/Sao_Paulo", Locale::Es),
+            "02/01 01:30"
+        );
+        assert_eq!(
+            format_scheduled_local(dt, "America/Sao_Paulo", Locale::En),
+            "02 Jan 01:30"
         );
     }
 }

@@ -845,3 +845,64 @@ async fn pos_counter_sale_refuses_half_field() {
             .unwrap();
     assert_eq!(sale_count, 0);
 }
+
+#[tokio::test]
+async fn toggling_half_and_half_marks_storefront_unpublished_changes() {
+    let h = harness(false).await;
+    let app = preview_router(&h).await;
+    let shop = Shop::create(&h, "halves-unpub", 0).await;
+    grant_preview(&h, &shop).await;
+    insert_pizza_catalog(&h.pool, &shop.id).await;
+    shop.publish(&app).await;
+
+    sqlx::query("UPDATE storefronts SET has_unpublished_changes = 0 WHERE establishment_id = ?")
+        .bind(&shop.id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+
+    let now = Utc::now().to_rfc3339();
+    // Enabling marks both establishments and storefronts as having unpublished changes.
+    product_half_and_half::set_enabled(&h.pool, &shop.id, "p-calabresa", true, &now)
+        .await
+        .unwrap();
+    let dirty: bool = sqlx::query_scalar(
+        "SELECT has_unpublished_changes FROM storefronts WHERE establishment_id = ?",
+    )
+    .bind(&shop.id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert!(dirty);
+
+    // Repeating the same value (affected == 0) does not re-dirty a clean storefront.
+    sqlx::query("UPDATE storefronts SET has_unpublished_changes = 0 WHERE establishment_id = ?")
+        .bind(&shop.id)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    product_half_and_half::set_enabled(&h.pool, &shop.id, "p-calabresa", true, &now)
+        .await
+        .unwrap();
+    let still_clean: bool = sqlx::query_scalar(
+        "SELECT has_unpublished_changes FROM storefronts WHERE establishment_id = ?",
+    )
+    .bind(&shop.id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert!(!still_clean);
+
+    // Disabling marks it unpublished again.
+    product_half_and_half::set_enabled(&h.pool, &shop.id, "p-calabresa", false, &now)
+        .await
+        .unwrap();
+    let dirty_again: bool = sqlx::query_scalar(
+        "SELECT has_unpublished_changes FROM storefronts WHERE establishment_id = ?",
+    )
+    .bind(&shop.id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert!(dirty_again);
+}

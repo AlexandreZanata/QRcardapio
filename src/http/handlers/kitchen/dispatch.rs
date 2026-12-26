@@ -61,6 +61,7 @@ async fn ensure_progress(state: &AppState, tenant: &TenantContext) -> AppResult<
 
 pub(crate) async fn load_dispatch_cards_view(
     state: &AppState,
+    locale: Locale,
     est_id: &str,
     avail_sets: &AvailabilitySets,
 ) -> AppResult<Vec<DispatchCardView>> {
@@ -92,7 +93,7 @@ pub(crate) async fn load_dispatch_cards_view(
                     .or_else(|| card.release_at.clone());
                 let label = raw_sched.as_deref().map(|raw| {
                     DateTime::parse_from_rfc3339(raw)
-                        .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                        .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
                         .unwrap_or_else(|_| raw.to_owned())
                 });
                 (raw_sched, label)
@@ -180,6 +181,7 @@ pub(crate) async fn load_dispatch_cards_view(
 
 pub(crate) async fn load_upcoming_dispatch_view(
     state: &AppState,
+    locale: Locale,
     est_id: &str,
     now: DateTime<Utc>,
 ) -> AppResult<Vec<UpcomingDispatchCardView>> {
@@ -193,7 +195,7 @@ pub(crate) async fn load_upcoming_dispatch_view(
         .filter_map(|card| {
             let release_at = card.release_at?;
             let release_label = DateTime::parse_from_rfc3339(&release_at)
-                .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
                 .unwrap_or_else(|_| release_at.clone());
             let scheduled_for = card
                 .scheduled_for
@@ -201,7 +203,7 @@ pub(crate) async fn load_upcoming_dispatch_view(
                 .or_else(|| Some(release_at.clone()));
             let scheduled_label = scheduled_for.as_deref().map(|raw| {
                 DateTime::parse_from_rfc3339(raw)
-                    .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                    .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
                     .unwrap_or_else(|_| raw.to_owned())
             });
             let items_summary = card
@@ -263,8 +265,8 @@ pub async fn dispatch_page(
     } else {
         Vec::new()
     };
-    let cards = load_dispatch_cards_view(&state, est_id, &avail_sets).await?;
-    let upcoming_cards = load_upcoming_dispatch_view(&state, est_id, now).await?;
+    let cards = load_dispatch_cards_view(&state, locale, est_id, &avail_sets).await?;
+    let upcoming_cards = load_upcoming_dispatch_view(&state, locale, est_id, now).await?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = KitchenDispatchTemplate {
@@ -350,8 +352,8 @@ pub(crate) async fn render_dispatch_board_partial(
     } else {
         Vec::new()
     };
-    let cards = load_dispatch_cards_view(state, est_id, &avail_sets).await?;
-    let upcoming_cards = load_upcoming_dispatch_view(state, est_id, now).await?;
+    let cards = load_dispatch_cards_view(state, locale, est_id, &avail_sets).await?;
+    let upcoming_cards = load_upcoming_dispatch_view(state, locale, est_id, now).await?;
     let tpl = KitchenDispatchBoardTemplate {
         page: PageMeta::new(locale, "kitchen.dispatch.heading", None),
         csrf_token,

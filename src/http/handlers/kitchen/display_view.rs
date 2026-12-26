@@ -74,6 +74,7 @@ pub(crate) fn to_sold_out_views(sets: &AvailabilitySets) -> Vec<SoldOutProductVi
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn load_display_tickets(
     state: &AppState,
+    locale: Locale,
     est_id: &str,
     station_id: &str,
     warn_minutes: i64,
@@ -203,7 +204,7 @@ pub(crate) async fn load_display_tickets(
                 let raw_sched = t.scheduled_for.clone().or_else(|| t.release_at.clone());
                 let label = raw_sched.as_deref().map(|raw| {
                     DateTime::parse_from_rfc3339(raw)
-                        .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                        .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
                         .unwrap_or_else(|_| raw.to_owned())
                 });
                 (raw_sched, label)
@@ -261,6 +262,7 @@ pub(crate) async fn sync_station_releases(
 
 pub(crate) async fn load_upcoming_tickets(
     state: &AppState,
+    locale: Locale,
     est_id: &str,
     station_id: &str,
     now: DateTime<Utc>,
@@ -293,12 +295,12 @@ pub(crate) async fn load_upcoming_tickets(
         .filter_map(|t| {
             let release_at = t.release_at?;
             let release_label = DateTime::parse_from_rfc3339(&release_at)
-                .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
                 .unwrap_or_else(|_| release_at.clone());
             let scheduled_for = t.scheduled_for.clone().or_else(|| Some(release_at.clone()));
             let scheduled_label = scheduled_for.as_deref().map(|raw| {
                 DateTime::parse_from_rfc3339(raw)
-                    .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz))
+                    .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
                     .unwrap_or_else(|_| raw.to_owned())
             });
             Some(UpcomingTicketView {
@@ -452,6 +454,7 @@ pub(crate) async fn render_member_display_page(
     };
     let tickets = load_display_tickets(
         state,
+        locale,
         est_id,
         &station.id,
         station.delay_warn_minutes,
@@ -461,7 +464,7 @@ pub(crate) async fn render_member_display_page(
         &avail_sets,
     )
     .await?;
-    let upcoming_tickets = load_upcoming_tickets(state, est_id, &station.id, now).await?;
+    let upcoming_tickets = load_upcoming_tickets(state, locale, est_id, &station.id, now).await?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = KitchenDisplayTemplate {
@@ -549,6 +552,7 @@ pub(crate) async fn render_station_board_partial(
     };
     let tickets = load_display_tickets(
         state,
+        locale,
         est_id,
         &station.id,
         station.delay_warn_minutes,
@@ -558,7 +562,7 @@ pub(crate) async fn render_station_board_partial(
         &avail_sets,
     )
     .await?;
-    let upcoming_tickets = load_upcoming_tickets(state, est_id, &station.id, now).await?;
+    let upcoming_tickets = load_upcoming_tickets(state, locale, est_id, &station.id, now).await?;
     let tpl = KitchenDisplayBoardTemplate {
         page: PageMeta::new(locale, "kitchen.display.heading", None),
         csrf_token: params.csrf_token,

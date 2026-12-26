@@ -146,8 +146,8 @@ pub async fn get_metadata<'e>(
     .await?)
 }
 
-pub(crate) async fn acceptance_estimates(
-    pool: &SqlitePool,
+pub(crate) async fn acceptance_estimates<'e>(
+    executor: impl SqliteExecutor<'e>,
     est_id: &str,
     order_id: &str,
     delivery: bool,
@@ -156,14 +156,14 @@ pub(crate) async fn acceptance_estimates(
         "SELECT (SELECT default_prep_minutes FROM storefronts WHERE establishment_id = ?1),
                 COALESCE((
                     SELECT z.eta_max_minutes FROM delivery_order_metadata m
-                    JOIN delivery_zones z ON z.id = m.zone_id AND z.establishment_id = m.establishment_id
+                    CROSS JOIN delivery_zones z ON z.id = m.zone_id AND z.establishment_id = m.establishment_id
                     WHERE m.order_id = ?2 AND m.establishment_id = ?1 AND ?3
                 ), 0)",
     )
     .bind(est_id)
     .bind(order_id)
     .bind(delivery)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?)
 }
 
@@ -334,9 +334,9 @@ pub async fn list_orders_for_center(
 }
 
 pub const CENTER_ETAG_SQL: &str = "WITH center_orders AS MATERIALIZED (
-            SELECT id, establishment_id, state, version, updated_at
+            SELECT id, establishment_id, fulfillment, state, version, updated_at
             FROM (
-                SELECT id, establishment_id, state, version, updated_at
+                SELECT id, establishment_id, fulfillment, state, version, updated_at
                 FROM orders
                 WHERE establishment_id = ?1
                   AND catalog_channel = 'storefront' AND channel IN ('delivery', 'pickup')
@@ -346,9 +346,9 @@ pub const CENTER_ETAG_SQL: &str = "WITH center_orders AS MATERIALIZED (
                 LIMIT 100
             )
             UNION
-            SELECT id, establishment_id, state, version, updated_at
+            SELECT id, establishment_id, fulfillment, state, version, updated_at
             FROM (
-                SELECT o.id, o.establishment_id, o.state, o.version, o.updated_at
+                SELECT o.id, o.establishment_id, o.fulfillment, o.state, o.version, o.updated_at
                 FROM orders o
                 INNER JOIN scheduled_orders s
                   ON s.establishment_id = o.establishment_id AND s.order_id = o.id
@@ -385,7 +385,17 @@ pub const CENTER_ETAG_SQL: &str = "WITH center_orders AS MATERIALIZED (
                         CROSS JOIN kitchen_ticket_releases r
                           ON r.establishment_id = t.establishment_id AND r.ticket_id = t.id
                         WHERE t.establishment_id = o.establishment_id AND t.order_id = o.id),
-                       strftime('%Y-%m-%dT%H:%M:%SZ', s.scheduled_for, ?5)
+                       strftime(
+                           '%Y-%m-%dT%H:%M:%SZ',
+                           s.scheduled_for,
+                           '-' || (?5 + CASE WHEN o.fulfillment = 'delivery' THEN COALESCE((
+                               SELECT z.eta_max_minutes
+                               FROM delivery_order_metadata m
+                               CROSS JOIN delivery_zones z
+                                 ON z.establishment_id = m.establishment_id AND z.id = m.zone_id
+                               WHERE m.establishment_id = o.establishment_id AND m.order_id = o.id
+                           ), 0) ELSE 0 END) || ' minutes'
+                       )
                    ) > ?4)
          FROM center_orders";
 
@@ -397,7 +407,6 @@ pub async fn center_etag_summary(
     now_iso: &str,
     default_prep_minutes: i64,
 ) -> AppResult<String> {
-    let prep_modifier = format!("-{default_prep_minutes} minutes");
     let (
         count,
         order_versions,
@@ -411,7 +420,7 @@ pub async fn center_etag_summary(
         .bind(state_filter)
         .bind(date_filter)
         .bind(now_iso)
-        .bind(prep_modifier)
+        .bind(default_prep_minutes)
         .fetch_one(pool)
         .await?;
     Ok(format!(

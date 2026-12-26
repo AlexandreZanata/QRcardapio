@@ -1,7 +1,18 @@
 const TERMINAL = new Set(["completed", "cancelled", "rejected"]);
 const trackedId = /^[0-9a-f]{32}$/i;
+const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export function setupTracking({ $id, t, localized, money, request, orders, show }) {
+export function formatTrackingScheduled(view, currentLocale) {
+  const raw = view.scheduled_local || view.scheduled_for || "";
+  const norm = String(currentLocale || "").toLowerCase();
+  if (norm !== "en" && !norm.startsWith("en-")) return raw;
+  const match = /^(\d{2})\/(\d{2}) (\d{2}:\d{2})$/.exec(raw);
+  if (!match) return raw;
+  const month = EN_MONTHS[Number(match[2]) - 1];
+  return month ? `${match[1]} ${month} ${match[3]}` : raw;
+}
+
+export function setupTracking({ $id, t, locale = () => "pt-BR", localized, money, request, orders, show }) {
   const section = $id("sf-tracking-section");
   const title = $id("sf-track-title");
   const content = $id("sf-track-body");
@@ -71,7 +82,8 @@ export function setupTracking({ $id, t, localized, money, request, orders, show 
     content.append(details);
     if (view.scheduled_for) {
       const when = document.createElement("p");
-      when.textContent = t("storefront.scheduled_for_label") + ": " + (view.scheduled_local || view.scheduled_for);
+      const currentLocale = typeof locale === "function" ? locale() : "pt-BR";
+      when.textContent = t("storefront.scheduled_for_label") + ": " + formatTrackingScheduled(view, currentLocale);
       content.append(when);
     }
     const items = document.createElement("ul");

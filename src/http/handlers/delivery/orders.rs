@@ -15,7 +15,7 @@ use crate::domain::account::AccountRole;
 use crate::domain::commerce::order::Fulfillment;
 use crate::domain::commerce::state_machine::{OrderPaymentState, OrderState};
 use crate::domain::delivery::schedule::{
-    format_scheduled_local, normalize_slot_utc, ticket_release_at,
+    format_scheduled_local, normalize_slot_utc, scheduled_lead_minutes, ticket_release_at,
 };
 use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::MemberRole;
@@ -145,6 +145,8 @@ pub async fn orders_page(
     let ticket_releases =
         delivery_schedule::map_ticket_releases_for_orders(&state.pool, &est.id, &scheduled_ids)
             .await?;
+    let zone_etas =
+        delivery_schedule::map_zone_etas_for_orders(&state.pool, &est.id, &scheduled_ids).await?;
     let time_zone = if scheduled_map.is_empty() {
         String::new()
     } else {
@@ -159,12 +161,14 @@ pub async fn orders_page(
     for order in raw_orders {
         let scheduled_at = scheduled_map.get(&order.id).copied();
         let scheduled_for = scheduled_at.map(normalize_slot_utc);
-        let scheduled_label = scheduled_at.map(|dt| format_scheduled_local(dt, &time_zone));
+        let scheduled_label = scheduled_at.map(|dt| format_scheduled_local(dt, &time_zone, locale));
+        let is_delivery = order.fulfillment == Fulfillment::Delivery;
+        let lead = scheduled_lead_minutes(prep, is_delivery, zone_etas.get(&order.id).copied());
         let release_at = scheduled_at.map(|dt| {
             ticket_releases
                 .get(&order.id)
                 .copied()
-                .unwrap_or_else(|| ticket_release_at(dt, prep))
+                .unwrap_or_else(|| ticket_release_at(dt, lead))
         });
         let is_future_scheduled = release_at.is_some_and(|rel| {
             matches!(order.state, OrderState::Placed | OrderState::Accepted) && rel > now
@@ -288,6 +292,10 @@ pub async fn orders_page(
                 .as_ref()
                 .is_some_and(|p| p.state == OrderPaymentState::Pending);
 
+        let is_finished = !matches!(
+            order.state,
+            OrderState::Placed | OrderState::Accepted | OrderState::Preparing | OrderState::Ready
+        );
         let card = OrderCenterCardView {
             id: order.id.clone(),
             public_id: order.public_id.clone(),
@@ -296,6 +304,7 @@ pub async fn orders_page(
             business_date_label: format_card_date(&order.business_date.to_string(), locale),
             scheduled_for,
             scheduled_label,
+            is_finished,
             channel: order.channel.as_str().to_owned(),
             fulfillment: order.fulfillment.as_str().to_owned(),
             state: order.state.as_str().to_owned(),
@@ -352,6 +361,8 @@ pub async fn orders_page(
     let scheduled_orders: Vec<OrderCenterCardView> =
         scheduled_pairs.into_iter().map(|(_, card)| card).collect();
     let cards: Vec<OrderCenterCardView> = main_pairs.into_iter().map(|(_, card)| card).collect();
+    let has_active_orders = cards.iter().any(|card| !card.is_finished);
+    let has_finished_orders = cards.iter().any(|card| card.is_finished);
 
     if let Some(etag) = fragment_etag {
         let tpl = DeliveryOrderListTemplate {
@@ -359,6 +370,8 @@ pub async fn orders_page(
             csrf_token: tenant.auth.csrf_token,
             scheduled_orders,
             orders: cards,
+            has_active_orders,
+            has_finished_orders,
         };
         let html = askama::Template::render(&tpl)
             .map_err(|err| AppError::Internal(format!("order center render failed: {err}")))?;
@@ -383,6 +396,8 @@ pub async fn orders_page(
         date_filter: date_filter.unwrap_or_default(),
         scheduled_orders,
         orders: cards,
+        has_active_orders,
+        has_finished_orders,
         can_settings: access.storefront_management,
         push_key: state
             .staff_push_public_key

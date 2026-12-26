@@ -46,6 +46,7 @@ pub struct OrderCenterCardView {
     pub business_date_label: String,
     pub scheduled_for: Option<String>,
     pub scheduled_label: Option<String>,
+    pub is_finished: bool,
     pub channel: String,
     pub fulfillment: String,
     pub state: String,
@@ -96,6 +97,8 @@ pub struct DeliveryOrdersTemplate {
     pub push_scope: String,
     pub scheduled_orders: Vec<OrderCenterCardView>,
     pub orders: Vec<OrderCenterCardView>,
+    pub has_active_orders: bool,
+    pub has_finished_orders: bool,
 }
 
 #[derive(Template)]
@@ -105,4 +108,6 @@ pub struct DeliveryOrderListTemplate {
     pub csrf_token: String,
     pub scheduled_orders: Vec<OrderCenterCardView>,
     pub orders: Vec<OrderCenterCardView>,
+    pub has_active_orders: bool,
+    pub has_finished_orders: bool,
 }

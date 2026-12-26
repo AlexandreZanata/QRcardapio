@@ -92,6 +92,7 @@ fn push_payload(job: &PushDelivery) -> serde_json::Value {
             let when = crate::domain::delivery::schedule::format_scheduled_local(
                 scheduled_at,
                 &job.time_zone,
+                locale,
             );
             strings
                 .t(locale, "commerce.push.scheduled_order_body")

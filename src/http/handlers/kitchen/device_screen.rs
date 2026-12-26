@@ -129,6 +129,7 @@ pub async fn screen_page(
             let avail_sets = availability::load_availability_sets(&state.pool, est_id).await?;
             let tickets = load_display_tickets(
                 &state,
+                locale,
                 est_id,
                 &station.id,
                 station.delay_warn_minutes,
@@ -138,7 +139,8 @@ pub async fn screen_page(
                 &avail_sets,
             )
             .await?;
-            let upcoming_tickets = load_upcoming_tickets(&state, est_id, &station.id, now).await?;
+            let upcoming_tickets =
+                load_upcoming_tickets(&state, locale, est_id, &station.id, now).await?;
             KitchenScreenTemplate {
                 page: PageMeta::new(locale, "kitchen.display.heading", flash),
                 device_name: session.device.name,
@@ -168,8 +170,8 @@ pub async fn screen_page(
                 .dispatch_revision_token(est_id, now.timestamp())
                 .unwrap_or_else(|| rev_num.to_string());
             let avail_sets = availability::load_availability_sets(&state.pool, est_id).await?;
-            let cards = load_dispatch_cards_view(&state, est_id, &avail_sets).await?;
-            let upcoming_cards = load_upcoming_dispatch_view(&state, est_id, now).await?;
+            let cards = load_dispatch_cards_view(&state, locale, est_id, &avail_sets).await?;
+            let upcoming_cards = load_upcoming_dispatch_view(&state, locale, est_id, now).await?;
             KitchenScreenTemplate {
                 page: PageMeta::new(locale, "kitchen.dispatch.heading", flash),
                 device_name: session.device.name,

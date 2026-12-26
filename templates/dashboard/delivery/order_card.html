@@ -147,7 +147,7 @@
         <form method="post" action="/dashboard/delivery/orders/{{ o.id }}/payments/{{ pid }}/confirm" class="commerce-actions">
           {{ fields::csrf() }}
           <input type="hidden" name="expected_version" value="{{ o.payment_version.unwrap_or(1) }}">
-          <select name="method">
+          <select name="method" aria-label="{{ page.t("billing.method_heading") }}" data-i18n-aria="billing.method_heading">
             <option value="cash" data-i18n="delivery.payment.cash">{{ page.t("delivery.payment.cash") }}</option>
             <option value="card_on_delivery" data-i18n="delivery.payment.card_on_delivery">{{ page.t("delivery.payment.card_on_delivery") }}</option>
             <option value="pix_on_delivery" data-i18n="delivery.payment.pix_on_delivery">{{ page.t("delivery.payment.pix_on_delivery") }}</option>

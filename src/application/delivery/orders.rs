@@ -17,6 +17,7 @@ use crate::domain::commerce::order_payment::{
 use crate::domain::commerce::state_machine::{Actor, OrderState};
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::csv::text_cell;
+use crate::domain::delivery::schedule::scheduled_lead_minutes;
 use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::{AppError, AppResult};
@@ -76,7 +77,8 @@ pub async fn transition_staff_order(
                     .or(default_prep)
                     .unwrap_or(DEFAULT_PREP_MINUTES)
                     .clamp(1, 240);
-                now + Duration::minutes(prep + zone_eta)
+                let lead = scheduled_lead_minutes(prep, delivery, Some(zone_eta));
+                now + Duration::minutes(lead)
             };
             OrderAction::Accept { promised_at }
         }
