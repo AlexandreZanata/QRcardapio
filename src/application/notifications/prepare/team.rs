@@ -63,7 +63,11 @@ pub(super) async fn body(
             let waiting = order.state == "placed"
                 && DateTime::parse_from_rfc3339(&order.acceptance_deadline_at)
                     .is_ok_and(|deadline| deadline.with_timezone(&Utc) > now);
-            if !waiting {
+            // The sender waits for the first try of an automatic acceptance, so here the order is
+            // either still waiting for a person or already accepted by the rule of the owner.
+            let accepted_alone = matches!(order.state.as_str(), "accepted" | "preparing")
+                && subjects::accepted_by_automation(pool, est_id, subject_id).await?;
+            if !waiting && !accepted_alone {
                 return Ok(None);
             }
             let schedule = subjects::order_schedule(pool, est_id, subject_id).await?;
@@ -73,6 +77,7 @@ pub(super) async fn body(
                 subject_id,
                 order.order_number,
                 &order.channel,
+                accepted_alone,
                 schedule
                     .as_ref()
                     .map(|s| (s.scheduled_for.as_str(), s.time_zone.as_str())),

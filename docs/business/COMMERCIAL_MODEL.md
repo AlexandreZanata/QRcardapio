@@ -25,7 +25,7 @@ Quoted, custom and usage-based add-ons are rejected by the self-service quote en
 
 ## 3. QR Core is free and never sold
 
-QR Core is the shared foundation listed in [`components.json`](../../contracts/core/components.json): identity, establishments, members, permissions, tenancy, operational state, i18n, catalog, media, commercial, entitlements, SaaS billing, events, audit and publishing are implemented or partial; business hours, commercial settings, customers, addresses, orders, order payments, notifications and usage metering are planned.
+QR Core is the shared foundation listed in [`components.json`](../../contracts/core/components.json): identity, establishments, members, permissions, tenancy, operational state, i18n, media, commercial, entitlements, SaaS billing, events, audit, publishing, business hours and customers are implemented; catalog, commercial settings, addresses, orders, order payments, notifications and usage metering are partial.
 
 Rules:
 
@@ -41,8 +41,8 @@ Abuse limits on the free tier (`free_tier_limits`):
 | Rate limits per IP and per account on auth, uploads, OCR and billing | **Implemented and tested** |
 | Upload caps (2 MiB logos, 5 MiB photos, 16 MiB OCR, 64 KiB webhooks) | **Implemented and tested** |
 | OCR concurrency `Semaphore(1)` with subprocess timeouts; mandatory review before OCR reaches the draft | **Implemented and tested** |
-| Per-establishment storage quota | **Planned** |
-| Monthly OCR page quota | **Planned** |
+| Per-establishment storage quota: 500 MiB of images ([ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md)) | **Implemented and tested** |
+| Monthly OCR quota: 60 pages per month in UTC-03:00 (PDFs with text and pasted text are free) | **Implemented and tested** |
 | Notification and external-cost quotas | **Planned** |
 
 ## 4. Composition rules
@@ -157,7 +157,8 @@ Existing affiliate ledger entries are never recalculated retroactively.
 | Bundles, add-ons, modules other than QR Menu | **Planned** |
 | Change flows, proration, credits, promotional discounts | **Planned** |
 | Commerce Payments | **Planned** |
-| Usage metering and pass-through billing | **Planned** |
+| Usage metering of storage and OCR pages | **Implemented and tested** |
+| Metering of external costs and pass-through billing | **Planned** |
 
 ## 11. References
 

@@ -116,7 +116,8 @@ pub async fn handle_at(
         {
             continue;
         }
-        // Layer 3 (hourly cap): disable the rule at 200 runs/hour since the last enable.
+        // Layer 3 (hourly cap): disable the rule at 200 runs/hour since the last enable. Sales
+        // of the counter cannot be part of a loop and neither count nor meet the cap.
         let cap_since_ms = hour_ago_ms.max(automation.enabled_at_ms);
         let recent = connect_automations::count_runs_since_in(
             tx,
@@ -125,7 +126,14 @@ pub async fn handle_at(
             cap_since_ms,
         )
         .await?;
-        if recent >= MAX_RUNS_PER_HOUR {
+        if recent >= MAX_RUNS_PER_HOUR
+            && !connect_automations::is_counter_order_in(
+                tx,
+                &event.establishment_id,
+                &facts.order_id,
+            )
+            .await?
+        {
             connect_automations::disable_in(
                 tx,
                 &event.establishment_id,

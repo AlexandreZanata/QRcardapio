@@ -14,6 +14,15 @@
   margin-inline-start: auto;
 }
 
+/* From three buttons on: equal columns below the title, so that none is left alone at a side. */
+.settings-heading-actions:has(> :nth-child(3)) {
+  display: grid;
+  flex: 1 1 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.settings-heading-actions:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
 .settings-heading-icon,
 .settings-card-icon {
   display: grid;
@@ -243,4 +252,8 @@
 @media (max-width: 36rem) {
   .settings-address-row { grid-template-columns: minmax(0, 1fr); }
   .settings-heading-actions { display: grid; width: 100%; }
+
+  .settings-heading-actions:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-heading-actions:has(> :nth-child(3)) .btn { padding-inline: 0.6rem; text-align: center; }
+  .settings-heading-actions:has(> :nth-child(3)) .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }

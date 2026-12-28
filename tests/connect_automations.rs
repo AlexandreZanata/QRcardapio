@@ -2196,3 +2196,82 @@ async fn run_rows_show_the_refunded_amount_and_link_to_the_day_of_the_order() {
     assert!(run_row(&html, numbers[1]).contains("href=\"/dashboard/integrations/orders\""));
     assert!(!run_row(&html, numbers[2]).contains("href="));
 }
+
+#[tokio::test]
+async fn sales_of_the_counter_neither_count_nor_meet_the_hourly_limit() {
+    let (_dir, pool, _app, _cat) = setup(true).await;
+    let (owner, est) = owner(&pool, "auto-offline").await;
+    let now = Utc::now();
+    let rule = insert_accept_rule(
+        &pool,
+        &est,
+        &owner.account.id,
+        1_000,
+        now.timestamp_millis() - 5_000,
+    )
+    .await;
+    sqlx::query("UPDATE connect_automations SET recipe = 'webhook_above' WHERE id = ?")
+        .bind(&rule)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let sell = async |channel: OrderChannel, catalog_channel: &str| {
+        let (order, _, _) = seed_order(
+            &pool,
+            &est,
+            channel,
+            Fulfillment::Pickup,
+            catalog_channel,
+            OrderState::Completed,
+            2_000,
+            now,
+        )
+        .await;
+        let event = seed_event(
+            &pool,
+            &est,
+            "OrderCreated",
+            "order",
+            &order,
+            json!({"order_id": order, "channel": catalog_channel, "total_centavos": 2000, "item_count": 1, "catalog_version": 1}),
+            None,
+            now,
+        )
+        .await;
+        queue_with_clock(&pool, &event, now + Duration::seconds(1)).await;
+        let state: (i64, i64) = sqlx::query_as(
+            "SELECT enabled, (SELECT COUNT(*) FROM connect_automation_runs) FROM connect_automations",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        state
+    };
+    // A terminal sends the sales of a whole shift at once.
+    let mut last = (0, 0);
+    for _ in 0..=MAX_RUNS_PER_HOUR {
+        last = sell(OrderChannel::Counter, "counter").await;
+    }
+    assert_eq!(last, (1, MAX_RUNS_PER_HOUR + 1));
+    assert_eq!(
+        sell(OrderChannel::External, "external").await,
+        (1, MAX_RUNS_PER_HOUR + 2)
+    );
+    // 199 more orders of an integration reach the limit. The counter still passes.
+    sqlx::query(
+        "INSERT INTO connect_automation_runs (id, establishment_id, automation_id, event_id,
+             event_seq, event_type, order_id, occurred_at_ms, status, attempts,
+             next_attempt_at_ms, created_at_ms)
+         SELECT id || '-x', establishment_id, automation_id, event_id || '-x', event_seq,
+                event_type, 'other', occurred_at_ms, 'succeeded', 1, next_attempt_at_ms,
+                created_at_ms
+         FROM connect_automation_runs LIMIT ?",
+    )
+    .bind(MAX_RUNS_PER_HOUR - 1)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let full = 2 * MAX_RUNS_PER_HOUR + 2;
+    assert_eq!(sell(OrderChannel::Counter, "counter").await, (1, full));
+    assert_eq!(sell(OrderChannel::External, "external").await, (0, full));
+}

@@ -122,7 +122,7 @@ pub const TABLES: &[TableExport] = &[
             "created_at",
         ],
         omitted: &[],
-        filter: E,
+        filter: TableFilter::MembersWithEmail,
     },
     TableExport {
         section: "team_and_contracts",

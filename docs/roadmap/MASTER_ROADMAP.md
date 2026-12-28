@@ -40,7 +40,7 @@ A new operational phase never starts while the previous phase has an open failur
                                   -> 8 Loyalty -> 9 Analytics -> 10 POS -> 11 Connect -> 12
 ```
 
-Increments of 2026-12-26 and 2026-12-27, with no change of price or lifecycle:
+Increments of 2026-12-26 to 2026-12-28, with no change of price or lifecycle:
 
 | Increment | Where | Status |
 |---|---|---|
@@ -53,7 +53,12 @@ Increments of 2026-12-26 and 2026-12-27, with no change of price or lifecycle:
 | Order ratings, coupon rules, loyalty tiers and birthday bonus ([ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalty-tiers.md)) | QR Delivery and QR Loyalty | **Implemented and tested**, `internal_preview` |
 | Options, extras and half-and-half in every channel ([ADR-029](../decisions/ADR-029-complete-items-in-every-channel.md)) | QR Tables, QR POS and QR Connect | **Implemented and tested**, `internal_preview` |
 | Order and kitchen times, goals and reports by API ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)) | QR Analytics and QR Connect | **Implemented and tested**, `internal_preview` |
+| Hours, address and cover on the public menu, change history, usage limits and safe republication ([ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md)) | QR Core and QR Menu, every establishment | **Implemented and tested** |
 | Automations, batch catalog import, period filters and read-only MCP module tools ([ADR-032](../decisions/ADR-032-connect-automations-import-and-mcp-tools.md)) | QR Connect | **Implemented and tested**, `internal_preview` |
+| Operator PIN and offline sales queue ([ADR-033](../decisions/ADR-033-pos-pin-switch-and-offline-sales.md)) | QR POS | **Implemented and tested**, `internal_preview` |
+| Referral bonus ([ADR-034](../decisions/ADR-034-referral-bonus-and-data-export.md)) | QR Loyalty | **Implemented and tested**, `internal_preview` |
+| Full data export of an establishment ([ADR-034](../decisions/ADR-034-referral-bonus-and-data-export.md)) | QR Core, every establishment | **Implemented and tested** |
+| Phone notices for team, couriers and customers ([ADR-035](../decisions/ADR-035-notifications.md)) | QR Core component used by QR Delivery, QR Fleet, QR Tables and QR Connect | **Implemented and tested**, `internal_preview` |
 
 Phases 4 to 11 run one at a time. Each module reaches `available` and is consolidated before the next module's production code starts.
 

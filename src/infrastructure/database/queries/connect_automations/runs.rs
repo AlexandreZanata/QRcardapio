@@ -104,6 +104,26 @@ pub async fn has_run_for_event_in(
     .await?)
 }
 
+/// Whether a person registered the order at the counter. No integration can create such an order.
+pub async fn is_counter_order_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    est_id: &str,
+    order_id: &str,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM orders WHERE id = ? AND establishment_id = ? AND channel = 'counter'
+        )",
+    )
+    .bind(order_id)
+    .bind(est_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// Runs that count towards the hourly limit, which protects against loops. Counter sales do not
+/// count: no integration can cause them, and the ones that waited in a terminal without internet
+/// arrive together, hours of normal trade in a few minutes.
 pub async fn count_runs_since_in(
     tx: &mut Transaction<'_, Sqlite>,
     est_id: &str,
@@ -111,8 +131,13 @@ pub async fn count_runs_since_in(
     since_ms: i64,
 ) -> AppResult<i64> {
     Ok(sqlx::query_scalar(
-        "SELECT COUNT(*) FROM connect_automation_runs
-         WHERE automation_id = ? AND establishment_id = ? AND created_at_ms >= ?",
+        "SELECT COUNT(*) FROM connect_automation_runs r
+         WHERE r.automation_id = ? AND r.establishment_id = ? AND r.created_at_ms >= ?
+           AND NOT EXISTS (
+               SELECT 1 FROM orders o
+               WHERE o.id = r.order_id AND o.establishment_id = r.establishment_id
+                 AND o.channel = 'counter'
+           )",
     )
     .bind(automation_id)
     .bind(est_id)

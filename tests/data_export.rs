@@ -271,6 +271,16 @@ async fn export_omits_secrets_isolates_tenants_is_valid_json_and_hashes_photos()
     .await
     .unwrap();
 
+    let (cook, _) = owner(&h.pool, "exp-cook").await;
+    sqlx::query(
+        "INSERT INTO establishment_member_roles VALUES (?, ?, 'kitchen_operator', datetime('now'))",
+    )
+    .bind(&est_a)
+    .bind(&cook.account.id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+
     let est_media_dir = h.dir.path().join("media").join(&est_a);
     std::fs::create_dir_all(&est_media_dir).unwrap();
     let photo_bytes = b"fake-jpeg-bytes-for-sha256-check";
@@ -343,6 +353,9 @@ async fn export_omits_secrets_isolates_tenants_is_valid_json_and_hashes_photos()
         doc["sections"]["team_and_contracts"]["establishment_members"][0]["email"],
         own_a.account.email
     );
+    let staff = &doc["sections"]["team_and_contracts"]["establishment_member_roles"][0];
+    assert_eq!(staff["member_role"], "kitchen_operator");
+    assert_eq!(staff["email"], cook.account.email);
     // Every exported table array matches the live row count for tenant A.
     for spec in exported_tables() {
         let count_sql = match spec.filter {

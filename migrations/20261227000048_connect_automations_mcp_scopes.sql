@@ -55,6 +55,9 @@ CREATE INDEX IF NOT EXISTS idx_connect_automation_runs_auto_created
 CREATE INDEX IF NOT EXISTS idx_connect_automation_runs_event
     ON connect_automation_runs(event_id);
 
+CREATE INDEX IF NOT EXISTS idx_connect_automation_runs_order
+    ON connect_automation_runs(establishment_id, order_id);
+
 CREATE INDEX IF NOT EXISTS idx_connect_automation_runs_created
     ON connect_automation_runs(created_at_ms);
 

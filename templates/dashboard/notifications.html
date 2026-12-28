@@ -1,4 +1,5 @@
 {% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/notifications.css">
@@ -19,6 +20,7 @@
       <h1 data-i18n="notify.heading">{{ page.t("notify.heading") }}</h1>
       <p data-i18n="notify.subtitle">{{ page.t("notify.subtitle") }}</p>
     </div>
+    {% if page.can_manage_team %}{{ controls::link("/dashboard/settings", "common.back", "back") }}{% else %}{{ controls::link("/dashboard", "common.back", "back") }}{% endif %}
   </header>
 
   {% if replaced_oldest %}

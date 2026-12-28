@@ -56,7 +56,8 @@ pub enum TableFilter {
     EstablishmentsById,
     /// `commercial_contract_items` joined via `commercial_contracts`.
     ContractItemsByEstablishment,
-    /// `establishment_members` with current member `accounts.email`.
+    /// `establishment_members` and `establishment_member_roles` with the `accounts.email` of each
+    /// current member, so that the history rows in the same file can be read by person.
     MembersWithEmail,
 }
 

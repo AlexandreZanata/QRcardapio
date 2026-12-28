@@ -28,14 +28,36 @@ pub struct QueuedNotice {
     pub lease_token: Option<String>,
 }
 
+/// A "new order" notice waits while an automatic acceptance (QR Connect) of the same order has
+/// not had its first try, so the text always says what happened. The wait ends after 30 seconds
+/// whatever the automation does.
+macro_rules! no_acceptance_pending {
+    () => {
+        "NOT (q.kind = 'new_order' AND EXISTS (
+               SELECT 1 FROM connect_automation_runs r
+               INNER JOIN connect_automations a
+                  ON a.id = r.automation_id AND a.establishment_id = r.establishment_id
+               WHERE r.establishment_id = q.establishment_id
+                 AND r.order_id = q.subject_id
+                 AND r.status = 'pending' AND r.attempts = 0
+                 AND r.created_at_ms > (?2 - 30) * 1000
+                 AND a.recipe = 'accept_up_to'
+           ))"
+    };
+}
+
 /// Parameters: provider, now, attempt limit, in-flight limit per establishment.
-pub const HAS_DUE_SQL: &str = "SELECT EXISTS(
+pub const HAS_DUE_SQL: &str = concat!(
+    "SELECT EXISTS(
          SELECT 1 FROM notification_queue q
          WHERE q.finished_at IS NULL
            AND q.provider = ?1
            AND q.available_at <= ?2
            AND q.expires_at > ?2
            AND q.attempts < ?3
+           AND ",
+    no_acceptance_pending!(),
+    "
            AND (
                SELECT COUNT(*) FROM notification_queue busy
                WHERE busy.finished_at IS NULL
@@ -43,7 +65,8 @@ pub const HAS_DUE_SQL: &str = "SELECT EXISTS(
                  AND busy.lease_token IS NOT NULL
                  AND busy.available_at > ?2
            ) < ?4
-     )";
+     )"
+);
 
 /// Read-only check with the exact same filter as `claim_batch` so expired rows or saturated
 /// providers/establishments never acquire the SQLite write lock.
@@ -70,7 +93,8 @@ pub async fn has_due(
     Ok(false)
 }
 
-pub const CLAIM_PROVIDER_SQL: &str = "WITH due AS (
+pub const CLAIM_PROVIDER_SQL: &str = concat!(
+    "WITH due AS (
          SELECT q.id, q.expires_at, q.created_at,
                 ROW_NUMBER() OVER (
                     PARTITION BY q.establishment_id
@@ -88,6 +112,9 @@ pub const CLAIM_PROVIDER_SQL: &str = "WITH due AS (
            AND q.available_at <= ?2
            AND q.expires_at > ?2
            AND q.attempts < ?3
+           AND ",
+    no_acceptance_pending!(),
+    "
      )
      SELECT q.id, q.establishment_id, q.kind, q.subject_key, q.subject_id, q.assignment_no,
             q.device_id, q.order_subscription_id, q.provider, q.created_at, q.available_at,
@@ -96,7 +123,8 @@ pub const CLAIM_PROVIDER_SQL: &str = "WITH due AS (
      INNER JOIN notification_queue q ON q.id = due.id
      WHERE due.turn <= ?4
      ORDER BY due.turn ASC, due.expires_at ASC, due.created_at ASC, q.id ASC
-     LIMIT ?5";
+     LIMIT ?5"
+);
 
 /// Leases due notifications per provider with free concurrency slots inside one short write
 /// transaction. Updating each provider sequentially ensures the per-establishment cap (3 in

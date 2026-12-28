@@ -54,19 +54,20 @@ To read past days, `EstablishmentCoverage::load_history` also counts a revoked g
 | `customers.manage` | owner, manager | — | allow | dashboard |
 | `data.export`, `data.customer.erase` | owner | — | allow | dashboard |
 | `members.view`, `members.manage` | owner, manager | — | allow | dashboard |
+| `audit.view` | owner | — | allow | dashboard |
 | `analytics.report.advanced` | owner, manager | `analytics.reports.advanced` | deny | dashboard (`internal_preview`) |
 | `analytics.import.run` | owner, manager | `analytics.import` | deny | dashboard (`internal_preview`) |
 | `connect.automation.manage` | owner | `connect.api.use` | deny | dashboard (`internal_preview`) |
 | `connect.automation.disable` | owner | — | allow | dashboard (`internal_preview`) |
 | `connect.mcp.read` | owner | `connect.api.use` | deny | mcp (`internal_preview`) |
 
-All other operations belong to planned modules and are listed in `contracts/entitlements/authorization-rules.json`.
+All other operations belong to the commercial modules or to the custom domain add-on and are listed in `contracts/entitlements/authorization-rules.json`.
 
 Commerce Core workers use the platform `system` actor to expire placed orders, reconcile offline collection intents and enqueue staff alerts. The actor is scoped to the persisted tenant and cannot be assigned to an account. The `analytics` and `analytics.operations` outbox consumers also run as `system` without checking the Analytics capability because they write only derived data without personal data: counters, duration totals and snapshots of closed cash sessions, which keep opaque ids ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md), [ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)); reading reports, exports and imports always requires `authorize_with_catalog(...)`. Channel-specific member and consumer operations will be authorized when those entry points are implemented. `complete_existing` is reserved for adapters that verify work began while the capability was active.
 
 ## Events
 
-Explicit grants append `EntitlementGranted` / `EntitlementRevoked` to the outbox in the same transaction. Contract-derived entitlements are not copied into events: consumers use `SubscriptionActivated` plus the resolver. Time-based expiry produces no event until a scheduler exists (planned with the outbox dispatcher).
+Explicit grants append `EntitlementGranted` / `EntitlementRevoked` to the outbox in the same transaction. Contract-derived entitlements are not copied into events: consumers use `SubscriptionActivated` plus the resolver. The end of a contract appends `SubscriptionExpired` v1 once per contract and end date, in a daily pass that runs only when billing is enforced ([ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md)). The end of a grant produces no event.
 
 ## Operator commands
 

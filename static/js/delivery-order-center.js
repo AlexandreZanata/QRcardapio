@@ -134,61 +134,33 @@ async function pushRequest(url, body) {
     body: JSON.stringify({ ...body, _csrf: pushButton.dataset.csrf }),
   });
   if (!response.ok || response.redirected) throw new Error("subscription update failed");
-  return response.status === 204 ? null : response.json();
 }
 
-if (pushButton && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window) {
-  const path = "/dashboard/delivery/push-subscriptions";
+// The older alert of this page. New alerts are turned on in "Avisos"; here one can only stop them.
+if (pushButton && "serviceWorker" in navigator) {
   const localKey = `qrc-delivery-push-${pushButton.dataset.scope}`;
-  try {
-    if (localStorage.getItem(localKey)) {
-      pushButton.hidden = false;
-      pushButton.setAttribute("aria-pressed", "true");
+  const registeredId = () => {
+    try {
+      return localStorage.getItem(localKey);
+    } catch {
+      return null;
     }
-  } catch {
-    pushButton.hidden = true;
-  }
+  };
+  pushButton.hidden = !registeredId();
   pushButton.addEventListener("click", async () => {
     pushButton.disabled = true;
     pushButton.setAttribute("aria-busy", "true");
     try {
-      const registeredId = localStorage.getItem(localKey);
-      if (registeredId) {
-        await pushRequest(`${path}/${encodeURIComponent(registeredId)}/revoke`, {});
+      const id = registeredId();
+      if (id) {
+        await pushRequest(`/dashboard/delivery/push-subscriptions/${encodeURIComponent(id)}/revoke`, {});
         const registration = await navigator.serviceWorker.getRegistration("/dashboard/delivery/");
         const subscription = await registration?.pushManager.getSubscription();
         await subscription?.unsubscribe();
         localStorage.removeItem(localKey);
-        pushButton.setAttribute("aria-pressed", "false");
-        showStatus("disabled");
-        return;
       }
-      if (await Notification.requestPermission() !== "granted") {
-        showStatus("error");
-        return;
-      }
-      const registration = await navigator.serviceWorker.register("/dashboard/delivery/sw.js", {
-        scope: "/dashboard/delivery/",
-      });
-      const active = registration.active
-        ? registration
-        : await Promise.race([
-          navigator.serviceWorker.ready,
-          new Promise((_, reject) => setTimeout(reject, 6000)),
-        ]);
-      const subscription = await active.pushManager.getSubscription()
-        || await active.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: Uint8Array.from(
-            atob(pushButton.dataset.publicKey.replaceAll("-", "+").replaceAll("_", "/")),
-            (char) => char.charCodeAt(0),
-          ),
-        });
-      const { endpoint, keys } = subscription.toJSON();
-      const { id } = await pushRequest(path, { endpoint, ...keys });
-      localStorage.setItem(localKey, id);
-      pushButton.setAttribute("aria-pressed", "true");
-      showStatus("enabled");
+      pushButton.hidden = true;
+      showStatus("disabled");
     } catch {
       showStatus("error");
     } finally {
@@ -197,7 +169,6 @@ if (pushButton && "serviceWorker" in navigator && "PushManager" in window && "No
     }
   });
 }
-
 
 document.addEventListener("click", (event) => {
   const trigger = event.target.closest("[data-print-order]");

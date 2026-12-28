@@ -37,6 +37,7 @@ pub fn customer_payload(title: &str, body: String, tag: &str, order_public_id: &
     })
 }
 
+/// `accepted_alone`: an automation of the owner already accepted the order.
 /// `schedule`: chosen time of a scheduled order and the time zone of the unit.
 pub fn new_order(
     locale: Locale,
@@ -44,21 +45,25 @@ pub fn new_order(
     order_id: &str,
     order_number: i64,
     channel: &str,
+    accepted_alone: bool,
     schedule: Option<(&str, &str)>,
 ) -> Option<Value> {
     let path = team_order_path(channel)?;
     let num = order_number.to_string();
     let scheduled =
         schedule.and_then(|(raw, time_zone)| Some((parse_scheduled_for(raw).ok()?, time_zone)));
-    let body = match scheduled {
-        Some((scheduled_at, time_zone)) => {
-            let when = format_scheduled_local(scheduled_at, time_zone, locale);
-            tr(locale, "notify.push.new_order_scheduled_body")
-                .replace("{number}", &num)
-                .replace("{when}", &when)
-        }
-        None => tr(locale, "notify.push.new_order_body").replace("{number}", &num),
+    let key = match (scheduled.is_some(), accepted_alone) {
+        (false, false) => "notify.push.new_order_body",
+        (false, true) => "notify.push.new_order_accepted_body",
+        (true, false) => "notify.push.new_order_scheduled_body",
+        (true, true) => "notify.push.new_order_scheduled_accepted_body",
     };
+    let when = scheduled.map_or_else(String::new, |(scheduled_at, time_zone)| {
+        format_scheduled_local(scheduled_at, time_zone, locale)
+    });
+    let body = tr(locale, key)
+        .replace("{number}", &num)
+        .replace("{when}", &when);
     Some(team_payload(
         store_name,
         body,

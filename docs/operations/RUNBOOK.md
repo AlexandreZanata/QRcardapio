@@ -99,12 +99,12 @@ Se o retorno do checkout ocorrer antes da confirmação, o painel exibe o estado
 
 Desabilitar a integração local interrompe o recebimento de eventos e remove a exigência de cobrança no painel. Assinaturas vigentes devem ser encerradas no Asaas se a operação comercial for interrompida. Antes de um rollback ou troca de ambiente, preserve o banco e os eventos recebidos.
 
+[Sandbox Asaas](https://docs.asaas.com/docs/sandbox) · [Configurar o webhook](https://docs.asaas.com/docs/receba-eventos-do-asaas-no-seu-endpoint-de-webhook)
+
 ## QR Connect: automações pausadas e rollback de escopos MCP (ADR-032)
 
 - **Automação pausada por limite de 200 execuções/hora**: o painel `/dashboard/integrations/automations` exibe o aviso destacado acima do botão **Religar**. Antes de religar, confira em **Credenciais e integrações** se algum sistema externo está criando pedidos em ciclo e revise os registros de entrega de webhook. Ao religar, eventos anteriores à reativação são ignorados.
 - **Rollback com conexões MCP que usam `orders.read` ou `reports.read`**: o binário anterior ignora `mcp_grant_module_scopes` (sem FK para `mcp_grants`), e o trigger `AFTER UPDATE OF id` limpa os escopos extras caso o proprietário reconecte. Porém, um cliente de IA que reenviar `orders.read` ou `reports.read` no refresh ou na autorização receberá `invalid_scope` do binário anterior. Saída operacional: orientar o proprietário a remover e conectar o aplicativo novamente usando apenas os escopos de menu. Conexões sem essas caixas marcadas não são afetadas.
-
-[Sandbox Asaas](https://docs.asaas.com/docs/sandbox) · [Configurar o webhook](https://docs.asaas.com/docs/receba-eventos-do-asaas-no-seu-endpoint-de-webhook)
 
 ## Integrar ChatGPT, Claude e Antigravity
 
@@ -157,7 +157,8 @@ O autodeploy de produção usa arquitetura **pull** sem chaves SSH, IPs ou segre
    - Consulta a release pública `deploy-main` usando `ETag` (`304 Not Modified` não consome limite de API).
    - Valida que `manifest.json` aponta para o HEAD atual de `refs/heads/main`, verifica SHA-256 exato e valida a assinatura offline com `gh attestation verify --bundle ... --signer-workflow ... --source-ref refs/heads/main --source-digest <sha> --deny-self-hosted-runners`.
    - Extrai o pacote com proteção contra path traversal e symlinks para `/opt/qrcardapio/releases/<sha12>`, testa `--help`, gera backup online do SQLite (`db backup` via `VACUUM INTO` em `/var/backups/qrcardapio/`), troca atomicamente o symlink `/opt/qrcardapio/current`, reinicia apenas `qrcardapio.service` (sem tocar no Caddy ou em outros projetos), valida `/healthz`, `/readyz`, páginas SEO e descoberta MCP, e executa `republish-all`.
-   - **Rollback automático**: se o reinício ou qualquer verificação falhar, o agente restaura imediatamente o symlink `/opt/qrcardapio/current` para a release anterior, reinicia `qrcardapio.service`, confirma recuperação e grava o SHA com falha para evitar loop de reinício.
+   - **Rollback automático**: se o reinício ou qualquer verificação falhar, o agente restaura imediatamente o symlink `/opt/qrcardapio/current` para a release anterior, reinicia `qrcardapio.service`, confirma recuperação e grava o SHA com falha para evitar loop de reinício. Se a falha ocorrer depois do início do `republish-all`, o binário anterior escreve as páginas de novo, pois as novas apontam para arquivos estáticos que saíram junto com a release (`rollback_pages_restored` ou `rollback_republish_failed` no log). Um comando que passa de 60 s termina com todos os processos que iniciou.
+   - **Atualização do próprio agente**: o deploy não altera `/opt/qrcardapio/agent/` nem as units. Quando `deploy/vps/` mudar, copie `qrcardapio-deploy-agent.py` e `qrcardapio-deploy.service` para o servidor e execute `systemctl daemon-reload`.
 
 ### Cardápio público de demonstração
 
@@ -170,7 +171,7 @@ O QR da arte já imprime `https://qrcardapio.com.br/#demonstracao`. A home encam
 - **Pausar autodeploy (kill-switch)**: `rm -f /etc/qrcardapio/auto-deploy.enabled`
 - **Reativar autodeploy**: `touch /etc/qrcardapio/auto-deploy.enabled`
 - **Executar imediatamente**: `systemctl start qrcardapio-deploy.service && journalctl -u qrcardapio-deploy.service -n 50 --no-pager`
-- **Rollback manual instantâneo**: `ln -sfn /opt/qrcardapio/releases/<sha-anterior> /opt/qrcardapio/current && systemctl restart qrcardapio.service`
+- **Rollback manual instantâneo**: `ln -sfn /opt/qrcardapio/releases/<sha-anterior> /opt/qrcardapio/current && systemctl restart qrcardapio.service`. Em seguida, execute `/opt/qrcardapio/current/bin/qrcardapio republish-all` com o usuário e o ambiente do serviço, para que as páginas públicas voltem a usar os arquivos estáticos dessa release. Uma release anterior à ADR-031 pula cardápios com rascunho pendente: essas páginas mudam quando o proprietário publicar.
 
 ## Commercial operations
 

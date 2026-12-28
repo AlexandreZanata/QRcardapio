@@ -6,6 +6,9 @@ mod support;
 #[path = "notifications/kinds_and_text.rs"]
 mod kinds_and_text;
 
+#[path = "notifications/automatic_acceptance.rs"]
+mod automatic_acceptance;
+
 #[path = "notifications/access_and_concurrency.rs"]
 mod access_and_concurrency;
 

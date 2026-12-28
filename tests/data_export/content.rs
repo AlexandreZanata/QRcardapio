@@ -106,7 +106,9 @@ fn value_of(est: &str, table: &str, column: &str) -> String {
     match (table, column) {
         ("establishments", "id") => est.to_owned(),
         ("commercial_contract_items", "contract_id") => value_of(est, "commercial_contracts", "id"),
-        ("establishment_members", "account_id") => value_of(est, "accounts", "id"),
+        ("establishment_members" | "establishment_member_roles", "account_id") => {
+            value_of(est, "accounts", "id")
+        }
         (_, column) if column.ends_with("establishment_id") => est.to_owned(),
         _ => format!("{est}::{table}::{column}"),
     }

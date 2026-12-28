@@ -13,7 +13,7 @@
     <h1 data-i18n="data_export.heading">{{ page.t("data_export.heading") }}</h1>
     <p data-i18n="data_export.subtitle">{{ page.t("data_export.subtitle") }}</p>
   </div>
-  <a class="btn btn-secondary" href="/dashboard/settings" data-i18n="common.back">{{ page.t("common.back") }}</a>
+  {{ controls::link("/dashboard/settings", "common.back", "back") }}
 </div>
 
 <div class="alert alert-error mb-4" role="alert">

@@ -198,6 +198,27 @@ pub async fn order<'e>(
     .await?)
 }
 
+/// Whether an automation of the owner (QR Connect) accepted the order.
+pub async fn accepted_by_automation<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+    order_id: &str,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+             SELECT 1 FROM connect_automation_runs r
+             INNER JOIN connect_automations a
+                ON a.id = r.automation_id AND a.establishment_id = r.establishment_id
+             WHERE r.establishment_id = ?1 AND r.order_id = ?2
+               AND r.status = 'succeeded' AND a.recipe = 'accept_up_to'
+         )",
+    )
+    .bind(establishment_id)
+    .bind(order_id)
+    .fetch_one(executor)
+    .await?)
+}
+
 /// Chosen time of a scheduled order and the time zone of the unit. `None`: not scheduled.
 pub async fn order_schedule<'e>(
     executor: impl SqliteExecutor<'e>,

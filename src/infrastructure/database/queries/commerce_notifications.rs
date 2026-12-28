@@ -128,6 +128,14 @@ pub(crate) async fn claim(
            ON cs.establishment_id = o.establishment_id
          WHERE d.finished_at IS NULL AND d.available_at <= ?1 AND d.attempts < ?2
            AND o.state = 'placed' AND o.acceptance_deadline_at > ?3
+           AND NOT EXISTS (
+               SELECT 1 FROM connect_automation_runs r
+               JOIN connect_automations a
+                 ON a.id = r.automation_id AND a.establishment_id = r.establishment_id
+               WHERE r.establishment_id = d.establishment_id AND r.order_id = d.order_id
+                 AND r.status = 'pending' AND r.attempts = 0
+                 AND r.created_at_ms > (?1 - 30) * 1000 AND a.recipe = 'accept_up_to'
+           )
          ORDER BY d.available_at, d.event_id, d.subscription_id LIMIT ?4",
     )
     .bind(now_seconds)

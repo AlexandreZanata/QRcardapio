@@ -15,7 +15,7 @@ Previously only owners and managers received Web Push alerts, and only for new s
    - Outbox consumer `commerce.phone_notifications` (placed after `fleet.deliveries.order_completed`) queues `OrderCreated`, `OrderAccepted`, `OrderRejected`, `OrderReady`, `OrderCancelled`, and `PaymentRefunded`. No new event types or operations are added.
    - Direct savepoint-isolated inserts enqueue `courier_offer`, `courier_assigned`, `courier_trip`, `courier_removed`, `low_rating`, `table_call`, and `customer_on_the_way` so an enqueue failure never aborts the underlying operation.
    - First-start replay safety drops events older than their kind's lifetime and requires `registered_at <= occurred_at`.
-   - Automatic acceptance moves an order out of `placed`, so `new_order` is skipped at send time (same behavior as the legacy sender).
+   - A `new_order` notice waits while an `accept_up_to` run of the same order has not had its first try, 30 s at most, without using an attempt. If the automation accepted the order, the text says so ("accepted automatically"); if the order still waits for a person, the usual text goes out; if a person already accepted it, the notice is skipped. The legacy sender waits in the same way and then skips an accepted order.
    - External orders cancelled by the integration notify the team only when `reason_code == "consumer_request"`.
    - Suspended establishments keep sending notices for open orders (operations with `CompleteExisting`/`Allow`), while `FleetOfferAccept` and `PosSaleRegister` (counter refunds) are blocked by `authorize_with_catalog`.
    - Customer order notices continue after module expiry for orders already placed.
