@@ -204,6 +204,7 @@ pub async fn ratings_page(
                 .as_deref()
                 .map(|ts| format_card_timestamp(ts, &data.time_zone, locale)),
             is_hidden: r.hidden_at.is_some(),
+            can_reply: r.can_reply,
             created_at_label: format_card_timestamp(&r.created_at, &data.time_zone, locale),
         })
         .collect();
@@ -270,7 +271,7 @@ pub async fn reply_submit(
     Form(form): Form<ReplyForm>,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
-    rating_app::reply_to_rating(
+    let saved = rating_app::reply_to_rating(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
@@ -281,13 +282,19 @@ pub async fn reply_submit(
         &form.reply,
         Utc::now(),
     )
-    .await?;
+    .await;
+    // The owner goes back to the list with the reason, not to an error page.
+    let (is_error, flash_key) = match saved {
+        Ok(()) => (false, "delivery.ratings.flash_replied"),
+        Err(AppError::Conflict(key) | AppError::Validation(key)) => (true, key),
+        Err(error) => return Err(error),
+    };
     let target = return_url(&form.filter, &form.page);
     Ok(with_flash_redirect(
         jar,
         &target,
-        false,
-        "delivery.ratings.flash_replied",
+        is_error,
+        flash_key,
         state.config.cookie_secure,
     ))
 }

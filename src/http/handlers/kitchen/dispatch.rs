@@ -29,9 +29,7 @@ use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{prefers_dialog_response, take_flash, with_flash_redirect};
 use crate::i18n::{Catalog, Locale};
 use crate::infrastructure::database::queries::{kitchen_dispatch, kitchen_order_details};
-use crate::rendering::kitchen::{
-    HalfSoldOutOptionView, KitchenAddonView, format_upcoming_item_summary,
-};
+use crate::rendering::kitchen::{HalfSoldOutOptionView, KitchenAddonView, upcoming_item};
 use crate::rendering::kitchen_extra::{
     DispatchCardView, DispatchItemView, DispatchStationView, KitchenDispatchBoardTemplate,
     KitchenDispatchTemplate, UpcomingDispatchCardView, channel_i18n_key, station_status_key,
@@ -230,7 +228,6 @@ pub(crate) async fn load_upcoming_dispatch_view(
         return Ok(Vec::new());
     }
     let tz = kitchen_dispatch::establishment_time_zone(&state.pool, est_id).await?;
-    let note_label = Catalog::global().t(locale, "kitchen.item.note_label");
     Ok(cards
         .into_iter()
         .filter_map(|card| {
@@ -247,7 +244,7 @@ pub(crate) async fn load_upcoming_dispatch_view(
                     .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
                     .unwrap_or_else(|_| raw.to_owned())
             });
-            let items_summary = card
+            let items = card
                 .stations
                 .into_iter()
                 .flat_map(|st| st.items)
@@ -280,17 +277,15 @@ pub(crate) async fn load_upcoming_dispatch_view(
                             quantity: a.quantity,
                         })
                         .collect();
-                    format_upcoming_item_summary(
+                    upcoming_item(
                         item.quantity,
                         &name,
                         variation_name.as_deref(),
                         &addons,
                         &item.notes,
-                        note_label,
                     )
                 })
-                .collect::<Vec<_>>()
-                .join(", ");
+                .collect();
             Some(UpcomingDispatchCardView {
                 label: card.label,
                 order_note: card.order_note,
@@ -299,7 +294,7 @@ pub(crate) async fn load_upcoming_dispatch_view(
                 release_label,
                 scheduled_for,
                 scheduled_label,
-                items_summary,
+                items,
             })
         })
         .collect())

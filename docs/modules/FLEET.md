@@ -99,7 +99,8 @@ Give establishments with their own couriers a simple dispatch board, a courier w
 - **Automatic creation**: `OrderReady` with `fulfillment = delivery` creates a `source = order` delivery using the order's address id; pickup and dine-in fulfillments are ignored.
 - **Assignment**: only `available` couriers appear first in the picker; managers may still assign a `paused` courier with confirmation. Assigning snapshots `fee_per_delivery_centavos` into `courier_fee_centavos`.
 - **Decline**: a courier may decline an assignment (`assigned → pending`) before pickup.
-- **Proof**: establishment setting `proof_mode` = `none`, `code`, `photo` or `any`. Codes are four digits shown on the order receipt/tracking (or on the board for manual and external deliveries); the server stores a hash for constant-time comparison and keeps the display code only until a terminal delivery state. The five-attempt limit applies to couriers; owners and managers are not blocked by the courier's counter and may confirm with a mandatory note (`kind = 'note'`, `code_verified = 0`) from the board.
+- **Proof**: establishment setting `proof_mode` = `none`, `code`, `photo` or `any`. Codes are four digits shown on the order receipt/tracking (or on the board for manual and external deliveries); the server stores a hash for constant-time comparison and keeps the display code only until a terminal delivery state. The customer keeps seeing the code when the store completes the order before the courier finishes. The five-attempt limit applies to couriers; owners and managers are not blocked by the courier's counter and may confirm with a mandatory note (`kind = 'note'`, `code_verified = 0`) from the board.
+- **Order completed by hand**: a delivery of that order that still waits for a courier is cancelled (`system`), so nobody is sent to collect money for a finished order. A delivery with a courier stays open until a person closes it.
 - **Failure and return**: a failed delivery is either reassigned (`failed → assigned`) or returned (`failed → returned`) once the food is back at the establishment.
 - **Payouts**: `delivered` appends one `delivery_fee` entry equal to the snapshot. `adjustment` entries need a note. `settlement` entries (negative) record that the establishment paid the courier outside QR Cardápio, with a free label such as "cash" or "PIX"; no account numbers or PIX keys are stored.
 - **Cash collection**: `collect_centavos` only tells the courier what to collect; confirming an order payment is a Commerce Core `order_payment` transition (`courier` is an allowed actor of `pending → confirmed`), not a Fleet action. No operation grants it to couriers yet, so staff confirm collected payments in QR Delivery (open decision shared with [DELIVERY.md](DELIVERY.md#11-permissions)).
@@ -119,7 +120,7 @@ QR Fleet implements the `delivery` machine of [`contracts/commerce/state-machine
 | `picked_up` | `failed` | `courier`, `owner`, `manager` | `DeliveryFailed` | Requires an incident; owners and managers may record failure if the courier was removed or unavailable |
 | `failed` | `assigned` | `owner`, `manager` | `DeliveryAssigned` | Reassignment |
 | `failed` | `returned` | `courier`, `owner`, `manager` | none | |
-| `pending` | `cancelled` | `owner`, `manager`, `system` | none | `system` on `OrderCancelled` |
+| `pending` | `cancelled` | `owner`, `manager`, `system` | none | `system` on `OrderCancelled` and `OrderCompleted` |
 | `assigned` | `cancelled` | `owner`, `manager`, `system` | none | `system` on `OrderCancelled` |
 
 `system` is the planned platform role for idempotent outbox consumers acting for one establishment (`authorization-rules.json`). `CourierAvailability.status` is a module-internal attribute, not a contract state machine. Transitions use optimistic concurrency (`... AND state = ? AND version = ?`); zero rows affected returns `409` with the current state.
@@ -195,6 +196,7 @@ The registry producer is `fleet`. `order_id` is null for manual and external del
 | Event | Producer | Effect | Idempotency |
 |---|---|---|---|
 | `OrderReady` | Commerce Core | If `fulfillment = delivery`, create a `source = order` delivery | Dispatcher record by `event_id` plus the unique active delivery per order |
+| `OrderCompleted` | Commerce Core | Cancel the delivery of the order that still waits for a courier (actor `system`), withdraw its offers and delete its code | A cancelled delivery is no longer found; a delivery put back in the queue after the completion is left alone, so replaying old events changes nothing else |
 | `OrderCancelled` | Commerce Core | Cancel `pending` and `assigned` deliveries of the order (actor `system`); a `picked_up` delivery is flagged for return and the courier is notified | Cancelling an already-final delivery is a no-op |
 
 ## 16. HTTP contracts
@@ -229,8 +231,8 @@ Rules: `TenantContext` on dashboard routes and a courier-scoped context on `/cou
 | `fleet_courier_availability` | Append-only intervals; index `(establishment_id, courier_id, started_at DESC)` |
 | `fleet_courier_location_consents` | Per-courier opt-in flag only (`STRICT`, composite FK to `fleet_couriers`, `ON DELETE CASCADE`). Coordinates are never stored in SQLite; only the last position lives in the bounded in-memory `CourierLocationStore` (300 s TTL). |
 | `fleet_deliveries` | Partial unique `(establishment_id, order_id) WHERE order_id IS NOT NULL AND state NOT IN ('cancelled', 'returned')`; index `(establishment_id, state, created_at)` and `(establishment_id, courier_id, state)` |
-| `fleet_delivery_transitions` | Append-only history (`from_state`, `to_state`, `actor_member_id`, `idempotency_key` unique per delivery, `at`) |
-| `fleet_delivery_proofs` | `code_hash`, `media_asset_id` in the same establishment |
+| `fleet_delivery_transitions` | Append-only history (`from_state`, `to_state`, `actor_member_id`, `idempotency_key` unique per delivery, `at`); partial index `(establishment_id, created_at)` for `delivered` and `failed` |
+| `fleet_delivery_proofs` | `code_hash`, `media_asset_id` in the same establishment; index `(establishment_id, delivery_id)` |
 | `fleet_delivery_incidents` | Index `(establishment_id, delivery_id)` |
 | `fleet_courier_payout_entries` | No `UPDATE`/`DELETE` paths in queries; partial unique `(delivery_id) WHERE kind = 'delivery_fee'`; index `(establishment_id, courier_id, created_at)` |
 
@@ -249,6 +251,7 @@ Ids are `TEXT`; writes use `BEGIN IMMEDIATE`; migrations are expand-only (ADR-01
 
 - Couriers: collect display name and optionally a phone; no CPF, documents or bank data in the MVP. Location sharing is strictly optional (opt-in per courier, off by default), foreground-only (`visibilityState === "visible"`), accepted only while a delivery is in `assigned` or `picked_up` state for that courier, keeps only the last position as integer microdegrees, and is deleted immediately on delivery end, unassignment, opt-out, or after 300 s expiry. Coordinates live solely in memory (`CourierLocationStore`) and never enter SQLite, WAL files, backups, exports, outbox events, or logs. The application permits `geolocation=(self)` exclusively on `/courier`; the shipped Caddy files still block it everywhere (open gate, [runbook](../operations/RUNBOOK.md)). A separate, revocable consent (`fleet_courier_customer_location_consents`, bound to `account_id`) lets the next stop's customer see an approximate position (~110 m, integer rounded) as an external map link while `picked_up`, when all picked-up deliveries belong to a single group, with a 60 s cooldown after the previous stop ended ([ADR-027](../decisions/ADR-027-fleet-offers-trips-and-tracking.md)). Tapping "Abrir no mapa" on `/courier` sends the street, number, neighborhood, city, and state (never complement, reference, or recipient name) for order deliveries, and the address field exactly as staff typed it for manual and external deliveries, to Google Maps only on explicit user tap.
 - Consumers: addresses come from the `addresses` component or a manual snapshot; recipient labels are limited to a first name or label. Couriers lose access two hours after the final state.
+- Erasing a customer (LGPD) replaces the address of their order deliveries with `—` and clears the notes of the proofs and incidents, in the same transaction (trigger `fleet_erase_customer_data`): the board, the history, the courier page, the customer page and the payout CSV no longer show them.
 - Manual address snapshots of finished deliveries are reduced to neighborhood and city after 90 days; history keeps timestamps, states and amounts.
 - Events and payout entries carry only identifiers and centavos.
 - Courier data export and erasure follow LGPD; erasure anonymizes the courier profile while keeping payout entries under a pseudonymous id for the establishment's records.
@@ -300,6 +303,8 @@ Fully usable with QR Core only: register manual or external deliveries with an a
 | External delivery without any order flows to `delivered` | integration |
 | Duplicate `OrderReady` and duplicate courier transition with the same idempotency key | integration |
 | `OrderCancelled` cancels pending and assigned deliveries, leaves picked-up ones | integration |
+| Order completed by hand: a waiting delivery is cancelled, one with a courier keeps its code and blocks the rating; replay changes nothing | integration |
+| Customer erasure clears address and notes from every Fleet view and the payout CSV | integration |
 | Courier of establishment A requests a delivery of establishment B: `404` | integration |
 | Courier linked to two establishments switches and sees no stale data | integration |
 | Confirmation code brute force stops after five attempts | integration |

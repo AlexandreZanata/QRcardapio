@@ -1,7 +1,7 @@
 -- Expand-only QR Fleet stage 1: automatic offers, trips, customer tracking
 -- consent, and order delivery proof codes (ADR-027, ADR-010).
 -- Additive, idempotent, STRICT, tenant-cascading tables with composite tenant FKs.
--- Existing Fleet tables are untouched.
+-- Existing Fleet tables keep their columns; they gain three indexes and one LGPD erasure trigger.
 
 CREATE TABLE IF NOT EXISTS fleet_dispatch_settings (
     establishment_id TEXT PRIMARY KEY REFERENCES establishments(id) ON DELETE CASCADE,
@@ -51,6 +51,11 @@ CREATE INDEX IF NOT EXISTS idx_fleet_offers_delivery_est
 
 CREATE INDEX IF NOT EXISTS idx_fleet_deliveries_courier_assigned
     ON fleet_deliveries (establishment_id, courier_id, assigned_at);
+
+-- Customer tracking looks up the recent ends of a courier's deliveries on every poll.
+CREATE INDEX IF NOT EXISTS idx_fleet_transitions_ended
+    ON fleet_delivery_transitions (establishment_id, created_at)
+    WHERE to_state IN ('delivered', 'failed');
 
 CREATE TABLE IF NOT EXISTS fleet_trips (
     id TEXT PRIMARY KEY,
@@ -105,3 +110,76 @@ CREATE TABLE IF NOT EXISTS fleet_delivery_proof_codes (
     FOREIGN KEY (delivery_id, establishment_id)
         REFERENCES fleet_deliveries(id, establishment_id) ON DELETE CASCADE
 ) STRICT;
+
+-- LGPD erasure (ADR-027): Fleet keeps its own copy of the address and free-text notes about the
+-- handover. The trigger fires before order_customers is deleted, so an older binary erases them
+-- too. '—' is the address shown when an order has none (the column requires 1 to 240 characters).
+CREATE INDEX IF NOT EXISTS idx_fleet_proofs_delivery
+    ON fleet_delivery_proofs (establishment_id, delivery_id);
+
+CREATE TRIGGER IF NOT EXISTS fleet_erase_customer_data
+AFTER UPDATE OF erased_at ON customers
+WHEN NEW.erased_at IS NOT NULL AND OLD.erased_at IS NULL
+BEGIN
+    UPDATE fleet_delivery_proofs
+    SET note = ''
+    WHERE establishment_id = OLD.establishment_id
+      AND delivery_id IN (
+          SELECT d.id FROM fleet_deliveries d
+          JOIN order_customers oc
+            ON oc.establishment_id = d.establishment_id AND oc.order_id = d.order_id
+          WHERE d.establishment_id = OLD.establishment_id AND oc.customer_id = OLD.id
+      );
+    UPDATE fleet_delivery_incidents
+    SET note = ''
+    WHERE establishment_id = OLD.establishment_id
+      AND delivery_id IN (
+          SELECT d.id FROM fleet_deliveries d
+          JOIN order_customers oc
+            ON oc.establishment_id = d.establishment_id AND oc.order_id = d.order_id
+          WHERE d.establishment_id = OLD.establishment_id AND oc.customer_id = OLD.id
+      );
+    UPDATE fleet_deliveries
+    SET dropoff_address = '—'
+    WHERE establishment_id = OLD.establishment_id
+      AND order_id IN (
+          SELECT order_id FROM order_customers
+          WHERE establishment_id = OLD.establishment_id AND customer_id = OLD.id
+      );
+END;
+
+-- Customers erased before this migration: their order_customers rows are gone, so the erased
+-- delivery details name the orders. Running it again changes nothing.
+UPDATE fleet_delivery_proofs
+SET note = ''
+WHERE note <> ''
+  AND EXISTS (
+      SELECT 1 FROM fleet_deliveries d
+      JOIN order_delivery_details odd
+        ON odd.establishment_id = d.establishment_id AND odd.order_id = d.order_id
+      WHERE d.establishment_id = fleet_delivery_proofs.establishment_id
+        AND d.id = fleet_delivery_proofs.delivery_id
+        AND odd.erased_at IS NOT NULL
+  );
+
+UPDATE fleet_delivery_incidents
+SET note = ''
+WHERE note <> ''
+  AND EXISTS (
+      SELECT 1 FROM fleet_deliveries d
+      JOIN order_delivery_details odd
+        ON odd.establishment_id = d.establishment_id AND odd.order_id = d.order_id
+      WHERE d.establishment_id = fleet_delivery_incidents.establishment_id
+        AND d.id = fleet_delivery_incidents.delivery_id
+        AND odd.erased_at IS NOT NULL
+  );
+
+UPDATE fleet_deliveries
+SET dropoff_address = '—'
+WHERE dropoff_address <> '—'
+  AND EXISTS (
+      SELECT 1 FROM order_delivery_details odd
+      WHERE odd.establishment_id = fleet_deliveries.establishment_id
+        AND odd.order_id = fleet_deliveries.order_id
+        AND odd.erased_at IS NOT NULL
+  );

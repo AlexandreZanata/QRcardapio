@@ -79,6 +79,13 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
+        name: "fleet.deliveries.order_completed",
+        event_types: &[EventType::OrderCompleted],
+        handle: |tx, event| {
+            Box::pin(crate::application::fleet::order_completed::handle_order_completed(tx, event))
+        },
+    },
+    Consumer {
         name: "commerce.fleet_completed",
         event_types: &[EventType::DeliveryCompleted],
         handle: |tx, event| {
@@ -281,7 +288,7 @@ async fn process_events(
                     Ok(count) => tracing::info!(expired_lots = count, "QR Loyalty expiration sweep completed"),
                     Err(error) => tracing::warn!(%error, "QR Loyalty expiration sweep failed"),
                 }
-                match crate::application::loyalty::growth::grant_due_birthdays(
+                match crate::application::loyalty::birthday_sweep::grant_due_birthdays(
                     pool,
                     crate::domain::commercial::catalog(),
                     Some("production"),

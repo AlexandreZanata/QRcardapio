@@ -111,7 +111,7 @@ Out of scope permanently or until explicitly decided: an own courier network (no
 3. Checkout prices only against the **current published storefront snapshot**, never draft catalog tables.
 4. `total = items_subtotal − discount + delivery_fee` and every component is `>= 0`.
 5. All thresholds (minimum order, coupon minimum, free delivery) compare `items_subtotal` before discount and without fee.
-6. A discount never exceeds `items_subtotal` and never applies to the delivery fee; at most one coupon per order.
+6. A discount never exceeds `items_subtotal` and never applies to the delivery fee, except a free-delivery coupon, which waives the fee instead of discounting items; at most one coupon per order.
 7. One order per `(establishment_id, idempotency_key)`.
 8. Order items and options are immutable after placement.
 9. Orders are accepted only while the establishment is open, not paused, serving the chosen mode and zone.
@@ -144,7 +144,7 @@ Out of scope permanently or until explicitly decided: an own courier network (no
 ### 9.4 Fees by neighborhood
 
 - The consumer picks a neighborhood from the establishment's active zones; no geolocation and no maps lookup.
-- Fee = zone fee, or 0 when `items_subtotal >= free_delivery_from_centavos` of that zone.
+- Fee = zone fee, or 0 when `items_subtotal >= free_delivery_from_centavos` of that zone or when a free-delivery coupon applies ([ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalty-tiers.md)).
 - Pickup has no fee. Unknown or inactive zones are refused with `delivery.zone_not_served`.
 - Zone, fee and minimum changes apply to checkout immediately and produce a derived storefront snapshot so the page shows the same values.
 
@@ -198,7 +198,7 @@ Effective actors are the intersection of the transition's contract actors and th
 
 Chargeback transitions (`confirmed`/`partially_refunded` → `chargeback_open`, `chargeback_open → confirmed`/`chargeback_lost`) and `pending → failed` are gateway-only and apply only once online payment exists (future scope). Cancellation compensations follow the contract: refund confirmed payments, cancel kitchen tickets (from `accepted` and `preparing`) and cancel pending deliveries; Delivery adds the coupon release (section 9.5). No loyalty compensation is needed because automatic points are credited only after completion.
 
-The consumer tracking view maps states to labels; when QR Fleet is active and `customer_tracking_enabled` is turned on for the establishment, delivery orders in `ready` show finer delivery status (`waiting`, `assigned`, `picked_up`, `problem`), the courier's first name, and (under separate courier opt-in) an approximate map link for the next stop only. Storefront orders with `proof_mode = code` display their 4-digit confirmation code while the delivery is active. See [ADR-027](../decisions/ADR-027-fleet-offers-trips-and-tracking.md).
+The consumer tracking view maps states to labels; when QR Fleet is active and `customer_tracking_enabled` is turned on for the establishment, delivery orders in `ready` show finer delivery status (`waiting`, `assigned`, `picked_up`, `problem`), the courier's first name, and (under separate courier opt-in) an approximate map link for the next stop only. Storefront orders with `proof_mode = code` display their 4-digit confirmation code while the delivery is active, also when the store completes the order before the courier finishes. See [ADR-027](../decisions/ADR-027-fleet-offers-trips-and-tracking.md).
 
 ## 11. Permissions
 
@@ -214,7 +214,7 @@ Operations from [`authorization-rules.json`](../../contracts/entitlements/author
 | `delivery.settings.update` | owner, manager | `delivery.settings.manage` | deny | Hours, modes, minimum, zones, fees, coupons, payment methods, toggling storefront average display |
 | `delivery.order.cancel` | consumer | none | allow | Consumer cancellation while the order is still `placed` |
 | `delivery.order.rate` | consumer | none | allow | Submitting a single 1–5 star rating + optional comment within 30 days of `completed` (explicitly checks `delivery` lifecycle grants != `Never`; refused with `409 delivery.rating.unavailable` after customer erasure) |
-| `delivery.rating.moderate` | owner, manager | none | allow | Viewing `/dashboard/delivery/ratings` (paginated, `low`/`unanswered` include hidden ratings marked as hidden), replying/editing replies (refused after customer erasure), hiding/unhiding ratings (explicitly checks `delivery` lifecycle grants != `Never`) |
+| `delivery.rating.moderate` | owner, manager | none | allow | Viewing `/dashboard/delivery/ratings` (paginated, `low`/`unanswered` include hidden ratings marked as hidden), replying/editing replies (after customer erasure the card says a reply is not possible, and it no longer counts as unanswered), hiding/unhiding ratings (explicitly checks `delivery` lifecycle grants != `Never`) |
 
 - A transition requires both the operation role and membership in the transition's contract actors (section 10); staff cancellation therefore stays owner/manager only.
 - Automatic transitions (acceptance timeout, `KitchenTicketStarted`, all tickets ready, `DeliveryCompleted`, payment cancellation on rejection or cancellation) run as the `system` role: the acceptance timer and idempotent outbox consumers that run only when the triggering event was produced under a valid operation and re-check `delivery.order.manage` (existing orders pass under `complete_existing`).
@@ -304,9 +304,9 @@ The registry defines dedupe keys only for implemented events; the "Design" keys 
 | `POST` | `/api/storefront/v1/{slug}/orders` | consumer | `delivery.order.place` | Idempotent checkout; `201` with order id and cancel token |
 | `GET` | `/api/storefront/v1/{slug}/orders/{order_id}` | consumer | none | Tracking by opaque public ID with ETag/`304` and `Cache-Control: no-store`; body omits PII |
 | `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/cancel` | consumer | `delivery.order.cancel` | Body: cancel token; `200` when `placed → cancelled`, `403` on a wrong token, `409` once the order left `placed` |
-| `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/rating` | consumer | `delivery.order.rate` | Body: cancel token, `stars` (1–5), optional `comment` (≤500 chars); once within 30 days of `completed`; `delivery_rating_ip` (10/min/IP) |
+| `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/rating` | consumer | `delivery.order.rate` | Body: cancel token, `stars` (1–5), optional `comment` (≤500 chars); once within 30 days of `completed` and only when no courier still has the delivery; `delivery_rating_ip` (10/min/IP) |
 | `GET` | `/dashboard/delivery/ratings` | owner, manager | `delivery.rating.moderate` | Moderation inbox with 30/90-day averages, star breakdown, filters (`all`/`low`/`unanswered`/`hidden`), and low-unanswered badge |
-| `POST` | `/dashboard/delivery/ratings/{order_id}/reply` | owner, manager | `delivery.rating.moderate` | Form: `_csrf`, `reply` (≤500 chars); writes text-free entry to `delivery_rating_audit` |
+| `POST` | `/dashboard/delivery/ratings/{order_id}/reply` | owner, manager | `delivery.rating.moderate` | Form: `_csrf`, `reply` (≤500 chars); writes text-free entry to `delivery_rating_audit`; a reply that cannot be saved goes back to the list with the reason |
 | `POST` | `/dashboard/delivery/ratings/{order_id}/hide` | owner, manager | `delivery.rating.moderate` | Form: `_csrf`, `hidden`; hides/unhides rating (still counts toward averages) and writes text-free entry to `delivery_rating_audit` |
 | `GET` | `/dashboard/delivery/orders` | member | role of `delivery.order.progress` or `delivery.settings.update`; history stays open to those roles after expiry | Order center and history (`?state=`, `?date=`, `?fragment=1`); ETag/`304` |
 | `GET` | `/dashboard/delivery/orders.csv` | member | role of `delivery.order.progress` or `delivery.settings.update`; history stays open to those roles after expiry | CSV export with the same filters, RFC-4180 quoting, and spreadsheet formula neutralization. More than 10,000 matches require a narrower filter. |
@@ -407,8 +407,8 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 
 - **Tenancy**: slug resolves to `establishment_id` on the server; every id in quotes and orders is cross-verified against that establishment and its current snapshot; foreign ids get the same error as unknown ids.
 - **Consumer API**: no cookies or sessions; same-origin only (no CORS); `Content-Type: application/json` required; `POST`s with `Sec-Fetch-Site: cross-site` or a foreign `Origin` are rejected; body limit 32 KiB.
-- **Rate limits**: quotes 60/min per IP (plus 300/min per establishment `FailureLimiter` on loyalty-format quote misses that match no Delivery coupon, returning `coupon.status = "invalid"` instead of `429` without affecting Delivery coupons); orders 5/min per IP and 3 per 10 min per phone and establishment; tracking 120/min per IP; cancel 5/min per IP; ratings 10/min per IP (`delivery_rating_ip`); honeypot field on checkout.
-- **Abuse**: staff can block a phone per establishment; blocked phones receive a generic refusal. Pay-on-delivery prank orders are bounded by rate limits and manual acceptance.
+- **Rate limits**: quotes 60/min per IP (plus 300/min per establishment `FailureLimiter` on loyalty-format quote misses that match no Delivery coupon, returning `coupon.status = "invalid"` instead of `429` without affecting Delivery coupons); orders 5/min per IP and 3 per 10 min per phone and establishment (counted only for an order that could be placed); tracking 120/min per IP; cancel 5/min per IP; ratings 10/min per IP (`delivery_rating_ip`); honeypot field on checkout.
+- **Abuse**: staff can block a phone per establishment; blocked phones receive a generic refusal, only for an order that could otherwise be placed. Pay-on-delivery prank orders are bounded by rate limits and manual acceptance.
 - **IDOR**: order public ids are 128-bit CSPRNG values; the cancel token is separate and stored hashed, so a shared tracking link cannot cancel.
 - **Staff surfaces**: `TenantContext`, `_csrf` on every `POST`, `expected_version` on transitions, `authorize(...)` on every operation.
 - **XSS and CSP**: Askama escaping; JSON `</` escaping; storefront JS writes user text with `textContent` only; no inline scripts (except inert JSON) or `style` attributes; the global CSP and `Permissions-Policy geolocation=()` stay unchanged; the service worker is a same-origin static file.
@@ -422,7 +422,7 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 - Legal basis: performance of the order. Marketing consent is separate, off by default and unused in the MVP.
 - No tracking cookies, third-party analytics, fingerprinting or geolocation on storefronts.
 - Device storage of customer data happens only after opt-in and can be cleared from the storefront.
-- The existing owner-only customer export includes Delivery order and item notes, order ratings (`ratings`), and the customer’s phone block, when present in the establishment. Erasure removes the notes and phone block, blanks rating comments and replies (via trigger `growth_erase_customer_data`), clears personal address fields and detaches the customer link in one transaction. De-identified financial records and numeric rating stars remain available.
+- The existing owner-only customer export includes Delivery order and item notes, order ratings (`ratings`), and the customer’s phone block, when present in the establishment. Erasure removes the notes and phone block, blanks rating comments and replies (via trigger `growth_erase_customer_data`), clears the address and notes copied to QR Fleet (via trigger `fleet_erase_customer_data`), clears personal address fields and detaches the customer link in one transaction. De-identified financial records and numeric rating stars remain available.
 - Events, push payloads and logs carry no PII; push payloads carry the order number, the state and a fixed panel path only.
 
 ## 21. Performance requirements
@@ -454,9 +454,9 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 |---|---|
 | QR Menu | The static menu can show an "Order online" link to `/s/{slug}/` on its next publication; `/c/{slug}` and printed QR codes are unchanged. A separate QR code can point to `/s/{slug}/`. Delivery ignores `CatalogPublished` with channel `menu`. |
 | QR Kitchen | Kitchen consumes `OrderAccepted` and `OrderCancelled`; Delivery consumes `KitchenTicketCreated`, `KitchenTicketStarted` and `KitchenTicketReady` and moves the order to `preparing` and `ready` as `system`. |
-| QR Fleet | Fleet consumes `OrderReady` (fulfillment `delivery`) and `OrderCancelled`; Delivery consumes `DeliveryCreated`, `DeliveryCompleted` and `DeliveryFailed`, correlated by their nullable `order_id`. |
+| QR Fleet | Fleet consumes `OrderReady` (fulfillment `delivery`), `OrderCompleted` and `OrderCancelled`; Delivery consumes `DeliveryCreated`, `DeliveryCompleted` and `DeliveryFailed`, correlated by their nullable `order_id`. |
 | QR Loyalty | Consumes `OrderCompleted`, `PaymentConfirmed`, `PaymentRefunded`, `OrderCancelled`; points are credited only after completion (on `items_subtotal − discount`, excluding delivery fee) and reversed through `PaymentRefunded`. Checkout accepts loyalty coupon codes through `application::loyalty::checkout::evaluate_or_consume_coupon_in`, shows an opt-in checkbox when active (never revealing existing wallets), and surfaces order-only `estimated_loyalty_points` on tracking. |
-| QR Analytics | Consumes `CatalogPublished`, `OrderCreated`, `OrderRejected`, `OrderCompleted`, `OrderCancelled`, `PaymentConfirmed`, `PaymentRefunded`. |
+| QR Analytics | Consumes `CatalogPublished`, `OrderCreated`, `OrderRejected`, `OrderReady`, `OrderCompleted`, `OrderCancelled`, `PaymentConfirmed`, `PaymentRefunded`. `analytics.operations` uses `OrderReady` and `OrderCompleted` for the time reports. |
 | QR Connect | Consumes `CatalogPublished`, `OrderCreated`, `OrderAccepted`, `OrderCompleted`, `OrderCancelled`, `PaymentConfirmed`, `PaymentRefunded` and `DeliveryCompleted` for webhooks; its `external` channel orders use the same order engine. |
 
 ## 24. Behavior after suspension or cancellation

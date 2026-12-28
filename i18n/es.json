@@ -1374,6 +1374,8 @@
   "delivery.ratings.send_reply": "Enviar respuesta",
   "delivery.ratings.edit_reply": "Editar respuesta",
   "delivery.ratings.save_reply": "Guardar respuesta",
+  "delivery.ratings.reply_closed": "Los datos de este cliente fueron eliminados. Ya no es posible responder.",
+  "delivery.ratings.reply_not_saved": "Tu respuesta no se guardó: los datos de este cliente fueron eliminados y ya no es posible responder.",
   "delivery.ratings.hide": "Ocultar",
   "delivery.ratings.unhide": "Mostrar de nuevo",
   "delivery.ratings.settings_heading": "Valoraciones en la tienda",

@@ -40,7 +40,7 @@ A new operational phase never starts while the previous phase has an open failur
                                   -> 8 Loyalty -> 9 Analytics -> 10 POS -> 11 Connect -> 12
 ```
 
-Increments of 2026-12-26, with no change of price or lifecycle:
+Increments of 2026-12-26 and 2026-12-27, with no change of price or lifecycle:
 
 | Increment | Where | Status |
 |---|---|---|
@@ -49,6 +49,10 @@ Increments of 2026-12-26, with no change of price or lifecycle:
 | Loyalty points in the Delivery checkout and balance page ([ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md)) | QR Loyalty and QR Delivery | **Implemented and tested**, `internal_preview` |
 | Paired screens, sold-out button and dispatch view ([ADR-025](../decisions/ADR-025-kitchen-devices-and-dispatch.md)) | QR Kitchen | **Implemented and tested**, `internal_preview` |
 | Scheduled orders and half-and-half items ([ADR-026](../decisions/ADR-026-scheduled-orders-and-halves.md)) | QR Delivery and QR Kitchen | **Implemented and tested**, `internal_preview` |
+| Automatic offers, trips, consumer tracking and payout export ([ADR-027](../decisions/ADR-027-fleet-offers-trips-and-tracking.md)) | QR Fleet and QR Delivery | **Implemented and tested**, `internal_preview` |
+| Order ratings, coupon rules, loyalty tiers and birthday bonus ([ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalty-tiers.md)) | QR Delivery and QR Loyalty | **Implemented and tested**, `internal_preview` |
+| Options, extras and half-and-half in every channel ([ADR-029](../decisions/ADR-029-complete-items-in-every-channel.md)) | QR Tables, QR POS and QR Connect | **Implemented and tested**, `internal_preview` |
+| Order and kitchen times, goals and reports by API ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)) | QR Analytics and QR Connect | **Implemented and tested**, `internal_preview` |
 
 Phases 4 to 11 run one at a time. Each module reaches `available` and is consolidated before the next module's production code starts.
 

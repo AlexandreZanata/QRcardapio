@@ -30,13 +30,16 @@ use crate::infrastructure::database::queries::{
 use crate::infrastructure::events::dispatcher;
 use crate::infrastructure::security::sha256_hex;
 
+mod fleet_tracking;
 mod quote;
 mod slots;
 mod tracking;
 mod types;
 
 pub use quote::quote;
-use quote::{ResolvedCoupon, build_quote_response, evaluate_coupon, resolve_zone, zone_fee};
+use quote::{
+    ResolvedCoupon, build_quote_response, ensure_placeable, evaluate_coupon, resolve_zone, zone_fee,
+};
 pub use slots::slots;
 pub use tracking::{cancel_order, get_tracking, get_tracking_with_locations};
 pub use types::*;
@@ -187,17 +190,6 @@ pub async fn place_order(
     if storefront.status != StorefrontStatus::Published {
         return Err(AppError::NotFound("delivery.storefront_not_found"));
     }
-    let phone_limit_key = sha256_hex(&format!("{}:{}", est.id, customer.phone_e164));
-    if rate_limiters
-        .delivery_order_phone
-        .check_key(&phone_limit_key)
-        .is_err()
-    {
-        return Err(AppError::RateLimited);
-    }
-    if delivery_orders::is_phone_blocked(&mut *tx, &est.id, &customer.phone_e164).await? {
-        return Err(AppError::Forbidden("delivery.ordering_unavailable"));
-    }
 
     let method = OfflineMethod::parse(input.payment.method.trim())
         .ok_or(AppError::Validation("delivery.payment_method_unavailable"))?;
@@ -317,8 +309,9 @@ pub async fn place_order(
         None
     };
 
-    // Evaluate phone-independent coupon rules and expected totals first so neither out-of-hours
-    // nor mismatched-total responses leak whether a phone number has ordered before.
+    // The visitor only typed this phone. Every check that does not depend on it runs first and
+    // answers the same for every phone, so an order that cannot be placed never tells whether the
+    // phone is blocked, ordered recently or ordered before.
     let (public_coupon, public_coupon_status) = evaluate_coupon(
         &mut tx,
         catalog,
@@ -390,6 +383,20 @@ pub async fn place_order(
         )));
     }
 
+    ensure_placeable(&public_quote, zone.as_ref(), payment)?;
+
+    // Phone rules, only for an order that would otherwise be placed.
+    let phone_limit_key = sha256_hex(&format!("{}:{}", est.id, customer.phone_e164));
+    if rate_limiters
+        .delivery_order_phone
+        .check_key(&phone_limit_key)
+        .is_err()
+    {
+        return Err(AppError::RateLimited);
+    }
+    if delivery_orders::is_phone_blocked(&mut *tx, &est.id, &customer.phone_e164).await? {
+        return Err(AppError::Forbidden("delivery.ordering_unavailable"));
+    }
     let (coupon, coupon_status) = if public_coupon.is_some() {
         evaluate_coupon(
             &mut tx,

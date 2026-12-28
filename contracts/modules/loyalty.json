@@ -159,8 +159,20 @@
       "status": "internal_preview"
     },
     {
+      "method": "GET",
+      "path": "/f/{token}/redeem",
+      "audience": "consumer",
+      "status": "internal_preview"
+    },
+    {
       "method": "POST",
       "path": "/f/{token}/redeem",
+      "audience": "consumer",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/f/{token}/birthday",
       "audience": "consumer",
       "status": "internal_preview"
     },

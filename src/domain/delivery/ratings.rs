@@ -106,11 +106,10 @@ pub fn validate_comment(raw: &str) -> AppResult<String> {
 }
 
 pub fn validate_reply(raw: &str) -> AppResult<String> {
-    let cleaned = validate_comment(raw)?;
-    if cleaned.is_empty() {
-        return Err(AppError::Validation("delivery.rating.invalid_reply"));
-    }
-    Ok(cleaned)
+    validate_comment(raw)
+        .ok()
+        .filter(|cleaned| !cleaned.is_empty())
+        .ok_or(AppError::Validation("delivery.rating.invalid_reply"))
 }
 
 /// Checks whether a completed order is still inside the 30-day rating window.

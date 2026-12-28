@@ -147,7 +147,7 @@ Ticket-level `KitchenTicketCreated`, `KitchenTicketStarted` and `KitchenTicketRe
 
 | From → To | Actors | Event | Notes |
 |---|---|---|---|
-| `pending` → `assigned` | owner, manager | `DeliveryAssigned` | |
+| `pending` → `assigned` | owner, manager, courier | `DeliveryAssigned` | Courier only by accepting an open offer (`fleet.offer.accept`) |
 | `assigned` → `pending` | owner, manager, courier | none | Unassign or courier declines |
 | `assigned` → `picked_up` | courier | none | |
 | `picked_up` → `delivered` | courier, owner, manager | `DeliveryCompleted` | Proof of delivery when configured; owners and managers may record on the courier's behalf |
@@ -234,8 +234,8 @@ The tenant dashboard persists pickup and delivery independently, an integer mini
 1. **Backend pricing.** The server resolves unit prices from the current published catalog and computes the totals in centavos. A checkout echoes the quoted total and may echo the full breakdown to detect changes.
 2. **Integer money.** All amounts are `i64` centavos with checked arithmetic (`checked_mul`, `checked_add`); overflow or a total above the order cap of 1,000,000 centavos is a validation error. See [ADR-012](../decisions/ADR-012-commerce-core-increment-1.md). JSON amounts are integers; no floats anywhere, including discount math.
 3. **Line math.** `unit = (variation or product price) + Σ(option price × option quantity)`; `line_total = unit × quantity`; `items_subtotal = Σ line_total`.
-4. **Deterministic discounts.** At most one coupon per order. Percentage: `round_half_up(items_subtotal × bps / 10000)`; fixed: `min(amount, items_subtotal)`. Discounts never apply to the delivery fee and never make a total negative.
-5. **Backend delivery fee.** Derived from the selected zone of the same establishment and the order subtotal; a client-sent fee is ignored.
+4. **Deterministic discounts.** At most one coupon per order. Percentage: `round_half_up(items_subtotal × bps / 10000)`; fixed: `min(amount, items_subtotal)`. Discounts never make a total negative and never apply to the delivery fee, except a free-delivery coupon, which waives the fee and discounts no item ([ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalty-tiers.md)).
+5. **Backend delivery fee.** Derived from the selected zone of the same establishment and the order subtotal, or 0 with a free-delivery coupon; a client-sent fee is ignored.
 6. **Total identity.** `total = items_subtotal − discount + delivery_fee`, enforced by a `CHECK` constraint and by the domain constructor.
 7. **Availability.** Every product, variation and option must be present and available in the snapshot used for pricing.
 8. **Tenant isolation.** Every referenced id must belong to the establishment resolved server-side from the slug or session; foreign ids return the same error as unknown ids.

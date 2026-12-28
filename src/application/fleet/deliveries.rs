@@ -664,6 +664,7 @@ async fn system_can_create_delivery_in(
 }
 
 /// Outbox consumer: creates a `source = order` delivery when a delivery order becomes `ready`.
+/// Does nothing when the order already left `ready`: there is nothing left to deliver.
 pub async fn handle_order_ready(
     tx: &mut Transaction<'_, Sqlite>,
     event: &StoredEvent,
@@ -757,37 +758,46 @@ pub async fn handle_order_cancelled(
         &event.aggregate_id,
     )
     .await?;
-    let now_iso = Utc::now().to_rfc3339();
     for delivery in list {
-        fleet_deliveries::apply_delivery_update_in(
-            tx,
-            fleet_deliveries::DeliveryStateUpdate {
-                establishment_id: &event.establishment_id,
-                delivery_id: &delivery.id,
-                expected_state: &delivery.state,
-                expected_version: delivery.version,
-                to_state: DeliveryState::Cancelled.as_str(),
-                courier_id: delivery.courier_id.as_deref(),
-                courier_fee_centavos: delivery.courier_fee_centavos,
-                assignment_no: delivery.assignment_no,
-                failure_attempt_no: delivery.failure_attempt_no,
-                actor_role: Actor::System.as_str(),
-                actor_account_id: None,
-                idempotency_key: Some(&event.event_id),
-                now_iso: &now_iso,
-            },
-        )
-        .await?;
-        fleet_offers::withdraw_open_offers_for_delivery_in(
-            tx,
-            &event.establishment_id,
-            &delivery.id,
-            &now_iso,
-        )
-        .await?;
-        fleet_dispatch::delete_proof_code_in(tx, &event.establishment_id, &delivery.id).await?;
+        cancel_as_system_in(tx, event, &delivery).await?;
     }
     Ok(())
+}
+
+/// Cancels one delivery because of `event`, withdraws its open offer and deletes its proof code.
+pub(super) async fn cancel_as_system_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    event: &StoredEvent,
+    delivery: &fleet_deliveries::FleetDeliveryRow,
+) -> AppResult<()> {
+    let now_iso = Utc::now().to_rfc3339();
+    fleet_deliveries::apply_delivery_update_in(
+        tx,
+        fleet_deliveries::DeliveryStateUpdate {
+            establishment_id: &event.establishment_id,
+            delivery_id: &delivery.id,
+            expected_state: &delivery.state,
+            expected_version: delivery.version,
+            to_state: DeliveryState::Cancelled.as_str(),
+            courier_id: delivery.courier_id.as_deref(),
+            courier_fee_centavos: delivery.courier_fee_centavos,
+            assignment_no: delivery.assignment_no,
+            failure_attempt_no: delivery.failure_attempt_no,
+            actor_role: Actor::System.as_str(),
+            actor_account_id: None,
+            idempotency_key: Some(&event.event_id),
+            now_iso: &now_iso,
+        },
+    )
+    .await?;
+    fleet_offers::withdraw_open_offers_for_delivery_in(
+        tx,
+        &event.establishment_id,
+        &delivery.id,
+        &now_iso,
+    )
+    .await?;
+    fleet_dispatch::delete_proof_code_in(tx, &event.establishment_id, &delivery.id).await
 }
 
 /// Commerce Core outbox consumer: moves `ready -> completed` on `DeliveryCompleted`.

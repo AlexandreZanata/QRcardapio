@@ -20,6 +20,8 @@ pub struct RatingItemView {
     pub has_reply: bool,
     pub replied_at_label: Option<String>,
     pub is_hidden: bool,
+    /// False once the customer was erased.
+    pub can_reply: bool,
     pub created_at_label: String,
 }
 

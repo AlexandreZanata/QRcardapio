@@ -22,14 +22,14 @@ use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::TenantContext;
 use crate::http::responses::take_flash;
-use crate::i18n::{Catalog, Locale};
+use crate::i18n::Locale;
 use crate::infrastructure::database::queries::{
     kitchen_dispatch, kitchen_order_details, kitchen_tickets,
 };
 use crate::rendering::kitchen::{
     DisplayItemView, DisplayTicketView, HalfSoldOutOptionView, HistoryTicketView, KitchenAddonView,
     KitchenBoardTemplate, KitchenDisplayBoardTemplate, KitchenDisplayTemplate, StationCardView,
-    UpcomingTicketView, format_upcoming_item_summary, status_i18n_key,
+    UpcomingItemView, UpcomingTicketView, status_i18n_key, upcoming_item,
 };
 use crate::rendering::kitchen_extra::{SoldOutProductView, channel_i18n_key};
 use crate::rendering::{PageMeta, render_html};
@@ -343,7 +343,6 @@ pub(crate) async fn load_upcoming_tickets(
         return Ok(Vec::new());
     }
     let tz = kitchen_dispatch::establishment_time_zone(&state.pool, est_id).await?;
-    let note_label = Catalog::global().t(locale, "kitchen.item.note_label");
     let ticket_ids: Vec<String> = rows.iter().map(|t| t.id.clone()).collect();
     let items = kitchen_tickets::list_items_for_tickets(&state.pool, est_id, &ticket_ids).await?;
     let order_ids: Vec<String> = rows.iter().filter_map(|t| t.order_id.clone()).collect();
@@ -354,7 +353,7 @@ pub(crate) async fn load_upcoming_tickets(
     let details =
         kitchen_order_details::load_for_board(&state.pool, est_id, &order_ids, &order_item_ids)
             .await?;
-    let mut by_ticket: HashMap<String, Vec<String>> = HashMap::new();
+    let mut by_ticket: HashMap<String, Vec<UpcomingItemView>> = HashMap::new();
     for item in items {
         let detail = item
             .order_item_id
@@ -393,13 +392,12 @@ pub(crate) async fn load_upcoming_tickets(
         by_ticket
             .entry(item.ticket_id)
             .or_default()
-            .push(format_upcoming_item_summary(
+            .push(upcoming_item(
                 item.quantity,
                 &item_name,
                 variation_name.as_deref(),
                 &addons,
                 note,
-                note_label,
             ));
     }
     Ok(rows
@@ -434,7 +432,7 @@ pub(crate) async fn load_upcoming_tickets(
                 release_label,
                 scheduled_for,
                 scheduled_label,
-                items_summary: by_ticket.remove(&t.id).unwrap_or_default().join(", "),
+                items: by_ticket.remove(&t.id).unwrap_or_default(),
             })
         })
         .collect())

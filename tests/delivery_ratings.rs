@@ -1,5 +1,7 @@
 //! Integration tests for QR Delivery order ratings, moderation, storefront average, and LGPD.
 
+#[path = "delivery_ratings/erased_customer.rs"]
+mod erased_customer;
 #[allow(dead_code)]
 #[path = "delivery/fixture.rs"]
 mod fixture;
@@ -421,19 +423,6 @@ async fn ratings_flow_idempotency_moderation_etag_and_privacy() {
     assert!(after_erase.comment.is_empty());
     assert!(after_erase.reply.is_empty());
 
-    // After erasure removes order_customers, replies are refused with 409.
-    assert_eq!(
-        submit(
-            &app,
-            &shop.owner,
-            &format!("/dashboard/delivery/ratings/{}/reply", ord.order_id),
-            "reply=Nova+tentativa",
-        )
-        .await
-        .status(),
-        StatusCode::CONFLICT
-    );
-
     // An unrated order whose customer was erased cannot be rated and tracking omits can_rate.
     let erased_unrated = place_and_complete(&h, &app, &shop, &zone).await;
     let erased_cid =
@@ -674,6 +663,16 @@ async fn ratings_dashboard_paginates_and_keeps_filter_and_empty_state() {
     let shop = Shop::create(&h, "delivery-ratings-page", 0).await;
     grant_preview(&h, &shop).await;
     let base_ts = Utc::now();
+    let customer = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO customers (id, establishment_id, name, phone_e164, created_at, updated_at)
+         VALUES (?, ?, 'Cliente', '+5511999990009', datetime('now'), datetime('now'))",
+    )
+    .bind(&customer)
+    .bind(&shop.id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO catalog_snapshots (
             establishment_id, channel, version, content_hash, snapshot_json, published_at, is_current
@@ -707,6 +706,16 @@ async fn ratings_dashboard_paginates_and_keeps_filter_and_empty_state() {
         .bind(&ts)
         .bind(&ts)
         .bind(&ts)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_customers (establishment_id, order_id, customer_id)
+             VALUES (?, ?, ?)",
+        )
+        .bind(&shop.id)
+        .bind(&oid)
+        .bind(&customer)
         .execute(&h.pool)
         .await
         .unwrap();

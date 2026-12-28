@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use super::earning::{OrderEarning, order_earning_in};
 use super::growth_consumers;
 use crate::domain::commercial::{CommercialCatalog, GrantPolicy, catalog};
 use crate::domain::entitlements::{
@@ -130,14 +131,13 @@ pub async fn evaluate_order_credit_with_catalog(
         program.min_eligible_centavos,
         None,
     );
-    let campaign = loyalty_programs::active_campaign_on(&mut **tx, est_id, event_date).await?;
-    let boost = campaign.as_ref().and_then(|c| c.as_boost());
-    let points = compute_earned_points(
-        eligible,
-        program.points_per_real,
-        program.min_eligible_centavos,
-        boost,
-    );
+    // The payment can be confirmed on a later day: the campaign is the one of the completion.
+    let completed_at = view
+        .completed_at
+        .as_deref()
+        .map_or(event_dt, parse_event_time);
+    let OrderEarning { campaign, points } =
+        order_earning_in(tx, est_id, &program, eligible, completed_at).await?;
     if points <= 0 {
         return Ok(());
     }

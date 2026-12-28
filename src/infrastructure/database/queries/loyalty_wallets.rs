@@ -50,6 +50,7 @@ pub struct RedemptionRow {
 pub struct LoyaltyOrderView {
     pub order_id: String,
     pub state: String,
+    pub completed_at: Option<String>,
     pub customer_id: Option<String>,
     pub items_subtotal_centavos: i64,
     pub discount_centavos: i64,
@@ -274,6 +275,7 @@ pub async fn order_view<'e>(
     Ok(sqlx::query_as(
         "SELECT o.id AS order_id,
                 o.state,
+                o.completed_at,
                 (SELECT oc.customer_id FROM order_customers oc
                  WHERE oc.establishment_id = o.establishment_id AND oc.order_id = o.id
                  LIMIT 1) AS customer_id,

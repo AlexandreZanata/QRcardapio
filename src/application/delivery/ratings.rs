@@ -23,7 +23,7 @@ use crate::infrastructure::database::queries::delivery_ratings::{
     self, DashboardRatingRow, OrderRatingRow, RatingPeriodStats,
 };
 use crate::infrastructure::database::queries::{
-    business_hours, delivery_orders, delivery_storefronts,
+    business_hours, delivery_orders, delivery_storefronts, fleet_dispatch,
 };
 use crate::infrastructure::security::{constant_time_eq, sha256_hex};
 
@@ -113,6 +113,11 @@ pub async fn submit_rating(
         .await?
         .is_none()
     {
+        return Err(AppError::Conflict("delivery.rating.unavailable"));
+    }
+    // The store can complete the order by hand while the courier is still on the way. A failed
+    // delivery does not block the rating, or it could stay blocked until the window ends.
+    if fleet_dispatch::delivery_in_progress_in(&mut tx, &est.id, &order.id).await? {
         return Err(AppError::Conflict("delivery.rating.unavailable"));
     }
     if !is_within_rating_window(order.completed_at, now) {
@@ -261,11 +266,12 @@ pub async fn reply_to_rating(
     {
         return Err(AppError::NotFound("error.not_found"));
     }
+    // Erasure removes the link to the customer: nobody is left to read the answer.
     if delivery_orders::get_customer_id_for_order(&mut *tx, est_id, order_id)
         .await?
         .is_none()
     {
-        return Err(AppError::Conflict("delivery.rating.unavailable"));
+        return Err(AppError::Conflict("delivery.ratings.reply_not_saved"));
     }
     let updated = delivery_ratings::save_reply_in(
         &mut tx,

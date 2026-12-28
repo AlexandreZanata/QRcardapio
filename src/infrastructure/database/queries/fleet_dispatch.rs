@@ -202,17 +202,13 @@ pub struct PickedUpStopRow {
 }
 
 /// Returns all `picked_up` deliveries of `(establishment_id, courier_id)` with their optional
-/// valid trip/position, plus the single latest `delivered_at`/`failed_at` timestamp (any state,
-/// including `returned`, and any `delivered`/`failed` transition whose `actor_account_id` matches
-/// the courier's current account so reassigned deliveries still honor the 60 s cooldown).
-pub async fn load_courier_stop_context(
+/// valid trip and position.
+pub async fn list_picked_up_stops(
     pool: &sqlx::SqlitePool,
     establishment_id: &str,
-    delivery_id: &str,
     courier_id: &str,
-    courier_account_id: Option<&str>,
-) -> AppResult<(Vec<PickedUpStopRow>, Option<String>)> {
-    let stops: Vec<PickedUpStopRow> = sqlx::query_as(
+) -> AppResult<Vec<PickedUpStopRow>> {
+    Ok(sqlx::query_as(
         "SELECT d.id AS delivery_id,
                 ts.trip_id AS trip_id,
                 ts.position AS position,
@@ -236,41 +232,60 @@ pub async fn load_courier_stop_context(
     .bind(establishment_id)
     .bind(courier_id)
     .fetch_all(pool)
-    .await?;
+    .await?)
+}
 
-    let latest_ended: Option<String> = sqlx::query_scalar(
-        "SELECT ts FROM (
-             SELECT d.delivered_at AS ts
-             FROM fleet_deliveries d
-             WHERE d.establishment_id = ?1
-               AND d.courier_id = ?2
-               AND d.id <> ?3
-               AND d.delivered_at IS NOT NULL
-             UNION ALL
-             SELECT d.failed_at AS ts
-             FROM fleet_deliveries d
-             WHERE d.establishment_id = ?1
-               AND d.courier_id = ?2
-               AND d.id <> ?3
-               AND d.failed_at IS NOT NULL
-             UNION ALL
-             SELECT tr.created_at AS ts
-             FROM fleet_delivery_transitions tr
-             WHERE ?4 IS NOT NULL
-               AND tr.establishment_id = ?1
-               AND tr.delivery_id <> ?3
-               AND tr.to_state IN ('delivered', 'failed')
-               AND tr.actor_account_id = ?4
-         )
-         ORDER BY unixepoch(ts, 'subsec') DESC
-         LIMIT 1",
+/// `apply_delivery_update_in` writes one transition with the same instant as `delivered_at` and
+/// `failed_at`, so the transitions alone hold every end. The states stay literal: only then can
+/// SQLite use the partial index `idx_fleet_transitions_ended`.
+pub const RECENT_STOP_ENDS_SQL: &str = "SELECT tr.created_at
+     FROM fleet_delivery_transitions tr
+     JOIN fleet_deliveries d
+       ON d.id = tr.delivery_id AND d.establishment_id = tr.establishment_id
+     WHERE tr.establishment_id = ?1
+       AND tr.created_at >= ?2
+       AND tr.to_state IN ('delivered', 'failed')
+       AND tr.delivery_id <> ?3
+       AND (d.courier_id = ?4 OR tr.actor_account_id = ?5)";
+
+/// Ends of this courier's other deliveries since `not_before_iso`: deliveries still theirs in any
+/// state (including `returned`) and those they ended themselves before a reassignment.
+/// `not_before_iso` is a coarse bound compared as text; the caller compares the parsed instants.
+pub async fn list_recent_stop_ends(
+    pool: &sqlx::SqlitePool,
+    establishment_id: &str,
+    delivery_id: &str,
+    courier_id: &str,
+    courier_account_id: Option<&str>,
+    not_before_iso: &str,
+) -> AppResult<Vec<String>> {
+    Ok(sqlx::query_scalar(RECENT_STOP_ENDS_SQL)
+        .bind(establishment_id)
+        .bind(not_before_iso)
+        .bind(delivery_id)
+        .bind(courier_id)
+        .bind(courier_account_id)
+        .fetch_all(pool)
+        .await?)
+}
+
+/// True while a courier has the order's delivery (`assigned` or `picked_up`). The `NOT IN` repeats
+/// the condition of `idx_fleet_deliveries_active_order`, so the lookup uses that partial index.
+pub async fn delivery_in_progress_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    order_id: &str,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+             SELECT 1 FROM fleet_deliveries
+             WHERE establishment_id = ? AND order_id = ?
+               AND state NOT IN ('cancelled', 'returned')
+               AND state IN ('assigned', 'picked_up')
+         )",
     )
     .bind(establishment_id)
-    .bind(courier_id)
-    .bind(delivery_id)
-    .bind(courier_account_id)
-    .fetch_optional(pool)
-    .await?;
-
-    Ok((stops, latest_ended))
+    .bind(order_id)
+    .fetch_one(&mut **tx)
+    .await?)
 }

@@ -260,3 +260,59 @@ assert.equal(intervals.size, 0);
 assert.equal(listEl.children.length, 0);
 assert.equal(alertEl.hidden, false);
 assert.equal(alertEl.textContent, "Você não está mais recebendo ofertas.");
+
+// An order completed by hand while the courier is out keeps the page asking, and only then.
+{
+  let scheduled = 0;
+  let step;
+  globalThis.document.hidden = false;
+  globalThis.window = {
+    setTimeout: (fn) => { scheduled += 1; step = fn; return scheduled; },
+    clearTimeout() {},
+  };
+  const answers = [
+    { state: "completed", proof_code: "4821", delivery_in_progress: true },
+    { state: "completed", delivery_in_progress: true },
+    { state: "completed" },
+  ];
+  const doneEls = new Map();
+  const labels = { "storefront.delivery_proof_code_label": "Código de entrega" };
+  const $done = (id) => {
+    if (!doneEls.has(id)) doneEls.set(id, new FakeEl());
+    return doneEls.get(id);
+  };
+  const page = setupTracking({
+    $id: $done,
+    t: (k) => labels[k] || k,
+    textOr: (k, fb) => labels[k] || fb,
+    localized: (i) => i.name,
+    money: (c) => `R$ ${c}`,
+    orders: () => [],
+    show() {},
+    request: async () => ({
+      response: { ok: true, status: 200, headers: new Map([["ETag", `"d${answers.length}"`]]) },
+      body: {
+        order_id: "00112233445566778899aabbccddeeff",
+        order_number: 9,
+        fulfillment: "delivery",
+        can_cancel: false,
+        totals: { total_centavos: 1000 },
+        items: [{ name: "Pizza", quantity: 1 }],
+        ...answers.shift(),
+      },
+    }),
+  });
+  const settle = () => new Promise((r) => setImmediate(r));
+  page.open({ order_id: "00112233445566778899aabbccddeeff" });
+  await settle();
+  assert.equal(scheduled, 1, "keeps polling while the customer needs the code");
+  assert.ok(JSON.stringify($done("sf-track-body").children).includes("4821"));
+  step();
+  await settle();
+  assert.equal(scheduled, 2, "keeps polling while a delivery without a code is open");
+  step();
+  await settle();
+  assert.equal(scheduled, 2, "stops when the delivery ended");
+  assert.equal(answers.length, 0);
+  page.close();
+}

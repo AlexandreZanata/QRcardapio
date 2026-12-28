@@ -815,9 +815,12 @@ async fn station_paired_screen_and_dispatch_show_full_details_and_erase_notes() 
             html.contains("2× Cheddar EN"),
             "{label} missing localized addon qty"
         );
+        // The label is tagged on its own, so it follows the language switch without a reload.
         assert!(
-            html.contains("Sem cebola no futuro"),
-            "{label} missing line note"
+            html.contains(
+                r#" — <strong data-i18n="kitchen.item.note_label">Note</strong>: Sem cebola no futuro"#
+            ),
+            "{label} missing line note with a tagged label"
         );
         assert!(
             html.contains("Tocar campainha"),

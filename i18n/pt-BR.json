@@ -1374,6 +1374,8 @@
   "delivery.ratings.send_reply": "Enviar resposta",
   "delivery.ratings.edit_reply": "Editar resposta",
   "delivery.ratings.save_reply": "Salvar resposta",
+  "delivery.ratings.reply_closed": "Os dados deste cliente foram apagados. Não é mais possível responder.",
+  "delivery.ratings.reply_not_saved": "Sua resposta não foi salva: os dados deste cliente foram apagados e não é mais possível responder.",
   "delivery.ratings.hide": "Ocultar",
   "delivery.ratings.unhide": "Mostrar novamente",
   "delivery.ratings.settings_heading": "Avaliações na loja",
