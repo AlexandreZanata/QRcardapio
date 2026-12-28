@@ -174,6 +174,7 @@ pub async fn orders_page(
         active_nav: "connect",
         csrf_token: tenant.auth.csrf_token,
         can_view_credentials: access.linked,
+        notifications_enabled: state.staff_push_public_key.is_some(),
         orders: cards,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())

@@ -88,6 +88,7 @@ pub async fn board_page(
         csrf_token: tenant.auth.csrf_token,
         tables: cards,
         can_manage_settings: staff_access.settings,
+        notifications_enabled: state.staff_push_public_key.is_some(),
         catalog_missing: snapshot_version.is_none(),
         catalog_outdated: snapshot_version.is_some() && is_outdated,
     };

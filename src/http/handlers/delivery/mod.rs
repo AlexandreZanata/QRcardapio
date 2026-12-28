@@ -1,4 +1,5 @@
 pub mod api;
+pub mod order_notifications;
 pub mod orders;
 pub mod public;
 mod push;
@@ -31,6 +32,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/storefront/v1/{slug}/orders/{order_id}/rating",
             post(ratings::post_rating),
+        )
+        .route(
+            "/api/storefront/v1/{slug}/orders/{order_id}/notifications",
+            post(order_notifications::post_order_notifications),
         )
         .layer(DefaultBodyLimit::max(STOREFRONT_API_BODY_LIMIT))
         .layer(from_fn(no_store));

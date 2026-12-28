@@ -83,6 +83,7 @@ pub struct TablesBoardTemplate {
     pub csrf_token: String,
     pub tables: Vec<BoardTableCard>,
     pub can_manage_settings: bool,
+    pub notifications_enabled: bool,
     pub catalog_missing: bool,
     pub catalog_outdated: bool,
 }

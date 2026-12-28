@@ -52,7 +52,7 @@ pub struct CourierTransitionForm {
     incident_note: String,
 }
 
-pub(super) async fn ensure_courier_context(
+pub(crate) async fn ensure_courier_context(
     state: &AppState,
     tenant: &TenantContext,
 ) -> AppResult<fleet_couriers::FleetCourierRow> {
@@ -174,6 +174,20 @@ pub async fn pwa_page(
     })
     .to_string()
     .replace("</", "<\\/");
+    let notify_i18n_json = json!({
+        "activate": page.t("notify.activate"),
+        "disable": page.t("notify.disable"),
+        "active": page.t("notify.status.active"),
+        "inactive": page.t("notify.status.inactive"),
+        "blocked": page.t("notify.status.blocked"),
+        "unsupported": page.t("notify.status.unsupported"),
+        "replaced_oldest": page.t("notify.flash.replaced_oldest"),
+        "error": page.t("notify.error.generic"),
+    })
+    .to_string()
+    .replace("</", "<\\/");
+    let notify_public_key = state.staff_push_public_key.clone().filter(|_| can_accept);
+    let notify_scope = format!("{}-{}", tenant.establishment.id, tenant.auth.account.id);
     let tpl = CourierPwaTemplate {
         page,
         establishment_id: tenant.establishment.id,
@@ -182,6 +196,9 @@ pub async fn pwa_page(
         availability: courier.availability,
         csrf_token: tenant.auth.csrf_token,
         offer_i18n_json,
+        notify_public_key,
+        notify_scope,
+        notify_i18n_json,
         location_opted_in,
         customer_location_opted_in,
         shares_location,
@@ -357,12 +374,19 @@ pub async fn transition_submit(
 
 pub async fn manifest(tenant: TenantContext) -> Response {
     let body = json!({
+        "id": "/courier",
         "name": format!("{} — Entregador", tenant.establishment.name),
         "short_name": "Entregador",
         "start_url": "/courier",
+        "scope": "/courier",
         "display": "standalone",
         "background_color": "#fff9ee",
-        "theme_color": "#263be8"
+        "theme_color": "#263be8",
+        "icons": [
+            { "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+            { "src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+            { "src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+        ]
     })
     .to_string();
     let mut res = (StatusCode::OK, body).into_response();

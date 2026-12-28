@@ -176,6 +176,9 @@ pub struct CourierPwaTemplate {
     pub availability: String,
     pub csrf_token: String,
     pub offer_i18n_json: String,
+    pub notify_public_key: Option<String>,
+    pub notify_scope: String,
+    pub notify_i18n_json: String,
     pub location_opted_in: bool,
     pub customer_location_opted_in: bool,
     /// Opted in and holding at least one assigned delivery.

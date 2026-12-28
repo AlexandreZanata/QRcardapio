@@ -25,6 +25,7 @@ pub mod kitchen;
 pub mod loyalty;
 pub mod mcp;
 pub mod menu_editor;
+pub mod notifications;
 pub mod ocr;
 pub mod ocr_form;
 pub mod onboarding;

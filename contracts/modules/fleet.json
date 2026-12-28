@@ -183,6 +183,24 @@
       "path": "/courier/location/customer-consent",
       "audience": "courier",
       "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/courier/notifications/sw.js",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/notifications",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/notifications/{id}/revoke",
+      "audience": "courier",
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new deliveries or assignments. Assigned deliveries can be completed; payout records stay available.",

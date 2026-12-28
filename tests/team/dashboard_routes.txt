@@ -157,6 +157,13 @@ GET /dashboard/menu/addons/{id} menu.draft.edit -
 POST /dashboard/menu/addons/{id}/delete menu.draft.edit -
 POST /dashboard/menu/addons/{id}/options menu.draft.edit name=1&position=1
 POST /dashboard/menu/addons/{id}/options/{option_id}/delete menu.draft.edit -
+GET /dashboard/notifications delivery.order.progress,connect.order.progress,tables.bill.close -
+POST /dashboard/notifications/devices delivery.order.progress,connect.order.progress,tables.bill.close json
+POST /dashboard/notifications/devices/{id}/kinds delivery.order.progress,connect.order.progress,tables.bill.close -
+POST /dashboard/notifications/devices/{id}/revoke * -
+POST /dashboard/notifications/devices/{id}/test delivery.order.progress,connect.order.progress,tables.bill.close -
+GET /dashboard/notifications/manifest.webmanifest * -
+GET /dashboard/notifications/sw.js * -
 GET /dashboard/ocr menu.draft.edit -
 POST /dashboard/ocr/extract menu.draft.edit multipart
 POST /dashboard/ocr/text menu.draft.edit raw_text=1

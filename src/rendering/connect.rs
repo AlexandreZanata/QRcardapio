@@ -146,5 +146,6 @@ pub struct ConnectExternalOrdersTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub can_view_credentials: bool,
+    pub notifications_enabled: bool,
     pub orders: Vec<ExternalOrderCardView>,
 }

@@ -140,9 +140,11 @@ async function pushRequest(url, body) {
 if (pushButton && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window) {
   const path = "/dashboard/delivery/push-subscriptions";
   const localKey = `qrc-delivery-push-${pushButton.dataset.scope}`;
-  pushButton.hidden = false;
   try {
-    pushButton.setAttribute("aria-pressed", localStorage.getItem(localKey) ? "true" : "false");
+    if (localStorage.getItem(localKey)) {
+      pushButton.hidden = false;
+      pushButton.setAttribute("aria-pressed", "true");
+    }
   } catch {
     pushButton.hidden = true;
   }

@@ -272,6 +272,10 @@
           <button type="button" class="sf-close-btn" id="sf-track-back" data-i18n="storefront.back_to_menu">{{ self.t("storefront.back_to_menu") }}</button>
         </div>
         <div id="sf-track-body" class="sf-stack"></div>
+        <div id="sf-track-notify" class="sf-stack" hidden>
+          <button id="sf-track-notify-btn" type="button" class="sf-btn-secondary" hidden></button>
+          <p id="sf-track-notify-status" class="sf-payment-hint" role="status" hidden></p>
+        </div>
         <p id="sf-track-loyalty" class="sf-loyalty-note" role="status" hidden></p>
         <section id="sf-track-rating" class="sf-rating-box sf-stack" aria-labelledby="sf-rating-heading" hidden>
           <h3 id="sf-rating-heading" data-i18n="storefront.rating_prompt">{{ self.t("storefront.rating_prompt") }}</h3>

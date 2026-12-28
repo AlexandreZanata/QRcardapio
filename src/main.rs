@@ -1,5 +1,6 @@
 mod billing_cli;
 mod operator_cli;
+mod push_cli;
 
 use std::path::PathBuf;
 
@@ -65,6 +66,11 @@ enum Commands {
     Operator {
         #[command(subcommand)]
         action: operator_cli::OperatorCommands,
+    },
+    /// Web Push VAPID key utilities
+    Push {
+        #[command(subcommand)]
+        action: push_cli::PushCommands,
     },
     /// Generate multi-tenant synthetic data for reproducible benchmarks
     BenchGen {
@@ -202,6 +208,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
         Commands::Operator { action } => operator_cli::run(&config, action).await?,
+        Commands::Push { action } => push_cli::run(action)?,
         Commands::Billing { action } => billing_cli::run(&config, action).await?,
         Commands::BenchGen {
             establishments,

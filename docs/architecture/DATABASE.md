@@ -230,3 +230,13 @@ Migration `20261227000044_ratings_coupons_loyalty_growth.sql` (expand-only, idem
 - `loyalty_bonus_entries`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot for separate `order_credit` bonus entries (`bonus_kind` in `'tier_bonus'|'birthday_bonus'`, `source_event_id = NULL`, `source_order_id = NULL`).
 - `loyalty_birthdays`: opt-in day/month only (`birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_by_account_id`, `updated_at`).
 - Trigger `growth_erase_customer_data`: fires on `customers.erased_at` transition from `NULL` to non-`NULL`, blanking rating comments/replies and deleting `loyalty_birthdays` in the same transaction.
+
+## Phone Web Push notifications (QR Core, ADR-035)
+
+Migration `20261227000051_notifications.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds four tables and one erasure trigger alongside the untouched legacy `commerce_push_*` tables:
+
+- `notification_devices`: team and courier Web Push endpoints (`establishment_id`, `account_id`, `surface`, `endpoint`, `p256dh`, `auth_secret`, `provider`, coarse `browser`/`system`, `registered_at`, `last_used_at`). Contains personal data (push endpoint and keys); no membership FK because roles span two tables. Excluded from business/customer export.
+- `notification_device_kinds`: enabled notification kind codes per device (`device_id`, `kind`), composite FK to `notification_devices`. No personal data; excluded from export.
+- `notification_order_subscriptions`: customer per-order push endpoints (`establishment_id`, `order_id`, `endpoint`, `p256dh`, `auth_secret`, `provider`, `locale`, `registered_at`), composite FK to `orders`. Contains personal data (push endpoint and keys); deleted on LGPD erasure and excluded from export.
+- `notification_queue`: durable delivery queue with partial unique indexes `(device_id, subject_key)` and `(order_subscription_id, subject_key)`, partial pending indexes for `expires_at`, `(establishment_id, available_at)`, and `(provider, available_at, expires_at)`, and lease/attempt tracking. No personal data; excluded from export.
+- Trigger `notification_erase_customer`: deletes `notification_order_subscriptions` (cascading queued rows) when `customers.erased_at` transitions from `NULL` to non-`NULL`, including under an older binary.

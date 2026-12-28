@@ -1,0 +1,106 @@
+{% extends "layouts/dashboard.html" %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/notifications.css">
+<link rel="manifest" href="/dashboard/notifications/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+{% endblock %}
+
+{% block content %}
+<div class="notify-page"
+     data-notify-page
+     data-public-key="{{ push_public_key }}"
+     data-scope="{{ push_scope }}"
+     data-csrf="{{ csrf_token }}"
+     data-status-active="{{ page.t("notify.status.active") }}"
+     data-status-inactive="{{ page.t("notify.status.inactive") }}"
+     data-status-blocked="{{ page.t("notify.status.blocked") }}"
+     data-status-unsupported="{{ page.t("notify.status.unsupported") }}"
+     data-error-generic="{{ page.t("notify.error.generic") }}">
+
+  <header class="notify-hero">
+    <div>
+      <h1 data-i18n="notify.heading">{{ page.t("notify.heading") }}</h1>
+      <p data-i18n="notify.subtitle">{{ page.t("notify.subtitle") }}</p>
+    </div>
+  </header>
+
+  {% if replaced_oldest %}
+  <div class="alert alert-success" role="status" aria-live="polite" data-i18n="notify.flash.replaced_oldest">{{ page.t("notify.flash.replaced_oldest") }}</div>
+  {% endif %}
+
+  <section class="notify-status-card" aria-labelledby="notify-this-device-heading">
+    <div class="notify-status-row">
+      <div>
+        <h2 id="notify-this-device-heading" data-i18n="notify.this_device">{{ page.t("notify.this_device") }}</h2>
+        <p class="notify-device-meta" data-notify-status-text data-i18n="notify.status.inactive">{{ page.t("notify.status.inactive") }}</p>
+      </div>
+      <span class="notify-status-pill" data-notify-status-pill hidden></span>
+      <button class="btn btn-primary notify-action-btn" type="button" data-notify-activate hidden data-i18n="notify.activate">{{ page.t("notify.activate") }}</button>
+    </div>
+    <p class="alert alert-error" role="alert" data-notify-error hidden></p>
+  </section>
+
+  {% if devices.is_empty() %}
+  <section class="notify-empty">
+    <p data-i18n="notify.empty">{{ page.t("notify.empty") }}</p>
+  </section>
+  {% else %}
+  <div class="notify-device-grid" data-notify-device-list>
+    {% for dev in devices %}
+    <article class="notify-device-card" data-device-id="{{ dev.id }}">
+      <header class="notify-device-head">
+        <div>
+          <h2><span data-i18n="{{ dev.browser_key }}">{{ page.t(dev.browser_key.as_str()) }}</span> · <span data-i18n="{{ dev.system_key }}">{{ page.t(dev.system_key.as_str()) }}</span></h2>
+          <p class="notify-device-meta">
+            <span data-i18n="notify.last_used">{{ page.t("notify.last_used") }}</span>: {{ dev.last_used_label }}
+          </p>
+        </div>
+        <span class="badge badge-success" data-device-current-badge hidden data-i18n="notify.badge_this_device">{{ page.t("notify.badge_this_device") }}</span>
+      </header>
+
+      <form class="form-stack" method="post" action="/dashboard/notifications/devices/{{ dev.id }}/kinds">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <fieldset class="notify-kind-list">
+          <legend class="sr-only" data-i18n="notify.kinds_heading">{{ page.t("notify.kinds_heading") }}</legend>
+          {% for kind in dev.kinds %}
+          <label class="notify-kind-row">
+            <input type="checkbox" name="kind" value="{{ kind.code }}"{% if kind.enabled %} checked{% endif %}>
+            <span class="notify-kind-copy">
+              <strong data-i18n="{{ kind.label_key }}">{{ page.t(kind.label_key) }}</strong>
+              <span data-i18n="{{ kind.hint_key }}">{{ page.t(kind.hint_key) }}</span>
+            </span>
+          </label>
+          {% endfor %}
+        </fieldset>
+        <button class="btn btn-secondary notify-action-btn" type="submit" data-i18n="notify.save_kinds">{{ page.t("notify.save_kinds") }}</button>
+      </form>
+
+      <div class="notify-device-actions">
+        <form method="post" action="/dashboard/notifications/devices/{{ dev.id }}/test">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary" type="submit" data-i18n="notify.send_test">{{ page.t("notify.send_test") }}</button>
+        </form>
+        <form method="post" action="/dashboard/notifications/devices/{{ dev.id }}/revoke" data-notify-revoke-form data-device-id="{{ dev.id }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-danger" type="submit" data-i18n="notify.remove_device">{{ page.t("notify.remove_device") }}</button>
+        </form>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <section class="notify-help-grid" aria-label="{{ page.t("notify.help_heading") }}" data-i18n-aria="notify.help_heading">
+    <details class="notify-help-box" data-notify-blocked-help>
+      <summary data-i18n="notify.help_blocked_title">{{ page.t("notify.help_blocked_title") }}</summary>
+      <p data-i18n="notify.help_blocked_body">{{ page.t("notify.help_blocked_body") }}</p>
+    </details>
+    <details class="notify-help-box" data-notify-iphone-help>
+      <summary data-i18n="notify.help_iphone_title">{{ page.t("notify.help_iphone_title") }}</summary>
+      <p data-i18n="notify.help_iphone_body">{{ page.t("notify.help_iphone_body") }}</p>
+    </details>
+  </section>
+</div>
+<script type="module" src="/static/js/notify-page.js"></script>
+{% endblock %}

@@ -353,7 +353,7 @@ The storefront adapter passes the confirmed `expected_totals` (`items_subtotal_c
 
 ### 16.3 Remaining optional endpoints not yet in `delivery.json`
 
-Decide before `beta` whether to add: `POST /dashboard/delivery/availability` (sold-out toggles; QR Core already provides `derive_availability`), consumer push registration on the tracking page. All authenticated `POST`s verify `_csrf`.
+Decide before `beta` whether to add: `POST /dashboard/delivery/availability` (sold-out toggles; QR Core already provides `derive_availability`). Customer per-order Web Push (`POST /api/storefront/v1/{slug}/orders/{order_id}/notifications`) is implemented in `internal_preview` ([ADR-035](../decisions/ADR-035-notifications.md)). All authenticated `POST`s verify `_csrf`.
 
 ## 17. Integration contracts
 

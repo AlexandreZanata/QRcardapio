@@ -413,6 +413,7 @@ pub async fn orders_page(
             .clone()
             .filter(|_| access.can_register_push),
         push_scope: format!("{}-{}", est.id, tenant.auth.account.id),
+        notifications_enabled: state.staff_push_public_key.is_some(),
     };
 
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())

@@ -346,3 +346,13 @@ Implemented in QR Core behind [ADR-022](../decisions/ADR-022-team-invitations.md
 - Removed the legacy e-mail forms/routes/queries from QR Tables, QR Kitchen, and QR Fleet courier creation, replacing them with links/actions to `/dashboard/team`.
 - Every dashboard route states the operation that opens it in `tests/team/dashboard_routes.txt`; `tests/team/route_matrix.rs` sends each route as the four staff roles and fails when a declared route has no row.
 - Integration tests: `tests/team.rs` + `tests/team/{invitations,permissions,auth_and_integrations,role_gates,second_pass}.rs`, `src/http/handlers/google/tests/invite.rs`, `tests/http_tracing.rs`, and shared helper `assign_role_via_invite` in `tests/commercial/support.rs`.
+
+## Phone Web Push notifications — Stage 9 (2026-12-28)
+
+Implemented in QR Core component `notifications` (used by QR Delivery, QR Fleet, and QR Tables in `internal_preview`) behind [ADR-035](../decisions/ADR-035-notifications.md):
+
+- Migration `20261227000051_notifications.sql`: `notification_devices`, `notification_device_kinds`, `notification_order_subscriptions`, `notification_queue`, and trigger `notification_erase_customer`. Legacy `commerce_push_*` tables and `commerce.notifications` remain untouched for safe rollback.
+- Outbox consumer `commerce.phone_notifications` (after `fleet.deliveries.order_completed`) plus savepoint-isolated direct inserts for courier offers, manual assignments, trips, removals, low ratings, table calls, and courier pickups.
+- Bounded per-provider sender (`src/application/notifications/send.rs`: 16 total, 4 per provider, 3 per establishment, read-only `has_due`, send-time role/entitlement/subject rechecks, `Urgency: high|normal`, TTL `0..=86_400`; legacy sender unchanged).
+- Team UI `/dashboard/notifications` (with links from Delivery orders, Tables board, Connect orders, and Settings when a VAPID key is set), courier opt-in on `/courier` (plus fixed `/courier/manifest.webmanifest` with `crossorigin="use-credentials"`, `id`, `scope`, and icons), lazy-loaded `static/js/storefront-notify.js` on the tracking page, and `qrcardapio push generate-key --output <path>`.
+- Minute sweep in `jobs::run_once` runs with or without a VAPID key. All four `notification_*` tables are excluded from export.

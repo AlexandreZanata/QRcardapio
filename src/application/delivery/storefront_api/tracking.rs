@@ -222,6 +222,7 @@ pub async fn get_tracking_with_locations(
         server_now_unix: now.timestamp(),
         can_rate,
         rating,
+        notify_key: None,
     };
     Ok((view, etag))
 }

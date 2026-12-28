@@ -212,7 +212,14 @@ pub async fn get_order(
     )
     .await
     {
-        Ok((view, etag)) => {
+        Ok((mut view, etag)) => {
+            let (notify_key, etag) =
+                crate::application::delivery::storefront_api::notify::attach_notify_key(
+                    &view.state,
+                    etag,
+                    state.staff_push_public_key.as_deref(),
+                );
+            view.notify_key = notify_key;
             let mut resp = check_etag_not_modified(&headers, &etag)
                 .unwrap_or_else(|| (StatusCode::OK, Json(view)).into_response());
             if let Ok(val) = etag.parse() {

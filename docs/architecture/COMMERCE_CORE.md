@@ -293,9 +293,11 @@ Commerce Core appends machine events in the transaction of the transition, with 
 
 ### Staff Web Push
 
-The event consumer commits one outbound record per event and opted-in staff subscription. A separate worker claims up to eight deliveries with short leases, then opens network connections outside the write transaction. It retries temporary failures within the order's acceptance window and drops invalid subscriptions. VAPID and encrypted payloads use [RFC 8292](https://www.rfc-editor.org/rfc/rfc8292) and [RFC 8291](https://www.rfc-editor.org/rfc/rfc8291). A stable message `Topic` and `tag` identify deliveries if the process exits after submitting to a push service and before recording the outcome.
+The legacy `commerce.notifications` consumer commits one outbound record per `OrderCreated` event and opted-in owner/manager subscription (`commerce_push_subscriptions`, `commerce_push_deliveries`). A separate worker claims up to eight deliveries with short leases, sends encrypted payloads (`0..=60` s TTL, no `Urgency` header) outside the write transaction, retries within the acceptance window, and drops gone subscriptions.
 
-Set `COMMERCE_VAPID_PRIVATE_KEY_FILE` to a P-256 PKCS#8 DER private key and `COMMERCE_VAPID_CONTACT` to a contact URI to run the sender. With both unset, no Web Push requests are sent. Browser permission and channel subscription endpoints belong to the channel adapter.
+General phone notifications (team roles including waiter/cashier, couriers, and storefront orders) run alongside it in the `notification_*` tables and `commerce.phone_notifications` consumer ([ADR-035](../decisions/ADR-035-notifications.md)), using bounded per-provider concurrency (16 total, 4 per provider, 3 per establishment), read-only `has_due` polling, send-time role/entitlement/subject rechecks, `Urgency: high|normal`, and `0..=86_400` s TTL.
+
+Set `COMMERCE_VAPID_PRIVATE_KEY_FILE` (generated via `qrcardapio push generate-key --output <path>`) and `COMMERCE_VAPID_CONTACT` (`mailto:` or `https:`) to enable both senders. With both unset, no push requests are sent and no UI offers activation.
 
 ## 12. Conceptual SQLite persistence model
 

@@ -262,3 +262,21 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `POST` | `/dashboard/loyalty/wallets/{id}/birthday` | `TenantContext` + CSRF | Staff set/correct/remove birthday day/month (removal allowed after expiry). |
 
 `GET /api/storefront/v1/{slug}/orders/{order_id}` adds optional `can_rate` and `rating` and hashes rating state into its ETag. `POST /api/storefront/v1/{slug}/quotes` adds optional `free_delivery`, `first_order_only`, `reason`, and `schedule` fields inside `coupon`.
+
+## Phone Web Push notifications (QR Core, ADR-035)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `GET` | `/dashboard/notifications` | `TenantContext` + at least one offered kind (`403`), then VAPID key (`404`) | Team devices, per-device kind switches, test trigger, removal, and blocked/iPhone help. |
+| `GET` | `/dashboard/notifications/manifest.webmanifest` | `TenantContext`, VAPID key (`404`), `no-store` | Authenticated manifest (`id` and `start_url` `/dashboard/notifications`, `scope` `/dashboard/`). |
+| `GET` | `/dashboard/notifications/sw.js` | `TenantContext`, VAPID key (`404`), `no-store` | Shared `notify-worker.js` restricted to fixed team paths, no fetch/cache. |
+| `POST` | `/dashboard/notifications/devices` | `TenantContext` + CSRF + offered kind (`403`) + VAPID key (`404`) | Registers or refreshes a team device (max 5/account/unit; replaces oldest; hands over matching endpoint+keys across units). |
+| `POST` | `/dashboard/notifications/devices/{id}/kinds` | `TenantContext` + CSRF + offered kind (`403`) + VAPID key (`404`) | Saves enabled kinds intersected with what the live role may receive. |
+| `POST` | `/dashboard/notifications/devices/{id}/test` | `TenantContext` + CSRF + offered kind (`403`) + VAPID key (`404`) | Queues one test notification to that device (10 s cooldown). |
+| `POST` | `/dashboard/notifications/devices/{id}/revoke` | `TenantContext` + CSRF (`*`) | Removes the caller's own device (also after role change). |
+| `GET` | `/courier/notifications/sw.js` | Courier context + VAPID key (`404`), `no-store` | Shared `notify-worker.js` restricted to `/courier`. |
+| `POST` | `/courier/notifications` | Courier context + CSRF + `fleet.offer.accept` + VAPID key (`404`) | Registers or refreshes a courier device (`surface = courier`). |
+| `POST` | `/courier/notifications/{id}/revoke` | Courier context + CSRF | Removes the courier's own device (`204`). |
+| `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/notifications` | Public (`cancel_token`), same-origin, `delivery_notify_ip` (20/min) | Enables (`200`, max 2/order, requires key and open un-erased order) or disables (`204`, skips key/state checks) order alerts. |
+
+`GET /api/storefront/v1/{slug}/orders/{order_id}` adds optional `notify_key` when a VAPID key is set and the order is still open, folding the first 8 hex characters of its SHA-256 hash into the `ETag`.

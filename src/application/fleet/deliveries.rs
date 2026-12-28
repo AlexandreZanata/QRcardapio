@@ -205,7 +205,7 @@ pub(crate) async fn pickup_in(
     idempotency_key: Option<&str>,
     now_iso: &str,
 ) -> AppResult<bool> {
-    fleet_deliveries::apply_delivery_update_in(
+    let updated = fleet_deliveries::apply_delivery_update_in(
         tx,
         fleet_deliveries::DeliveryStateUpdate {
             establishment_id,
@@ -223,7 +223,22 @@ pub(crate) async fn pickup_in(
             now_iso,
         },
     )
-    .await
+    .await?;
+    if updated && let Some(order_id) = delivery.order_id.as_deref() {
+        let now_unix = DateTime::parse_from_rfc3339(now_iso)
+            .map(|dt| dt.with_timezone(&Utc).timestamp())
+            .unwrap_or_else(|_| Utc::now().timestamp());
+        crate::application::notifications::feed::enqueue_customer_on_the_way_in(
+            tx,
+            establishment_id,
+            &delivery.id,
+            order_id,
+            delivery.assignment_no,
+            now_unix,
+        )
+        .await;
+    }
+    Ok(updated)
 }
 
 /// Applies one transition of the `delivery` state machine with optimistic concurrency,
@@ -300,7 +315,10 @@ pub async fn transition_delivery(
         let courier = fleet_couriers::get_courier(&mut *tx, input.establishment_id, cid)
             .await?
             .ok_or(AppError::NotFound("error.not_found"))?;
-        assign_in(
+        let now_unix = DateTime::parse_from_rfc3339(&now_iso)
+            .map(|dt| dt.with_timezone(&Utc).timestamp())
+            .unwrap_or_else(|_| Utc::now().timestamp());
+        let next_assign_no = assign_in(
             &mut tx,
             input.establishment_id,
             &delivery,
@@ -311,6 +329,29 @@ pub async fn transition_delivery(
             &now_iso,
         )
         .await?;
+        if let Some(prev_courier_id) = delivery.courier_id.as_deref()
+            && prev_courier_id != courier.id
+            && from_state == DeliveryState::Failed
+        {
+            crate::application::notifications::feed::enqueue_courier_removed_in(
+                &mut tx,
+                input.establishment_id,
+                &delivery.id,
+                prev_courier_id,
+                delivery.assignment_no,
+                now_unix,
+            )
+            .await;
+        }
+        crate::application::notifications::feed::enqueue_courier_assigned_in(
+            &mut tx,
+            input.establishment_id,
+            &delivery.id,
+            &courier.id,
+            next_assign_no,
+            now_unix,
+        )
+        .await;
         tx.commit().await?;
         notify_committed();
         return Ok(());
@@ -446,6 +487,28 @@ pub async fn transition_delivery(
     .await?;
     if !ok {
         return Err(AppError::Conflict("fleet.error.state_conflict"));
+    }
+
+    if from_state == DeliveryState::Assigned
+        && matches!(
+            input.to_state,
+            DeliveryState::Pending | DeliveryState::Cancelled
+        )
+        && input.actor != Actor::Courier
+        && let Some(prev_courier_id) = delivery.courier_id.as_deref()
+    {
+        let now_unix = DateTime::parse_from_rfc3339(&now_iso)
+            .map(|dt| dt.with_timezone(&Utc).timestamp())
+            .unwrap_or_else(|_| Utc::now().timestamp());
+        crate::application::notifications::feed::enqueue_courier_removed_in(
+            &mut tx,
+            input.establishment_id,
+            &delivery.id,
+            prev_courier_id,
+            delivery.assignment_no,
+            now_unix,
+        )
+        .await;
     }
 
     if matches!(
@@ -770,8 +833,9 @@ pub(super) async fn cancel_as_system_in(
     event: &StoredEvent,
     delivery: &fleet_deliveries::FleetDeliveryRow,
 ) -> AppResult<()> {
-    let now_iso = Utc::now().to_rfc3339();
-    fleet_deliveries::apply_delivery_update_in(
+    let now_dt = Utc::now();
+    let now_iso = now_dt.to_rfc3339();
+    let updated = fleet_deliveries::apply_delivery_update_in(
         tx,
         fleet_deliveries::DeliveryStateUpdate {
             establishment_id: &event.establishment_id,
@@ -790,6 +854,20 @@ pub(super) async fn cancel_as_system_in(
         },
     )
     .await?;
+    if updated
+        && delivery.state == DeliveryState::Assigned.as_str()
+        && let Some(prev_courier_id) = delivery.courier_id.as_deref()
+    {
+        crate::application::notifications::feed::enqueue_courier_removed_in(
+            tx,
+            &event.establishment_id,
+            &delivery.id,
+            prev_courier_id,
+            delivery.assignment_no,
+            now_dt.timestamp(),
+        )
+        .await;
+    }
     fleet_offers::withdraw_open_offers_for_delivery_in(
         tx,
         &event.establishment_id,

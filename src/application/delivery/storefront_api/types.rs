@@ -315,6 +315,8 @@ pub struct StorefrontTrackingView {
     pub can_rate: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<TrackingRatingView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_key: Option<String>,
 }
 
 #[cfg(test)]

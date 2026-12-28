@@ -520,3 +520,22 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
 - **Storefront rating average refresh**: runs on publish, when toggling "Mostrar a nota na loja" in `/dashboard/delivery/settings`, and in a bounded daily batch (`refresh_storefront_ratings_batch`, limit 100, every 24 hourly maintenance ticks) without creating a new `catalog_snapshots` version or repricing open carts.
 - **Birthday bonus sweep**: runs hourly inside the commerce worker (`grant_due_birthdays`) with a 7-day catch-up window, Feb 29 → Feb 28 mapping in non-leap years, and a 30-day cooldown after `loyalty_birthdays.updated_at`.
 - **Rollback**: migration `20261227000044_ratings_coupons_loyalty_growth.sql` is expand-only (`ignore_missing = true`). Coupons with rules keep `coupons.is_active = 0`, so rolling back to an older binary fails closed instead of applying unrestricted discounts. Bonus ledger rows use existing `order_credit` with `NULL` `source_event_id` and `source_order_id`. Refunds processed by the previous binary reverse only the main order credit and leave the separate tier bonus entry intact; the owner can reverse that entry manually on the wallet page. Trigger `growth_erase_customer_data` keeps working during rollback.
+
+## Phone Web Push VAPID key (ADR-035)
+
+1. Generate the private key as the service user (the command creates mode `0600` and refuses to overwrite an existing file):
+
+   ```bash
+   sudo -u qrcardapio qrcardapio push generate-key --output /etc/qrcardapio/vapid.der
+   ```
+
+2. Record only the printed `path=` and `public_key=` in your deployment notes and keep an encrypted offline backup of `/etc/qrcardapio/vapid.der`. Generating a new key invalidates every existing browser subscription until users re-enable alerts.
+3. Configure both environment variables and restart the server:
+
+   ```bash
+   COMMERCE_VAPID_PRIVATE_KEY_FILE=/etc/qrcardapio/vapid.der
+   COMMERCE_VAPID_CONTACT=mailto:ops@qrcardapio.com.br
+   ```
+
+4. Run `qrcardapio republish-all` after deploying so previously published static storefronts receive the updated `sw.js` and tracking block.
+5. **Rollback**: migration `20261227000051_notifications.sql` is expand-only. The previous binary ignores all `notification_*` tables while keeping `commerce_push_*` active for legacy owner/manager new-order alerts.

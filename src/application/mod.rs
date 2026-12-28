@@ -23,6 +23,7 @@ pub mod kitchen;
 pub mod loyalty;
 pub mod mcp;
 pub mod menus;
+pub mod notifications;
 pub mod ocr;
 pub mod operator;
 pub mod outbox;

@@ -254,7 +254,7 @@ The `session_id` in a URL is never trusted on its own. It must match the partici
 - **QR POS** (optional): consumes `TableBillClosed` to reconcile the bill in the open cash session, and the `PaymentConfirmed` and `PaymentRefunded` that come after it.
 - **QR Loyalty** (optional): consumes `OrderCompleted`, `PaymentConfirmed`, `PaymentRefunded` and `OrderCancelled` from table orders.
 - **QR Analytics** and **QR Connect** (optional): consume the order and payment events. Connect exposes them through the versioned API and webhooks.
-- **Notifications core**: web push or an in-app signal to staff devices for waiter calls and ready tickets.
+- **Notifications core**: opt-in Web Push for team devices (including waiter and cashier) on table calls (`call`, `help`, `bill`) and table orders via `/dashboard/notifications` ([ADR-035](../decisions/ADR-035-notifications.md)); open calls of the same kind on one session are deduplicated for 30 s.
 
 ## 18. Conceptual persistence model
 
