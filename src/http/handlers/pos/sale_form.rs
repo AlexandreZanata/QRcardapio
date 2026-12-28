@@ -2,7 +2,7 @@
 //! cannot collect into lists. Amounts are typed in reais and discounts in reais or percent.
 
 use crate::application::pos::sales::SaleLineInput;
-use crate::domain::commerce::order::{OrderAddonSelection, OrderItemSelection};
+use crate::domain::commerce::order::{OrderAddonSelection, OrderHalfSelection, OrderItemSelection};
 use crate::domain::commerce::pricing::MAX_LINE_QUANTITY;
 use crate::domain::pos::DiscountInput;
 use crate::domain::pos::amounts::{parse_optional_amount, parse_percent};
@@ -19,6 +19,7 @@ pub(super) struct SaleForm(Vec<(String, String)>);
 #[derive(Default)]
 struct Row<'a> {
     product: &'a str,
+    half: &'a str,
     quantity: &'a str,
     addons: Vec<&'a str>,
     discount_kind: &'a str,
@@ -37,6 +38,19 @@ impl Row<'_> {
             Some((product_id, variation_id)) => (product_id, Some(variation_id.to_owned())),
             None => (self.product, None),
         };
+        let half = if self.half.is_empty() {
+            None
+        } else {
+            let (half_product_id, half_variation_id) = match self.half.split_once(':') {
+                Some((pid, vid)) if !vid.is_empty() => (pid, Some(vid.to_owned())),
+                Some((pid, _)) => (pid, None),
+                None => (self.half, None),
+            };
+            Some(OrderHalfSelection {
+                product_id: half_product_id.to_owned(),
+                variation_id: half_variation_id,
+            })
+        };
         Ok(SaleLineInput {
             selection: OrderItemSelection {
                 product_id: product_id.to_owned(),
@@ -50,7 +64,7 @@ impl Row<'_> {
                         quantity: 1,
                     })
                     .collect(),
-                half: None,
+                half,
             },
             discount: discount(self.discount_kind, self.discount_value)?,
         })
@@ -83,10 +97,7 @@ impl SaleForm {
     pub(super) fn lines(&self) -> AppResult<Vec<SaleLineInput>> {
         let mut rows: Vec<Row<'_>> = Vec::new();
         for (name, value) in &self.0 {
-            if matches!(
-                name.as_str(),
-                "half" | "half_product_id" | "half_variation_id"
-            ) {
+            if matches!(name.as_str(), "half" | "half_variation_id") {
                 return Err(AppError::Validation("commerce.invalid_checkout"));
             }
             let value = value.trim();
@@ -101,6 +112,7 @@ impl SaleForm {
                 continue;
             };
             match name.as_str() {
+                "half_product_id" => row.half = value,
                 "quantity" => row.quantity = value,
                 "addon" => row.addons.push(value),
                 "line_discount_kind" => row.discount_kind = value,
@@ -293,5 +305,38 @@ mod tests {
         assert_eq!(tenders[1].amount_centavos, 990);
         assert_eq!(tenders[0].tendered_centavos, Some(2000));
         assert_eq!(tenders[1].tendered_centavos, None);
+    }
+
+    #[test]
+    fn half_product_id_uses_colon_encoding_and_bare_fields_are_refused() {
+        let lines = form(&[
+            ("product_id", "p1:v1"),
+            ("half_product_id", "p2:v2"),
+            ("quantity", "2"),
+            ("product_id", "p3"),
+            ("half_product_id", ""),
+            ("quantity", "1"),
+        ])
+        .lines()
+        .unwrap();
+        assert_eq!(lines.len(), 2);
+        let h = lines[0].selection.half.as_ref().unwrap();
+        assert_eq!(h.product_id, "p2");
+        assert_eq!(h.variation_id.as_deref(), Some("v2"));
+        assert!(lines[1].selection.half.is_none());
+
+        assert_eq!(
+            key(form(&[("product_id", "p1"), ("quantity", "1"), ("half", "p2")]).lines()),
+            "commerce.invalid_checkout"
+        );
+        assert_eq!(
+            key(form(&[
+                ("product_id", "p1"),
+                ("quantity", "1"),
+                ("half_variation_id", "v2")
+            ])
+            .lines()),
+            "commerce.invalid_checkout"
+        );
     }
 }

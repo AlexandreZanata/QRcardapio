@@ -6,14 +6,13 @@ use axum_extra::extract::CookieJar;
 use chrono::{Duration, Utc};
 use serde::Deserialize;
 
+use super::catalog_view::{build_staff_catalog, extract_csrf, parse_staff_order_fields};
 use crate::app::AppState;
 use crate::application::tables::{
     TABLE_CATALOG_CHANNEL, access, orders as table_orders, sessions as table_sessions_app,
 };
 use crate::domain::account::AccountRole;
-use crate::domain::commerce::order::{
-    CancelReason, OrderAction, OrderHalfSelection, OrderItemSelection, RejectReason,
-};
+use crate::domain::commerce::order::{CancelReason, OrderAction, OrderItemSelection, RejectReason};
 use crate::domain::commerce::order_payment::{OfflineMethod, RefundReason};
 use crate::domain::entitlements::Operation;
 use crate::domain::product::parse_price_centavos;
@@ -75,6 +74,8 @@ pub async fn board_page(
             }
         })
         .collect();
+    let (snapshot_version, is_outdated) =
+        catalog_snapshots::channel_status(&state.pool, &est.id, TABLE_CATALOG_CHANNEL).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = TablesBoardTemplate {
         page: PageMeta::new(locale, "tables.board.heading", flash).with_member_role(tenant.role),
@@ -86,6 +87,8 @@ pub async fn board_page(
         csrf_token: tenant.auth.csrf_token,
         tables: cards,
         can_manage_settings: staff_access.settings,
+        catalog_missing: snapshot_version.is_none(),
+        catalog_outdated: snapshot_version.is_some() && is_outdated,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -222,18 +225,20 @@ pub async fn session_page(
         .collect();
 
     let snapshot = catalog_snapshots::current(&state.pool, &est.id, TABLE_CATALOG_CHANNEL).await?;
-    let products: Vec<(String, String, String)> = snapshot
-        .and_then(|s| s.decode().ok())
-        .map(|content| {
-            content
-                .categories
-                .into_iter()
-                .flat_map(|cat| cat.products.into_iter())
-                .filter(|p| p.is_available)
-                .map(|p| (p.id, p.name, format_price(p.price_centavos, locale)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let (catalog_version, products, addon_groups, half_options, staff_catalog_json) =
+        match snapshot.and_then(|s| s.decode().ok().map(|c| (s.version, c))) {
+            Some((ver, content)) => {
+                let built = build_staff_catalog(ver, &content, locale)?;
+                (
+                    Some(ver),
+                    built.products,
+                    built.addon_groups,
+                    built.half_options,
+                    built.catalog_json,
+                )
+            }
+            None => (None, Vec::new(), Vec::new(), Vec::new(), "{}".to_owned()),
+        };
 
     let (jar, flash) = take_flash(jar);
     let tpl = TablesSessionTemplate {
@@ -271,6 +276,11 @@ pub async fn session_page(
         transfer_targets,
         free_tables,
         products,
+        addon_groups,
+        half_options,
+        catalog_version,
+        staff_catalog_json,
+        idempotency_seed: uuid::Uuid::now_v7().to_string(),
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -368,43 +378,27 @@ pub async fn create_tab_submit(
     ))
 }
 
-#[derive(Deserialize)]
-pub struct StaffOrderForm {
-    _csrf: String,
-    tab_id: String,
-    product_id: String,
-    #[serde(default)]
-    quantity: i64,
-    #[serde(default)]
-    note: String,
-    #[serde(default)]
-    half: Option<String>,
-    #[serde(default)]
-    half_product_id: Option<String>,
-    #[serde(default)]
-    half_variation_id: Option<String>,
-}
-
 pub async fn place_order_submit(
     State(state): State<AppState>,
     tenant: TenantContext,
     Path(session_id): Path<String>,
     jar: CookieJar,
-    Form(form): Form<StaffOrderForm>,
+    Form(fields): Form<Vec<(String, String)>>,
 ) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    let qty = if form.quantity <= 0 { 1 } else { form.quantity };
-    let half = if form.half.is_some()
-        || form.half_product_id.is_some()
-        || form.half_variation_id.is_some()
-    {
-        Some(OrderHalfSelection {
-            product_id: form.half_product_id.or(form.half).unwrap_or_default(),
-            variation_id: form.half_variation_id,
-        })
-    } else {
-        None
-    };
+    verify_csrf(&tenant.auth, extract_csrf(&fields))?;
+    // Enforce permission before parsing form fields so refused roles always receive 403.
+    crate::application::entitlements::authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        Operation::TablesOrderPlace,
+        crate::domain::billing::billing_now().date_naive(),
+    )
+    .await?
+    .map_err(crate::application::entitlements::Denial::into_error)?;
+    let form = parse_staff_order_fields(&fields)?;
     table_orders::place_order(
         &state.pool,
         &state.commercial_catalog,
@@ -415,16 +409,17 @@ pub async fn place_order_submit(
             tab_id: &form.tab_id,
             actor_role: tenant.role.into(),
             participant_id: None,
-            catalog_version: None,
+            catalog_version: form.catalog_version,
             items: vec![OrderItemSelection {
                 product_id: form.product_id,
-                variation_id: None,
-                quantity: qty,
-                addons: Vec::new(),
-                half,
+                variation_id: form.variation_id,
+                quantity: form.quantity,
+                addons: form.addons,
+                half: form.half,
             }],
+            item_notes: vec![form.item_note],
             note: &form.note,
-            idempotency_key: None,
+            idempotency_key: form.idempotency_key.as_deref(),
             payment_method: OfflineMethod::Cash,
         },
     )

@@ -17,6 +17,60 @@ pub struct BoardTableCard {
     pub open_calls: i64,
 }
 
+pub struct TableTicketAddonView {
+    pub name: String,
+    pub quantity: i64,
+}
+
+pub struct TableTicketLineView {
+    pub quantity: i64,
+    pub name: String,
+    pub variation_name: Option<String>,
+    pub halves: Vec<String>,
+    pub addons: Vec<TableTicketAddonView>,
+    pub note: String,
+}
+
+pub struct TableTicketView {
+    pub order_id: String,
+    pub session_id: String,
+    pub order_number: i64,
+    pub table_label: String,
+    pub tab_label: String,
+    pub placed_label: String,
+    pub order_note: String,
+    pub print_count: i64,
+    pub next_copy: i64,
+    pub is_copy: bool,
+    pub lines: Vec<TableTicketLineView>,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/tables/ticket.html")]
+pub struct TableOrderTicketTemplate {
+    pub page: PageMeta,
+    pub csrf_token: String,
+    pub establishment_name: String,
+    pub printer_width: String,
+    pub ticket: TableTicketView,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/tables/tickets.html")]
+pub struct TablesTicketsTemplate {
+    pub page: PageMeta,
+    pub brand_name: String,
+    pub has_establishment: bool,
+    pub has_theme: bool,
+    pub is_admin: bool,
+    pub active_nav: &'static str,
+    pub csrf_token: String,
+    pub printer_width: String,
+    pub unprinted: Vec<TableTicketView>,
+    pub printed: Vec<TableTicketView>,
+    pub mark_all_entries: Vec<String>,
+}
+
 #[derive(Template)]
 #[template(path = "dashboard/tables/board.html")]
 pub struct TablesBoardTemplate {
@@ -29,6 +83,8 @@ pub struct TablesBoardTemplate {
     pub csrf_token: String,
     pub tables: Vec<BoardTableCard>,
     pub can_manage_settings: bool,
+    pub catalog_missing: bool,
+    pub catalog_outdated: bool,
 }
 
 #[derive(Template)]
@@ -45,6 +101,7 @@ pub struct TablesSettingsTemplate {
     pub tables: Vec<TableRecord>,
     pub staff: Vec<StaffMemberRow>,
     pub snapshot_version: Option<i64>,
+    pub catalog_outdated: bool,
     pub public_base_url: String,
 }
 
@@ -81,6 +138,35 @@ pub struct SplitView {
     pub created_at: String,
 }
 
+pub struct TableStaffProductOption {
+    pub value: String,
+    pub label: String,
+    pub price_centavos: i64,
+    pub addon_groups: String,
+    pub half_and_half: bool,
+}
+
+pub struct TableStaffAddonOption {
+    pub id: String,
+    pub name: String,
+    pub price_centavos: i64,
+    pub price_label: String,
+    pub max_quantity: i64,
+}
+
+pub struct TableStaffAddonGroup {
+    pub id: String,
+    pub name: String,
+    pub min_select: i64,
+    pub max_select: i64,
+    pub options: Vec<TableStaffAddonOption>,
+}
+
+pub struct TableStaffHalfOption {
+    pub value: String,
+    pub label: String,
+}
+
 #[derive(Template)]
 #[template(path = "dashboard/tables/session.html")]
 pub struct TablesSessionTemplate {
@@ -110,7 +196,12 @@ pub struct TablesSessionTemplate {
     pub splits: Vec<SplitView>,
     pub transfer_targets: Vec<(String, String, String)>,
     pub free_tables: Vec<(String, String)>,
-    pub products: Vec<(String, String, String)>,
+    pub products: Vec<TableStaffProductOption>,
+    pub addon_groups: Vec<TableStaffAddonGroup>,
+    pub half_options: Vec<TableStaffHalfOption>,
+    pub catalog_version: Option<i64>,
+    pub staff_catalog_json: String,
+    pub idempotency_seed: String,
 }
 
 #[derive(Template)]
@@ -127,6 +218,8 @@ pub struct PublicTableProduct {
     pub id: String,
     pub name: String,
     pub price: String,
+    pub has_variations: bool,
+    pub half_and_half: bool,
 }
 
 #[derive(Template)]
@@ -143,5 +236,7 @@ pub struct PublicTableTemplate {
     pub default_tab_id: Option<String>,
     pub catalog_version: Option<i64>,
     pub products: Vec<PublicTableProduct>,
+    pub catalog_json: String,
+    pub i18n_json: String,
     pub order_total: Option<String>,
 }

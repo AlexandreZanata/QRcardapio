@@ -145,4 +145,12 @@ All `/dashboard/pos/*` routes require `TenantContext`, `no-store`, `no-referrer`
 - Half-and-half pricing always uses server-side integer centavos from the immutable published storefront snapshot; client prices are never trusted. `order_item_halves` and `scheduled_orders` are protected by SQLite immutability triggers.
 - Push notification payloads for scheduled orders carry only the order number and localized slot timestamp (no customer PII).
 - `POST /dashboard/delivery/settings` authorizes `delivery.settings.update` before validating optional scheduling or half-and-half fields; `POST /dashboard/products/{id}/half-and-half` verifies CSRF and `menu.draft.edit` and filters `products` by `establishment_id`.
-- QR Tables, QR POS, and Connect external orders explicitly reject `half` inputs rather than silently ignoring them.
+
+## Complete items and printable table tickets (ADR-029)
+
+- Kitchen reads order notes (`delivery_order_metadata.order_note`, `table_session_orders.note`, `connect_external_orders.note`) and line notes (`delivery_order_item_notes`) at display time only, never copying them to `kitchen_tickets`/`kitchen_ticket_items`, logs, or outbox events. LGPD erasure (`delivery_erase_order_notes`) immediately removes erased notes from all kitchen views. No prices or customer PII are rendered.
+- `POST /dashboard/tables/sessions/{session_id}/orders` checks `tables.order.place` before parsing form fields, and `POST /dashboard/menu/addons/half-and-half-pricing` checks CSRF and `menu.draft.edit` before validating the rule.
+- `GET /dashboard/tables/tickets` and `GET /dashboard/tables/orders/{order_id}/ticket` emit `no-store`, show zero prices and zero customer PII, enforce `tables.order.progress` (`complete_existing`) and `establishment_id` scoping, and never write on `GET`.
+- `POST /dashboard/tables/tickets/mark-printed` verifies CSRF and `tables.order.progress`, returns `404` for any foreign `order_id`, and writes append-only `table_order_prints` rows idempotently (`ON CONFLICT DO NOTHING`).
+- Guest table ordering (`templates/tables/public_table.html`, `static/js/tables-consumer.js`) escapes embedded JSON against `</script>` breakout, renders all user/catalog strings via `textContent`, reuses server-side `assess_lines` pricing, and keeps `Idempotency-Key` stable across retries.
+- POS keeps `"pos.sale.v1"` hashes byte-identical for non-half sales and uses `"pos.sale.v2"` when halves are present so differing halves under one key fail with `pos.error.idempotency_mismatch`. Bare `half` and `half_variation_id` remain rejected.

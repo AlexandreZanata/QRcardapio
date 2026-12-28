@@ -1,0 +1,107 @@
+{% extends "layouts/dashboard.html" %}
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/pos-print.css">
+<link rel="stylesheet" href="/static/css/tables.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-top no-print">
+  <div>
+    <h1 data-i18n="tables.tickets.heading">{{ page.t("tables.tickets.heading") }}</h1>
+    <p data-i18n="tables.tickets.intro">{{ page.t("tables.tickets.intro") }}</p>
+  </div>
+  <div class="inline-actions">
+    <a class="btn btn-secondary table-touch-btn" href="/dashboard/tables/tickets?width=80mm">80 mm</a>
+    <a class="btn btn-secondary table-touch-btn" href="/dashboard/tables/tickets?width=58mm">58 mm</a>
+    <button class="btn btn-secondary table-touch-btn" type="button" data-tables-sound aria-pressed="false" data-i18n="tables.tickets.sound_toggle">{{ page.t("tables.tickets.sound_toggle") }}</button>
+    <a class="btn btn-secondary table-touch-btn" href="/dashboard/tables" data-i18n="tables.board.heading">{{ page.t("tables.board.heading") }}</a>
+  </div>
+</div>
+
+<p class="field-hint no-print" role="status" data-tables-alert-status></p>
+
+<div data-tables-tickets-list data-printer-width="{{ printer_width }}">
+  <section class="tables-section">
+    <div class="page-top no-print">
+      <h2 data-i18n="tables.tickets.unprinted_heading">{{ page.t("tables.tickets.unprinted_heading") }}</h2>
+      {% if !unprinted.is_empty() %}
+      <div class="inline-actions">
+        <button class="btn btn-primary table-touch-btn" type="button" data-tables-print-all data-i18n="tables.tickets.print_all">{{ page.t("tables.tickets.print_all") }}</button>
+        <form method="post" action="/dashboard/tables/tickets/mark-printed">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          {% for entry in mark_all_entries %}
+          <input type="hidden" name="order_entry" value="{{ entry }}">
+          {% endfor %}
+          <button class="btn btn-secondary table-touch-btn" type="submit" data-i18n="tables.tickets.mark_all_printed">{{ page.t("tables.tickets.mark_all_printed") }}</button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if unprinted.is_empty() %}
+    <section class="tables-empty no-print">
+      <p data-i18n="tables.tickets.empty">{{ page.t("tables.tickets.empty") }}</p>
+    </section>
+    {% else %}
+    <div class="tables-ticket-all">
+      {% for t in unprinted %}
+      <article class="tables-ticket-card" data-ticket-order-id="{{ t.order_id }}" data-ticket-unprinted="1">
+        <div class="pos-thermal pos-thermal-{{ printer_width }}">
+          <p class="pos-thermal-banner"><span data-i18n="tables.ticket.heading">{{ page.t("tables.ticket.heading") }}</span> #{{ t.order_number }}</p>
+          <p class="pos-thermal-meta"><strong>{{ t.table_label }}</strong> · {{ t.tab_label }} · {{ t.placed_label }}</p>
+          {% if !t.order_note.is_empty() %}
+          <p class="tables-ticket-note"><span data-i18n="tables.ticket.order_note">{{ page.t("tables.ticket.order_note") }}</span>: {{ t.order_note }}</p>
+          {% endif %}
+          <hr class="pos-thermal-rule">
+          <ul class="pos-thermal-lines">
+            {% for line in t.lines %}
+            <li class="pos-thermal-strong"><span>{{ line.quantity }}× {{ line.name }}</span></li>
+            {% if let Some(size) = line.variation_name %}
+            <li class="pos-thermal-sub"><span><span data-i18n="tables.ticket.size_label">{{ page.t("tables.ticket.size_label") }}</span>: {{ size }}</span></li>
+            {% endif %}
+            {% if !line.halves.is_empty() %}
+            <li class="pos-thermal-sub"><span>{% for h in line.halves %}{% if !loop.first %} / {% endif %}½ {{ h }}{% endfor %}</span></li>
+            {% endif %}
+            {% for addon in line.addons %}
+            <li class="pos-thermal-sub"><span>+ {{ addon.quantity }}× {{ addon.name }}</span></li>
+            {% endfor %}
+            {% if !line.note.is_empty() %}
+            <li class="tables-ticket-note"><span><span data-i18n="tables.ticket.item_note">{{ page.t("tables.ticket.item_note") }}</span>: {{ line.note }}</span></li>
+            {% endif %}
+            {% endfor %}
+          </ul>
+        </div>
+        <div class="inline-actions no-print">
+          <button class="btn btn-primary table-touch-btn" type="button" data-tables-print-one data-i18n="tables.ticket.print_one">{{ page.t("tables.ticket.print_one") }}</button>
+          <a class="btn btn-secondary table-touch-btn" href="/dashboard/tables/orders/{{ t.order_id }}/ticket?width={{ printer_width }}" data-i18n="tables.tickets.open_ticket">{{ page.t("tables.tickets.open_ticket") }}</a>
+          <form method="post" action="/dashboard/tables/tickets/mark-printed">
+            <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="order_entry" value="{{ t.order_id }}:{{ t.next_copy }}">
+            <button class="btn btn-secondary table-touch-btn" type="submit" data-i18n="tables.tickets.mark_printed">{{ page.t("tables.tickets.mark_printed") }}</button>
+          </form>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  {% if !printed.is_empty() %}
+  <section class="card tables-section no-print" data-tables-printed-list>
+    <h2 data-i18n="tables.tickets.printed_heading">{{ page.t("tables.tickets.printed_heading") }}</h2>
+    <ul class="tables-list">
+      {% for t in printed %}
+      <li class="tables-list-row">
+        <div>
+          <strong>#{{ t.order_number }}</strong> · {{ t.table_label }} · {{ t.tab_label }} · {{ t.placed_label }}
+          <span class="badge badge-neutral" data-i18n="tables.ticket.copy_badge">{{ page.t("tables.ticket.copy_badge") }}</span>
+        </div>
+        <a class="btn btn-secondary table-touch-btn" href="/dashboard/tables/orders/{{ t.order_id }}/ticket?width={{ printer_width }}" data-i18n="tables.tickets.reprint">{{ page.t("tables.tickets.reprint") }}</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
+<script type="module" src="/static/js/tables-tickets.js"></script>
+{% endblock %}

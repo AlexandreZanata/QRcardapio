@@ -68,7 +68,7 @@ pub async fn counter_page(
             .is_some_and(|op| op.is_active);
     let recent_sales_db = pos_sales::list_recent(&state.pool, &est.id, 20).await?;
 
-    let (products, addon_groups) = sellable_options(&state, &est.id, &query.q).await?;
+    let sellable = sellable_options(&state, &est.id, &query.q).await?;
 
     let (jar, flash) = take_flash(jar);
     let tpl = PosCounterTemplate {
@@ -115,8 +115,10 @@ pub async fn counter_page(
         previous_sessions: (sessions.current > 1).then(|| sessions.current - 1),
         next_sessions: (sessions.current < sessions.pages).then(|| sessions.current + 1),
         recent_sessions: sessions.rows.into_iter().map(map_session_card).collect(),
-        products,
-        addon_groups,
+        products: sellable.products,
+        half_options: sellable.half_options,
+        addon_groups: sellable.addon_groups,
+        catalog_json: sellable.catalog_json,
         recent_sales: recent_sales_db
             .into_iter()
             .map(|s| map_sale_view(s, tenant.role))

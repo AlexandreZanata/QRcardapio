@@ -43,16 +43,44 @@ pub(super) fn request_hash(input: &RegisterSaleInput<'_>) -> AppResult<String> {
             (tender.method.as_str(), amount, tendered)
         })
         .collect();
-    let content = serde_json::to_string(&(
-        "pos.sale.v1",
-        input.cash_session_id,
-        lines,
-        input.order_discount.kind_str(),
-        input.order_discount.raw_value(),
-        input.discount_reason.trim(),
-        tenders,
-        input.complete_now,
-    ))
+    let has_half = input.lines.iter().any(|line| line.selection.half.is_some());
+    let content = if has_half {
+        let lines_v2: Vec<_> = input
+            .lines
+            .iter()
+            .zip(&lines)
+            .map(|(line, base)| {
+                let half = line
+                    .selection
+                    .half
+                    .as_ref()
+                    .map(|h| (&h.product_id, &h.variation_id));
+                (base, half)
+            })
+            .collect();
+        serde_json::to_string(&(
+            "pos.sale.v2",
+            input.cash_session_id,
+            lines_v2,
+            input.order_discount.kind_str(),
+            input.order_discount.raw_value(),
+            input.discount_reason.trim(),
+            tenders,
+            input.complete_now,
+        ))
+    } else {
+        // Keep `"pos.sale.v1"` byte-identical for sales without halves.
+        serde_json::to_string(&(
+            "pos.sale.v1",
+            input.cash_session_id,
+            lines,
+            input.order_discount.kind_str(),
+            input.order_discount.raw_value(),
+            input.discount_reason.trim(),
+            tenders,
+            input.complete_now,
+        ))
+    }
     .map_err(|error| AppError::Internal(format!("sale serialization failed: {error}")))?;
     Ok(sha256_hex(&content))
 }

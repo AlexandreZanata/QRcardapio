@@ -13,7 +13,7 @@ use crate::domain::billing::billing_now;
 use crate::domain::commerce::checkout::REPRICED_CODE;
 use crate::domain::commerce::order::{
     Fulfillment, LineError, NewOrder, Order, OrderAction, OrderChannel, OrderEventContext,
-    OrderItemSelection, TransitionOrder, business_date, snapshot_lines,
+    OrderItemSelection, TransitionOrder, assess_lines, business_date,
 };
 use crate::domain::commerce::order_payment::{
     OfflineMethod, OfflinePaymentChoice, PaymentOperation, RefundReason,
@@ -29,7 +29,7 @@ use crate::domain::tables::split::{
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
 use crate::infrastructure::database::queries::{
-    catalog_snapshots, table_sessions,
+    catalog_snapshots, delivery_orders, table_sessions,
     table_tabs::{self, BillSplitRow, ItemTransferCommand},
 };
 
@@ -52,6 +52,7 @@ pub struct PlaceTableOrder<'a> {
     pub participant_id: Option<&'a str>,
     pub catalog_version: Option<i64>,
     pub items: Vec<OrderItemSelection>,
+    pub item_notes: Vec<String>,
     pub note: &'a str,
     pub idempotency_key: Option<&'a str>,
     pub payment_method: OfflineMethod,
@@ -106,11 +107,22 @@ pub async fn place_order(
     .await?
     .map_err(Denial::into_error)?;
 
-    if req.items.iter().any(|item| item.half.is_some()) {
-        return Err(AppError::Validation("commerce.invalid_checkout"));
-    }
     if req.items.is_empty() {
         return Err(AppError::Validation("error.tables_empty_order"));
+    }
+    let cleaned_notes: Vec<String> = req
+        .item_notes
+        .iter()
+        .map(|n| {
+            let trimmed = n.trim();
+            if trimmed.chars().count() > 140 || trimmed.chars().any(char::is_control) {
+                return Err(AppError::Validation("error.tables_invalid_note"));
+            }
+            Ok(trimmed.to_owned())
+        })
+        .collect::<AppResult<_>>()?;
+    if !cleaned_notes.is_empty() && cleaned_notes.len() != req.items.len() {
+        return Err(AppError::Validation("error.tables_invalid_note"));
     }
 
     let now = Utc::now();
@@ -168,10 +180,12 @@ pub async fn place_order(
         return Err(AppError::Conflict(REPRICED_CODE));
     }
     let content = snapshot.decode()?;
-    let priced_items = snapshot_lines(&content, &req.items).map_err(|err| match err {
-        LineError::InvalidSelection => AppError::Conflict(REPRICED_CODE),
-        LineError::Price => AppError::Validation("commerce.invalid_order_price"),
-    })?;
+    let priced_items: Vec<_> = assess_lines(&content, &req.items)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| match err {
+            LineError::InvalidSelection => AppError::Conflict(REPRICED_CODE),
+            LineError::Price => AppError::Validation("commerce.invalid_order_price"),
+        })?;
     let line_prices: Vec<_> = priced_items.iter().map(|l| l.price).collect();
     let totals = price_order(&line_prices, None, 0)
         .map_err(|_| AppError::Validation("commerce.invalid_order_price"))?;
@@ -197,6 +211,18 @@ pub async fn place_order(
         totals,
     )
     .await?;
+    for (position, item_note) in cleaned_notes.iter().enumerate() {
+        if !item_note.is_empty() {
+            delivery_orders::insert_item_note_in(
+                &mut tx,
+                req.establishment_id,
+                &order.id,
+                position,
+                item_note,
+            )
+            .await?;
+        }
+    }
     table_tabs::link_order_in_tx(
         &mut tx,
         req.establishment_id,

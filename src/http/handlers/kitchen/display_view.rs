@@ -23,13 +23,15 @@ use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::TenantContext;
 use crate::http::responses::take_flash;
 use crate::i18n::Locale;
-use crate::infrastructure::database::queries::{kitchen_dispatch, kitchen_tickets, order_items};
+use crate::infrastructure::database::queries::{
+    kitchen_dispatch, kitchen_order_details, kitchen_tickets,
+};
 use crate::rendering::kitchen::{
-    DisplayItemView, DisplayTicketView, HalfSoldOutOptionView, HistoryTicketView,
+    DisplayItemView, DisplayTicketView, HalfSoldOutOptionView, HistoryTicketView, KitchenAddonView,
     KitchenBoardTemplate, KitchenDisplayBoardTemplate, KitchenDisplayTemplate, StationCardView,
     UpcomingTicketView, status_i18n_key,
 };
-use crate::rendering::kitchen_extra::SoldOutProductView;
+use crate::rendering::kitchen_extra::{SoldOutProductView, channel_i18n_key};
 use crate::rendering::{PageMeta, render_html};
 
 pub(crate) fn member_to_actor(role: MemberRole) -> Actor {
@@ -96,12 +98,14 @@ pub(crate) async fn load_display_tickets(
     )
     .await?;
     let items = kitchen_tickets::list_items_for_station(&state.pool, est_id, station_id).await?;
+    let order_ids: Vec<String> = tickets.iter().filter_map(|t| t.order_id.clone()).collect();
     let order_item_ids: Vec<String> = items
         .iter()
         .filter_map(|item| item.order_item_id.clone())
         .collect();
-    let halves_map =
-        order_items::list_halves_for_order_items(&state.pool, est_id, &order_item_ids).await?;
+    let details =
+        kitchen_order_details::load_for_board(&state.pool, est_id, &order_ids, &order_item_ids)
+            .await?;
     let alerts =
         kitchen_tickets::list_active_alerts_for_station(&state.pool, est_id, station_id).await?;
     let tz = if tickets.iter().any(|t| t.release_at.is_some()) {
@@ -124,17 +128,55 @@ pub(crate) async fn load_display_tickets(
         let can_cancel = include_cancel
             && matches!(actor, Actor::Owner | Actor::Manager)
             && matches!(item.state.as_str(), "queued" | "in_progress" | "ready");
-        let halves: Vec<HalfSoldOutOptionView> = item
+        let detail = item
             .order_item_id
             .as_deref()
-            .and_then(|oid| halves_map.get(oid))
-            .map(|rows| {
-                rows.iter()
+            .and_then(|oid| details.items.get(oid));
+        let item_name = detail.map_or_else(
+            || item.item_name.clone(),
+            |d| {
+                kitchen_order_details::pick_locale(locale, &d.name, &d.name_en, &d.name_es)
+                    .to_owned()
+            },
+        );
+        let variation_name = detail.and_then(|d| {
+            kitchen_order_details::pick_opt_locale(
+                locale,
+                d.variation_name.as_deref(),
+                d.variation_name_en.as_deref(),
+                d.variation_name_es.as_deref(),
+            )
+        });
+        let notes = detail.map_or_else(|| item.notes.clone(), |d| d.note.clone());
+        let addons: Vec<KitchenAddonView> = detail
+            .map(|d| {
+                d.addons
+                    .iter()
+                    .map(|a| KitchenAddonView {
+                        name: kitchen_order_details::pick_locale(
+                            locale, &a.name, &a.name_en, &a.name_es,
+                        )
+                        .to_owned(),
+                        quantity: a.quantity,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let halves: Vec<HalfSoldOutOptionView> = detail
+            .map(|d| {
+                d.halves
+                    .iter()
                     .map(|row| HalfSoldOutOptionView {
                         is_sold_out: avail_sets.badge_sold_out_ids.contains(&row.product_id),
                         can_mark_sold_out: avail_sets.on_sale_ids.contains(&row.product_id),
                         product_id: row.product_id.clone(),
-                        name: row.name.clone(),
+                        name: kitchen_order_details::pick_locale(
+                            locale,
+                            &row.name,
+                            &row.name_en,
+                            &row.name_es,
+                        )
+                        .to_owned(),
                     })
                     .collect()
             })
@@ -160,9 +202,10 @@ pub(crate) async fn load_display_tickets(
             .push(DisplayItemView {
                 id: item.id,
                 product_id: item.product_id,
-                item_name: item.item_name,
+                item_name,
+                variation_name,
                 quantity: item.quantity,
-                notes: item.notes,
+                notes,
                 state_key: status_i18n_key(&item.state),
                 state: item.state,
                 version: item.version,
@@ -172,6 +215,7 @@ pub(crate) async fn load_display_tickets(
                 can_ready,
                 can_handoff,
                 can_cancel,
+                addons,
                 halves,
             });
     }
@@ -211,6 +255,21 @@ pub(crate) async fn load_display_tickets(
             } else {
                 (None, None)
             };
+            let order_ctx = t
+                .order_id
+                .as_deref()
+                .and_then(|oid| details.orders.get(oid));
+            let table_label = order_ctx
+                .map(kitchen_order_details::KitchenOrderContext::table_and_tab_label)
+                .unwrap_or_default();
+            let order_note = if t.order_id.is_some() {
+                order_ctx
+                    .map(|ctx| ctx.order_note.clone())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let channel_key = order_ctx.map(|ctx| channel_i18n_key(&ctx.channel));
             DisplayTicketView {
                 label: if t.label.is_empty() {
                     t.order_number
@@ -219,6 +278,9 @@ pub(crate) async fn load_display_tickets(
                 } else {
                     t.label
                 },
+                table_label,
+                order_note,
+                channel_key,
                 source_key: if t.source == "order" {
                     "kitchen.source.order"
                 } else {

@@ -222,3 +222,14 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `POST` | `/dashboard/products/{id}/half-and-half` | `TenantContext` + `menu.draft.edit` + CSRF | Toggles `product_half_and_half` for the product and marks the draft as unpublished. |
 
 `POST /api/storefront/v1/{slug}/quotes` and `POST /api/storefront/v1/{slug}/orders` accept optional `scheduled_for` (RFC 3339) and optional line `half` (`{product_id, variation_id}`). `GET /api/storefront/v1/{slug}/orders/{order_id}` and Connect `GET /api/v1/orders*` expose nullable `scheduled_for`. `GET /dashboard/delivery/orders.csv` appends `scheduled_for` as the last column.
+
+## Complete items across channels and table paper tickets (ADR-029)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `POST` | `/dashboard/menu/addons/half-and-half-pricing` | `TenantContext` + `menu.draft.edit` + CSRF | Sets `half_and_half_settings.pricing_rule` (`highest` \| `average`) and marks draft/storefront unpublished when changed. |
+| `GET` | `/dashboard/tables/tickets` | `TenantContext` + `tables.order.progress`, `no-store` | Lists open-session unprinted table orders (plus recent prints for reprints), ETag/`304` polling, audio alert, print all/one. |
+| `POST` | `/dashboard/tables/tickets/mark-printed` | `TenantContext` + `tables.order.progress` + CSRF | Appends `(order_id, copy_number)` to `table_order_prints` (`ON CONFLICT DO NOTHING`); rejects foreign `order_id` with `404`. |
+| `GET` | `/dashboard/tables/orders/{order_id}/ticket` | `TenantContext` + `tables.order.progress`, `no-store` | Thermal `80mm`/`58mm` ticket without prices (`"2ª via"` on copy ≥ 2). `GET` never writes. |
+
+`POST /api/tables/v1/sessions/{session_id}/orders`, `POST /dashboard/tables/sessions/{session_id}/orders` (now with hidden `idempotency_key`), `POST /dashboard/pos/sales` (`half_product_id` with `product:variation`), and Connect `POST /api/v1/orders` accept half-and-half items. Connect `GET /api/v1/orders/{id}` exposes `halves` when present (omitted when empty).

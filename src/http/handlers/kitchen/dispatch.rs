@@ -28,8 +28,8 @@ use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{prefers_dialog_response, take_flash, with_flash_redirect};
 use crate::i18n::{Catalog, Locale};
-use crate::infrastructure::database::queries::kitchen_dispatch;
-use crate::rendering::kitchen::HalfSoldOutOptionView;
+use crate::infrastructure::database::queries::{kitchen_dispatch, kitchen_order_details};
+use crate::rendering::kitchen::{HalfSoldOutOptionView, KitchenAddonView};
 use crate::rendering::kitchen_extra::{
     DispatchCardView, DispatchItemView, DispatchStationView, KitchenDispatchBoardTemplate,
     KitchenDispatchTemplate, UpcomingDispatchCardView, channel_i18n_key, station_status_key,
@@ -105,6 +105,8 @@ pub(crate) async fn load_dispatch_cards_view(
                 is_order: card.is_order,
                 target_id: card.target_id,
                 label: card.label,
+                table_label: card.table_label,
+                order_note: card.order_note,
                 channel_key: card.channel.as_deref().map(channel_i18n_key),
                 promised_at: card.promised_at,
                 promised_label,
@@ -129,6 +131,34 @@ pub(crate) async fn load_dispatch_cards_view(
                             .items
                             .into_iter()
                             .map(|item| {
+                                let item_name = if item.order_item_id.is_some() {
+                                    kitchen_order_details::pick_locale(
+                                        locale,
+                                        &item.item_name,
+                                        &item.name_en,
+                                        &item.name_es,
+                                    )
+                                    .to_owned()
+                                } else {
+                                    item.item_name
+                                };
+                                let variation_name = kitchen_order_details::pick_opt_locale(
+                                    locale,
+                                    item.variation_name.as_deref(),
+                                    item.variation_name_en.as_deref(),
+                                    item.variation_name_es.as_deref(),
+                                );
+                                let addons: Vec<KitchenAddonView> = item
+                                    .addons
+                                    .into_iter()
+                                    .map(|a| KitchenAddonView {
+                                        name: kitchen_order_details::pick_locale(
+                                            locale, &a.name, &a.name_en, &a.name_es,
+                                        )
+                                        .to_owned(),
+                                        quantity: a.quantity,
+                                    })
+                                    .collect();
                                 let halves: Vec<HalfSoldOutOptionView> = item
                                     .halves
                                     .into_iter()
@@ -140,7 +170,13 @@ pub(crate) async fn load_dispatch_cards_view(
                                             .on_sale_ids
                                             .contains(&row.product_id),
                                         product_id: row.product_id,
-                                        name: row.name,
+                                        name: kitchen_order_details::pick_locale(
+                                            locale,
+                                            &row.name,
+                                            &row.name_en,
+                                            &row.name_es,
+                                        )
+                                        .to_owned(),
                                     })
                                     .collect();
                                 let (is_sold_out, can_mark_sold_out) = if !halves.is_empty() {
@@ -161,13 +197,15 @@ pub(crate) async fn load_dispatch_cards_view(
                                 DispatchItemView {
                                     id: item.id,
                                     product_id: item.product_id,
-                                    item_name: item.item_name,
+                                    item_name,
+                                    variation_name,
                                     quantity: item.quantity,
                                     notes: item.notes,
                                     state_key: station_status_key(&item.state),
                                     state: item.state,
                                     is_sold_out,
                                     can_mark_sold_out,
+                                    addons,
                                     halves,
                                 }
                             })
@@ -215,6 +253,8 @@ pub(crate) async fn load_upcoming_dispatch_view(
                 .join(", ");
             Some(UpcomingDispatchCardView {
                 label: card.label,
+                table_label: card.table_label,
+                order_note: card.order_note,
                 channel_key: card.channel.as_deref().map(channel_i18n_key),
                 release_at,
                 release_label,

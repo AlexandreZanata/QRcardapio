@@ -5,7 +5,7 @@ use askama::Template;
 
 use super::PageMeta;
 use super::kitchen::{
-    DisplayTicketView, HalfSoldOutOptionView, UpcomingTicketView, status_i18n_key,
+    DisplayTicketView, HalfSoldOutOptionView, KitchenAddonView, UpcomingTicketView, status_i18n_key,
 };
 
 pub struct SoldOutProductView {
@@ -37,17 +37,21 @@ pub struct DispatchItemView {
     pub id: String,
     pub product_id: Option<String>,
     pub item_name: String,
+    pub variation_name: Option<String>,
     pub quantity: i64,
     pub notes: String,
     pub state: String,
     pub state_key: &'static str,
     pub is_sold_out: bool,
     pub can_mark_sold_out: bool,
+    pub addons: Vec<KitchenAddonView>,
     pub halves: Vec<HalfSoldOutOptionView>,
 }
 
 pub struct UpcomingDispatchCardView {
     pub label: String,
+    pub table_label: String,
+    pub order_note: String,
     pub channel_key: Option<&'static str>,
     pub release_at: String,
     pub release_label: String,
@@ -71,6 +75,8 @@ pub struct DispatchCardView {
     pub is_order: bool,
     pub target_id: String,
     pub label: String,
+    pub table_label: String,
+    pub order_note: String,
     pub channel_key: Option<&'static str>,
     pub promised_at: Option<String>,
     pub promised_label: Option<String>,

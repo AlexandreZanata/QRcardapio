@@ -1,7 +1,9 @@
 pub mod api;
+mod catalog_view;
 pub mod public;
 pub mod sessions;
 pub mod settings;
+pub mod tickets;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -37,6 +39,15 @@ pub fn router() -> Router<AppState> {
 
     let dashboard = Router::new()
         .route("/dashboard/tables", get(sessions::board_page))
+        .route("/dashboard/tables/tickets", get(tickets::tickets_page))
+        .route(
+            "/dashboard/tables/tickets/mark-printed",
+            post(tickets::mark_printed_submit),
+        )
+        .route(
+            "/dashboard/tables/orders/{order_id}/ticket",
+            get(tickets::order_ticket_page),
+        )
         .route(
             "/dashboard/tables/settings",
             get(settings::settings_page).post(settings::save_settings_submit),

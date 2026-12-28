@@ -12,6 +12,7 @@ use super::allowed;
 use crate::app::AppState;
 use crate::domain::account::AccountRole;
 use crate::domain::commerce::catalog_options::{AddonGroup, AddonOption, ProductVariation};
+use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
 use crate::domain::entitlements::Operation;
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::categories::CsrfOnlyForm;
@@ -47,6 +48,7 @@ enum CatalogView {
     Groups {
         groups: Vec<AddonGroup>,
         public_options_enabled: bool,
+        half_and_half_pricing: HalfAndHalfPricingRule,
     },
     Group {
         group: AddonGroup,
@@ -97,6 +99,8 @@ pub async fn groups(
         addon_groups::list_for_establishment(&state.pool, &tenant.establishment.id).await?;
     let public_options_enabled =
         menu_options::enabled(&state.pool, &tenant.establishment.id).await?;
+    let half_and_half_pricing =
+        product_half_and_half::get_pricing_rule(&state.pool, &tenant.establishment.id).await?;
     render(
         tenant,
         locale,
@@ -104,6 +108,7 @@ pub async fn groups(
         CatalogView::Groups {
             groups,
             public_options_enabled,
+            half_and_half_pricing,
         },
     )
 }
@@ -195,6 +200,31 @@ pub async fn set_public_options(
         &state.pool,
         &tenant.establishment.id,
         enabled,
+        &Utc::now().to_rfc3339(),
+    )
+    .await?;
+    Ok(Redirect::to(GROUPS_PATH).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct HalfAndHalfPricingForm {
+    _csrf: String,
+    #[serde(default)]
+    pricing_rule: String,
+}
+
+pub async fn set_half_and_half_pricing(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    Form(form): Form<HalfAndHalfPricingForm>,
+) -> AppResult<Response> {
+    write(&state, &tenant, &form._csrf).await?;
+    let rule = HalfAndHalfPricingRule::parse(&form.pricing_rule)
+        .ok_or(AppError::Validation("commerce.catalog.invalid_options"))?;
+    product_half_and_half::set_pricing_rule_and_mark_dirty(
+        &state.pool,
+        &tenant.establishment.id,
+        rule,
         &Utc::now().to_rfc3339(),
     )
     .await?;

@@ -137,6 +137,7 @@ GET /dashboard/media/{filename} menu.draft.edit -
 GET /dashboard/menu menu.draft.edit -
 GET /dashboard/menu/addons menu.draft.edit -
 POST /dashboard/menu/addons menu.draft.edit name=1&position=1
+POST /dashboard/menu/addons/half-and-half-pricing menu.draft.edit -
 POST /dashboard/menu/addons/public-options menu.draft.edit -
 GET /dashboard/menu/addons/{id} menu.draft.edit -
 POST /dashboard/menu/addons/{id}/delete menu.draft.edit -
@@ -198,6 +199,7 @@ POST /dashboard/settings/logo/remove menu.draft.edit -
 GET /dashboard/tables tables.session.open,tables.bill.close -
 POST /dashboard/tables tables.settings.manage label=1
 POST /dashboard/tables/catalog/publish tables.settings.manage -
+GET /dashboard/tables/orders/{order_id}/ticket tables.order.progress -
 GET /dashboard/tables/sessions/{session_id} tables.session.open,tables.bill.close -
 POST /dashboard/tables/sessions/{session_id}/calls/{call_id}/status tables.bill.close status=1
 POST /dashboard/tables/sessions/{session_id}/close tables.bill.close -
@@ -216,6 +218,8 @@ POST /dashboard/tables/sessions/{session_id}/transfers tables.item.transfer orde
 POST /dashboard/tables/sessions/{session_id}/void tables.session.manage -
 GET /dashboard/tables/settings tables.settings.manage -
 POST /dashboard/tables/settings tables.settings.manage -
+GET /dashboard/tables/tickets tables.order.progress -
+POST /dashboard/tables/tickets/mark-printed tables.order.progress -
 POST /dashboard/tables/{id} tables.settings.manage label=1
 GET /dashboard/tables/{id}/print tables.settings.manage -
 GET /dashboard/tables/{id}/qr.png tables.settings.manage -

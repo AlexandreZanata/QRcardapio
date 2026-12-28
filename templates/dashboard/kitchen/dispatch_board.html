@@ -16,6 +16,9 @@
           {% if let Some(sched_iso) = card.scheduled_for %}<time datetime="{{ sched_iso }}">{{ sched_label }}</time>{% else %}{{ sched_label }}{% endif %}
         </span>
         {% endif %}
+        {% if !card.table_label.is_empty() %}
+        <span class="badge badge-neutral kds-table-badge" data-kds-table-badge>{{ card.table_label }}</span>
+        {% endif %}
         {% if let Some(ck) = card.channel_key %}
         <span class="badge badge-neutral" data-i18n="{{ ck }}">{{ page.t(ck) }}</span>
         {% else %}
@@ -44,6 +47,10 @@
       {% endif %}
     {% endif %}
 
+    {% if !card.order_note.is_empty() %}
+    <p class="kds-note kds-order-note" data-kds-order-note><strong data-i18n="kitchen.ticket.order_note_label">{{ page.t("kitchen.ticket.order_note_label") }}</strong>: {{ card.order_note }}</p>
+    {% endif %}
+
     <div class="kds-dispatch-stations">
       {% for st in card.stations %}
       <section class="kds-dispatch-station">
@@ -63,8 +70,24 @@
                 <span class="badge {% if item.state == "ready" || item.state == "handed_off" %}badge-success{% else if item.state == "in_progress" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="{{ item.state_key }}">{{ page.t(item.state_key) }}</span>
               </div>
             </div>
+            {% if let Some(size) = item.variation_name %}
+            <p class="kds-item-detail" data-kds-item-size><strong data-i18n="kitchen.item.size_label">{{ page.t("kitchen.item.size_label") }}</strong>: {{ size }}</p>
+            {% endif %}
+            {% if !item.halves.is_empty() %}
+            <p class="kds-item-detail" data-kds-item-halves>
+              <strong data-i18n="kitchen.item.halves_label">{{ page.t("kitchen.item.halves_label") }}</strong>:
+              {% for half in item.halves %}{% if !loop.first %} / {% endif %}½ {{ half.name }}{% endfor %}
+            </p>
+            {% endif %}
+            {% if !item.addons.is_empty() %}
+            <ul class="kds-item-addons" data-kds-item-addons aria-label="{{ page.t("kitchen.item.addons_label") }}" data-i18n-aria="kitchen.item.addons_label">
+              {% for addon in item.addons %}
+              <li>{{ addon.quantity }}× {{ addon.name }}</li>
+              {% endfor %}
+            </ul>
+            {% endif %}
             {% if !item.notes.is_empty() %}
-            <p class="field-hint">{{ item.notes }}</p>
+            <p class="kds-note" data-kds-item-note><strong data-i18n="kitchen.item.note_label">{{ page.t("kitchen.item.note_label") }}</strong>: {{ item.notes }}</p>
             {% endif %}
             {% if can_toggle_availability && item.can_mark_sold_out %}
               {% if !item.halves.is_empty() %}

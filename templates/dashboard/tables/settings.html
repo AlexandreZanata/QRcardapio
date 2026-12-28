@@ -16,7 +16,7 @@
   <section class="card">
     <h2 data-i18n="tables.settings.catalog_heading">{{ page.t("tables.settings.catalog_heading") }}</h2>
     {% if let Some(ver) = snapshot_version %}
-    <p><span data-i18n="tables.settings.snapshot_version">{{ page.t("tables.settings.snapshot_version") }}</span>: <strong>v{{ ver }}</strong></p>
+    <p><span data-i18n="tables.settings.snapshot_version">{{ page.t("tables.settings.snapshot_version") }}</span>: <strong>v{{ ver }}</strong>{% if catalog_outdated %} <span class="badge badge-warn" data-i18n="tables.board.catalog_outdated_badge">{{ page.t("tables.board.catalog_outdated_badge") }}</span>{% endif %}</p>
     {% else %}
     <p class="field-hint" data-i18n="tables.settings.snapshot_missing">{{ page.t("tables.settings.snapshot_missing") }}</p>
     {% endif %}

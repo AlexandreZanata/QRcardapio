@@ -35,8 +35,8 @@ impl PricedSale<'_> {
     }
 }
 
-/// Tells a wrong choice of add-ons, which the operator can correct, from a product that left
-/// the catalog.
+/// Tells a wrong choice of add-ons or second half, which the operator can correct, from a
+/// product that left the catalog.
 fn selection_error(content: &CatalogContent, selections: &[OrderItemSelection]) -> &'static str {
     let on_sale = |selection: &OrderItemSelection| {
         content
@@ -50,11 +50,70 @@ fn selection_error(content: &CatalogContent, selections: &[OrderItemSelection]) 
                     }
             })
     };
-    if selections.iter().all(on_sale) {
-        "pos.error.invalid_addons"
-    } else {
-        "pos.error.product_unavailable"
+    if !selections.iter().all(on_sale) {
+        return "pos.error.product_unavailable";
     }
+    if selections
+        .iter()
+        .any(|selection| !half_valid(content, selection))
+    {
+        return "pos.error.invalid_half";
+    }
+    "pos.error.invalid_addons"
+}
+
+fn half_valid(content: &CatalogContent, selection: &OrderItemSelection) -> bool {
+    let Some(half_sel) = &selection.half else {
+        return true;
+    };
+    if half_sel.product_id == selection.product_id {
+        return false;
+    }
+    let find = |product_id: &str| {
+        content.categories.iter().find_map(|cat| {
+            cat.products
+                .iter()
+                .find(|p| p.id == product_id && p.is_available)
+                .map(|p| (cat, p))
+        })
+    };
+    let (Some((cat1, p1)), Some((cat2, p2))) =
+        (find(&selection.product_id), find(&half_sel.product_id))
+    else {
+        return false;
+    };
+    if !p1.half_and_half || !p2.half_and_half || cat1.id != cat2.id {
+        return false;
+    }
+    fn pick_var<'a>(
+        p: &'a crate::domain::commerce::catalog_snapshot::CatalogProduct,
+        id: Option<&str>,
+    ) -> Option<Option<&'a crate::domain::commerce::catalog_options::ProductVariation>> {
+        let mut avail = p.variations.iter().filter(|v| v.is_available);
+        match id {
+            Some(vid) => avail.find(|v| v.id == vid).map(Some),
+            None if avail.next().is_none() => Some(None),
+            None => None,
+        }
+    }
+    let (Some(v1), Some(v2)) = (
+        pick_var(p1, selection.variation_id.as_deref()),
+        pick_var(p2, half_sel.variation_id.as_deref()),
+    ) else {
+        return false;
+    };
+    match (v1, v2) {
+        (None, None) if p1.variations.is_empty() && p2.variations.is_empty() => {}
+        (Some(a), Some(b))
+            if crate::domain::commerce::half_and_half::normalize_size_name(&a.name)
+                == crate::domain::commerce::half_and_half::normalize_size_name(&b.name) => {}
+        _ => return false,
+    }
+    let first_groups: std::collections::HashSet<&str> =
+        p1.addon_groups.iter().map(|g| g.id.as_str()).collect();
+    !p2.addon_groups
+        .iter()
+        .any(|g| g.min_select > 0 && !first_groups.contains(g.id.as_str()))
 }
 
 pub(super) fn price_sale<'a>(

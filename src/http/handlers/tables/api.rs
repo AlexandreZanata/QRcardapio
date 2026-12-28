@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
 use crate::application::tables::{TABLE_COOKIE_NAME, orders as table_orders};
-use crate::domain::commerce::order::{OrderAddonSelection, OrderItemSelection};
+use crate::domain::commerce::order::{OrderAddonSelection, OrderHalfSelection, OrderItemSelection};
 use crate::domain::commerce::order_payment::OfflineMethod;
 use crate::domain::entitlements::ActorRole;
 use crate::domain::tables::WaiterCallKind;
@@ -79,6 +79,14 @@ pub struct ConsumerAddonInput {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ConsumerHalfInput {
+    pub product_id: String,
+    #[serde(default)]
+    pub variation_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ConsumerItemInput {
     pub product_id: String,
     #[serde(default)]
@@ -87,6 +95,10 @@ pub struct ConsumerItemInput {
     pub quantity: i64,
     #[serde(default)]
     pub addons: Vec<ConsumerAddonInput>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub half: Option<ConsumerHalfInput>,
 }
 
 fn default_qty() -> i64 {
@@ -136,22 +148,29 @@ pub async fn post_order(
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    let mut item_notes = Vec::with_capacity(body.items.len());
     let items: Vec<OrderItemSelection> = body
         .items
         .into_iter()
-        .map(|it| OrderItemSelection {
-            product_id: it.product_id,
-            variation_id: it.variation_id,
-            quantity: it.quantity,
-            addons: it
-                .addons
-                .into_iter()
-                .map(|a| OrderAddonSelection {
-                    option_id: a.option_id,
-                    quantity: a.quantity,
-                })
-                .collect(),
-            half: None,
+        .map(|it| {
+            item_notes.push(it.note.unwrap_or_default());
+            OrderItemSelection {
+                product_id: it.product_id,
+                variation_id: it.variation_id,
+                quantity: it.quantity,
+                addons: it
+                    .addons
+                    .into_iter()
+                    .map(|a| OrderAddonSelection {
+                        option_id: a.option_id,
+                        quantity: a.quantity,
+                    })
+                    .collect(),
+                half: it.half.map(|h| OrderHalfSelection {
+                    product_id: h.product_id,
+                    variation_id: h.variation_id,
+                }),
+            }
         })
         .collect();
     let order = table_orders::place_order(
@@ -166,6 +185,7 @@ pub async fn post_order(
             participant_id: Some(&participant_id),
             catalog_version: body.catalog_version,
             items,
+            item_notes,
             note: &body.note,
             idempotency_key,
             payment_method: OfflineMethod::Cash,

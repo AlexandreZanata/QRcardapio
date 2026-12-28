@@ -56,6 +56,7 @@ Not targeted in this module: establishments that require fiscal documents at the
 9. Ticket printing (pickup number or production ticket) through browser print CSS for 58 mm and 80 mm thermal printers.
 10. Basic stock: stock items optionally linked to catalog products, append-only stock movements, low-stock alert.
 11. Operational closing report per session (not a fiscal "Redução Z").
+12. Half-and-half counter sales (ADR-029): `half_product_id` (`product:variation`) from the full catalog, `"pos.sale.v2"` replay hash only when a half is present (`"pos.sale.v1"` byte-identical otherwise), `pos.error.invalid_half`, and integer stock split (`q - q/2` first product, `q/2` second, zero skipped, merged by product).
 
 ## 5. Future scope
 
@@ -65,7 +66,6 @@ Not targeted in this module: establishments that require fiscal documents at the
 - TEF / integrated card terminals and Pix with automatic confirmation (gateway webhooks).
 - Operator quick-switch by PIN on a shared terminal.
 - Recipes (ficha técnica), purchase orders, suppliers and stock costing (CMV). Full inventory remains out of scope per `AGENTS.md`.
-- Half-and-half items are not sold in QR POS yet; counter sale forms sending `half`, `half_product_id`, or `half_variation_id` are refused.
 
 ## 6. Domain entities
 

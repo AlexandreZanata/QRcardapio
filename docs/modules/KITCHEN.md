@@ -55,11 +55,12 @@ Offer a low-cost kitchen display system (KDS) that replaces paper production tic
 - Full `pt-BR`, `en` and `es` UI with zero-reload switching.
 - Scheduled orders (`kitchen_ticket_releases`): tickets are created on `OrderAccepted` with `release_at = max(scheduled_for - lead_minutes, now truncated down to the minute)`, where `lead_minutes = default_prep_minutes + zone.eta_max_minutes` for delivery orders and `default_prep_minutes` for pickup or delivery orders with no/removed zone (changing `default_prep_minutes` applies only to orders accepted afterwards), stay hidden from active boards until `release_at`, appear in a "Mais tarde" list during the preceding 6 hours (ordered by `release_at`), count timers and delay alerts from `release_at`, sort active boards by `COALESCE(promised_at, release_at, created_at)`, show a localized scheduled badge with day and time next to the ticket number on station, dispatch, and "Mais tarde" views, and update ETags without SQLite queries when a transition timestamp arrives. If an order moves to `preparing` or `ready` before `release_at`, the `kitchen.tickets.started_early` consumer brings future `release_at` values forward to the current minute (truncated down) and bumps affected station revisions.
 - Half-and-half sold-out chooser: for half-and-half order items (`order_item_halves`), the sold-out confirmation panel asks which of the two products ran out, keeping focus on that exact product button across board refreshes (or returning to `summary` if that button is gone).
+- Complete order item details (ADR-029): station board, paired screen, and dispatch view load channel, table/tab labels (for table orders), order notes, localized names/sizes, add-ons with quantities, half-and-half flavors, and full line notes (`delivery_order_item_notes`, > 200 chars) at display time via bounded bulk queries (`kitchen_order_details`), with no prices, no customer PII, no copying into `kitchen_tickets`/`kitchen_ticket_items`, and automatic removal on LGPD customer-note erasure. `304` polling stays zero-SQLite.
 
 ## 5. Future scope
 
 - Thermal printer output (ESC/POS) through a local bridge, and bump-bar keypads.
-- Allergen and modifier highlighting once catalog variations and add-on groups ship in Commerce Core.
+- Allergen highlighting once catalog allergen fields ship in Commerce Core.
 - Load balancing between identical stations and preparation-time prediction.
 - Inventory or ingredient depletion stays out of scope (see `AGENTS.md`).
 

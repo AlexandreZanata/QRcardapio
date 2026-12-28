@@ -48,6 +48,10 @@ pub fn router() -> Router<AppState> {
             "/dashboard/menu/addons/public-options",
             post(catalog::set_public_options),
         )
+        .route(
+            "/dashboard/menu/addons/half-and-half-pricing",
+            post(catalog::set_half_and_half_pricing),
+        )
         .route("/dashboard/menu/addons/{id}", get(catalog::group))
         .route(
             "/dashboard/menu/addons/{id}/delete",

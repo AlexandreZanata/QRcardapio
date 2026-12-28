@@ -100,10 +100,16 @@ pub struct UpcomingTicketView {
     pub items_summary: String,
 }
 
+pub struct KitchenAddonView {
+    pub name: String,
+    pub quantity: i64,
+}
+
 pub struct DisplayItemView {
     pub id: String,
     pub product_id: Option<String>,
     pub item_name: String,
+    pub variation_name: Option<String>,
     pub quantity: i64,
     pub notes: String,
     pub state: String,
@@ -115,6 +121,7 @@ pub struct DisplayItemView {
     pub can_ready: bool,
     pub can_handoff: bool,
     pub can_cancel: bool,
+    pub addons: Vec<KitchenAddonView>,
     pub halves: Vec<HalfSoldOutOptionView>,
 }
 
@@ -122,6 +129,9 @@ pub struct DisplayTicketView {
     pub id: String,
     pub label: String,
     pub notes: String,
+    pub order_note: String,
+    pub table_label: String,
+    pub channel_key: Option<&'static str>,
     pub source_key: &'static str,
     pub status: String,
     pub status_key: &'static str,

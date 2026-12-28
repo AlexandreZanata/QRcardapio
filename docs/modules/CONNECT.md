@@ -51,6 +51,7 @@ Not targeted: consumers, couriers, or owners who only use AI assistants through 
 7. Outbound webhooks for the eight consumed events (section 15), configured through `connect.webhook.configure`, HMAC-signed, retried, with delivery logs.
 8. `GET /api/v1/openapi.json` generated from implemented routes only (including request bodies, responses, and `Idempotency-Key`).
 9. Dashboard pages `GET /dashboard/integrations/credentials` and `GET /dashboard/integrations/orders` in `pt-BR`, `en` and `es`.
+10. Half-and-half external orders (ADR-029): `POST /api/v1/orders` accepts optional `half: { product_id, variation_id }` (documented in OpenAPI), and order reads expose `halves` when present (`position`, `product_id`, `name`, `whole_price_centavos`).
 
 ## 5. Future scope
 
@@ -58,7 +59,7 @@ Not targeted: consumers, couriers, or owners who only use AI assistants through 
 - Automations: declarative rules "on event X, call webhook / perform contracted operation Y".
 - Advanced MCP features: new MCP tools for orders, analytics or POS gated by Connect, with new OAuth scopes beyond `menu.read` / `menu.write`.
 - Third-party developer apps (OAuth authorization code for partners) and named external integrations; integrations Connect does not cover remain the `exclusive_integrations` add-on (custom quote).
-- Half-and-half external orders: external order creation refuses a `half` field (`deny_unknown_fields`). Read endpoints (`GET /api/v1/orders`, `GET /api/v1/orders/{id}`) already expose nullable `scheduled_for`.
+- Read endpoints (`GET /api/v1/orders`, `GET /api/v1/orders/{id}`) expose nullable `scheduled_for`.
 
 ## 6. Domain entities
 

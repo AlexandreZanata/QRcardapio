@@ -47,3 +47,13 @@ fn order_center_refresh_preserves_edited_form_values() {
 fn storefront_supports_legacy_bundles_and_skips_empty_half_dialog() {
     run("storefront_legacy_and_halves.mjs");
 }
+
+#[test]
+fn tables_guest_cart_reuses_storefront_halves_and_keeps_retry_key() {
+    run("tables_consumer.mjs");
+}
+
+#[test]
+fn tables_tickets_pauses_polling_while_printing_and_chimes() {
+    run("tables_tickets.mjs");
+}

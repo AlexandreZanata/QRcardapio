@@ -61,6 +61,14 @@ docker compose start app
 
 `restore.sh` validates `SHA256SUMS`, removes stale `-wal`/`-shm` sidecars, verifies `PRAGMA integrity_check`, restores `media/`, and executes `qrcardapio republish-all` to regenerate static public snapshots cleanly.
 
+## Impressão de pedidos das mesas (sem ou com QR Kitchen)
+
+1. Abra **Mesas → Imprimir pedidos** (`/dashboard/tables/tickets`) em um navegador conectado à impressora térmica (80 mm ou 58 mm).
+2. Ative **Ativar som** uma vez para tocar alerta quando chegar pedido novo de mesa aberta. A página atualiza automaticamente por ETag e pausa enquanto a janela de impressão estiver aberta.
+3. Clique em **Imprimir** (um pedido) ou **Imprimir todos**. Somente depois que o papel sair da impressora, clique em **Marcar como impresso** (ou **Marcar todos como impressos**).
+4. Reimpressões exibem **2ª via** e podem ser abertas a partir da seção **Impressos recentemente** ou direto na comanda. Para impressão silenciosa em tablet/PC dedicado, use o modo quiosque do navegador.
+5. Sempre que editar preços, tamanhos, adicionais ou regras de meio a meio no cardápio, clique em **Publicar cardápio** no aviso exibido em **Mesas** (`/dashboard/tables`) para atualizar o catálogo das mesas.
+
 ## Logging & Incident Recovery
 
 - Production sets `LOG_FORMAT=json` (`stdout`). Docker's `json-file` log driver or `journald` should rotate logs (`max-size: 20m, max-file: 5`).

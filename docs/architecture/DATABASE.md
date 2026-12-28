@@ -201,3 +201,11 @@ Migration `20261226000042_scheduled_orders_and_halves.sql` (expand-only, idempot
 - `product_half_and_half`: `(establishment_id, product_id)` opt-in flag, composite FK to `products`; copied by `copy_menu_between_units`.
 - `half_and_half_settings`: `(establishment_id, pricing_rule)` (`highest` default | `average`).
 - `order_item_halves`: immutable two-row snapshot per half-and-half order item (`position IN (1, 2)`, `product_id`, copied `name`/`name_en`/`name_es`, `whole_price_centavos`), composite FK to `order_items`, immutable via `BEFORE UPDATE` and `BEFORE DELETE` triggers.
+
+## Table items and append-only paper ticket prints (ADR-029)
+
+Migration `20261227000045_table_items_and_prints.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds:
+
+- `table_order_prints`: `(id, establishment_id, order_id, copy_number, printed_by_account_id, printed_at)`, `UNIQUE (establishment_id, order_id, copy_number)`, composite FK to `orders(establishment_id, id) ON DELETE CASCADE`, `printed_by_account_id REFERENCES accounts(id) ON DELETE RESTRICT`, establishment cascade, index `(establishment_id, order_id, copy_number DESC)`, and append-only `BEFORE UPDATE`/`DELETE` triggers (delete trigger guarded by `WHEN EXISTS (SELECT 1 FROM establishments WHERE id = OLD.establishment_id)`).
+
+Table order item notes reuse `delivery_order_item_notes` (≤ 140 chars, composite FK to `order_items`). Kitchen reads item details, halves, add-ons, channel, table/tab labels, and notes directly from the order tables at display time (`kitchen_order_details.rs`).

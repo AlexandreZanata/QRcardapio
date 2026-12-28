@@ -524,3 +524,41 @@
   border: 1.5px solid #161721;
   border-radius: 0.75rem;
 }
+
+.kds-table-badge {
+  background: #263be8;
+  color: #fff9ee;
+  border-color: #161721;
+}
+
+.kds-item-detail {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #161721;
+}
+
+.kds-item-addons {
+  margin: 0;
+  padding-left: 1.15rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #161721;
+}
+
+.kds-note {
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  background: #fff3b0;
+  border: 1.5px solid #161721;
+  border-left: 5px solid #161721;
+  border-radius: 0.5rem;
+  color: #161721;
+  font-size: 0.92rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.kds-order-note {
+  background: #ffe4ee;
+  border-left-color: #ff5596;
+}

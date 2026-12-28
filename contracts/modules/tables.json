@@ -94,6 +94,24 @@
       "path": "/dashboard/tables",
       "audience": "member",
       "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/tables/tickets",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/tables/tickets/mark-printed",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/tables/orders/{order_id}/ticket",
+      "audience": "member",
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new sessions or orders. Open sessions can be settled and closed; history stays available.",

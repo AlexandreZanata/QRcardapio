@@ -1,6 +1,17 @@
 # Project State
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
+
+## Complete items across kitchen, tables, POS, Connect, and table paper tickets — Stage 3 (2026-12-27)
+
+Implemented under [ADR-029](../decisions/ADR-029-complete-items-in-every-channel.md):
+
+- **Kitchen item & order details**: station board, paired screen, and dispatch view load localized item name/size, add-ons with quantity, halves, full line notes (> 200 chars), table/tab labels, channel badges, and order notes via bounded bulk queries (`kitchen_order_details.rs`) at display time, preserving zero prices/PII, immediate LGPD erasure, and zero-SQLite `304` polling.
+- **Half-and-half pricing rule & staleness notice**: `POST /dashboard/menu/addons/half-and-half-pricing` (`menu.draft.edit`) manages `half_and_half_settings` outside Delivery settings; `/dashboard/tables` and `/dashboard/tables/settings` warn when the published `table` snapshot is missing or outdated relative to the draft hash, with the publish button beside the notice.
+- **QR Tables complete items & guest cart**: guest page (`/t/{table_token}`) and staff form support variations, add-ons (min/max and quantities), line notes (`delivery_order_item_notes`), and half-and-half items priced with `assess_lines`. Guests build a local cart ("Seu pedido") reusing `static/js/storefront-cart.js` by import without editing it; staff form adds hidden `idempotency_key` and retains no-JS support for simple products.
+- **QR POS & QR Connect halves**: POS accepts `half_product_id` (`product:variation`) from the full catalog, switches replay hash to `"pos.sale.v2"` only when a half is present (`"pos.sale.v1"` byte-identical otherwise), maps bad halves to `pos.error.invalid_half`, and splits stock deduction in integers (`q - q/2` / `q/2`, zero skipped, merged by product). Connect `POST /api/v1/orders` accepts optional `half`, `GET /api/v1/orders/{id}` exposes `halves` when present, and OpenAPI documents `half`.
+- **Table paper tickets**: expand-only migration `migrations/20261227000045_table_items_and_prints.sql` adds append-only `table_order_prints`; `GET /dashboard/tables/orders/{order_id}/ticket` (`80mm`/`58mm`, no prices, `"2ª via"` on copy ≥ 2, `GET` never writes), `GET /dashboard/tables/tickets` ("Imprimir pedidos" with ETag/`304` polling paused while printing and audio alert), and idempotent `POST /dashboard/tables/tickets/mark-printed` reuse `tables.order.progress`.
+- Out of scope: POS operator PIN switching and offline sales queue.
 
 ## Current Status — MVP Complete
 

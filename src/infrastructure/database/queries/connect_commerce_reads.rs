@@ -62,6 +62,16 @@ struct RawApiOrderItem {
     line_total_centavos: i64,
 }
 
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ApiOrderItemHalf {
+    #[serde(skip_serializing)]
+    pub order_item_id: String,
+    pub position: i64,
+    pub product_id: String,
+    pub name: String,
+    pub whole_price_centavos: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ApiOrderItem {
     pub id: String,
@@ -75,6 +85,8 @@ pub struct ApiOrderItem {
     pub quantity: i64,
     pub line_total_centavos: i64,
     pub options: Vec<ApiOrderItemOption>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub halves: Vec<ApiOrderItemHalf>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -206,12 +218,29 @@ pub async fn order_detail_in(
     .fetch_all(&mut *conn)
     .await?;
 
+    let halves: Vec<ApiOrderItemHalf> = sqlx::query_as(
+        "SELECT h.order_item_id, h.position, h.product_id, h.name, h.whole_price_centavos
+         FROM order_item_halves h
+         INNER JOIN order_items i ON i.id = h.order_item_id AND i.establishment_id = h.establishment_id
+         WHERE h.establishment_id = ? AND i.order_id = ?
+         ORDER BY h.order_item_id ASC, h.position ASC",
+    )
+    .bind(est_id)
+    .bind(order_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
     let items = raw_items
         .into_iter()
         .map(|it| ApiOrderItem {
             options: options
                 .iter()
                 .filter(|opt| opt.order_item_id == it.id)
+                .cloned()
+                .collect(),
+            halves: halves
+                .iter()
+                .filter(|half| half.order_item_id == it.id)
                 .cloned()
                 .collect(),
             id: it.id,
