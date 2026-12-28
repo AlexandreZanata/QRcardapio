@@ -24,11 +24,11 @@ pub fn validate_dispatch_settings(
     max_active_per_courier: i64,
 ) -> AppResult<()> {
     if !(MIN_OFFER_TIMEOUT_SECONDS..=MAX_OFFER_TIMEOUT_SECONDS).contains(&offer_timeout_seconds) {
-        return Err(AppError::Validation("fleet.error.invalid_settings"));
+        return Err(AppError::Validation("fleet.error.invalid_offer_timeout"));
     }
     if !(MIN_MAX_ACTIVE_PER_COURIER..=MAX_MAX_ACTIVE_PER_COURIER).contains(&max_active_per_courier)
     {
-        return Err(AppError::Validation("fleet.error.invalid_settings"));
+        return Err(AppError::Validation("fleet.error.invalid_max_active"));
     }
     Ok(())
 }

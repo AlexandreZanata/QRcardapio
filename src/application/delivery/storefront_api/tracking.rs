@@ -186,6 +186,7 @@ pub async fn get_tracking_with_locations(
         estimated_loyalty_points,
         proof_code,
         courier,
+        server_now_unix: now.timestamp(),
     };
     Ok((view, etag))
 }
@@ -229,62 +230,65 @@ async fn resolve_fleet_tracking(
             if status == "picked_up"
                 && let Some(courier_id) = delivery.courier_id.as_deref()
             {
-                let (stops, ended_rows, in_trip) = fleet_dispatch::load_courier_stop_context(
+                let (stops, latest_ended_raw) = fleet_dispatch::load_courier_stop_context(
                     pool,
                     establishment_id,
                     &delivery.id,
-                    delivery.assignment_no,
                     courier_id,
+                    delivery.courier_account_id.as_deref(),
                 )
                 .await?;
-                let before = if in_trip {
-                    let my_pos = stops
-                        .iter()
-                        .find(|s| s.delivery_id == delivery.id)
-                        .and_then(|s| s.position);
-                    my_pos.map_or(0, |pos| {
-                        stops
+                let trip_ids: std::collections::HashSet<&str> =
+                    stops.iter().filter_map(|s| s.trip_id.as_deref()).collect();
+                let has_loose = stops.iter().any(|s| s.trip_id.is_none());
+                let multiple_groups = trip_ids.len() > 1 || (trip_ids.len() == 1 && has_loose);
+                if !multiple_groups {
+                    let before = if trip_ids.len() == 1 {
+                        let my_pos = stops
                             .iter()
-                            .filter(|s| s.position.is_some_and(|p| p < pos))
-                            .count() as i64
-                    })
-                } else {
-                    let mut ordered = stops;
-                    ordered.sort_by(|a, b| {
-                        let ta = a.picked_up_at.as_deref().and_then(parse_timestamp_utc);
-                        let tb = b.picked_up_at.as_deref().and_then(parse_timestamp_utc);
-                        ta.cmp(&tb).then_with(|| a.delivery_id.cmp(&b.delivery_id))
-                    });
-                    ordered
-                        .iter()
-                        .position(|s| s.delivery_id == delivery.id)
-                        .unwrap_or(0) as i64
-                };
-                stops_before = Some(before);
-                let prev_ended = ended_rows
-                    .iter()
-                    .filter_map(|raw| parse_timestamp_utc(raw))
-                    .max();
-                if before == 0
-                    && delivery.courier_active != 0
-                    && delivery.courier_account_id.is_some()
-                    && delivery.base_location_opted_in != 0
-                    && delivery.customer_location_opted_in != 0
-                    && let Some(store) = courier_locations
-                    && let Some(pos) =
-                        store.peek(establishment_id, &delivery.id, courier_id, now.timestamp())
-                    && prev_ended.is_none_or(|ended| {
-                        pos.recorded_at_unix
-                            >= ended
-                                .timestamp()
-                                .saturating_add(PREVIOUS_STOP_COOLDOWN_SECS)
-                    })
-                {
-                    location = Some(TrackingCourierLocation {
-                        latitude_e6: CourierCoordinates::round_e6_to_100m(pos.latitude_e6),
-                        longitude_e6: CourierCoordinates::round_e6_to_100m(pos.longitude_e6),
-                        recorded_at_unix: pos.recorded_at_unix,
-                    });
+                            .find(|s| s.delivery_id == delivery.id)
+                            .and_then(|s| s.position);
+                        my_pos.map_or(0, |pos| {
+                            stops
+                                .iter()
+                                .filter(|s| s.position.is_some_and(|p| p < pos))
+                                .count() as i64
+                        })
+                    } else {
+                        let mut ordered = stops;
+                        ordered.sort_by(|a, b| {
+                            let ta = a.picked_up_at.as_deref().and_then(parse_timestamp_utc);
+                            let tb = b.picked_up_at.as_deref().and_then(parse_timestamp_utc);
+                            ta.cmp(&tb).then_with(|| a.delivery_id.cmp(&b.delivery_id))
+                        });
+                        ordered
+                            .iter()
+                            .position(|s| s.delivery_id == delivery.id)
+                            .unwrap_or(0) as i64
+                    };
+                    stops_before = Some(before);
+                    let prev_ended = latest_ended_raw.as_deref().and_then(parse_timestamp_utc);
+                    if before == 0
+                        && delivery.courier_active != 0
+                        && delivery.courier_account_id.is_some()
+                        && delivery.base_location_opted_in != 0
+                        && delivery.customer_location_opted_in != 0
+                        && let Some(store) = courier_locations
+                        && let Some(pos) =
+                            store.peek(establishment_id, &delivery.id, courier_id, now.timestamp())
+                        && prev_ended.is_none_or(|ended| {
+                            pos.recorded_at_unix
+                                >= ended
+                                    .timestamp()
+                                    .saturating_add(PREVIOUS_STOP_COOLDOWN_SECS)
+                        })
+                    {
+                        location = Some(TrackingCourierLocation {
+                            latitude_e6: CourierCoordinates::round_e6_to_100m(pos.latitude_e6),
+                            longitude_e6: CourierCoordinates::round_e6_to_100m(pos.longitude_e6),
+                            recorded_at_unix: pos.recorded_at_unix,
+                        });
+                    }
                 }
             }
             Some(TrackingCourier {

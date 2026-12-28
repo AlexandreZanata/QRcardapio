@@ -1531,6 +1531,10 @@
                 }
               }
             }
+          },
+          "server_now_unix": {
+            "type": "integer",
+            "description": "Current server Unix timestamp (seconds), excluded from the ETag so clients can compute position age without relying on the device clock."
           }
         }
       },

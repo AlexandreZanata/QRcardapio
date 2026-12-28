@@ -72,6 +72,34 @@ pub async fn insert_trip_stop_in(
     Ok(())
 }
 
+pub async fn find_trip_owner_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    trip_id: &str,
+) -> AppResult<Option<(String, String)>> {
+    Ok(
+        sqlx::query_as("SELECT establishment_id, courier_id FROM fleet_trips WHERE id = ?")
+            .bind(trip_id)
+            .fetch_optional(&mut **tx)
+            .await?,
+    )
+}
+
+pub async fn list_all_stop_ids_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    trip_id: &str,
+) -> AppResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT delivery_id FROM fleet_trip_stops
+         WHERE establishment_id = ? AND trip_id = ?
+         ORDER BY position ASC",
+    )
+    .bind(establishment_id)
+    .bind(trip_id)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 pub async fn get_trip_in(
     tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,

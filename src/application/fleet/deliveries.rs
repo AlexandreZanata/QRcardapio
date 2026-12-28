@@ -66,7 +66,7 @@ pub async fn register_delivery(
     } else {
         (None, None)
     };
-    fleet_deliveries::insert_delivery_in(
+    let inserted = fleet_deliveries::insert_delivery_in(
         &mut tx,
         fleet_deliveries::NewDelivery {
             id: &delivery_id,
@@ -84,6 +84,16 @@ pub async fn register_delivery(
         },
     )
     .await?;
+    if inserted && let Some(code) = proof_code.as_deref() {
+        fleet_dispatch::insert_proof_code_in(
+            &mut tx,
+            input.establishment_id,
+            &delivery_id,
+            code,
+            &now_iso,
+        )
+        .await?;
+    }
     domain_events::append(
         &mut tx,
         &NewEvent {
@@ -339,25 +349,39 @@ pub async fn transition_delivery(
         .unwrap_or(ProofMode::None);
         let mut verified_kind: Option<&'static str> = None;
         let mut code_ok = false;
+        let is_staff = matches!(input.actor, Actor::Owner | Actor::Manager);
         if let Some(stored_hash) = delivery.proof_code_hash.as_deref() {
             if !code.is_empty() {
-                if delivery.proof_code_attempts >= MAX_PROOF_CODE_ATTEMPTS {
+                if !is_staff && delivery.proof_code_attempts >= MAX_PROOF_CODE_ATTEMPTS {
                     return Err(AppError::Validation("fleet.error.proof_attempts_exceeded"));
                 }
                 if !verify_proof_code(&delivery.id, stored_hash, code) {
-                    fleet_deliveries::increment_proof_attempts_in(
-                        &mut tx,
-                        input.establishment_id,
-                        &delivery.id,
-                    )
-                    .await?;
-                    tx.commit().await?;
+                    if !is_staff {
+                        fleet_deliveries::increment_proof_attempts_in(
+                            &mut tx,
+                            input.establishment_id,
+                            &delivery.id,
+                        )
+                        .await?;
+                        tx.commit().await?;
+                    }
                     return Err(AppError::Validation("fleet.error.invalid_proof_code"));
                 }
                 verified_kind = Some("code");
                 code_ok = true;
-            } else if proof_mode == ProofMode::Code {
-                return Err(AppError::Validation("fleet.error.proof_required"));
+            } else if proof_mode == ProofMode::Code && !is_staff {
+                let has_stored_code = fleet_dispatch::has_proof_code_in(
+                    &mut tx,
+                    input.establishment_id,
+                    &delivery.id,
+                )
+                .await?;
+                if has_stored_code {
+                    return Err(AppError::Validation("fleet.error.proof_required"));
+                }
+                if !note.is_empty() {
+                    verified_kind = Some("note");
+                }
             } else if !note.is_empty() {
                 verified_kind = Some("note");
             }

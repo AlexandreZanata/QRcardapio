@@ -2,12 +2,12 @@
 //! and courier accept/decline actions.
 
 use chrono::{DateTime, Utc};
-use sqlx::{Acquire, SqlitePool};
+use sqlx::{Acquire, Sqlite, SqlitePool, Transaction};
 
 use crate::application::entitlements::{Enforcement, resolve_capability_with_catalog};
 use crate::application::fleet::deliveries::assign_in;
 use crate::domain::billing::billing_now;
-use crate::domain::commerce::state_machine::Actor;
+use crate::domain::commerce::state_machine::{Actor, OrderState};
 use crate::domain::commercial::catalog;
 use crate::domain::entitlements::{Capability, OperationalStatus};
 use crate::domain::fleet::dispatch::{
@@ -19,7 +19,7 @@ use crate::infrastructure::database::queries::fleet_offers::{
 };
 use crate::infrastructure::database::queries::{
     entitlements as entitlement_queries, fleet_couriers, fleet_deliveries, fleet_dispatch,
-    fleet_trips,
+    fleet_trips, orders,
 };
 use crate::infrastructure::database::{begin_immediate, commerce_writes};
 use crate::infrastructure::events::dispatcher::notify_committed;
@@ -88,6 +88,42 @@ async fn establishment_can_auto_assign<'e>(
     Ok(decision.is_allowed())
 }
 
+async fn establishment_has_offer_pair(
+    pool: &SqlitePool,
+    enforcement: Enforcement,
+    est_id: &str,
+    now: DateTime<Utc>,
+) -> AppResult<bool> {
+    if !establishment_can_auto_assign(pool, enforcement, est_id).await? {
+        return Ok(false);
+    }
+    let settings = fleet_dispatch::get_settings(pool, est_id).await?;
+    if settings.auto_assign_enabled == 0 {
+        return Ok(false);
+    }
+    let candidates = fleet_offers::list_candidate_deliveries(pool, est_id).await?;
+    for delivery in candidates {
+        if !is_delivery_eligible_for_auto_assign(
+            &delivery.created_at,
+            settings.auto_assign_since.as_deref(),
+            now,
+        ) {
+            continue;
+        }
+        let eligible = fleet_offers::list_eligible_couriers(
+            pool,
+            est_id,
+            &delivery.id,
+            settings.max_active_per_courier,
+        )
+        .await?;
+        if !eligible.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 async fn has_offer_pair(
     pool: &SqlitePool,
     enforcement: Enforcement,
@@ -95,39 +131,113 @@ async fn has_offer_pair(
 ) -> AppResult<bool> {
     let est_ids = fleet_offers::list_auto_assign_establishments(pool).await?;
     for est_id in est_ids {
-        if !establishment_can_auto_assign(pool, enforcement, &est_id).await? {
-            continue;
-        }
-        let settings = fleet_dispatch::get_settings(pool, &est_id).await?;
-        if settings.auto_assign_enabled == 0 {
-            continue;
-        }
-        let candidates = fleet_offers::list_candidate_deliveries(pool, &est_id).await?;
-        for delivery in candidates {
-            if !is_delivery_eligible_for_auto_assign(
-                &delivery.created_at,
-                settings.auto_assign_since.as_deref(),
-                now,
-            ) {
-                continue;
-            }
-            let eligible = fleet_offers::list_eligible_couriers(
-                pool,
-                &est_id,
-                &delivery.id,
-                settings.max_active_per_courier,
-            )
-            .await?;
-            if !eligible.is_empty() {
-                return Ok(true);
+        match establishment_has_offer_pair(pool, enforcement, &est_id, now).await {
+            Ok(true) => return Ok(true),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(
+                    establishment_id = %est_id,
+                    error_key = error.i18n_key(),
+                    "Fleet offer eligibility check failed; skipping establishment"
+                );
             }
         }
     }
     Ok(false)
 }
 
+async fn process_establishment_offers(
+    tx: &mut Transaction<'_, Sqlite>,
+    enforcement: Enforcement,
+    est_id: &str,
+    now: DateTime<Utc>,
+    now_iso: &str,
+    now_unix: i64,
+    budget: usize,
+) -> AppResult<usize> {
+    let op_raw = entitlement_queries::operational_status(&mut **tx, est_id).await?;
+    if OperationalStatus::parse(&op_raw).unwrap_or(OperationalStatus::Active)
+        != OperationalStatus::Active
+    {
+        return Ok(0);
+    }
+    let allowed = resolve_capability_with_catalog(
+        &mut **tx,
+        catalog(),
+        enforcement,
+        est_id,
+        Capability::FleetDeliveryAssign,
+        billing_now().date_naive(),
+    )
+    .await?
+    .is_allowed();
+    if !allowed {
+        return Ok(0);
+    }
+    let settings = fleet_dispatch::get_settings(&mut **tx, est_id).await?;
+    if settings.auto_assign_enabled == 0 {
+        return Ok(0);
+    }
+    let candidates = fleet_offers::list_candidate_deliveries(&mut **tx, est_id).await?;
+    let mut created = 0usize;
+    for delivery in candidates {
+        if created >= budget {
+            break;
+        }
+        if !is_delivery_eligible_for_auto_assign(
+            &delivery.created_at,
+            settings.auto_assign_since.as_deref(),
+            now,
+        ) {
+            continue;
+        }
+        let eligible = fleet_offers::list_eligible_couriers(
+            &mut **tx,
+            est_id,
+            &delivery.id,
+            settings.max_active_per_courier,
+        )
+        .await?;
+        let Some(courier_id) = pick_fairest_courier(eligible) else {
+            continue;
+        };
+        let expires_at = now_unix.saturating_add(settings.offer_timeout_seconds);
+        let mut attempt = tx.begin().await?;
+        match fleet_offers::insert_offer_in(
+            &mut attempt,
+            est_id,
+            &delivery.id,
+            &courier_id,
+            delivery.version,
+            now_iso,
+            expires_at,
+        )
+        .await
+        {
+            Ok(true) => {
+                attempt.commit().await?;
+                created += 1;
+            }
+            Ok(false) => {
+                attempt.rollback().await?;
+            }
+            Err(error) => {
+                attempt.rollback().await?;
+                tracing::warn!(
+                    establishment_id = %est_id,
+                    delivery_id = %delivery.id,
+                    error_key = error.i18n_key(),
+                    "Fleet offer creation deferred after failure"
+                );
+            }
+        }
+    }
+    Ok(created)
+}
+
 /// Runs one bounded tick of automatic offer expiry, stale offer withdrawal, and next-courier
 /// offering. Performs a cheap read-only check first and opens no write transaction when idle.
+/// One failing establishment is isolated in a savepoint so expiries and other tenants proceed.
 pub async fn run_due(
     pool: &SqlitePool,
     enforcement: Enforcement,
@@ -182,83 +292,34 @@ pub async fn run_due(
     }
 
     let est_ids = fleet_offers::list_auto_assign_establishments(&mut *tx).await?;
-    'outer: for est_id in est_ids {
-        let allowed = {
-            let op_raw = entitlement_queries::operational_status(&mut *tx, &est_id).await?;
-            if OperationalStatus::parse(&op_raw).unwrap_or(OperationalStatus::Active)
-                != OperationalStatus::Active
-            {
-                false
-            } else {
-                resolve_capability_with_catalog(
-                    &mut *tx,
-                    catalog(),
-                    enforcement,
-                    &est_id,
-                    Capability::FleetDeliveryAssign,
-                    billing_now().date_naive(),
-                )
-                .await?
-                .is_allowed()
-            }
-        };
-        if !allowed {
-            continue;
+    for est_id in est_ids {
+        if actions >= BATCH_SIZE as usize {
+            break;
         }
-        let settings = fleet_dispatch::get_settings(&mut *tx, &est_id).await?;
-        if settings.auto_assign_enabled == 0 {
-            continue;
-        }
-        let candidates = fleet_offers::list_candidate_deliveries(&mut *tx, &est_id).await?;
-        for delivery in candidates {
-            if actions >= BATCH_SIZE as usize {
-                break 'outer;
+        let budget = (BATCH_SIZE as usize).saturating_sub(actions);
+        let mut est_tx = tx.begin().await?;
+        match process_establishment_offers(
+            &mut est_tx,
+            enforcement,
+            &est_id,
+            now,
+            &now_iso,
+            now_unix,
+            budget,
+        )
+        .await
+        {
+            Ok(created) => {
+                est_tx.commit().await?;
+                actions += created;
             }
-            if !is_delivery_eligible_for_auto_assign(
-                &delivery.created_at,
-                settings.auto_assign_since.as_deref(),
-                now,
-            ) {
-                continue;
-            }
-            let eligible = fleet_offers::list_eligible_couriers(
-                &mut *tx,
-                &est_id,
-                &delivery.id,
-                settings.max_active_per_courier,
-            )
-            .await?;
-            let Some(courier_id) = pick_fairest_courier(eligible) else {
-                continue;
-            };
-            let expires_at = now_unix.saturating_add(settings.offer_timeout_seconds);
-            let mut attempt = tx.begin().await?;
-            match fleet_offers::insert_offer_in(
-                &mut attempt,
-                &est_id,
-                &delivery.id,
-                &courier_id,
-                delivery.version,
-                &now_iso,
-                expires_at,
-            )
-            .await
-            {
-                Ok(true) => {
-                    attempt.commit().await?;
-                    actions += 1;
-                }
-                Ok(false) => {
-                    attempt.rollback().await?;
-                }
-                Err(error) => {
-                    attempt.rollback().await?;
-                    tracing::warn!(
-                        delivery_id = %delivery.id,
-                        error_key = error.i18n_key(),
-                        "Fleet offer creation deferred after failure"
-                    );
-                }
+            Err(error) => {
+                est_tx.rollback().await?;
+                tracing::warn!(
+                    establishment_id = %est_id,
+                    error_key = error.i18n_key(),
+                    "Fleet offer processing failed; skipping establishment"
+                );
             }
         }
     }
@@ -313,7 +374,25 @@ pub async fn accept_offer(
         tx.commit().await?;
         return Err(AppError::Conflict("fleet.error.offer_expired"));
     }
-    if courier.is_active == 0 || courier.availability != "available" {
+    let Some(courier) =
+        fleet_couriers::get_courier(&mut *tx, establishment_id, &courier.id).await?
+    else {
+        fleet_offers::set_offer_state_in(
+            &mut tx,
+            establishment_id,
+            &offer.id,
+            "open",
+            "withdrawn",
+            &now_iso,
+        )
+        .await?;
+        tx.commit().await?;
+        return Err(AppError::Conflict("fleet.error.offer_unavailable"));
+    };
+    if courier.is_active == 0
+        || courier.availability != "available"
+        || courier.account_id.as_deref() != Some(account_id)
+    {
         fleet_offers::set_offer_state_in(
             &mut tx,
             establishment_id,
@@ -345,6 +424,46 @@ pub async fn accept_offer(
         tx.commit().await?;
         return Err(AppError::Conflict("fleet.error.state_conflict"));
     }
+    if delivery.source == "order" {
+        let order_ready = match delivery.order_id.as_deref() {
+            Some(oid) => orders::get(&mut *tx, establishment_id, oid)
+                .await?
+                .is_some_and(|o| o.state == OrderState::Ready),
+            None => false,
+        };
+        if !order_ready {
+            fleet_offers::set_offer_state_in(
+                &mut tx,
+                establishment_id,
+                &offer.id,
+                "open",
+                "withdrawn",
+                &now_iso,
+            )
+            .await?;
+            tx.commit().await?;
+            return Err(AppError::Conflict("fleet.error.offer_unavailable"));
+        }
+    }
+    let settings = fleet_dispatch::get_settings(&mut *tx, establishment_id).await?;
+    let (assigned_count, has_picked_up) =
+        fleet_offers::courier_active_load_in(&mut tx, establishment_id, &courier.id).await?;
+    if settings.auto_assign_enabled == 0
+        || has_picked_up
+        || assigned_count >= settings.max_active_per_courier
+    {
+        fleet_offers::set_offer_state_in(
+            &mut tx,
+            establishment_id,
+            &offer.id,
+            "open",
+            "withdrawn",
+            &now_iso,
+        )
+        .await?;
+        tx.commit().await?;
+        return Err(AppError::Conflict("fleet.error.offer_unavailable"));
+    }
 
     // Transition the offer before `assign_in` so `assign_in`'s withdrawal of open offers
     // does not overwrite this offer as `withdrawn`.
@@ -364,7 +483,7 @@ pub async fn accept_offer(
         &mut tx,
         establishment_id,
         &delivery,
-        courier,
+        &courier,
         Actor::Courier,
         Some(account_id),
         Some(&format!("offer:{}", offer.id)),
@@ -436,19 +555,20 @@ pub async fn decline_offer(
     Ok(())
 }
 
-/// Computes whether the board should show "no courier accepted" for a pending delivery.
+/// Returns `true` when no active, linked, available courier without a prior offer for this
+/// delivery could still be asked once any open offer for another delivery ends.
 pub async fn delivery_has_no_courier_left(
     pool: &SqlitePool,
     establishment_id: &str,
     delivery_id: &str,
     max_active_per_courier: i64,
 ) -> AppResult<bool> {
-    let eligible = fleet_offers::list_eligible_couriers(
+    let has_candidate = fleet_offers::has_eligible_courier_ignoring_open_offers(
         pool,
         establishment_id,
         delivery_id,
         max_active_per_courier,
     )
     .await?;
-    Ok(eligible.is_empty())
+    Ok(!has_candidate)
 }

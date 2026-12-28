@@ -1,5 +1,7 @@
 //! Dashboard and courier HTTP handlers for QR Fleet trips, stop reordering, and bulk pickup.
 
+use std::collections::HashSet;
+
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::response::Response;
@@ -54,25 +56,39 @@ pub async fn create_trip_submit(
     let actor = manager_actor(tenant.role)?;
     ensure_assign(&state, &tenant).await?;
 
+    let trip_id = first_value(&pairs, "trip_id");
     let courier_id = first_value(&pairs, "courier_id").unwrap_or_default();
-    let ordered: Vec<(String, i64)> = pairs
-        .iter()
-        .filter(|(k, _)| k == "ordered_stop")
-        .filter_map(|(_, v)| parse_stop_spec(v))
-        .collect();
-    let stops = if !ordered.is_empty() {
-        ordered
-    } else {
+    let parse_specs = |key: &str| -> AppResult<Vec<(String, i64)>> {
         pairs
             .iter()
-            .filter(|(k, _)| k == "stop")
-            .filter_map(|(_, v)| parse_stop_spec(v))
+            .filter(|(k, _)| k == key)
+            .map(|(_, v)| {
+                parse_stop_spec(v).ok_or(AppError::Validation("fleet.error.invalid_trip"))
+            })
             .collect()
+    };
+    let ordered = parse_specs("ordered_stop")?;
+    let stop_list = parse_specs("stop")?;
+    let stops = if !ordered.is_empty() && !stop_list.is_empty() {
+        let ordered_set: HashSet<&(String, i64)> = ordered.iter().collect();
+        let stop_set: HashSet<&(String, i64)> = stop_list.iter().collect();
+        if ordered_set.len() != ordered.len()
+            || stop_set.len() != stop_list.len()
+            || ordered_set != stop_set
+        {
+            return Err(AppError::Validation("fleet.error.invalid_trip"));
+        }
+        ordered
+    } else if !ordered.is_empty() {
+        ordered
+    } else {
+        stop_list
     };
 
     trips::create_trip(
         &state.pool,
         &tenant.establishment.id,
+        trip_id.as_deref(),
         &courier_id,
         &stops,
         actor,
@@ -182,6 +198,11 @@ pub async fn courier_pickup_trip_submit(
     verify_csrf(&tenant.auth, &csrf)?;
     let courier = ensure_courier_context(&state, &tenant).await?;
     let idempotency_key = first_value(&pairs, "idempotency_key").unwrap_or_default();
+    let expected_stops: Vec<(String, i64)> = pairs
+        .iter()
+        .filter(|(k, _)| k == "stop")
+        .map(|(_, v)| parse_stop_spec(v).ok_or(AppError::Validation("fleet.error.invalid_trip")))
+        .collect::<AppResult<Vec<_>>>()?;
 
     trips::pickup_trip(
         &state.pool,
@@ -189,6 +210,7 @@ pub async fn courier_pickup_trip_submit(
         &id,
         &courier.id,
         &tenant.auth.account.id,
+        &expected_stops,
         &idempotency_key,
         Utc::now(),
     )

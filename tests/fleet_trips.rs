@@ -218,22 +218,108 @@ async fn trip_creation_is_all_or_nothing_supports_reorder_bulk_pickup_and_auto_j
     assert_eq!(cross.status(), StatusCode::NOT_FOUND);
     let _ = foreign;
 
-    // Create trip with exact order d2 -> d1.
+    // Cross-tenant trip_id collision returns 409.
+    let foreign_trip_id = Uuid::now_v7().to_string();
+    let foreign_courier = couriers::create_courier(
+        &f.pool,
+        CourierInput {
+            establishment_id: &foreign_est,
+            display_name: "Foreign",
+            phone: "",
+            vehicle_kind: "motorcycle",
+            fee_per_delivery_centavos: 900,
+        },
+    )
+    .await
+    .unwrap();
+    let mut tx = f.pool.begin().await.unwrap();
+    fleet_trips::create_trip_in(
+        &mut tx,
+        &foreign_trip_id,
+        &foreign_est,
+        &foreign_courier,
+        None,
+        &Utc::now().to_rfc3339(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let cross_trip_replay = post_form(
+        &f.app,
+        &f.owner,
+        "/dashboard/fleet/trips",
+        format!(
+            "_csrf={}&trip_id={foreign_trip_id}&courier_id={}&ordered_stop={d2}:1&ordered_stop={d1}:1",
+            f.owner.csrf_token, f.courier_id
+        ),
+    )
+    .await;
+    assert_eq!(cross_trip_replay.status(), StatusCode::CONFLICT);
+
+    // Finding 10: mismatched ordered_stop/stop sets and unparseable values return 422.
+    let mismatch = post_form(
+        &f.app,
+        &f.owner,
+        "/dashboard/fleet/trips",
+        format!(
+            "_csrf={}&courier_id={}&stop={d1}:1&stop={d2}:1&ordered_stop={d1}:1",
+            f.owner.csrf_token, f.courier_id
+        ),
+    )
+    .await;
+    assert_eq!(mismatch.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let bad_spec = post_form(
+        &f.app,
+        &f.owner,
+        "/dashboard/fleet/trips",
+        format!(
+            "_csrf={}&courier_id={}&stop={d1}:1&stop=bad",
+            f.owner.csrf_token, f.courier_id
+        ),
+    )
+    .await;
+    assert_eq!(bad_spec.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Create trip with exact order d2 -> d1 and server-style UUID (replay returns 303, altered content returns 409).
+    let trip_uuid = Uuid::now_v7().to_string();
     let created = post_form(
         &f.app,
         &f.owner,
         "/dashboard/fleet/trips",
         format!(
-            "_csrf={}&courier_id={}&ordered_stop={d2}:1&ordered_stop={d1}:1",
+            "_csrf={}&trip_id={trip_uuid}&courier_id={}&ordered_stop={d2}:1&ordered_stop={d1}:1",
             f.owner.csrf_token, f.courier_id
         ),
     )
     .await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
+    let replay_created = post_form(
+        &f.app,
+        &f.owner,
+        "/dashboard/fleet/trips",
+        format!(
+            "_csrf={}&trip_id={trip_uuid}&courier_id={}&ordered_stop={d2}:1&ordered_stop={d1}:1",
+            f.owner.csrf_token, f.courier_id
+        ),
+    )
+    .await;
+    assert_eq!(replay_created.status(), StatusCode::SEE_OTHER);
+    let altered_replay = post_form(
+        &f.app,
+        &f.owner,
+        "/dashboard/fleet/trips",
+        format!(
+            "_csrf={}&trip_id={trip_uuid}&courier_id={}&ordered_stop={d1}:1&ordered_stop={d2}:1",
+            f.owner.csrf_token, f.courier_id
+        ),
+    )
+    .await;
+    assert_eq!(altered_replay.status(), StatusCode::CONFLICT);
     let trips = fleet_trips::list_active_trips_for_establishment(&f.pool, &f.est)
         .await
         .unwrap();
     assert_eq!(trips.len(), 1);
+    assert_eq!(trips[0].0.id, trip_uuid);
     let (trip, stops) = &trips[0];
     assert_eq!(
         stops
@@ -278,6 +364,18 @@ async fn trip_creation_is_all_or_nothing_supports_reorder_bulk_pickup_and_auto_j
     )
     .await;
     assert_eq!(reordered.status(), StatusCode::SEE_OTHER);
+    // Replaying the same order with the old version succeeds idempotently (Finding 8).
+    let replay_reorder = post_form(
+        &f.app,
+        &f.courier_login,
+        &format!("/courier/trips/{}/stops", trip.id),
+        format!(
+            "_csrf={}&version=1&delivery_id={d1}&delivery_id={d2}",
+            f.courier_login.csrf_token
+        ),
+    )
+    .await;
+    assert_eq!(replay_reorder.status(), StatusCode::SEE_OTHER);
 
     // Enable auto-assign, offer d3, accept -> d3 automatically joins unstarted trip as stop 3!
     dispatch_settings::save_settings(
@@ -378,6 +476,27 @@ async fn trip_creation_is_all_or_nothing_supports_reorder_bulk_pickup_and_auto_j
         vec![d2.as_str(), d1.as_str()]
     );
 
+    // Finding 6: pickup with a stale stop list (e.g. d3 was unassigned after page load) returns 409
+    // and picks up NONE of the remaining stops.
+    let stale_pickup = post_form(
+        &f.app,
+        &f.courier_login,
+        &format!("/courier/trips/{}/pickup", trip.id),
+        format!(
+            "_csrf={}&idempotency_key=trip-pick-stale&stop={d2}:2&stop={d1}:2&stop={d3}:2",
+            f.courier_login.csrf_token
+        ),
+    )
+    .await;
+    assert_eq!(stale_pickup.status(), StatusCode::CONFLICT);
+    let d1_still_assigned: String =
+        sqlx::query_scalar("SELECT state FROM fleet_deliveries WHERE id = ?")
+            .bind(&d1)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(d1_still_assigned, "assigned");
+
     // Bulk pickup moves all remaining assigned stops at once and replays idempotently.
     for _ in 0..2 {
         let pickup = post_form(
@@ -385,7 +504,7 @@ async fn trip_creation_is_all_or_nothing_supports_reorder_bulk_pickup_and_auto_j
             &f.courier_login,
             &format!("/courier/trips/{}/pickup", trip.id),
             format!(
-                "_csrf={}&idempotency_key=trip-pick-1",
+                "_csrf={}&idempotency_key=trip-pick-1&stop={d2}:2&stop={d1}:2",
                 f.courier_login.csrf_token
             ),
         )
@@ -403,6 +522,145 @@ async fn trip_creation_is_all_or_nothing_supports_reorder_bulk_pickup_and_auto_j
 }
 
 #[tokio::test]
+async fn failed_trip_stop_can_be_reassigned_and_visible_reorder_skips_delivered_middle_stop() {
+    let f = Fixture::new().await;
+    let c2 = couriers::create_courier(
+        &f.pool,
+        CourierInput {
+            establishment_id: &f.est,
+            display_name: "Ana Reserva",
+            phone: "",
+            vehicle_kind: "bicycle",
+            fee_per_delivery_centavos: 900,
+        },
+    )
+    .await
+    .unwrap();
+    let d1 = f.delivery("STOP-1", "Rua 1, 1").await;
+    let d2 = f.delivery("STOP-2", "Rua 2, 2").await;
+    let d3 = f.delivery("STOP-3", "Rua 3, 3").await;
+    sqlx::query("UPDATE fleet_deliveries SET notes = 'Portão azul' WHERE id = ?")
+        .bind(&d1)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+
+    let created = post_form(
+        &f.app,
+        &f.owner,
+        "/dashboard/fleet/trips",
+        format!(
+            "_csrf={}&courier_id={}&ordered_stop={d1}:1&ordered_stop={d2}:1&ordered_stop={d3}:1",
+            f.owner.csrf_token, f.courier_id
+        ),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::SEE_OTHER);
+    let (trip, _) = fleet_trips::list_active_trips_for_establishment(&f.pool, &f.est)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    let pickup = post_form(
+        &f.app,
+        &f.courier_login,
+        &format!("/courier/trips/{}/pickup", trip.id),
+        format!(
+            "_csrf={}&idempotency_key=pick-vis&stop={d1}:2&stop={d2}:2&stop={d3}:2",
+            f.courier_login.csrf_token
+        ),
+    )
+    .await;
+    assert_eq!(pickup.status(), StatusCode::SEE_OTHER);
+
+    // Deliver the middle stop (d2). Visible stops are now d1 and d3.
+    deliveries::transition_delivery(
+        &f.pool,
+        DeliveryTransitionInput {
+            establishment_id: &f.est,
+            delivery_id: &d2,
+            to_state: DeliveryState::Delivered,
+            expected_version: 3,
+            actor: Actor::Courier,
+            actor_account_id: Some(&f.courier_login.account.id),
+            courier_id: None,
+            proof_code: None,
+            proof_note: None,
+            incident_reason: None,
+            incident_note: None,
+            idempotency_key: None,
+        },
+    )
+    .await
+    .unwrap();
+    let board_mid = body_text(get(&f.app, &f.owner, "/dashboard/fleet").await).await;
+    // Finding 1: trip stop renders manual notes and the fail action from the shared partial.
+    assert!(board_mid.contains("Portão azul"), "{board_mid}");
+    assert!(board_mid.contains("Registrar falha"), "{board_mid}");
+    // Finding 9: move_up on d3 swaps directly with visible neighbor d1 -> [d3, d2, d1].
+    let expected_hidden = format!(
+        "<input type=\"hidden\" name=\"delivery_id\" value=\"{d3}\"><input type=\"hidden\" name=\"delivery_id\" value=\"{d2}\"><input type=\"hidden\" name=\"delivery_id\" value=\"{d1}\">"
+    );
+    assert!(board_mid.contains(&expected_hidden), "{board_mid}");
+
+    // Fail d1 -> board renders reassign form inside the trip block, and reassigning moves d1 out of the trip.
+    deliveries::transition_delivery(
+        &f.pool,
+        DeliveryTransitionInput {
+            establishment_id: &f.est,
+            delivery_id: &d1,
+            to_state: DeliveryState::Failed,
+            expected_version: 3,
+            actor: Actor::Courier,
+            actor_account_id: Some(&f.courier_login.account.id),
+            courier_id: None,
+            proof_code: None,
+            proof_note: None,
+            incident_reason: Some("customer_absent"),
+            incident_note: Some("Sem resposta"),
+            idempotency_key: None,
+        },
+    )
+    .await
+    .unwrap();
+    let board_failed = body_text(get(&f.app, &f.owner, "/dashboard/fleet").await).await;
+    assert!(
+        board_failed.contains(&format!("/dashboard/fleet/deliveries/{d1}/transition")),
+        "{board_failed}"
+    );
+    assert!(
+        board_failed.contains("value=\"assigned\""),
+        "{board_failed}"
+    );
+    let reassigned = post_form(
+        &f.app,
+        &f.owner,
+        &format!("/dashboard/fleet/deliveries/{d1}/transition"),
+        format!(
+            "_csrf={}&version=4&to=assigned&courier_id={c2}",
+            f.owner.csrf_token
+        ),
+    )
+    .await;
+    assert_eq!(reassigned.status(), StatusCode::SEE_OTHER);
+    let trips_after = fleet_trips::list_active_trips_for_establishment(&f.pool, &f.est)
+        .await
+        .unwrap();
+    assert_eq!(trips_after.len(), 1);
+    assert!(
+        !trips_after[0].1.iter().any(|s| s.delivery_id == d1),
+        "reassigned failed stop must leave the trip"
+    );
+    let d1_courier: String =
+        sqlx::query_scalar("SELECT courier_id FROM fleet_deliveries WHERE id = ?")
+            .bind(&d1)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(d1_courier, c2);
+}
+
+#[tokio::test]
 async fn double_reversal_refused_and_payout_csv_export_respects_role_timezone_and_formula_guard() {
     let f = Fixture::new().await;
     // Set establishment timezone to America/Manaus (-04:00).
@@ -416,16 +674,17 @@ async fn double_reversal_refused_and_payout_csv_export_respects_role_timezone_an
     .await
     .unwrap();
 
-    // Place entry at 2026-12-28T02:30:00Z -> 2026-12-27 22:30 local in America/Manaus!
-    // Also insert a second entry using `+00:00` offset at 2026-12-28T02:45:00+00:00.
+    // Use fixed past dates so reversals stamped with Utc::now() can never collide with exported days.
+    // 2025-05-11T02:30:00Z -> 2025-05-10 22:30 local in America/Manaus (-04:00).
+    // Also insert a second entry using `+00:00` offset at 2025-05-11T02:45:00+00:00.
     let entry_id = Uuid::now_v7().to_string();
     let entry_id_offset = Uuid::now_v7().to_string();
     sqlx::query(
         "INSERT INTO fleet_courier_payout_entries (
             id, establishment_id, courier_id, kind, amount_centavos,
             delivery_id, reverses_entry_id, note, created_by_account_id, created_at
-         ) VALUES (?, ?, ?, 'adjustment', 1200, NULL, NULL, '=cmd|''bad''', ?, '2026-12-28T02:30:00Z'),
-                  (?, ?, ?, 'adjustment', 300, NULL, NULL, 'offset check', ?, '2026-12-28T02:45:00+00:00')",
+         ) VALUES (?, ?, ?, 'adjustment', 1200, NULL, NULL, '=cmd|''bad''', ?, '2025-05-11T02:30:00Z'),
+                  (?, ?, ?, 'adjustment', 300, NULL, NULL, 'offset check', ?, '2025-05-11T02:45:00+00:00')",
     )
     .bind(&entry_id)
     .bind(&f.est)
@@ -439,6 +698,84 @@ async fn double_reversal_refused_and_payout_csv_export_respects_role_timezone_an
     .await
     .unwrap();
 
+    // Manager cannot export (`data.export` is owner only).
+    let mgr = manager(&f.pool, &f.est, "tr-mgr@example.test").await;
+    let mgr_export = get(&f.app, &mgr, "/dashboard/fleet/payouts/export").await;
+    assert_eq!(mgr_export.status(), StatusCode::FORBIDDEN);
+
+    // Owner exports Manaus local day 2025-05-10 -> includes the 2025-05-11T02:30:00Z and +00:00 entries!
+    let csv_resp = get(
+        &f.app,
+        &f.owner,
+        "/dashboard/fleet/payouts/export?from=2025-05-10&to=2025-05-10",
+    )
+    .await;
+    assert_eq!(csv_resp.status(), StatusCode::OK);
+    assert_eq!(csv_resp.headers()["cache-control"], "no-store");
+    let csv = body_text(csv_resp).await;
+    assert!(csv.starts_with(
+        "entry_id,created_at,courier_id,courier_name,kind,amount_centavos,delivery_id,order_number,external_reference,reverses_entry_id,note\r\n"
+    ));
+    assert!(
+        csv.lines()
+            .skip(1)
+            .any(|l| l.starts_with(&format!("{entry_id},"))),
+        "{csv}"
+    );
+    assert!(
+        csv.lines()
+            .skip(1)
+            .any(|l| l.starts_with(&format!("{entry_id_offset},"))),
+        "{csv}"
+    );
+    assert!(csv.contains(",1200,"), "amount stays raw signed integer");
+    assert!(csv.contains("\"'=cmd|'bad'\""), "formula neutralized");
+    assert!(
+        csv.contains("\"'=SUM(1) Marcos\""),
+        "courier name neutralized"
+    );
+
+    // Wrong day (2025-05-11 in Manaus) must exclude the 2025-05-11T02:30:00Z and +00:00 entries.
+    let next_day = body_text(
+        get(
+            &f.app,
+            &f.owner,
+            "/dashboard/fleet/payouts/export?from=2025-05-11&to=2025-05-11",
+        )
+        .await,
+    )
+    .await;
+    assert!(
+        !next_day
+            .lines()
+            .skip(1)
+            .any(|l| l.starts_with(&format!("{entry_id},")))
+    );
+    assert!(
+        !next_day
+            .lines()
+            .skip(1)
+            .any(|l| l.starts_with(&format!("{entry_id_offset},")))
+    );
+
+    // Also verify the payouts page renders period totals and export button for owner.
+    let payouts_html = body_text(
+        get(
+            &f.app,
+            &f.owner,
+            "/dashboard/fleet/payouts?from=2025-05-10&to=2025-05-10",
+        )
+        .await,
+    )
+    .await
+    .replace("&#38;", "&")
+    .replace("&amp;", "&");
+    assert!(
+        payouts_html.contains("/dashboard/fleet/payouts/export?from=2025-05-10&to=2025-05-10"),
+        "{payouts_html}"
+    );
+
+    // Double reversal refused (409).
     let first_rev = post_form(
         &f.app,
         &f.owner,
@@ -461,61 +798,4 @@ async fn double_reversal_refused_and_payout_csv_export_respects_role_timezone_an
     )
     .await;
     assert_eq!(second_rev.status(), StatusCode::CONFLICT);
-
-    // Manager cannot export (`data.export` is owner only).
-    let mgr = manager(&f.pool, &f.est, "tr-mgr@example.test").await;
-    let mgr_export = get(&f.app, &mgr, "/dashboard/fleet/payouts/export").await;
-    assert_eq!(mgr_export.status(), StatusCode::FORBIDDEN);
-
-    // Owner exports Manaus local day 2026-12-27 -> includes the 2026-12-28T02:30:00Z entry!
-    let csv_resp = get(
-        &f.app,
-        &f.owner,
-        "/dashboard/fleet/payouts/export?from=2026-12-27&to=2026-12-27",
-    )
-    .await;
-    assert_eq!(csv_resp.status(), StatusCode::OK);
-    assert_eq!(csv_resp.headers()["cache-control"], "no-store");
-    let csv = body_text(csv_resp).await;
-    assert!(csv.starts_with(
-        "entry_id,created_at,courier_id,courier_name,kind,amount_centavos,delivery_id,order_number,external_reference,reverses_entry_id,note\r\n"
-    ));
-    assert!(csv.contains(&entry_id), "{csv}");
-    assert!(csv.contains(&entry_id_offset), "{csv}");
-    assert!(csv.contains(",1200,"), "amount stays raw signed integer");
-    assert!(csv.contains("\"'=cmd|'bad'\""), "formula neutralized");
-    assert!(
-        csv.contains("\"'=SUM(1) Marcos\""),
-        "courier name neutralized"
-    );
-
-    // Wrong day (2026-12-28 in Manaus) must exclude the 2026-12-28T02:30:00Z and +00:00 entries.
-    let next_day = body_text(
-        get(
-            &f.app,
-            &f.owner,
-            "/dashboard/fleet/payouts/export?from=2026-12-28&to=2026-12-28",
-        )
-        .await,
-    )
-    .await;
-    assert!(!next_day.contains(&entry_id));
-    assert!(!next_day.contains(&entry_id_offset));
-
-    // Also verify the payouts page renders period totals and export button for owner.
-    let payouts_html = body_text(
-        get(
-            &f.app,
-            &f.owner,
-            "/dashboard/fleet/payouts?from=2026-12-27&to=2026-12-27",
-        )
-        .await,
-    )
-    .await
-    .replace("&#38;", "&")
-    .replace("&amp;", "&");
-    assert!(
-        payouts_html.contains("/dashboard/fleet/payouts/export?from=2026-12-27&to=2026-12-27"),
-        "{payouts_html}"
-    );
 }

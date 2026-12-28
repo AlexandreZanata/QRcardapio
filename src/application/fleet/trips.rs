@@ -16,15 +16,25 @@ use crate::infrastructure::events::dispatcher::notify_committed;
 
 /// Assigns 2 to 10 pending deliveries to one courier and groups them into an ordered trip.
 /// All or nothing: a single stale version or non-pending delivery returns `409`.
+/// Replaying the same `requested_trip_id` with identical courier and deliveries returns `Ok`;
+/// reusing it with different content or in another establishment returns `409`.
+#[allow(clippy::too_many_arguments)]
 pub async fn create_trip(
     pool: &SqlitePool,
     establishment_id: &str,
+    requested_trip_id: Option<&str>,
     courier_id: &str,
     stops: &[(String, i64)],
     actor: Actor,
     actor_account_id: &str,
     now: DateTime<Utc>,
 ) -> AppResult<String> {
+    let trip_id = match requested_trip_id.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Uuid::parse_str(raw)
+            .map(|u| u.to_string())
+            .map_err(|_| AppError::Validation("fleet.error.invalid_trip"))?,
+        None => Uuid::now_v7().to_string(),
+    };
     let cid = courier_id.trim();
     if cid.is_empty() {
         return Err(AppError::Validation("fleet.error.courier_required"));
@@ -41,6 +51,21 @@ pub async fn create_trip(
 
     let now_iso = now.to_rfc3339();
     let mut tx = begin_immediate(pool).await?;
+    if let Some((existing_est, existing_courier)) =
+        fleet_trips::find_trip_owner_in(&mut tx, &trip_id).await?
+    {
+        if existing_est != establishment_id || existing_courier != cid {
+            return Err(AppError::Conflict("fleet.error.trip_conflict"));
+        }
+        let existing_stops =
+            fleet_trips::list_all_stop_ids_in(&mut tx, establishment_id, &trip_id).await?;
+        let requested_ids: Vec<&str> = stops.iter().map(|(id, _)| id.as_str()).collect();
+        if existing_stops.iter().map(String::as_str).eq(requested_ids) {
+            return Ok(trip_id);
+        }
+        return Err(AppError::Conflict("fleet.error.trip_conflict"));
+    }
+
     let courier = fleet_couriers::get_courier(&mut *tx, establishment_id, cid)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
@@ -59,7 +84,6 @@ pub async fn create_trip(
         loaded.push(delivery);
     }
 
-    let trip_id = Uuid::now_v7().to_string();
     fleet_trips::create_trip_in(
         &mut tx,
         &trip_id,
@@ -99,7 +123,8 @@ pub async fn create_trip(
 }
 
 /// Reorders the currently valid stops of a trip. If `courier_scope` is set, restricts the trip
-/// to that courier (`404` otherwise). Uses optimistic `trip.version` (`409` on mismatch).
+/// to that courier (`404` otherwise). Replaying the current order returns `Ok(())` before
+/// checking `expected_version`.
 pub async fn reorder_trip_stops(
     pool: &SqlitePool,
     establishment_id: &str,
@@ -119,11 +144,17 @@ pub async fn reorder_trip_stops(
     {
         return Err(AppError::NotFound("error.not_found"));
     }
+
+    let valid_stops = fleet_trips::list_valid_stops_in(&mut tx, establishment_id, trip_id).await?;
+    let current_ids: Vec<&str> = valid_stops.iter().map(|s| s.delivery_id.as_str()).collect();
+    let requested_ids: Vec<&str> = ordered_delivery_ids.iter().map(|s| s.trim()).collect();
+    if !valid_stops.is_empty() && current_ids == requested_ids {
+        return Ok(());
+    }
     if trip.version != expected_version {
         return Err(AppError::Conflict("fleet.error.trip_conflict"));
     }
 
-    let valid_stops = fleet_trips::list_valid_stops_in(&mut tx, establishment_id, trip_id).await?;
     let has_active = valid_stops.iter().any(|s| {
         !matches!(
             s.delivery_state.as_str(),
@@ -171,16 +202,29 @@ pub async fn reorder_trip_stops(
 }
 
 /// Moves every `assigned` valid stop of the courier's trip to `picked_up` in one transaction.
-/// Reuses the client's `idempotency_key` across stops (unique per delivery).
+/// Reuses the client's `idempotency_key` across stops (unique per delivery). Verifies that the
+/// displayed `(delivery_id, version)` set still equals the currently valid assigned stops.
+#[allow(clippy::too_many_arguments)]
 pub async fn pickup_trip(
     pool: &SqlitePool,
     establishment_id: &str,
     trip_id: &str,
     courier_id: &str,
     account_id: &str,
+    expected_stops: &[(String, i64)],
     idempotency_key: &str,
     now: DateTime<Utc>,
 ) -> AppResult<usize> {
+    if expected_stops.is_empty() {
+        return Err(AppError::Validation("fleet.error.invalid_trip"));
+    }
+    let mut expected_set: HashSet<(&str, i64)> = HashSet::with_capacity(expected_stops.len());
+    for (id, ver) in expected_stops {
+        if id.trim().is_empty() || *ver < 1 || !expected_set.insert((id.trim(), *ver)) {
+            return Err(AppError::Validation("fleet.error.invalid_trip"));
+        }
+    }
+
     let idem = Some(idempotency_key.trim()).filter(|s| !s.is_empty());
     let now_iso = now.to_rfc3339();
     let mut tx = begin_immediate(pool).await?;
@@ -190,26 +234,36 @@ pub async fn pickup_trip(
     if trip.courier_id != courier_id {
         return Err(AppError::NotFound("error.not_found"));
     }
+    if let Some(key) = idem {
+        let mut all_replayed = true;
+        for (did, _) in expected_stops {
+            if !fleet_deliveries::transition_exists_for_idem_in(
+                &mut tx,
+                establishment_id,
+                did.trim(),
+                key,
+            )
+            .await?
+            {
+                all_replayed = false;
+                break;
+            }
+        }
+        if all_replayed {
+            return Ok(0);
+        }
+    }
+
     let valid_stops = fleet_trips::list_valid_stops_in(&mut tx, establishment_id, trip_id).await?;
     let assigned: Vec<_> = valid_stops
         .iter()
         .filter(|s| s.delivery_state == "assigned")
         .collect();
-    if assigned.is_empty() {
-        if let Some(key) = idem {
-            for s in &valid_stops {
-                if fleet_deliveries::transition_exists_for_idem_in(
-                    &mut tx,
-                    establishment_id,
-                    &s.delivery_id,
-                    key,
-                )
-                .await?
-                {
-                    return Ok(0);
-                }
-            }
-        }
+    let current_set: HashSet<(&str, i64)> = assigned
+        .iter()
+        .map(|s| (s.delivery_id.as_str(), s.delivery_version))
+        .collect();
+    if assigned.is_empty() || current_set != expected_set {
         return Err(AppError::Conflict("fleet.error.trip_conflict"));
     }
 
@@ -220,17 +274,6 @@ pub async fn pickup_trip(
         else {
             return Err(AppError::Conflict("fleet.error.trip_conflict"));
         };
-        if let Some(key) = idem
-            && fleet_deliveries::transition_exists_for_idem_in(
-                &mut tx,
-                establishment_id,
-                &delivery.id,
-                key,
-            )
-            .await?
-        {
-            continue;
-        }
         if !pickup_in(
             &mut tx,
             establishment_id,

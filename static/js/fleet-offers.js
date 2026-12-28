@@ -53,21 +53,30 @@ if (root && listEl && i18nEl) {
     }
   });
 
-  function formatCountdown(expiresAtUnix) {
+  function secondsLeft(expiresAtUnix) {
     const nowUnix = Math.floor(Date.now() / 1000) + serverOffsetSecs;
-    const left = Math.max(0, expiresAtUnix - nowUnix);
+    return Math.max(0, expiresAtUnix - nowUnix);
+  }
+
+  function formatCountdown(left) {
     return (copy.expires_in || "{seconds} s").replace("{seconds}", String(left));
   }
 
   function updateCountdowns() {
     listEl.querySelectorAll("[data-offer-id]").forEach((card) => {
       const exp = Number(card.dataset.expiresAt || 0);
+      if (exp <= 0) return;
+      const left = secondsLeft(exp);
       const label = card.querySelector("[data-offer-countdown]");
-      if (label && exp > 0) label.textContent = formatCountdown(exp);
+      if (label) label.textContent = formatCountdown(left);
+      if (left === 0) {
+        const acceptBtn = card.querySelector('form[action$="/accept"] button[type="submit"]');
+        if (acceptBtn) acceptBtn.disabled = true;
+      }
     });
   }
 
-  function makeOfferForm(action, buttonText, buttonClass) {
+  function makeOfferForm(action, buttonText, buttonClass, disabled = false) {
     const form = document.createElement("form");
     form.method = "post";
     form.action = action;
@@ -79,6 +88,7 @@ if (root && listEl && i18nEl) {
     btn.type = "submit";
     btn.className = buttonClass;
     btn.textContent = buttonText;
+    if (disabled) btn.disabled = true;
     form.append(csrfInput, btn);
     return form;
   }
@@ -126,16 +136,17 @@ if (root && listEl && i18nEl) {
         nbP.textContent = copy.no_address || "";
       }
 
+      const left = secondsLeft(offer.expires_at_unix);
       const cdP = document.createElement("p");
       cdP.className = "field-hint";
       cdP.dataset.offerCountdown = "";
-      cdP.textContent = formatCountdown(offer.expires_at_unix);
+      cdP.textContent = formatCountdown(left);
 
       const actions = document.createElement("div");
       actions.className = "courier-actions";
       const safeId = encodeURIComponent(offer.id);
       actions.append(
-        makeOfferForm(`/courier/offers/${safeId}/accept`, copy.accept || "", "btn panel-action panel-action-primary"),
+        makeOfferForm(`/courier/offers/${safeId}/accept`, copy.accept || "", "btn panel-action panel-action-primary", left === 0),
         makeOfferForm(`/courier/offers/${safeId}/decline`, copy.decline || "", "btn btn-secondary")
       );
       card.append(feeP, nbP, cdP, actions);
@@ -149,6 +160,12 @@ if (root && listEl && i18nEl) {
     window.clearInterval(tickTimer);
     pollTimer = null;
     tickTimer = null;
+    knownIds.clear();
+    listEl.replaceChildren();
+    if (alertEl) {
+      alertEl.textContent = copy.stopped || "";
+      alertEl.hidden = !alertEl.textContent;
+    }
   }
 
   async function poll() {

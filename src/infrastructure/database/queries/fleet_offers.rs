@@ -3,6 +3,7 @@
 use sqlx::{Sqlite, SqliteExecutor, SqlitePool, Transaction};
 use uuid::Uuid;
 
+use crate::domain::fleet::dispatch::DEFAULT_MAX_ACTIVE_PER_COURIER;
 use crate::error::AppResult;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -58,11 +59,12 @@ pub struct DeliveryOfferStatsRow {
     pub delivery_id: String,
     pub open_offer_courier_name: Option<String>,
     pub open_offer_expires_at: Option<i64>,
-    pub past_rejected_count: i64,
+    pub total_offer_count: i64,
 }
 
-/// Lists open offers that either expired OR became stale (delivery left `pending`, version changed,
-/// courier paused/offline/deactivated/unlinked, or auto-assign turned off).
+/// Lists open offers that either expired OR became stale (delivery left `pending`, order left
+/// `ready`, version changed, courier paused/offline/deactivated/unlinked/on the road/at limit,
+/// or auto-assign turned off).
 pub async fn list_due_open_offers<'e>(
     executor: impl SqliteExecutor<'e>,
     now_unix: i64,
@@ -75,17 +77,30 @@ pub async fn list_due_open_offers<'e>(
                       OR d.state <> 'pending'
                       OR d.assignment_no <> 0
                       OR d.version <> o.delivery_version
+                      OR (d.source = 'order' AND (ord.id IS NULL OR ord.state <> 'ready'))
                       OR c.id IS NULL
                       OR c.is_active = 0
                       OR c.availability <> 'available'
                       OR c.account_id IS NULL
                       OR COALESCE(s.auto_assign_enabled, 0) = 0
+                      OR EXISTS (
+                          SELECT 1 FROM fleet_deliveries dp
+                          WHERE dp.establishment_id = o.establishment_id
+                            AND dp.courier_id = o.courier_id
+                            AND dp.state = 'picked_up'
+                      )
+                      OR (SELECT COUNT(*) FROM fleet_deliveries da
+                          WHERE da.establishment_id = o.establishment_id
+                            AND da.courier_id = o.courier_id
+                            AND da.state = 'assigned') >= COALESCE(s.max_active_per_courier, ?3)
                     THEN 1
                     ELSE 0
                 END AS is_stale
          FROM fleet_delivery_offers o
          LEFT JOIN fleet_deliveries d
            ON d.establishment_id = o.establishment_id AND d.id = o.delivery_id
+         LEFT JOIN orders ord
+           ON d.source = 'order' AND ord.establishment_id = d.establishment_id AND ord.id = d.order_id
          LEFT JOIN fleet_couriers c
            ON c.establishment_id = o.establishment_id AND c.id = o.courier_id
          LEFT JOIN fleet_dispatch_settings s
@@ -97,23 +112,35 @@ pub async fn list_due_open_offers<'e>(
                OR d.state <> 'pending'
                OR d.assignment_no <> 0
                OR d.version <> o.delivery_version
+               OR (d.source = 'order' AND (ord.id IS NULL OR ord.state <> 'ready'))
                OR c.id IS NULL
                OR c.is_active = 0
                OR c.availability <> 'available'
                OR c.account_id IS NULL
                OR COALESCE(s.auto_assign_enabled, 0) = 0
+               OR EXISTS (
+                   SELECT 1 FROM fleet_deliveries dp
+                   WHERE dp.establishment_id = o.establishment_id
+                     AND dp.courier_id = o.courier_id
+                     AND dp.state = 'picked_up'
+               )
+               OR (SELECT COUNT(*) FROM fleet_deliveries da
+                   WHERE da.establishment_id = o.establishment_id
+                     AND da.courier_id = o.courier_id
+                     AND da.state = 'assigned') >= COALESCE(s.max_active_per_courier, ?3)
            )
          ORDER BY o.expires_at ASC
          LIMIT ?2",
     )
     .bind(now_unix)
     .bind(limit)
+    .bind(DEFAULT_MAX_ACTIVE_PER_COURIER)
     .fetch_all(executor)
     .await?)
 }
 
 /// Establishments with auto-assign enabled that have at least one pending unassigned delivery
-/// without an open offer.
+/// (whose order, if any, is still `ready`) without an open offer.
 pub async fn list_auto_assign_establishments<'e>(
     executor: impl SqliteExecutor<'e>,
 ) -> AppResult<Vec<String>> {
@@ -124,9 +151,14 @@ pub async fn list_auto_assign_establishments<'e>(
            AND s.auto_assign_since IS NOT NULL
            AND EXISTS (
                SELECT 1 FROM fleet_deliveries d
+               LEFT JOIN orders ord
+                 ON d.source = 'order'
+                AND ord.establishment_id = d.establishment_id
+                AND ord.id = d.order_id
                WHERE d.establishment_id = s.establishment_id
                  AND d.state = 'pending'
                  AND d.assignment_no = 0
+                 AND (d.source <> 'order' OR ord.state = 'ready')
                  AND NOT EXISTS (
                      SELECT 1 FROM fleet_delivery_offers o
                      WHERE o.delivery_id = d.id AND o.state = 'open'
@@ -145,9 +177,14 @@ pub async fn list_candidate_deliveries<'e>(
     Ok(sqlx::query_as(
         "SELECT d.id, d.establishment_id, d.version, d.created_at
          FROM fleet_deliveries d
+         LEFT JOIN orders ord
+           ON d.source = 'order'
+          AND ord.establishment_id = d.establishment_id
+          AND ord.id = d.order_id
          WHERE d.establishment_id = ?
            AND d.state = 'pending'
            AND d.assignment_no = 0
+           AND (d.source <> 'order' OR ord.state = 'ready')
            AND NOT EXISTS (
                SELECT 1 FROM fleet_delivery_offers o
                WHERE o.delivery_id = d.id AND o.state = 'open'
@@ -157,6 +194,67 @@ pub async fn list_candidate_deliveries<'e>(
     .bind(establishment_id)
     .fetch_all(executor)
     .await?)
+}
+
+/// Checks whether at least one courier could still be offered `delivery_id` once any open offer
+/// they currently hold for another delivery finishes (ignores open-offer exclusivity only).
+pub async fn has_eligible_courier_ignoring_open_offers<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+    delivery_id: &str,
+    max_active: i64,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+             SELECT 1 FROM fleet_couriers c
+             WHERE c.establishment_id = ?1
+               AND c.is_active = 1
+               AND c.availability = 'available'
+               AND c.account_id IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM fleet_delivery_offers o
+                   WHERE o.delivery_id = ?2
+                     AND o.courier_id = c.id
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM fleet_deliveries d
+                   WHERE d.establishment_id = c.establishment_id
+                     AND d.courier_id = c.id
+                     AND d.state = 'picked_up'
+               )
+               AND (SELECT COUNT(*) FROM fleet_deliveries d
+                    WHERE d.establishment_id = c.establishment_id
+                      AND d.courier_id = c.id
+                      AND d.state = 'assigned') < ?3
+         )",
+    )
+    .bind(establishment_id)
+    .bind(delivery_id)
+    .bind(max_active)
+    .fetch_one(executor)
+    .await?)
+}
+
+/// Returns `(assigned_count, has_picked_up)` for a courier inside a write transaction.
+pub async fn courier_active_load_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    courier_id: &str,
+) -> AppResult<(i64, bool)> {
+    let row: (i64, i64) = sqlx::query_as(
+        "SELECT
+             (SELECT COUNT(*) FROM fleet_deliveries d
+              WHERE d.establishment_id = ?1 AND d.courier_id = ?2 AND d.state = 'assigned'),
+             EXISTS(
+                 SELECT 1 FROM fleet_deliveries d
+                 WHERE d.establishment_id = ?1 AND d.courier_id = ?2 AND d.state = 'picked_up'
+             )",
+    )
+    .bind(establishment_id)
+    .bind(courier_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok((row.0, row.1 != 0))
 }
 
 pub async fn list_eligible_couriers<'e>(
@@ -356,23 +454,43 @@ pub async fn list_open_offers_for_courier(
            ON d.establishment_id = o.establishment_id AND d.id = o.delivery_id
          INNER JOIN fleet_couriers c
            ON c.establishment_id = o.establishment_id AND c.id = o.courier_id
+         LEFT JOIN orders ord
+           ON d.source = 'order'
+          AND ord.establishment_id = d.establishment_id
+          AND ord.id = d.order_id
          LEFT JOIN order_delivery_details odd
            ON d.source = 'order'
           AND odd.establishment_id = d.establishment_id
           AND odd.order_id = d.order_id
-         WHERE o.establishment_id = ?
-           AND o.courier_id = ?
+         LEFT JOIN fleet_dispatch_settings s
+           ON s.establishment_id = o.establishment_id
+         WHERE o.establishment_id = ?1
+           AND o.courier_id = ?2
            AND o.state = 'open'
-           AND o.expires_at > ?
+           AND o.expires_at > ?3
            AND d.state = 'pending'
+           AND d.assignment_no = 0
            AND d.version = o.delivery_version
+           AND (d.source <> 'order' OR ord.state = 'ready')
            AND c.is_active = 1
            AND c.availability = 'available'
+           AND COALESCE(s.auto_assign_enabled, 0) = 1
+           AND NOT EXISTS (
+               SELECT 1 FROM fleet_deliveries dp
+               WHERE dp.establishment_id = o.establishment_id
+                 AND dp.courier_id = o.courier_id
+                 AND dp.state = 'picked_up'
+           )
+           AND (SELECT COUNT(*) FROM fleet_deliveries da
+                WHERE da.establishment_id = o.establishment_id
+                  AND da.courier_id = o.courier_id
+                  AND da.state = 'assigned') < COALESCE(s.max_active_per_courier, ?4)
          ORDER BY o.offered_at ASC",
     )
     .bind(establishment_id)
     .bind(courier_id)
     .bind(now_unix)
+    .bind(DEFAULT_MAX_ACTIVE_PER_COURIER)
     .fetch_all(pool)
     .await?)
 }
@@ -385,7 +503,7 @@ pub async fn list_delivery_offer_stats(
         "SELECT o.delivery_id,
                 MAX(CASE WHEN o.state = 'open' THEN c.display_name END) AS open_offer_courier_name,
                 MAX(CASE WHEN o.state = 'open' THEN o.expires_at END) AS open_offer_expires_at,
-                SUM(CASE WHEN o.state IN ('declined', 'expired') THEN 1 ELSE 0 END) AS past_rejected_count
+                COUNT(*) AS total_offer_count
          FROM fleet_delivery_offers o
          INNER JOIN fleet_couriers c
            ON c.establishment_id = o.establishment_id AND c.id = o.courier_id

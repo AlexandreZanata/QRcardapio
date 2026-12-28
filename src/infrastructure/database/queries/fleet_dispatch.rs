@@ -120,6 +120,23 @@ pub async fn delete_proof_code_in(
     Ok(())
 }
 
+pub async fn has_proof_code_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    delivery_id: &str,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+             SELECT 1 FROM fleet_delivery_proof_codes
+             WHERE establishment_id = ? AND delivery_id = ?
+         )",
+    )
+    .bind(establishment_id)
+    .bind(delivery_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct TrackingDeliveryRow {
     pub id: String,
@@ -179,97 +196,81 @@ pub async fn get_tracking_delivery<'e>(
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct PickedUpStopRow {
     pub delivery_id: String,
+    pub trip_id: Option<String>,
     pub position: Option<i64>,
     pub picked_up_at: Option<String>,
 }
 
-/// Returns `(stop_rows, ended_at_timestamps)` for determining whether `delivery_id` is the
-/// courier's next stop and whether a previous stop ended within the cooldown window.
+/// Returns all `picked_up` deliveries of `(establishment_id, courier_id)` with their optional
+/// valid trip/position, plus the single latest `delivered_at`/`failed_at` timestamp (any state,
+/// including `returned`, and any `delivered`/`failed` transition whose `actor_account_id` matches
+/// the courier's current account so reassigned deliveries still honor the 60 s cooldown).
 pub async fn load_courier_stop_context(
     pool: &sqlx::SqlitePool,
     establishment_id: &str,
     delivery_id: &str,
-    assignment_no: i64,
     courier_id: &str,
-) -> AppResult<(Vec<PickedUpStopRow>, Vec<String>, bool)> {
-    let trip_id: Option<String> = sqlx::query_scalar(
-        "SELECT t.id
-         FROM fleet_trip_stops s
-         INNER JOIN fleet_trips t
-           ON t.establishment_id = s.establishment_id AND t.id = s.trip_id
-         WHERE s.establishment_id = ?
-           AND s.delivery_id = ?
-           AND s.assignment_no = ?
-           AND t.courier_id = ?
+    courier_account_id: Option<&str>,
+) -> AppResult<(Vec<PickedUpStopRow>, Option<String>)> {
+    let stops: Vec<PickedUpStopRow> = sqlx::query_as(
+        "SELECT d.id AS delivery_id,
+                ts.trip_id AS trip_id,
+                ts.position AS position,
+                d.picked_up_at AS picked_up_at
+         FROM fleet_deliveries d
+         LEFT JOIN (
+             SELECT s.delivery_id, s.assignment_no, s.trip_id, s.position
+             FROM fleet_trip_stops s
+             INNER JOIN fleet_trips t
+               ON t.establishment_id = s.establishment_id
+              AND t.id = s.trip_id
+              AND t.courier_id = ?2
+             WHERE s.establishment_id = ?1
+         ) ts
+           ON ts.delivery_id = d.id
+          AND ts.assignment_no = d.assignment_no
+         WHERE d.establishment_id = ?1
+           AND d.courier_id = ?2
+           AND d.state = 'picked_up'",
+    )
+    .bind(establishment_id)
+    .bind(courier_id)
+    .fetch_all(pool)
+    .await?;
+
+    let latest_ended: Option<String> = sqlx::query_scalar(
+        "SELECT ts FROM (
+             SELECT d.delivered_at AS ts
+             FROM fleet_deliveries d
+             WHERE d.establishment_id = ?1
+               AND d.courier_id = ?2
+               AND d.id <> ?3
+               AND d.delivered_at IS NOT NULL
+             UNION ALL
+             SELECT d.failed_at AS ts
+             FROM fleet_deliveries d
+             WHERE d.establishment_id = ?1
+               AND d.courier_id = ?2
+               AND d.id <> ?3
+               AND d.failed_at IS NOT NULL
+             UNION ALL
+             SELECT tr.created_at AS ts
+             FROM fleet_delivery_transitions tr
+             WHERE ?4 IS NOT NULL
+               AND tr.establishment_id = ?1
+               AND tr.delivery_id <> ?3
+               AND tr.to_state IN ('delivered', 'failed')
+               AND tr.actor_account_id = ?4
+         )
+         ORDER BY unixepoch(ts, 'subsec') DESC
          LIMIT 1",
     )
     .bind(establishment_id)
-    .bind(delivery_id)
-    .bind(assignment_no)
     .bind(courier_id)
+    .bind(delivery_id)
+    .bind(courier_account_id)
     .fetch_optional(pool)
     .await?;
 
-    if let Some(tid) = trip_id {
-        let stops: Vec<PickedUpStopRow> = sqlx::query_as(
-            "SELECT d.id AS delivery_id, s.position, d.picked_up_at
-             FROM fleet_trip_stops s
-             INNER JOIN fleet_trips t
-               ON t.establishment_id = s.establishment_id AND t.id = s.trip_id
-             INNER JOIN fleet_deliveries d
-               ON d.establishment_id = s.establishment_id
-              AND d.id = s.delivery_id
-              AND d.courier_id = t.courier_id
-              AND d.assignment_no = s.assignment_no
-             WHERE s.establishment_id = ? AND s.trip_id = ? AND d.state = 'picked_up'
-             ORDER BY s.position ASC",
-        )
-        .bind(establishment_id)
-        .bind(&tid)
-        .fetch_all(pool)
-        .await?;
-        let ended: Vec<String> = sqlx::query_scalar(
-            "SELECT COALESCE(d.delivered_at, d.failed_at, d.returned_at, d.cancelled_at)
-             FROM fleet_trip_stops s
-             INNER JOIN fleet_deliveries d
-               ON d.establishment_id = s.establishment_id AND d.id = s.delivery_id
-             WHERE s.establishment_id = ?
-               AND s.trip_id = ?
-               AND d.id <> ?
-               AND COALESCE(d.delivered_at, d.failed_at, d.returned_at, d.cancelled_at) IS NOT NULL",
-        )
-        .bind(establishment_id)
-        .bind(&tid)
-        .bind(delivery_id)
-        .fetch_all(pool)
-        .await?;
-        Ok((stops, ended, true))
-    } else {
-        let stops: Vec<PickedUpStopRow> = sqlx::query_as(
-            "SELECT d.id AS delivery_id, NULL AS position, d.picked_up_at
-             FROM fleet_deliveries d
-             WHERE d.establishment_id = ?
-               AND d.courier_id = ?
-               AND d.state = 'picked_up'",
-        )
-        .bind(establishment_id)
-        .bind(courier_id)
-        .fetch_all(pool)
-        .await?;
-        let ended: Vec<String> = sqlx::query_scalar(
-            "SELECT COALESCE(d.delivered_at, d.failed_at)
-             FROM fleet_deliveries d
-             WHERE d.establishment_id = ?
-               AND d.courier_id = ?
-               AND d.id <> ?
-               AND d.state IN ('delivered', 'failed')
-               AND COALESCE(d.delivered_at, d.failed_at) IS NOT NULL",
-        )
-        .bind(establishment_id)
-        .bind(courier_id)
-        .bind(delivery_id)
-        .fetch_all(pool)
-        .await?;
-        Ok((stops, ended, false))
-    }
+    Ok((stops, latest_ended))
 }

@@ -76,7 +76,8 @@ pub fn board_delivery_card(
     location_text: Option<String>,
     open_offer_courier_name: Option<String>,
     open_offer_seconds_left: Option<i64>,
-    no_courier_accepted: bool,
+    open_offer_expires_at: Option<i64>,
+    no_courier_notice_key: Option<&'static str>,
 ) -> DeliveryCardView {
     let (display_addr, _) = compose_address(
         &d.odd_street,
@@ -86,6 +87,12 @@ pub fn board_delivery_card(
         &d.odd_uf,
         &d.dropoff_address,
     );
+    let open_offer_args_json = match (open_offer_courier_name.as_deref(), open_offer_seconds_left) {
+        (Some(name), Some(secs)) => {
+            serde_json::json!({ "name": name, "seconds": secs }).to_string()
+        }
+        _ => String::new(),
+    };
     DeliveryCardView {
         id: d.id,
         source: d.source,
@@ -113,7 +120,9 @@ pub fn board_delivery_card(
         location_text,
         open_offer_courier_name,
         open_offer_seconds_left,
-        no_courier_accepted,
+        open_offer_expires_at,
+        open_offer_args_json,
+        no_courier_notice_key,
     }
 }
 
@@ -157,7 +166,9 @@ pub fn courier_delivery_card(
         location_text: None,
         open_offer_courier_name: None,
         open_offer_seconds_left: None,
-        no_courier_accepted: false,
+        open_offer_expires_at: None,
+        open_offer_args_json: String::new(),
+        no_courier_notice_key: None,
     }
 }
 
@@ -172,31 +183,40 @@ pub fn build_trip_views(
         if derived_state == "finished" {
             continue;
         }
-        let assigned_count = stops
+        let assigned_stop_specs: Vec<String> = stops
             .iter()
-            .filter(|s| s.delivery_state == "assigned")
-            .count();
+            .filter(|s| s.delivery_state == "assigned" && cards_by_id.contains_key(&s.delivery_id))
+            .map(|s| format!("{}:{}", s.delivery_id, s.delivery_version))
+            .collect();
+        let assigned_count = assigned_stop_specs.len();
         let stop_tuples: Vec<(String, String, i64)> = stops
             .iter()
             .map(|s| (s.delivery_id.clone(), s.delivery_state.clone(), s.position))
             .collect();
         let next_id = next_stop_delivery_id(&stop_tuples).map(str::to_owned);
         let ids: Vec<String> = stops.iter().map(|s| s.delivery_id.clone()).collect();
-        let can_reorder = stops.len() > 1;
-        let mut stop_views = Vec::with_capacity(stops.len());
-        for (idx, stop) in stops.into_iter().enumerate() {
+        let visible_indices: Vec<usize> = stops
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| cards_by_id.contains_key(&s.delivery_id))
+            .map(|(idx, _)| idx)
+            .collect();
+        let can_reorder = visible_indices.len() > 1;
+        let mut stop_views = Vec::with_capacity(visible_indices.len());
+        for (vis_pos, &idx) in visible_indices.iter().enumerate() {
+            let stop = &stops[idx];
             let Some(delivery) = cards_by_id.remove(&stop.delivery_id) else {
                 continue;
             };
             let mut move_up_ids = Vec::new();
-            if idx > 0 {
+            if vis_pos > 0 {
                 move_up_ids = ids.clone();
-                move_up_ids.swap(idx, idx - 1);
+                move_up_ids.swap(idx, visible_indices[vis_pos - 1]);
             }
             let mut move_down_ids = Vec::new();
-            if idx + 1 < ids.len() {
+            if vis_pos + 1 < visible_indices.len() {
                 move_down_ids = ids.clone();
-                move_down_ids.swap(idx, idx + 1);
+                move_down_ids.swap(idx, visible_indices[vis_pos + 1]);
             }
             stop_views.push(TripStopView {
                 position: stop.position,
@@ -213,6 +233,7 @@ pub fn build_trip_views(
                 state: derived_state.to_owned(),
                 version: trip.version,
                 assigned_count,
+                assigned_stop_specs,
                 can_reorder,
                 stops: stop_views,
             });
@@ -248,6 +269,8 @@ pub fn history_delivery_card(
         location_text: None,
         open_offer_courier_name: None,
         open_offer_seconds_left: None,
-        no_courier_accepted: false,
+        open_offer_expires_at: None,
+        open_offer_args_json: String::new(),
+        no_courier_notice_key: None,
     }
 }

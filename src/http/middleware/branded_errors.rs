@@ -5,22 +5,22 @@ use axum::response::Response;
 
 use crate::error::ErrorDetail;
 use crate::http::middleware::locale::RequestLocale;
-use crate::rendering::error_page::error_page;
+use crate::rendering::error_page::error_page_for_path;
 
 pub async fn branded_errors(
     RequestLocale(locale): RequestLocale,
     request: Request,
     next: Next,
 ) -> Response {
-    let path = request.uri().path();
+    let path = request.uri().path().to_owned();
     let page_request = request.method() != Method::HEAD
         && !path.starts_with("/static/")
         && !path.starts_with("/api/v1/")
         && !path.starts_with("/webhooks/")
         && !path.starts_with("/.well-known/")
         && !path.starts_with("/internal/")
-        && !matches!(path, "/mcp" | "/mcp/oauth/token")
-        && !matches!(path, "/healthz" | "/readyz");
+        && !matches!(path.as_str(), "/mcp" | "/mcp/oauth/token")
+        && !matches!(path.as_str(), "/healthz" | "/readyz");
     let response = next.run(request).await;
     let status = response.status();
     let has_rendered_body = response
@@ -37,7 +37,7 @@ pub async fn branded_errors(
 
     let detail = response.extensions().get::<ErrorDetail>().map(|key| key.0);
     let (mut original, _) = response.into_parts();
-    let (replacement, body) = error_page(locale, status, detail).into_parts();
+    let (replacement, body) = error_page_for_path(locale, status, detail, &path).into_parts();
     original.headers.remove(header::CONTENT_LENGTH);
     original.headers.extend(replacement.headers);
     Response::from_parts(original, body)

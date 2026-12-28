@@ -7,6 +7,7 @@ use axum::{Form, Json};
 use axum_extra::extract::CookieJar;
 use chrono::Utc;
 use serde::Deserialize;
+use uuid::Uuid;
 
 use super::view_helpers::{board_delivery_card, build_trip_views, history_delivery_card};
 use crate::app::AppState;
@@ -22,9 +23,6 @@ use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::state_machine::{Actor, DeliveryState};
 use crate::domain::entitlements::{MemberRole, Operation};
-use crate::domain::fleet::dispatch::{
-    DEFAULT_MAX_ACTIVE_PER_COURIER, DEFAULT_OFFER_TIMEOUT_SECONDS,
-};
 use crate::domain::fleet::{DeliverySource, PayoutKind};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
@@ -58,14 +56,15 @@ pub struct RegisterDeliveryForm {
     #[serde(default)]
     notes: String,
     #[serde(default)]
-    collect_centavos: i64,
+    collect_centavos: String,
 }
 
 #[derive(Deserialize)]
 pub struct TransitionForm {
     _csrf: String,
     to: String,
-    version: i64,
+    #[serde(default)]
+    version: String,
     #[serde(default)]
     courier_id: String,
     #[serde(default)]
@@ -87,7 +86,7 @@ pub struct CourierForm {
     #[serde(default = "default_vehicle")]
     vehicle_kind: String,
     #[serde(default)]
-    fee_per_delivery_centavos: i64,
+    fee_per_delivery_centavos: String,
 }
 
 fn default_vehicle() -> String {
@@ -109,9 +108,9 @@ pub struct SettingsForm {
     #[serde(default)]
     auto_assign_enabled: String,
     #[serde(default)]
-    offer_timeout_seconds: Option<i64>,
+    offer_timeout_seconds: String,
     #[serde(default)]
-    max_active_per_courier: Option<i64>,
+    max_active_per_courier: String,
     #[serde(default)]
     customer_tracking_enabled: String,
 }
@@ -122,11 +121,21 @@ pub struct PayoutForm {
     courier_id: String,
     kind: String,
     #[serde(default)]
-    amount_centavos: i64,
+    amount_centavos: String,
     #[serde(default)]
     reverses_entry_id: String,
     #[serde(default)]
     note: String,
+}
+
+fn parse_optional_i64(raw: &str, err_key: &'static str) -> AppResult<i64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    trimmed
+        .parse::<i64>()
+        .map_err(|_| AppError::Validation(err_key))
 }
 
 fn manager_actor(role: MemberRole) -> AppResult<Actor> {
@@ -225,33 +234,53 @@ pub async fn board_page(
     for d in active_rows {
         let loc = active_locs.get(&d.id).map(|l| l.display_text());
         let stats = offer_stats.get(&d.id);
-        let open_courier = stats
-            .and_then(|s| s.open_offer_courier_name.clone())
-            .filter(|_| {
-                d.state == "pending"
-                    && stats
-                        .and_then(|s| s.open_offer_expires_at)
-                        .is_some_and(|exp| exp > now_unix)
-            });
-        let open_secs = open_courier.as_ref().and_then(|_| {
-            stats
-                .and_then(|s| s.open_offer_expires_at)
-                .map(|exp| (exp - now_unix).max(0))
-        });
-        let no_courier_accepted = settings.auto_assign_enabled != 0
+        let open_exp = stats
+            .and_then(|s| s.open_offer_expires_at)
+            .filter(|&exp| d.state == "pending" && exp > now_unix);
+        let open_courier =
+            open_exp.and_then(|_| stats.and_then(|s| s.open_offer_courier_name.clone()));
+        let open_secs = open_courier
+            .as_ref()
+            .and(open_exp)
+            .map(|exp| (exp - now_unix).max(0));
+        let open_expires_at = open_courier.as_ref().and(open_exp);
+        let order_is_ready = d.source != "order" || d.order_state.as_deref() == Some("ready");
+        let eligible_for_offers = settings.auto_assign_enabled != 0
             && d.state == "pending"
             && d.assignment_no == 0
+            && order_is_ready
             && open_courier.is_none()
-            && stats.is_some_and(|s| s.past_rejected_count > 0)
+            && offers::is_delivery_eligible_for_auto_assign(
+                &d.created_at,
+                settings.auto_assign_since.as_deref(),
+                now,
+            );
+        let no_courier_notice_key = if eligible_for_offers
             && offers::delivery_has_no_courier_left(
                 &state.pool,
                 est_id,
                 &d.id,
                 settings.max_active_per_courier,
             )
-            .await?;
-        let card =
-            board_delivery_card(d, locale, loc, open_courier, open_secs, no_courier_accepted);
+            .await?
+        {
+            if stats.is_some_and(|s| s.total_offer_count > 0) {
+                Some("fleet.offers.none_accepted")
+            } else {
+                Some("fleet.offers.none_available")
+            }
+        } else {
+            None
+        };
+        let card = board_delivery_card(
+            d,
+            locale,
+            loc,
+            open_courier,
+            open_secs,
+            open_expires_at,
+            no_courier_notice_key,
+        );
         cards.push(card.id.clone());
         cards_by_id.insert(card.id.clone(), card);
     }
@@ -278,6 +307,8 @@ pub async fn board_page(
         active_deliveries,
         active_trips,
         has_pending_deliveries,
+        new_trip_id: Uuid::now_v7().to_string(),
+        server_now_unix: now_unix,
         history: history_rows
             .into_iter()
             .map(|d| history_delivery_card(d, locale))
@@ -311,6 +342,8 @@ pub async fn register_delivery_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     ensure_op(&state, &tenant, Operation::FleetDeliveryRegister).await?;
+    let collect_centavos =
+        parse_optional_i64(&form.collect_centavos, "fleet.error.invalid_delivery")?;
     let source = match form.source.as_str() {
         "external" => DeliverySource::External,
         _ => DeliverySource::Manual,
@@ -324,7 +357,7 @@ pub async fn register_delivery_submit(
             recipient_label: &form.recipient_label,
             dropoff_address: &form.dropoff_address,
             notes: &form.notes,
-            collect_centavos: form.collect_centavos,
+            collect_centavos,
         },
     )
     .await?;
@@ -359,13 +392,20 @@ pub async fn transition_delivery_submit(
         _ => Operation::FleetDeliveryComplete,
     };
     ensure_op(&state, &tenant, required_op).await?;
+    let version = form
+        .version
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|&v| v >= 1)
+        .ok_or(AppError::Conflict("fleet.error.state_conflict"))?;
     deliveries::transition_delivery(
         &state.pool,
         DeliveryTransitionInput {
             establishment_id: &tenant.establishment.id,
             delivery_id: &id,
             to_state,
-            expected_version: form.version,
+            expected_version: version,
             actor,
             actor_account_id: Some(&tenant.auth.account.id),
             courier_id: Some(&form.courier_id),
@@ -443,6 +483,10 @@ pub async fn create_courier_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     ensure_op(&state, &tenant, Operation::FleetCourierManage).await?;
+    let fee_per_delivery_centavos = parse_optional_i64(
+        &form.fee_per_delivery_centavos,
+        "fleet.error.invalid_courier",
+    )?;
     couriers::create_courier(
         &state.pool,
         CourierInput {
@@ -450,7 +494,7 @@ pub async fn create_courier_submit(
             display_name: &form.display_name,
             phone: &form.phone,
             vehicle_kind: &form.vehicle_kind,
-            fee_per_delivery_centavos: form.fee_per_delivery_centavos,
+            fee_per_delivery_centavos,
         },
     )
     .await?;
@@ -497,29 +541,36 @@ pub async fn save_settings_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     ensure_op(&state, &tenant, Operation::FleetCourierManage).await?;
-    couriers::set_proof_mode(&state.pool, &tenant.establishment.id, &form.proof_mode).await?;
-    if form.has_dispatch_settings == "1" {
+    let dispatch = if form.has_dispatch_settings == "1" {
         let timeout = form
             .offer_timeout_seconds
-            .unwrap_or(DEFAULT_OFFER_TIMEOUT_SECONDS);
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| AppError::Validation("fleet.error.invalid_offer_timeout"))?;
         let max_active = form
             .max_active_per_courier
-            .unwrap_or(DEFAULT_MAX_ACTIVE_PER_COURIER);
-        dispatch_settings::save_settings(
-            &state.pool,
-            &tenant.establishment.id,
-            DispatchSettingsInput {
-                auto_assign_enabled: matches!(form.auto_assign_enabled.trim(), "1" | "true" | "on"),
-                offer_timeout_seconds: timeout,
-                max_active_per_courier: max_active,
-                customer_tracking_enabled: matches!(
-                    form.customer_tracking_enabled.trim(),
-                    "1" | "true" | "on"
-                ),
-            },
-        )
-        .await?;
-    }
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| AppError::Validation("fleet.error.invalid_max_active"))?;
+        Some(DispatchSettingsInput {
+            auto_assign_enabled: matches!(form.auto_assign_enabled.trim(), "1" | "true" | "on"),
+            offer_timeout_seconds: timeout,
+            max_active_per_courier: max_active,
+            customer_tracking_enabled: matches!(
+                form.customer_tracking_enabled.trim(),
+                "1" | "true" | "on"
+            ),
+        })
+    } else {
+        None
+    };
+    dispatch_settings::save_all_settings(
+        &state.pool,
+        &tenant.establishment.id,
+        &form.proof_mode,
+        dispatch,
+    )
+    .await?;
     Ok(with_flash_redirect(
         jar,
         "/dashboard/fleet/couriers",
@@ -539,13 +590,22 @@ pub async fn record_payout_submit(
     let _ = manager_actor(tenant.role)?;
     let kind =
         PayoutKind::parse(&form.kind).ok_or(AppError::Validation("fleet.error.invalid_payout"))?;
+    let amount_centavos = if kind == PayoutKind::Reversal && form.amount_centavos.trim().is_empty()
+    {
+        0
+    } else {
+        form.amount_centavos
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| AppError::Validation("fleet.error.invalid_payout"))?
+    };
     deliveries::record_payout_entry(
         &state.pool,
         PayoutInput {
             establishment_id: &tenant.establishment.id,
             courier_id: &form.courier_id,
             kind,
-            amount_centavos: form.amount_centavos,
+            amount_centavos,
             reverses_entry_id: Some(&form.reverses_entry_id),
             note: &form.note,
             created_by_account_id: &tenant.auth.account.id,

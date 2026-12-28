@@ -13,6 +13,7 @@ pub struct FleetBoardDeliveryRow {
     pub source: String,
     pub order_id: Option<String>,
     pub order_number: Option<i64>,
+    pub order_state: Option<String>,
     pub external_reference: String,
     pub recipient_label: String,
     pub dropoff_address: String,
@@ -71,7 +72,7 @@ pub async fn list_board_active_deliveries(
     establishment_id: &str,
 ) -> AppResult<Vec<FleetBoardDeliveryRow>> {
     Ok(sqlx::query_as(
-        "SELECT d.id, d.source, d.order_id, o.order_number,
+        "SELECT d.id, d.source, d.order_id, o.order_number, o.state AS order_state,
                 d.external_reference, d.recipient_label, d.dropoff_address,
                 odd.street AS odd_street, odd.street_number AS odd_street_number,
                 odd.complement AS odd_complement, odd.reference AS odd_reference,

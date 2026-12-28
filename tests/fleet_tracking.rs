@@ -145,19 +145,21 @@ impl Fixture {
         let order_id = Uuid::now_v7().to_string();
         let public_id = Uuid::now_v7().simple().to_string();
         let now_iso = Utc::now().to_rfc3339();
+        let business_date = Utc::now().format("%Y-%m-%d").to_string();
         sqlx::query(
             "INSERT INTO orders (
                 id, establishment_id, public_id, order_number, business_date,
                 channel, catalog_channel, fulfillment, state, version, catalog_version,
                 items_subtotal_centavos, discount_centavos, delivery_fee_centavos, total_centavos,
                 placed_at, acceptance_deadline_at, updated_at, ready_at
-             ) VALUES (?, ?, ?, ?, '2026-12-27', 'delivery', 'storefront', 'delivery', ?, 1, 1,
+             ) VALUES (?, ?, ?, ?, ?, 'delivery', 'storefront', 'delivery', ?, 1, 1,
                        2500, 0, 500, 3000, ?, ?, ?, ?)",
         )
         .bind(&order_id)
         .bind(&self.est)
         .bind(&public_id)
         .bind(number)
+        .bind(&business_date)
         .bind(state)
         .bind(&now_iso)
         .bind(&now_iso)
@@ -347,7 +349,7 @@ async fn order_delivery_proof_code_tracking_consent_next_stop_cooldown_and_etag(
     assert!(board.contains("#42"));
     assert!(board.contains("Apto 4"));
     assert!(board.contains("Perto da praça"));
-    assert!(board.contains(&real_code));
+    assert!(board.contains(&format!("<code>{real_code}</code>")));
 
     // Assign del1 and del2 to courier; courier sees address/complement/reference but NEVER proof_code.
     f.move_delivery(
@@ -385,7 +387,7 @@ async fn order_delivery_proof_code_tracking_consent_next_stop_cooldown_and_etag(
     assert!(pwa.contains("Apto 4"));
     assert!(pwa.contains("Perto da praça"));
     assert!(
-        !pwa.contains(&real_code),
+        !pwa.contains(&format!("<code>{real_code}</code>")) && !pwa.contains("Código do cliente"),
         "courier must never see proof code"
     );
 
@@ -411,6 +413,8 @@ async fn order_delivery_proof_code_tracking_consent_next_stop_cooldown_and_etag(
     .unwrap();
     let (_, raw, _, _) = f.track(&pub1, None).await;
     let body: Value = serde_json::from_str(&raw).unwrap();
+    // server_now_unix is returned outside the ETag.
+    assert!(body["server_now_unix"].as_i64().is_some());
     assert_eq!(body["courier"]["status"], "assigned");
     assert_eq!(body["courier"]["first_name"], "Carlos");
     assert!(body["courier"].get("location").is_none());
@@ -640,4 +644,450 @@ async fn order_delivery_proof_code_tracking_consent_next_stop_cooldown_and_etag(
     )
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn manual_code_persists_on_board_and_owner_bypasses_courier_attempt_cap() {
+    let f = Fixture::new().await;
+    couriers::set_proof_mode(&f.pool, &f.est, "code")
+        .await
+        .unwrap();
+    let (manual_id, manual_code_opt) =
+        qrcardapio::application::fleet::deliveries::register_delivery(
+            &f.pool,
+            qrcardapio::application::fleet::deliveries::RegisterDeliveryInput {
+                establishment_id: &f.est,
+                source: qrcardapio::domain::fleet::DeliverySource::Manual,
+                external_reference: "MAN-CODE",
+                recipient_label: "Bia",
+                dropoff_address: "Rua Manual, 5",
+                notes: "",
+                collect_centavos: 0,
+            },
+        )
+        .await
+        .unwrap();
+    let manual_code = manual_code_opt.unwrap();
+
+    // Finding 4: manual delivery proof code persists in fleet_delivery_proof_codes and shows on board reload.
+    let board_html = String::from_utf8(
+        get(&f.app, &f.owner, "/dashboard/fleet")
+            .await
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        board_html.contains(&format!("<code>{manual_code}</code>")),
+        "{board_html}"
+    );
+
+    // Pre-upgrade/rollback case: hash present without a row in fleet_delivery_proof_codes accepts a note.
+    let (pre_id, _) = qrcardapio::application::fleet::deliveries::register_delivery(
+        &f.pool,
+        qrcardapio::application::fleet::deliveries::RegisterDeliveryInput {
+            establishment_id: &f.est,
+            source: qrcardapio::domain::fleet::DeliverySource::Manual,
+            external_reference: "PRE-UPG",
+            recipient_label: "P",
+            dropoff_address: "Rua Pre, 1",
+            notes: "",
+            collect_centavos: 0,
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM fleet_delivery_proof_codes WHERE delivery_id = ?")
+        .bind(&pre_id)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    f.move_delivery(
+        &pre_id,
+        DeliveryState::Assigned,
+        Actor::Owner,
+        Some(&f.courier_id),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    f.move_delivery(
+        &pre_id,
+        DeliveryState::PickedUp,
+        Actor::Courier,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    f.move_delivery(
+        &pre_id,
+        DeliveryState::Delivered,
+        Actor::Courier,
+        None,
+        None,
+        Some("Confirmado por nota legada"),
+    )
+    .await
+    .unwrap();
+
+    // Finding 3: courier fails 5 times -> 6th attempt fails even with the right code;
+    // owner/manager still succeeds with the right code OR with a mandatory note!
+    f.move_delivery(
+        &manual_id,
+        DeliveryState::Assigned,
+        Actor::Owner,
+        Some(&f.courier_id),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    f.move_delivery(
+        &manual_id,
+        DeliveryState::PickedUp,
+        Actor::Courier,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let wrong = if manual_code == "0000" {
+        "9999"
+    } else {
+        "0000"
+    };
+    for _ in 0..5 {
+        assert!(
+            f.move_delivery(
+                &manual_id,
+                DeliveryState::Delivered,
+                Actor::Courier,
+                None,
+                Some(wrong),
+                None,
+            )
+            .await
+            .is_err()
+        );
+    }
+    let sixth = f
+        .move_delivery(
+            &manual_id,
+            DeliveryState::Delivered,
+            Actor::Courier,
+            None,
+            Some(&manual_code),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(sixth.i18n_key(), "fleet.error.proof_attempts_exceeded");
+
+    // Board deliver form offers proof_note field too.
+    let board_picked = String::from_utf8(
+        get(&f.app, &f.owner, "/dashboard/fleet")
+            .await
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(board_picked.contains("name=\"proof_note\""));
+
+    // Owner confirms with the right code despite exhausted courier counter.
+    f.move_delivery(
+        &manual_id,
+        DeliveryState::Delivered,
+        Actor::Owner,
+        None,
+        Some(&manual_code),
+        None,
+    )
+    .await
+    .unwrap();
+
+    // Another exhausted delivery: owner confirms with mandatory note (kind = 'note', code_verified = 0).
+    let (note_id, _) = qrcardapio::application::fleet::deliveries::register_delivery(
+        &f.pool,
+        qrcardapio::application::fleet::deliveries::RegisterDeliveryInput {
+            establishment_id: &f.est,
+            source: qrcardapio::domain::fleet::DeliverySource::Manual,
+            external_reference: "MAN-NOTE",
+            recipient_label: "N",
+            dropoff_address: "Rua Nota, 2",
+            notes: "",
+            collect_centavos: 0,
+        },
+    )
+    .await
+    .unwrap();
+    f.move_delivery(
+        &note_id,
+        DeliveryState::Assigned,
+        Actor::Owner,
+        Some(&f.courier_id),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    f.move_delivery(
+        &note_id,
+        DeliveryState::PickedUp,
+        Actor::Courier,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE fleet_deliveries SET proof_code_attempts = 5 WHERE id = ?")
+        .bind(&note_id)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert!(
+        f.move_delivery(
+            &note_id,
+            DeliveryState::Delivered,
+            Actor::Owner,
+            None,
+            None,
+            None,
+        )
+        .await
+        .is_err()
+    );
+    f.move_delivery(
+        &note_id,
+        DeliveryState::Delivered,
+        Actor::Owner,
+        None,
+        None,
+        Some("Cliente confirmou por telefone"),
+    )
+    .await
+    .unwrap();
+    let proof_row: (String, i64) = sqlx::query_as(
+        "SELECT kind, code_verified FROM fleet_delivery_proofs WHERE delivery_id = ?",
+    )
+    .bind(&note_id)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(proof_row, ("note".to_owned(), 0));
+}
+
+#[tokio::test]
+async fn multi_group_hides_location_from_all_and_returned_or_reassigned_keeps_cooldown() {
+    let f = Fixture::new().await;
+    dispatch_settings::save_settings(
+        &f.pool,
+        &f.est,
+        DispatchSettingsInput {
+            auto_assign_enabled: false,
+            offer_timeout_seconds: 90,
+            max_active_per_courier: 5,
+            customer_tracking_enabled: true,
+        },
+    )
+    .await
+    .unwrap();
+    locations::set_consent(&f.pool, &f.store, &f.est, &f.courier_id, true)
+        .await
+        .unwrap();
+    locations::set_customer_consent(
+        &f.pool,
+        &f.est,
+        &f.courier_id,
+        &f.courier_login.account.id,
+        true,
+    )
+    .await
+    .unwrap();
+
+    let (_, pub_loose, del_loose) = f.create_ready_order(101, "ready").await;
+    let (_, pub_t1a, del_t1a) = f.create_ready_order(102, "ready").await;
+    let (_, pub_t1b, del_t1b) = f.create_ready_order(103, "ready").await;
+    let (_, pub_t2a, del_t2a) = f.create_ready_order(104, "ready").await;
+    let (_, pub_t2b, del_t2b) = f.create_ready_order(105, "ready").await;
+
+    // Assign and pick up trip T1 (t1a, t1b) and loose delivery.
+    let t1_id = qrcardapio::application::fleet::trips::create_trip(
+        &f.pool,
+        &f.est,
+        None,
+        &f.courier_id,
+        &[(del_t1a.clone(), 1), (del_t1b.clone(), 1)],
+        Actor::Owner,
+        &f.owner.account.id,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    f.move_delivery(
+        &del_loose,
+        DeliveryState::Assigned,
+        Actor::Owner,
+        Some(&f.courier_id),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    for did in [&del_loose, &del_t1a, &del_t1b] {
+        f.move_delivery(
+            did,
+            DeliveryState::PickedUp,
+            Actor::Courier,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    }
+    let coords = CourierCoordinates::from_ints(-23_561_414, -46_655_881, 10).unwrap();
+    let now_unix = Utc::now().timestamp();
+    for did in [&del_loose, &del_t1a, &del_t1b] {
+        f.store.set(&f.est, did, &f.courier_id, coords, now_unix);
+    }
+
+    // Finding 7 (trip + loose): location shared with NOBODY.
+    for pub_id in [&pub_loose, &pub_t1a, &pub_t1b] {
+        let (_, raw, _, _) = f.track(pub_id, None).await;
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        assert!(
+            v["courier"].get("location").is_none(),
+            "trip + loose must hide location: {raw}"
+        );
+    }
+
+    // End loose delivery via failed -> returned within 60 s (Findings 7 & 13).
+    deliveries::transition_delivery(
+        &f.pool,
+        DeliveryTransitionInput {
+            establishment_id: &f.est,
+            delivery_id: &del_loose,
+            to_state: DeliveryState::Failed,
+            expected_version: 3,
+            actor: Actor::Courier,
+            actor_account_id: Some(&f.courier_login.account.id),
+            courier_id: None,
+            proof_code: None,
+            proof_note: None,
+            incident_reason: Some("customer_absent"),
+            incident_note: Some("Sem resposta"),
+            idempotency_key: None,
+        },
+    )
+    .await
+    .unwrap();
+    f.move_delivery(
+        &del_loose,
+        DeliveryState::Returned,
+        Actor::Courier,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    f.store
+        .set(&f.est, &del_t1a, &f.courier_id, coords, now_unix + 10);
+    let (_, raw_cool, _, _) = f.track(&pub_t1a, None).await;
+    assert!(
+        serde_json::from_str::<Value>(&raw_cool).unwrap()["courier"]
+            .get("location")
+            .is_none(),
+        "60 s cooldown must persist after failed -> returned"
+    );
+
+    // After 65 s, single trip T1 shares location with t1a.
+    f.store
+        .set(&f.est, &del_t1a, &f.courier_id, coords, now_unix + 65);
+    let (_, raw_ok, _, _) = f.track(&pub_t1a, None).await;
+    assert!(
+        serde_json::from_str::<Value>(&raw_ok).unwrap()["courier"]
+            .get("location")
+            .is_some()
+    );
+
+    // Reassigning del_loose to another courier still keeps cooldown via courier-authored transition.
+    let c2 = couriers::create_courier(
+        &f.pool,
+        CourierInput {
+            establishment_id: &f.est,
+            display_name: "Outro",
+            phone: "",
+            vehicle_kind: "bicycle",
+            fee_per_delivery_centavos: 700,
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE fleet_deliveries SET courier_id = ?, state = 'assigned', failed_at = NULL WHERE id = ?")
+        .bind(&c2)
+        .bind(&del_loose)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    f.store
+        .set(&f.est, &del_t1a, &f.courier_id, coords, now_unix + 20);
+    let (_, raw_reassigned_cool, _, _) = f.track(&pub_t1a, None).await;
+    assert!(
+        serde_json::from_str::<Value>(&raw_reassigned_cool).unwrap()["courier"]
+            .get("location")
+            .is_none(),
+        "60 s cooldown must persist after failed delivery is reassigned to another courier"
+    );
+
+    // Finding 7 (two trips): adding picked-up trip T2 hides location from NOBODY's? -> everyone!
+    let _t2_id = qrcardapio::application::fleet::trips::create_trip(
+        &f.pool,
+        &f.est,
+        None,
+        &f.courier_id,
+        &[(del_t2a.clone(), 1), (del_t2b.clone(), 1)],
+        Actor::Owner,
+        &f.owner.account.id,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    for did in [&del_t2a, &del_t2b] {
+        f.move_delivery(
+            did,
+            DeliveryState::PickedUp,
+            Actor::Courier,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        f.store
+            .set(&f.est, did, &f.courier_id, coords, now_unix + 70);
+    }
+    for pub_id in [&pub_t1a, &pub_t1b, &pub_t2a, &pub_t2b] {
+        let (_, raw, _, _) = f.track(pub_id, None).await;
+        assert!(
+            serde_json::from_str::<Value>(&raw).unwrap()["courier"]
+                .get("location")
+                .is_none(),
+            "two trips must hide location from everyone"
+        );
+    }
+    let _ = t1_id;
 }

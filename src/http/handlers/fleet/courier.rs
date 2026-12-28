@@ -38,7 +38,8 @@ pub struct AvailabilityForm {
 pub struct CourierTransitionForm {
     _csrf: String,
     to: String,
-    version: i64,
+    #[serde(default)]
+    version: String,
     #[serde(default)]
     idempotency_key: String,
     #[serde(default)]
@@ -88,10 +89,12 @@ pub struct LocationConsentForm {
 #[derive(Deserialize)]
 pub struct ReportLocationForm {
     _csrf: String,
-    latitude_e6: i64,
-    longitude_e6: i64,
     #[serde(default)]
-    accuracy_m: i64,
+    latitude_e6: String,
+    #[serde(default)]
+    longitude_e6: String,
+    #[serde(default)]
+    accuracy_m: String,
 }
 
 pub async fn pwa_page(
@@ -166,6 +169,7 @@ pub async fn pwa_page(
         "decline": page.t("fleet.offers.decline"),
         "sound_error": page.t("fleet.offers.sound_error"),
         "new_banner": page.t("fleet.offers.new_banner"),
+        "stopped": page.t("fleet.offers.stopped"),
     })
     .to_string()
     .replace("</", "<\\/");
@@ -239,8 +243,25 @@ pub async fn report_location_submit(
     {
         return Err(AppError::RateLimited);
     }
-    let coords =
-        CourierCoordinates::from_ints(form.latitude_e6, form.longitude_e6, form.accuracy_m)?;
+    let latitude_e6: i64 = form
+        .latitude_e6
+        .trim()
+        .parse()
+        .map_err(|_| AppError::Validation("courier_location.error.invalid_coordinates"))?;
+    let longitude_e6: i64 = form
+        .longitude_e6
+        .trim()
+        .parse()
+        .map_err(|_| AppError::Validation("courier_location.error.invalid_coordinates"))?;
+    let accuracy_m: i64 = if form.accuracy_m.trim().is_empty() {
+        0
+    } else {
+        form.accuracy_m
+            .trim()
+            .parse()
+            .map_err(|_| AppError::Validation("courier_location.error.invalid_coordinates"))?
+    };
+    let coords = CourierCoordinates::from_ints(latitude_e6, longitude_e6, accuracy_m)?;
     locations::record_position(
         &state.pool,
         &state.courier_locations,
@@ -294,13 +315,20 @@ pub async fn transition_submit(
     if to_state == DeliveryState::Assigned {
         return Err(AppError::Conflict("fleet.error.state_conflict"));
     }
+    let version = form
+        .version
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|&v| v >= 1)
+        .ok_or(AppError::Conflict("fleet.error.state_conflict"))?;
     deliveries::transition_delivery(
         &state.pool,
         DeliveryTransitionInput {
             establishment_id: &tenant.establishment.id,
             delivery_id: &id,
             to_state,
-            expected_version: form.version,
+            expected_version: version,
             actor: Actor::Courier,
             actor_account_id: Some(&tenant.auth.account.id),
             courier_id: None,

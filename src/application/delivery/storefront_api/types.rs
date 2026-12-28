@@ -254,6 +254,7 @@ pub struct StorefrontTrackingView {
     pub proof_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub courier: Option<TrackingCourier>,
+    pub server_now_unix: i64,
 }
 
 #[cfg(test)]

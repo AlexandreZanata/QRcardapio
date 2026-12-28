@@ -63,6 +63,18 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
   let etag;
   let errorKey;
   let cancelling = false;
+  let serverOffsetSecs = 0;
+  let ageNode;
+
+  function updateLocationAge() {
+    if (!ageNode || !view?.courier?.location) return;
+    const ageText = formatCourierLocationAge(
+      view.courier.location.recorded_at_unix,
+      Math.floor(Date.now() / 1000) + serverOffsetSecs,
+      safeT
+    );
+    ageNode.textContent = ageText ? " · " + ageText : "";
+  }
 
   function displayError(key) {
     errorKey = key;
@@ -82,6 +94,8 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
     view = undefined;
     etag = undefined;
     cancelling = false;
+    serverOffsetSecs = 0;
+    ageNode = undefined;
     pixKey.textContent = "";
     pix.hidden = true;
     copyStatus.hidden = true;
@@ -128,6 +142,7 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
       }
       const mapUrl = courierLocationMapUrl(view.courier.location);
       const linkText = safeT("storefront.courier_location_link");
+      ageNode = undefined;
       if (mapUrl && linkText) {
         const pos = document.createElement("p");
         const link = document.createElement("a");
@@ -136,16 +151,13 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
         link.rel = "noopener noreferrer";
         link.textContent = linkText;
         pos.append(link);
-        const ageText = formatCourierLocationAge(
-          view.courier.location.recorded_at_unix,
-          Math.floor(Date.now() / 1000),
-          safeT
-        );
-        if (ageText) {
-          pos.append(document.createTextNode(" · " + ageText));
-        }
+        ageNode = document.createElement("span");
+        updateLocationAge();
+        pos.append(ageNode);
         content.append(pos);
       }
+    } else {
+      ageNode = undefined;
     }
     if (typeof view.proof_code === "string" && /^[0-9]{4}$/.test(view.proof_code)) {
       const codeLabel = safeT("storefront.delivery_proof_code_label");
@@ -215,10 +227,15 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
       if (next.signal.aborted) return;
       if (response.ok) {
         etag = response.headers.get("ETag");
+        if (typeof body.server_now_unix === "number") {
+          serverOffsetSecs = body.server_now_unix - Math.floor(Date.now() / 1000);
+        }
         view = body;
         displayError("");
         render();
-      } else if (response.status !== 304) {
+      } else if (response.status === 304) {
+        updateLocationAge();
+      } else {
         displayError(body.code || "error.internal");
       }
     } catch {

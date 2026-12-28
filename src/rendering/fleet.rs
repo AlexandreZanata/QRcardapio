@@ -36,7 +36,9 @@ pub struct DeliveryCardView {
     pub location_text: Option<String>,
     pub open_offer_courier_name: Option<String>,
     pub open_offer_seconds_left: Option<i64>,
-    pub no_courier_accepted: bool,
+    pub open_offer_expires_at: Option<i64>,
+    pub open_offer_args_json: String,
+    pub no_courier_notice_key: Option<&'static str>,
 }
 
 pub struct TripStopView {
@@ -53,6 +55,7 @@ pub struct TripCardView {
     pub state: String,
     pub version: i64,
     pub assigned_count: usize,
+    pub assigned_stop_specs: Vec<String>,
     pub can_reorder: bool,
     pub stops: Vec<TripStopView>,
 }
@@ -90,6 +93,8 @@ pub struct FleetBoardTemplate {
     pub active_deliveries: Vec<DeliveryCardView>,
     pub active_trips: Vec<TripCardView>,
     pub has_pending_deliveries: bool,
+    pub new_trip_id: String,
+    pub server_now_unix: i64,
     pub history: Vec<DeliveryCardView>,
     pub couriers: Vec<CourierOptionView>,
     pub last_proof_code: Option<String>,

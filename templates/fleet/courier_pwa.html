@@ -29,6 +29,12 @@
       </form>
     </header>
 
+    {% if let Some(flash) = page.flash %}
+    <div class="alert {% if flash.is_error %}alert-error{% else %}alert-success{% endif %}" role="status" aria-live="polite">
+      <span data-i18n="{{ flash.key }}">{{ page.t(flash.key) }}</span>
+    </div>
+    {% endif %}
+
     <section class="card fleet-card" aria-labelledby="courier-offers-heading" data-courier-offers-section>
       <div class="fleet-card-head">
         <div>
@@ -50,7 +56,7 @@
           <div class="courier-actions">
             <form method="post" action="/courier/offers/{{ o.id }}/accept">
               <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-              <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.offers.accept">{{ page.t("fleet.offers.accept") }}</button>
+              <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.offers.accept"{% if o.seconds_left == 0 %} disabled{% endif %}>{{ page.t("fleet.offers.accept") }}</button>
             </form>
             <form method="post" action="/courier/offers/{{ o.id }}/decline">
               <input type="hidden" name="_csrf" value="{{ csrf_token }}">
@@ -122,6 +128,7 @@
         <form method="post" action="/courier/trips/{{ trip.id }}/pickup" data-courier-transition-form>
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">
           <input type="hidden" name="idempotency_key" value="">
+          {% for spec in trip.assigned_stop_specs %}<input type="hidden" name="stop" value="{{ spec }}">{% endfor %}
           <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.trip.pickup_all">{{ page.t("fleet.trip.pickup_all") }}</button>
         </form>
         {% endif %}
