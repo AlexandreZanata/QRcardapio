@@ -208,10 +208,10 @@ All routes below are in `internal_preview` (gated by `application::pos::access`;
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
-| `GET` | `/dashboard/pos` | `member` | `internal_preview` | Counter screen (Askama SSR + progressive `static/js/pos.js`, `pos-operator.js`, `pos-offline.js`); renders only the unlock dialog and offline queue when locked; `no-store`. |
-| `POST` | `/dashboard/pos/pin` | `member` | `internal_preview` | Creates or replaces the signed-in member's own 4–6 digit operator PIN (refused during an active switch). |
+| `GET` | `/dashboard/pos` | `member` | `internal_preview` | Counter screen (Askama SSR + progressive `static/js/pos.js`, `pos-operator.js`, `pos-offline.js` with shared side-effect-free `pos-tokens.js` and `pos-offline-*.js` helpers); renders only the unlock dialog and offline queue when locked; `no-store`. |
+| `POST` | `/dashboard/pos/pin` | `member` | `internal_preview` | Creates or replaces the signed-in member's own 4–6 digit operator PIN (`pos.sale.register`, refused during an active switch). |
 | `POST` | `/dashboard/pos/pin/settings` | `member` | `internal_preview` | Saves the idle lock timeout (5 to 60 minutes; `pos.discount.approve`). |
-| `POST` | `/dashboard/pos/operator/switch` | `member` | `internal_preview` | Verifies PIN (rate-limited, lockout-checked) and switches or unlocks the active operator (303 or JSON `{operator_id, token}`). |
+| `POST` | `/dashboard/pos/operator/switch` | `member` | `internal_preview` | Verifies PIN (rate-limited, lockout-checked; `pos.cash_register.close`, so unlocking stays allowed after module expiry to close open drawers) and switches or unlocks the active operator (303 or JSON `{operator_id, token}`). |
 | `POST` | `/dashboard/pos/operators/{id}/pin/clear` | `member` | `internal_preview` | Clears an operator's PIN and lockout (`pos.discount.approve`). |
 | `GET` | `/dashboard/pos/sales/context` | `member` | `internal_preview` | JSON context probe (token, unit, operator, lock state, open drawers) without updating idle time. |
 | `POST` | `/dashboard/pos/sales/discard` | `member` | `internal_preview` | Records an explicitly discarded offline sale idempotently (JSON). |

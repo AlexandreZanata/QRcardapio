@@ -9,9 +9,10 @@
 
 {% block content %}
 {% include "dashboard/pos/operator_bar.html" %}
-<div class="pos-offline-banner pos-offline-banner-warn" data-pos-session-warning data-pos-est="{{ establishment_id }}" data-pos-session-id="{{ session_id }}" hidden role="alert">
+<div class="pos-offline-banner pos-offline-banner-warn" data-pos-session-warning data-pos-est="{{ establishment_id }}" data-pos-session-id="{{ session_id }}" data-msg-one="{{ page.t("pos.offline.drawer_warning_one") }}" data-msg-many="{{ page.t("pos.offline.drawer_warning_many") }}" data-confirm-one="{{ page.t("pos.offline.drawer_close_confirm_one") }}" data-confirm-many="{{ page.t("pos.offline.drawer_close_confirm_many") }}" hidden role="alert">
   <span data-pos-session-warning-text></span>
 </div>
+<p class="pos-alert" data-pos-blocked-notice hidden role="status" data-i18n="pos.offline.blocked_actions">{{ page.t("pos.offline.blocked_actions") }}</p>
 <header class="pos-hero">
   <div>
     <h1 data-i18n="pos.session.heading">{{ page.t("pos.session.heading") }}</h1>
@@ -199,6 +200,7 @@
 {% include "dashboard/pos/session_sales.html" %}
 
 {% include "dashboard/pos/session_table_bills.html" %}
+{% let dialog_error_key = "" %}
 {% include "dashboard/pos/operator_dialog.html" %}
 <script type="module" src="/static/js/pos-operator.js"></script>
 <script type="module" src="/static/js/pos-session-guard.js"></script>

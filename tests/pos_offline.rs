@@ -529,3 +529,151 @@ async fn discard_rules_and_json_error_contracts() {
     assert_eq!(st_lock, StatusCode::CONFLICT);
     assert_eq!(b_lock["key"], "pos.error.pin_required");
 }
+
+#[tokio::test]
+async fn sales_context_returns_json_error_when_module_is_unavailable() {
+    let pos = Pos::new("off-ctx-403").await;
+    pos.suspend().await;
+    let res = pos
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/dashboard/pos/sales/context")
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", pos.owner.login.raw_session_token),
+                )
+                .header(header::ACCEPT, "application/json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let content_type = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        content_type.starts_with("application/json"),
+        "expected JSON content-type, got {content_type}"
+    );
+    let json: Value = serde_json::from_str(&body(res).await).unwrap();
+    assert!(json["key"].as_str().is_some_and(|k| !k.is_empty()));
+    assert!(json["message"].as_str().is_some_and(|m| !m.is_empty()));
+}
+
+/// The list of sales to resolve is written before the dictionary of the page arrives, so the page
+/// itself prints the sentence of every refusal that the browser can store.
+#[tokio::test]
+async fn the_counter_prints_the_sentence_of_each_refused_sale_and_discard() {
+    let pos = Pos::new("off-texts").await;
+    let cashier = pos.cashier("csh-texts@example.test").await;
+    pos.operator(cashier.id(), "CSH").await.unwrap();
+    let coffee = pos.product("Coffee", 1000).await;
+    let session = pos.open_own(0).await;
+    let own_op = pos_operators::get_by_account(&pos.pool, &pos.est, pos.owner.id())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let html = body(get(&pos.app, &pos.owner.login, "/dashboard/pos").await).await;
+    let (_, rest) = html.split_once("id=\"pos-terminal-data\">").unwrap();
+    let terminal: Value = serde_json::from_str(rest.split_once("</script>").unwrap().0).unwrap();
+    let texts = terminal["texts"].as_object().unwrap();
+    for (key, text) in texts {
+        assert_ne!(text, key, "a key without a sentence");
+    }
+
+    let sale = |key: &str, product: &str, session: &str, quantity: &str, pix: &str| {
+        format!(
+            "idempotency_key={key}&cash_session_id={session}&product_id={product}\
+             &quantity={quantity}&line_discount_kind=none&line_discount_value=\
+             &order_discount_kind=none&order_discount_value=&pix_amount={pix}&complete_now=1"
+        )
+    };
+    let discard = |operator: &str, reason: &str, total: &str| {
+        format!(
+            "idempotency_key=k-disc&operator_id={operator}&cash_session_id={}\
+             &total_centavos={total}&reason={reason}",
+            session.id
+        )
+    };
+    let (sales, discards) = ("/dashboard/pos/sales", "/dashboard/pos/sales/discard");
+    let gone = Uuid::now_v7().to_string();
+    let register = sale("k-ok", &coffee, &session.id, "1", "10,00");
+    let form = format!("_csrf={}&{register}", pos.owner.login.csrf_token);
+    let (registered, _) = post_json_form(&pos.app, &pos.owner.login, sales, form).await;
+    assert_eq!(registered, StatusCode::OK);
+
+    let refusals = [
+        (
+            &pos.owner,
+            sales,
+            sale("k-1", &gone, &session.id, "1", "10,00"),
+            "pos.error.product_unavailable",
+        ),
+        (
+            &pos.owner,
+            sales,
+            sale("k-2", &coffee, &gone, "1", "10,00"),
+            "error.not_found",
+        ),
+        (
+            &pos.owner,
+            sales,
+            sale("k-ok", &coffee, &session.id, "2", "20,00"),
+            "pos.error.idempotency_mismatch",
+        ),
+        (
+            &pos.owner,
+            sales,
+            sale("k-3", &coffee, &session.id, "1", "9,00"),
+            "pos.error.tender_mismatch",
+        ),
+        (
+            &pos.owner,
+            sales,
+            sale("k-4", &coffee, &session.id, "0", "10,00"),
+            "pos.error.invalid_quantity",
+        ),
+        (
+            &pos.owner,
+            sales,
+            sale("", &coffee, &session.id, "1", "10,00"),
+            "pos.error.invalid_idempotency_key",
+        ),
+        (
+            &cashier,
+            discards,
+            discard(&own_op.id, "other", "1000"),
+            "pos.error.discard_other_operator",
+        ),
+        (
+            &pos.owner,
+            discards,
+            discard(&own_op.id, "nothing", "1000"),
+            "pos.error.invalid_discard_reason",
+        ),
+        (
+            &pos.owner,
+            discards,
+            discard(&own_op.id, "other", "-1"),
+            "pos.error.invalid_amount",
+        ),
+        (
+            &pos.owner,
+            discards,
+            discard(&gone, "other", "1000"),
+            "error.not_found",
+        ),
+    ];
+    for (member, path, fields, key) in refusals {
+        let form = format!("_csrf={}&{fields}", member.login.csrf_token);
+        let (status, answer) = post_json_form(&pos.app, &member.login, path, form).await;
+        assert!(status.is_client_error(), "{key}: {status}");
+        assert_eq!(answer["key"], key);
+        assert_eq!(texts.get(key), Some(&answer["message"]), "{key}");
+    }
+}

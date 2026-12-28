@@ -3,8 +3,12 @@
     <h2 id="pos-operator-dialog-title" data-i18n="pos.pin.dialog_heading">{{ page.t("pos.pin.dialog_heading") }}</h2>
     <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-switch-close data-i18n="common.close">{{ page.t("common.close") }}</button>
   </div>
-  <p class="field-hint" data-i18n="pos.pin.dialog_hint">{{ page.t("pos.pin.dialog_hint") }}</p>
-  <p class="pos-inline-error" role="alert" data-pos-pin-error hidden></p>
+  <p class="field-hint pos-dialog-hint" data-i18n="pos.pin.dialog_hint">{{ page.t("pos.pin.dialog_hint") }}</p>
+  <p class="pos-inline-error" role="alert" data-pos-pin-error{% if dialog_error_key.is_empty() %} hidden{% else %} data-i18n="{{ dialog_error_key }}"{% endif %}>{% if !dialog_error_key.is_empty() %}{{ page.t(dialog_error_key) }}{% endif %}</p>
+  {% if pin_operators.is_empty() %}
+  <p class="pos-alert" role="status" data-i18n="pos.pin.no_pin_operators">{{ page.t("pos.pin.no_pin_operators") }}</p>
+  <a class="btn btn-secondary pos-touch" href="/dashboard" data-i18n="pos.pin.exit_to_panel">{{ page.t("pos.pin.exit_to_panel") }}</a>
+  {% endif %}
   <form class="form-stack" method="post" action="/dashboard/pos/operator/switch" data-pos-switch-form>
     <input type="hidden" name="_csrf" value="{{ pos_token }}">
     <div class="dashboard-field">

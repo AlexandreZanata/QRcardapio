@@ -12,6 +12,7 @@
   <form class="form-stack" method="post" action="/dashboard/pos/sales" data-pos-sale-form data-submit-once="3000" data-pos-discount-bps="{{ discount_threshold_bps }}">
     <input type="hidden" name="_csrf" value="{{ pos_token }}">
     <input type="hidden" name="idempotency_key" value="{{ idempotency_seed }}">
+    <p class="pos-alert" role="status" data-pos-restore-notice hidden data-i18n="pos.offline.restored_notice">{{ page.t("pos.offline.restored_notice") }}</p>
 
     <div class="dashboard-field">
       <label class="dashboard-field-label" for="sale-session" data-i18n="pos.sale.session_label">{{ page.t("pos.sale.session_label") }}</label>
@@ -103,6 +104,9 @@
     <div class="pos-queue-actions" data-pos-mismatch-box hidden>
       <a class="btn btn-secondary btn-sm pos-touch" href="#" data-pos-mismatch-receipt data-i18n="pos.action.receipt">{{ page.t("pos.action.receipt") }}</a>
       <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-new-sale data-i18n="pos.offline.new_sale">{{ page.t("pos.offline.new_sale") }}</button>
+    </div>
+    <div class="pos-queue-actions" data-pos-price-box hidden>
+      <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-price-reload data-i18n="pos.offline.reload_page">{{ page.t("pos.offline.reload_page") }}</button>
     </div>
 
     <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.sale.submit">{{ page.t("pos.sale.submit") }}</button>

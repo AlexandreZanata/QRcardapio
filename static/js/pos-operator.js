@@ -1,14 +1,5 @@
 // Quick operator switch dialog with touch/keyboard PIN keypad and online idle lock timer.
-
-export function updatePosTokens(newToken) {
-  if (!newToken) return;
-  for (const input of document.querySelectorAll("form input[name='_csrf']")) {
-    const form = input.closest?.("form");
-    if (!form || form.classList?.contains("sidebar-logout")) continue;
-    const action = form.getAttribute?.("action") || "";
-    if (action.startsWith("/dashboard/pos")) input.value = newToken;
-  }
-}
+import { updatePosTokens, updateSwitchFormToken } from "./pos-tokens.js";
 
 function hasCartItems() {
   const form = document.querySelector("[data-pos-sale-form]");
@@ -23,6 +14,8 @@ export function initOperator(options = {}) {
   const dialog = document.getElementById("pos-operator-dialog");
   const form = dialog?.querySelector("[data-pos-switch-form]");
   if (!dialog || !form) return null;
+  if (dialog.dataset?.posOperatorInit === "1") return null;
+  if (dialog.dataset) dialog.dataset.posOperatorInit = "1";
 
   const pinInput = dialog.querySelector("[data-pos-pin-input]");
   const opSelect = dialog.querySelector("#pos-switch-operator");
@@ -39,7 +32,8 @@ export function initOperator(options = {}) {
   let idleTimer = null;
 
   const fetchFn = options.fetch || ((...args) => fetch(...args));
-  const t = options.t || ((key) => window.QRI18n?.t?.(key) || "");
+  const texts = meta.texts || {};
+  const t = options.t || ((key) => window.QRI18n?.t?.(key) || texts[key] || "");
   const confirmFn = options.confirm || ((msg) => window.confirm(msg));
   const reloadFn = options.reload || (() => window.location.reload());
 
@@ -47,13 +41,14 @@ export function initOperator(options = {}) {
     if (!errBox) return;
     if (isKey) errBox.dataset.i18n = msgOrKey;
     else delete errBox.dataset.i18n;
-    errBox.textContent = isKey ? t(msgOrKey) || msgOrKey : msgOrKey;
+    const resolved = isKey ? t(msgOrKey) : msgOrKey;
+    errBox.textContent = resolved || "";
     errBox.hidden = !errBox.textContent;
   };
 
   const openDialog = (messageKey = null) => {
     if (messageKey) showError(messageKey, true);
-    else showError("");
+    else if (!locked) showError("");
     if (pinInput) pinInput.value = "";
     if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal();
     else dialog.setAttribute("open", "");
@@ -61,7 +56,6 @@ export function initOperator(options = {}) {
   };
 
   const closeDialog = () => {
-    if (locked) return;
     if (typeof dialog.close === "function" && dialog.open) dialog.close();
     else dialog.removeAttribute?.("open");
   };
@@ -105,10 +99,6 @@ export function initOperator(options = {}) {
     pinInput?.focus?.();
   });
 
-  dialog.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && locked) event.preventDefault();
-  });
-
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!isOnline()) {
@@ -123,6 +113,14 @@ export function initOperator(options = {}) {
     if (!operatorId || !pin) {
       showError("pos.error.pin_wrong", true);
       return;
+    }
+
+    // Ask before calling the server whenever the switch will reload and drop the current cart.
+    // Staying without reload is only safe when the page was already rendered for this PIN operator.
+    const willStayWithoutReload = !locked && byPin && operatorId === currentOperatorId;
+    if (!willStayWithoutReload && !locked && hasCartItems()) {
+      const msg = t("pos.pin.switch_cart_confirm");
+      if (!confirmFn(msg)) return;
     }
 
     const body = new URLSearchParams();
@@ -158,31 +156,27 @@ export function initOperator(options = {}) {
       return;
     }
     if (!res.ok) {
-      showError(data?.message || t(data?.key || "pos.error.pin_wrong") || "Erro");
+      showError(data?.message || t(data?.key || "pos.error.pin_wrong"));
       return;
     }
 
-    if (data.operator_id === currentOperatorId && !locked) {
+    if (byPin && data.operator_id === currentOperatorId && !locked) {
       updatePosTokens(data.token);
       showError("");
-      byPin = true;
       closeDialog();
       resetIdleTimer();
       window.dispatchEvent(new CustomEvent("pos:operator-unlocked", { detail: data }));
       return;
     }
 
-    if (hasCartItems() && !locked) {
-      const msg = t("pos.pin.switch_cart_confirm") ||
-        "Trocar de operador vai recarregar a tela e limpar o carrinho atual. Continuar?";
-      if (!confirmFn(msg)) return;
-    }
+    window.dispatchEvent(new CustomEvent("pos:internal-nav"));
     reloadFn();
   });
 
   window.addEventListener("pos:open-pin", (event) => {
     const key = event?.detail?.key || "pos.error.pin_required";
-    if (event?.detail?.token) updatePosTokens(event.detail.token);
+    // Update only the switch dialog token so open counter forms never switch operator silently.
+    if (event?.detail?.token) updateSwitchFormToken(event.detail.token);
     openDialog(key);
   });
   window.addEventListener("pos:network-state", (event) => {
@@ -196,11 +190,13 @@ export function initOperator(options = {}) {
   }
   resetIdleTimer();
 
-  if (locked) openDialog("pos.pin.locked_body");
+  // Server renders the initial locked message inside the dialog so no raw key ever flashes.
+  if (locked) openDialog();
 
   return { openDialog, closeDialog, resetIdleTimer };
 }
 
 if (typeof document !== "undefined" && document.getElementById("pos-operator-dialog")) {
-  initOperator();
+  if (document.readyState === "complete") initOperator();
+  else document.addEventListener("DOMContentLoaded", () => initOperator());
 }

@@ -42,55 +42,65 @@ pub async fn sales_context_json(
     State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
     terminal: PosTerminal,
-) -> Result<Response, AppError> {
-    let est = &terminal.tenant.establishment;
-    let role = terminal
-        .active_actor()
-        .map_or(terminal.tenant.role, |actor| actor.role);
-    authorize_op(
-        &state.pool,
-        &state.commercial_catalog,
-        state.billing.enforcement(),
-        &est.id,
-        role,
-        Operation::PosSaleRegister,
-    )
-    .await?;
+) -> Response {
+    let result = async {
+        let est = &terminal.tenant.establishment;
+        let role = terminal
+            .active_actor()
+            .map_or(terminal.tenant.role, |actor| actor.role);
+        authorize_op(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            &est.id,
+            role,
+            Operation::PosSaleRegister,
+        )
+        .await?;
 
-    let token = terminal.token();
-    let (locked, operator_id, operator_code) = match terminal.active_actor() {
-        Some(actor) => (
-            false,
-            actor.operator_id.as_str(),
-            actor.operator_code.as_str(),
-        ),
-        None => (true, "", ""),
-    };
-    let open_sessions: Vec<_> = pos_sessions::list_open(&state.pool, &est.id)
-        .await?
-        .into_iter()
-        .map(|s| {
-            let date = chrono::NaiveDate::parse_from_str(&s.business_date, "%Y-%m-%d")
-                .map_or_else(|_| s.business_date.clone(), |d| format_date(d, locale));
-            json!({
-                "id": s.id,
-                "label": format!("{} — {} ({date})", s.register_name, s.opened_by_code),
+        let token = terminal.token();
+        let (locked, operator_id, operator_code) = match terminal.active_actor() {
+            Some(actor) => (
+                false,
+                actor.operator_id.as_str(),
+                actor.operator_code.as_str(),
+            ),
+            None => (true, "", ""),
+        };
+        let open_sessions: Vec<_> = pos_sessions::list_open(&state.pool, &est.id)
+            .await?
+            .into_iter()
+            .map(|s| {
+                let date = chrono::NaiveDate::parse_from_str(&s.business_date, "%Y-%m-%d")
+                    .map_or_else(|_| s.business_date.clone(), |d| format_date(d, locale));
+                json!({
+                    "id": s.id,
+                    "label": format!("{} — {} ({date})", s.register_name, s.opened_by_code),
+                })
             })
-        })
-        .collect();
+            .collect();
 
-    Ok((
-        StatusCode::OK,
-        Json(json!({
-            "token": token,
-            "establishment_id": est.id,
-            "operator_id": operator_id,
-            "operator_code": operator_code,
-            "locked": locked,
-            "open_sessions": open_sessions,
-        })),
-    )
-        .into_response())
+        Ok::<_, AppError>(
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "token": token,
+                    "establishment_id": est.id,
+                    "operator_id": operator_id,
+                    "operator_code": operator_code,
+                    "locked": locked,
+                    "open_sessions": open_sessions,
+                })),
+            )
+                .into_response(),
+        )
+    }
+    .await;
+
+    match result {
+        Ok(res) => res,
+        Err(err) => dialog_error(state.catalog, locale, &err),
+    }
 }
 
 pub async fn discard_sale_submit(

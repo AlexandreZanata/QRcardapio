@@ -2,6 +2,7 @@
 
 use axum::http::StatusCode;
 use qrcardapio::application::pos::setup;
+use qrcardapio::application::team;
 use qrcardapio::domain::pos::tenders::TenderMethod;
 use qrcardapio::infrastructure::database::queries::pos_sales;
 use qrcardapio::infrastructure::database::queries::pos_sessions::{self, PosCashSession};
@@ -322,4 +323,37 @@ async fn an_old_closed_session_is_reached_from_the_counter() {
     let other = pos.neighbour("pos-old-other").await;
     let theirs = page(&other, &other.owner, &format!("{COUNTER}{next}")).await;
     assert!(!theirs.contains("/pos/sessions/"));
+}
+
+#[tokio::test]
+async fn the_operator_list_says_who_left_the_team_and_the_member_choice_has_every_language() {
+    let pos = Pos::new("pos-left-team").await;
+    let cashier = pos.cashier("left@example.test").await;
+    pos.operator(cashier.id(), "CSH").await.unwrap();
+
+    let html = page(&pos, &pos.owner, COUNTER).await;
+    assert!(html.contains(&format!(
+        "<option value=\"{}\" data-i18n-text-pt=\"left@example.test (Caixa)\" \
+         data-i18n-text-en=\"left@example.test (Cashier)\" \
+         data-i18n-text-es=\"left@example.test (Caja)\">left@example.test (Caixa)</option>",
+        cashier.id()
+    )));
+    assert!(html.contains("— left@example.test (<span data-i18n=\"units.role.cashier\">Caixa<"));
+    assert!(!html.contains("pos.operators.left_team"));
+
+    team::remove_member(
+        &pos.pool,
+        &pos.est,
+        pos.owner.id(),
+        pos.owner.role,
+        cashier.id(),
+    )
+    .await
+    .unwrap();
+    let html = page(&pos, &pos.owner, COUNTER).await;
+    assert!(html.contains(
+        "— left@example.test (<span data-i18n=\"pos.operators.left_team\">não está mais na equipe<"
+    ));
+    assert!(!html.contains("units.role.\""));
+    assert!(!html.contains(&format!("<option value=\"{}\"", cashier.id())));
 }

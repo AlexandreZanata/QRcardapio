@@ -25,6 +25,7 @@ use crate::domain::product::format_price_input;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::take_flash;
+use crate::i18n::Locale;
 use crate::infrastructure::database::queries::{
     kitchen_dispatch, pos_operators, pos_pins, pos_registers, pos_sales, pos_session_pages,
     pos_sessions, pos_settings,
@@ -36,7 +37,7 @@ use crate::rendering::pos::{
 };
 use crate::rendering::pos_terminal::{
     PosLockedTemplate, PosOperatorBarView, PosOperatorEventView, PosPinOperatorOption,
-    PosPinSummaryView, escape_script_json,
+    PosPinSummaryView, escape_script_json, terminal_texts,
 };
 use crate::rendering::{PageMeta, render_html};
 
@@ -76,6 +77,13 @@ pub async fn counter_page(
                 return Err(AppError::Forbidden("error.module_unavailable"));
             }
             let pin_operators = load_pin_operators(&state, &est.id).await?;
+            let operator_codes: BTreeMap<String, String> =
+                pos_operators::list(&state.pool, &est.id)
+                    .await?
+                    .into_iter()
+                    .map(|o| (o.id, o.display_code))
+                    .collect();
+            let texts = terminal_texts(state.catalog, locale);
             let tz = kitchen_dispatch::establishment_time_zone(&state.pool, &est.id).await?;
             let terminal_data_json = build_terminal_json(
                 &est.id,
@@ -92,7 +100,8 @@ pub async fn counter_page(
                 false,
                 &[],
                 &pin_operators,
-                &BTreeMap::new(),
+                &operator_codes,
+                &texts,
             )?;
             let (jar, flash) = take_flash(jar);
             let tpl = PosLockedTemplate {
@@ -208,6 +217,7 @@ pub async fn counter_page(
         terminal.tenant.role,
         MemberRole::Owner | MemberRole::Manager | MemberRole::Cashier
     );
+    let texts = terminal_texts(state.catalog, locale);
     let terminal_data_json = build_terminal_json(
         &est.id,
         &actor.operator_id,
@@ -224,6 +234,7 @@ pub async fn counter_page(
         &open_session_json,
         &pin_operators,
         &operator_codes,
+        &texts,
     )?;
 
     let (jar, flash) = take_flash(jar);
@@ -289,10 +300,17 @@ pub async fn counter_page(
             .collect(),
         eligible_members: eligible_db
             .into_iter()
-            .map(|m| PosEligibleMemberView {
-                account_id: m.account_id,
-                email: m.email,
-                member_role: m.member_role,
+            .map(|m| {
+                let role_key = format!("units.role.{}", m.member_role);
+                let role_in = |locale| state.catalog.t(locale, &role_key).to_owned();
+                PosEligibleMemberView {
+                    role_pt: role_in(Locale::PtBr),
+                    role_en: role_in(Locale::En),
+                    role_es: role_in(Locale::Es),
+                    account_id: m.account_id,
+                    email: m.email,
+                    member_role: m.member_role,
+                }
             })
             .collect(),
         open_sessions: open_db.into_iter().map(map_session_card).collect(),
@@ -346,6 +364,7 @@ fn build_terminal_json(
     open_sessions: &[serde_json::Value],
     pin_operators: &[PosPinOperatorOption],
     operator_codes: &BTreeMap<String, String>,
+    texts: &serde_json::Value,
 ) -> AppResult<String> {
     let pin_ops: Vec<_> = pin_operators
         .iter()
@@ -367,6 +386,7 @@ fn build_terminal_json(
         "open_sessions": open_sessions,
         "pin_operators": pin_ops,
         "operator_codes": operator_codes,
+        "texts": texts,
     }))
     .map_err(|e| AppError::Internal(format!("terminal json failed: {e}")))?;
     Ok(escape_script_json(raw))

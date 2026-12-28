@@ -682,6 +682,11 @@ async fn idle_lock_unlock_token_persistence_and_settings_bounds() {
     .await;
     assert_eq!(refused.status(), StatusCode::CONFLICT);
     assert!(body(refused).await.contains("pos.error.pin_required"));
+    assert_eq!(
+        pos.number("SELECT COUNT(*) FROM pos_cash_registers WHERE establishment_id = ? AND name = 'ShouldNotExist'")
+            .await,
+        0
+    );
 
     // Unlocking the same operator preserves the exact bound token so open forms remain valid.
     let (unlock_st, unlocked_token) = switch_token(&pos, &pos.owner.login, &own_op, "4829").await;
@@ -943,16 +948,107 @@ async fn deactivation_role_loss_pin_clear_own_login_and_isolation() {
             .await
             .contains("data-pos-sale-form")
     );
-    sqlx::query("DELETE FROM pos_operator_pins WHERE operator_id = ?")
-        .bind(&csh_op_id)
+    // Clear the PIN through the HTTP route (as a manager in their own session, not raw SQL):
+    // deletes PIN, writes pin_cleared, and immediately locks the switched terminal.
+    let manager = pos.manager("mgr-clear@example.test").await;
+    let clear_res = post_form(
+        &pos.app,
+        &manager.login,
+        &format!("/dashboard/pos/operators/{csh_op_id}/pin/clear"),
+        format!("_csrf={}", manager.login.csrf_token),
+    )
+    .await;
+    assert_eq!(clear_res.status(), StatusCode::SEE_OTHER);
+    let remaining_pins: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pos_operator_pins WHERE establishment_id = ? AND operator_id = ?",
+    )
+    .bind(&pos.est)
+    .bind(&csh_op_id)
+    .fetch_one(&pos.pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining_pins, 0);
+    // Use direct query bound to csh_op_id and verify the pin_cleared event exists.
+    let cleared_events: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pos_operator_events WHERE establishment_id = ? AND operator_id = ? AND kind = 'pin_cleared'",
+    )
+    .bind(&pos.est)
+    .bind(&csh_op_id)
+    .fetch_one(&pos.pool)
+    .await
+    .unwrap();
+    assert_eq!(cleared_events, 1);
+    let locked_after_clear = body(get(&pos.app, &pos.owner.login, "/dashboard/pos").await).await;
+    assert!(!locked_after_clear.contains("data-pos-sale-form"));
+    // Locked page includes operator_codes even for operators whose PIN was cleared (finding 19).
+    assert!(locked_after_clear.contains(&format!("\"{csh_op_id}\":\"CSH\"")));
+    // Locked page renders server-side dialog error, exit link to /dashboard, and empty-PIN notice (findings 24, 25).
+    assert!(locked_after_clear.contains("data-pos-pin-error data-i18n=\"pos.pin.locked_body\""));
+    assert!(locked_after_clear.contains("href=\"/dashboard\""));
+    assert!(locked_after_clear.contains("pos.pin.no_pin_operators"));
+}
+
+#[tokio::test]
+async fn expired_module_still_unlocks_terminal_and_closes_drawer_for_active_operator() {
+    let pos = Pos::new("pin-exp-close").await;
+    let cashier = pos.cashier("csh-exp@example.test").await;
+    pos.operator(cashier.id(), "CSH").await.unwrap();
+    let csh_op_id = operator_id(&pos, &cashier).await;
+    make_pin(&pos, &cashier, "4829").await;
+    let (_, token) = switch_token(&pos, &pos.owner.login, &csh_op_id, "4829").await;
+    let _session = pos.open_own(0).await;
+
+    // Expire the module and force the switched terminal into idle lock.
+    sqlx::query(
+        "UPDATE entitlement_grants SET ends_on = date('now', '-1 day') WHERE establishment_id = ?",
+    )
+    .bind(&pos.est)
+    .execute(&pos.pool)
+    .await
+    .unwrap();
+    let expired_at = (Utc::now() - Duration::minutes(20)).to_rfc3339();
+    sqlx::query("UPDATE pos_active_operators SET last_used_at = ? WHERE establishment_id = ?")
+        .bind(&expired_at)
+        .bind(&pos.est)
         .execute(&pos.pool)
         .await
         .unwrap();
-    assert!(
-        !body(get(&pos.app, &pos.owner.login, "/dashboard/pos").await)
+
+    // Unlock must succeed after expiry (PosCashRegisterClose stays allowed).
+    let (unlock_st, unlocked_token) =
+        switch_token(&pos, &pos.owner.login, &csh_op_id, "4829").await;
+    assert_eq!(unlock_st, StatusCode::OK);
+    assert_eq!(unlocked_token, token);
+
+    // Count and close the open drawer for that operator.
+    let sid: String =
+        sqlx::query_scalar("SELECT id FROM pos_cash_sessions WHERE establishment_id = ? LIMIT 1")
+            .bind(&pos.est)
+            .fetch_one(&pos.pool)
             .await
-            .contains("data-pos-sale-form")
-    );
+            .unwrap();
+    let count_res = post_form(
+        &pos.app,
+        &pos.owner.login,
+        &format!("/dashboard/pos/sessions/{sid}/count"),
+        format!("_csrf={token}&expected_version=1"),
+    )
+    .await;
+    assert_eq!(count_res.status(), StatusCode::SEE_OTHER);
+    let close_res = post_form(
+        &pos.app,
+        &pos.owner.login,
+        &format!("/dashboard/pos/sessions/{sid}/close"),
+        format!("_csrf={token}&expected_version=2&counted_cash=0&counted_pix=0&counted_card=0"),
+    )
+    .await;
+    assert_eq!(close_res.status(), StatusCode::SEE_OTHER);
+    let state: String = sqlx::query_scalar("SELECT state FROM pos_cash_sessions WHERE id = ?")
+        .bind(&sid)
+        .fetch_one(&pos.pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "closed");
 }
 
 #[tokio::test]
@@ -975,7 +1071,7 @@ async fn privacy_audit_append_only_and_establishment_cascade() {
     // Cashier does NOT see the events log.
     assert!(!counter_html.contains("pos-events-list"));
 
-    // Owner sees events log and export contains no argon2 hash.
+    // Owner sees events log, translated role labels (no raw "(owner)"/"(cashier)"), and no argon2 in export.
     switch_token(&pos, &pos.owner.login, &csh_op_id, "4829").await;
     get_with_headers(
         &pos.app,
@@ -986,6 +1082,10 @@ async fn privacy_audit_append_only_and_establishment_cascade() {
     .await;
     let owner_html = body(get(&pos.app, &pos.owner.login, "/dashboard/pos").await).await;
     assert!(owner_html.contains("pos-events-list"));
+    assert!(owner_html.contains("units.role.owner"));
+    assert!(owner_html.contains("units.role.cashier"));
+    assert!(!owner_html.contains("(owner)"));
+    assert!(!owner_html.contains("(cashier)"));
     let export_text = body(get(&pos.app, &pos.owner.login, "/dashboard/pos/export").await).await;
     assert!(!export_text.contains("argon2"));
 

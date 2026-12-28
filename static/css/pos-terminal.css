@@ -72,6 +72,7 @@
 .pos-keypad-btn {
   min-height: 52px;
   min-width: 44px;
+  font: inherit;
   font-size: 1.25rem;
   font-weight: 800;
   background: #ffffff;
@@ -200,8 +201,27 @@
   font-size: 0.88rem;
 }
 
+.pos-dialog-hint,
+.pos-hint-gap {
+  margin-bottom: 0.75rem;
+}
+
+.pos-queue-meta {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+  color: #3f3d4d;
+}
+
+.pos-queue-items {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.15rem;
+}
+
 .pos-provisional-card {
-  margin-top: 1.2rem;
+  margin: 1.2rem 0;
   padding: 1rem;
   background: #fff9ee;
   border: 3px dashed #161721;
@@ -218,6 +238,14 @@
   font-family: var(--font-mono);
   font-size: 0.85rem;
   line-height: 1.4;
+}
+
+.pos-provisional-58mm {
+  width: min(100%, 58mm);
+}
+
+.pos-provisional-80mm {
+  width: min(100%, 80mm);
 }
 
 .pos-provisional-title {
@@ -308,6 +336,13 @@ button[aria-disabled="true"] {
   body.is-printing-pos-provisional .pos-provisional-receipt {
     border: 0 !important;
     margin: 0 !important;
+  }
+
+  body.is-printing-pos-provisional .pos-provisional-58mm {
+    width: 58mm !important;
+  }
+
+  body.is-printing-pos-provisional .pos-provisional-80mm {
     width: 80mm !important;
   }
 }

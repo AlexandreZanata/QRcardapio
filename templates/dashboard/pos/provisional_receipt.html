@@ -5,7 +5,7 @@
     <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-provisional-close data-i18n="common.close">{{ page.t("common.close") }}</button>
   </div>
   <p class="field-hint no-print" data-i18n="pos.provisional.tab_note">{{ page.t("pos.provisional.tab_note") }}</p>
-  <article class="pos-provisional-receipt" data-pos-provisional-sheet>
+  <article class="pos-provisional-receipt pos-provisional-{{ default_printer_width }}" data-pos-provisional-sheet>
     <h3 class="pos-provisional-title" data-pos-prov-store></h3>
     <p class="pos-provisional-banner" data-i18n="pos.provisional.banner">{{ page.t("pos.provisional.banner") }}</p>
     <p class="pos-thermal-meta" data-pos-prov-meta></p>

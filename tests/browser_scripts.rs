@@ -97,3 +97,73 @@ fn pos_operator_keypad_updates_pos_tokens_and_blocks_offline_switch() {
 fn pos_offline_queue_validates_sanitizes_orders_and_handles_answers() {
     run("pos_offline.mjs");
 }
+
+#[test]
+fn pos_counter_recovers_from_refusals_discards_and_lost_answers() {
+    run("pos_offline_recovery.mjs");
+}
+
+#[test]
+fn pos_page_scripts_start_once_and_only_after_the_page_is_ready() {
+    run("pos_page_start.mjs");
+}
+
+/// A module loaded by `<script type="module" src="/static/js/X.js">` gets `?v=<hash>` from
+/// `version_static_assets`, so importing `./X.js` from another script would run it twice in browsers.
+#[test]
+fn loaded_module_scripts_are_never_imported_by_other_scripts() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut loaded: Vec<(String, String)> = Vec::new();
+    collect_loaded_modules(&root.join("templates"), &mut loaded);
+    assert!(!loaded.is_empty(), "expected template module scripts");
+
+    let js_dir = root.join("static/js");
+    for entry in std::fs::read_dir(&js_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("js") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        for (module_name, template_path) in &loaded {
+            let needle_dq = format!("./{module_name}\"");
+            let needle_sq = format!("./{module_name}'");
+            assert!(
+                !source.contains(&needle_dq) && !source.contains(&needle_sq),
+                "{} imports {module_name}, which is loaded as a module script by {template_path}",
+                path.display()
+            );
+        }
+    }
+}
+
+fn collect_loaded_modules(dir: &Path, out: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_loaded_modules(&path, out);
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("html") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for tag in text.split("<script").skip(1) {
+            let Some((attrs, _)) = tag.split_once('>') else {
+                continue;
+            };
+            if !attrs.contains("type=\"module\"") {
+                continue;
+            }
+            let Some(after_src) = attrs.split("src=\"/static/js/").nth(1) else {
+                continue;
+            };
+            let Some((file_part, _)) = after_src.split_once('"') else {
+                continue;
+            };
+            let clean = file_part.split('?').next().unwrap_or(file_part);
+            if clean.ends_with(".js") {
+                out.push((clean.to_owned(), path.display().to_string()));
+            }
+        }
+    }
+}

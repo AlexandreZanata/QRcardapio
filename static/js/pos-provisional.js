@@ -83,19 +83,20 @@ export function renderProvisional(box, receipt, { t, fmt, locale }) {
   }
   if (totalsEl) {
     totalsEl.replaceChildren();
-    const row = (label, value, strong = false) => {
+    const row = (labelKey, value, strong = false) => {
       const wrap = document.createElement("div");
       if (strong) wrap.className = "pos-dl-total";
       const dt = document.createElement("dt");
-      dt.textContent = label;
+      dt.dataset.i18n = labelKey;
+      dt.textContent = t(labelKey);
       const dd = document.createElement("dd");
       dd.textContent = value;
       wrap.append(dt, dd);
       totalsEl.append(wrap);
     };
-    row(t("pos.receipt.total"), fmt(receipt.totalCentavos), true);
+    row("pos.receipt.total", fmt(receipt.totalCentavos), true);
     if (receipt.changeCentavos > 0) {
-      row(t("pos.receipt.change"), fmt(receipt.changeCentavos));
+      row("pos.receipt.change", fmt(receipt.changeCentavos));
     }
   }
 

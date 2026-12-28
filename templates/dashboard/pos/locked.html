@@ -17,7 +17,11 @@
     {% endif %}
     <div class="pos-badge-row">
       <button class="btn panel-action panel-action-primary pos-touch" type="button" data-pos-switch-open data-i18n="pos.pin.unlock_button">{{ page.t("pos.pin.unlock_button") }}</button>
+      <a class="btn btn-secondary pos-touch" href="/dashboard" data-i18n="pos.pin.exit_to_panel">{{ page.t("pos.pin.exit_to_panel") }}</a>
     </div>
+    {% if pin_operators.is_empty() %}
+    <p class="pos-alert mt-4" role="status" data-i18n="pos.pin.no_pin_operators">{{ page.t("pos.pin.no_pin_operators") }}</p>
+    {% endif %}
   </div>
   <svg class="pos-hero-art" viewBox="0 0 240 160" aria-hidden="true">
     <use href="/static/icons/pos-scenes.svg#pos-terminal"></use>
@@ -25,6 +29,7 @@
 </header>
 
 {% include "dashboard/pos/offline_queue.html" %}
+{% let dialog_error_key = "pos.pin.locked_body" %}
 {% include "dashboard/pos/operator_dialog.html" %}
 
 <script type="application/json" id="pos-terminal-data">{{ terminal_data_json|safe }}</script>

@@ -61,6 +61,7 @@
 </div>
 
 {% include "dashboard/pos/pin_card.html" %}
+{% let dialog_error_key = "" %}
 {% include "dashboard/pos/operator_dialog.html" %}
 
 <script type="application/json" id="pos-catalog-data">{{ catalog_json|safe }}</script>

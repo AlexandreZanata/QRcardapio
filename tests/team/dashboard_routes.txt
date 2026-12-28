@@ -165,7 +165,7 @@ POST /dashboard/ocr/{id}/apply menu.draft.edit -
 POST /dashboard/ocr/{id}/discard menu.draft.edit -
 GET /dashboard/pos pos.sale.register -
 GET /dashboard/pos/export data.export -
-POST /dashboard/pos/operator/switch pos.sale.register -
+POST /dashboard/pos/operator/switch pos.cash_register.close -
 POST /dashboard/pos/operators members.manage account_id=1&display_code=1
 POST /dashboard/pos/operators/{id}/pin/clear pos.discount.approve -
 POST /dashboard/pos/operators/{id}/toggle members.manage -

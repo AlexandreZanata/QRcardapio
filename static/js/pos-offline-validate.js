@@ -119,7 +119,7 @@ export function validateSaleForm(form, { operatorId, thresholdBps, isOnline, can
   if (cashAmt > 0 && String(cashGivenRaw).trim() !== "") {
     const parsedGiven = parseStrictAmount(cashGivenRaw);
     if (parsedGiven === null) return { ok: false, errorKey: "pos.error.invalid_amount" };
-    if (parsedGiven < cashAmt) return { ok: false, errorKey: "pos.error.tender_mismatch" };
+    if (parsedGiven < cashAmt) return { ok: false, errorKey: "pos.error.insufficient_cash_tendered" };
     cashGiven = parsedGiven;
   }
 

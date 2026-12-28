@@ -27,12 +27,13 @@
   </div>
 
   <p class="pos-alert" data-pos-blocked-notice hidden role="status" data-i18n="pos.offline.blocked_actions">{{ page.t("pos.offline.blocked_actions") }}</p>
+  <p class="pos-inline-error" data-pos-queue-error hidden role="alert"></p>
 
   <section class="pos-card mb-4" data-pos-attention-card hidden aria-labelledby="pos-attention-heading">
     <div class="pos-card-head">
       <h2 id="pos-attention-heading" data-i18n="pos.offline.attention_heading">{{ page.t("pos.offline.attention_heading") }}</h2>
     </div>
-    <p class="field-hint" data-i18n="pos.offline.attention_hint">{{ page.t("pos.offline.attention_hint") }}</p>
+    <p class="field-hint pos-hint-gap" data-i18n="pos.offline.attention_hint">{{ page.t("pos.offline.attention_hint") }}</p>
     <div class="pos-list" data-pos-attention-list></div>
   </section>
 

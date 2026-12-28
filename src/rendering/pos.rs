@@ -59,6 +59,10 @@ pub struct PosEligibleMemberView {
     pub account_id: String,
     pub email: String,
     pub member_role: String,
+    /// The role in each language: the text of an `<option>` cannot hold a translated element.
+    pub role_pt: String,
+    pub role_en: String,
+    pub role_es: String,
 }
 
 pub struct PosSessionCardView {

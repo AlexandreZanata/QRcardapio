@@ -13,7 +13,7 @@
         <label class="dashboard-field-label" for="op-account" data-i18n="pos.operators.member_label">{{ page.t("pos.operators.member_label") }}</label>
         <select class="dashboard-control pos-touch" id="op-account" name="account_id" required>
           {% for m in eligible_members %}
-          <option value="{{ m.account_id }}">{{ m.email }} ({{ m.member_role }})</option>
+          <option value="{{ m.account_id }}" data-i18n-text-pt="{{ m.email }} ({{ m.role_pt }})" data-i18n-text-en="{{ m.email }} ({{ m.role_en }})" data-i18n-text-es="{{ m.email }} ({{ m.role_es }})">{{ m.email }} ({{ page.t_ns("units.role", m.member_role) }})</option>
           {% endfor %}
         </select>
       </div>
@@ -29,7 +29,7 @@
   <div class="pos-list mb-4">
     {% for o in operators %}
     <div class="pos-list-item">
-      <span><strong>{{ o.display_code }}</strong> — {{ o.email }} ({{ o.member_role }}){% if o.is_pin_locked %} · <span class="pos-pill pos-pill-warn" data-i18n="pos.pin.locked_badge">{{ page.t("pos.pin.locked_badge") }}</span>{% else if o.has_pin %} · <span class="pos-pill" data-i18n="pos.pin.set_badge">{{ page.t("pos.pin.set_badge") }}</span>{% endif %}</span>
+      <span><strong>{{ o.display_code }}</strong> — {{ o.email }} ({% if o.member_role.is_empty() %}<span data-i18n="pos.operators.left_team">{{ page.t("pos.operators.left_team") }}</span>{% else %}<span data-i18n="units.role.{{ o.member_role }}">{{ page.t_ns("units.role", o.member_role) }}</span>{% endif %}){% if o.is_pin_locked %} · <span class="pos-pill pos-pill-warn" data-i18n="pos.pin.locked_badge">{{ page.t("pos.pin.locked_badge") }}</span>{% else if o.has_pin %} · <span class="pos-pill" data-i18n="pos.pin.set_badge">{{ page.t("pos.pin.set_badge") }}</span>{% endif %}</span>
       <div class="inline-actions">
         {% if o.has_pin %}
         <form method="post" action="/dashboard/pos/operators/{{ o.id }}/pin/clear">

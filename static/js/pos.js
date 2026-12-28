@@ -22,8 +22,14 @@ import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./store
     }
   }
 
-  const fmt = (centavos) =>
-    window.QRI18n.formatPriceCentavos(centavos, window.QRI18n.getActiveLocale());
+  const fmt = (centavos) => {
+    if (window.QRI18n?.formatPriceCentavos) {
+      return window.QRI18n.formatPriceCentavos(centavos, window.QRI18n.getActiveLocale());
+    }
+    const n = Math.trunc(Number(centavos) || 0);
+    const abs = Math.abs(n);
+    return `${n < 0 ? "-" : ""}R$ ${Math.floor(abs / 100)},${String(abs % 100).padStart(2, "0")}`;
+  };
 
   const splitVal = (raw) => {
     const idx = (raw || "").indexOf(":");
@@ -175,5 +181,6 @@ import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./store
     recalc();
   });
   // i18n.js runs after this module and formats the amounts.
-  document.addEventListener("DOMContentLoaded", recalc);
+  if (document.readyState === "complete") recalc();
+  else document.addEventListener("DOMContentLoaded", recalc);
 })();

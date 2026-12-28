@@ -177,7 +177,7 @@ pub async fn switch_operator_submit(
             state.billing.enforcement(),
             &tenant.establishment.id,
             tenant.role,
-            Operation::PosSaleRegister,
+            Operation::PosCashRegisterClose,
         )
         .await?;
         if state
