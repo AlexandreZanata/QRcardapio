@@ -169,6 +169,14 @@ Public `GET /c/{slug}` and `GET /c/{slug}/index.html` remain zero-SQLite respons
 | `POST` | `/courier/location/consent` | `TenantContext` (`courier`) + CSRF | Opt-in/out toggle; opt-out deletes position |
 | `POST` | `/courier/location` | `TenantContext` (`courier`) + CSRF + 30/min limit | Integer microdegrees (`latitude_e6`, `longitude_e6`, `accuracy_m`); requires opt-in and an assigned delivery; applies to every delivery the courier holds. `404` without one |
 | `GET` | `/dashboard/fleet/locations` | `TenantContext` (`owner`/`manager`) + Fleet board access | JSON snapshot of non-expired opted-in positions (`no-store`) |
+| `POST` | `/dashboard/fleet/settings` | `TenantContext` + `fleet.courier.manage` + CSRF | Proof mode, automatic dispatch settings, and customer tracking toggle |
+| `POST` | `/dashboard/fleet/trips` | `TenantContext` + `fleet.delivery.assign` + CSRF | Creates a trip from 2–10 pending deliveries (all or nothing, `409` on conflict) |
+| `POST` | `/dashboard/fleet/trips/{id}/stops` | `TenantContext` + `fleet.delivery.assign` + CSRF | Reorders valid stops with optimistic `trip.version` |
+| `GET` | `/dashboard/fleet/payouts/export` | `TenantContext` + `data.export` (owner only) | Period/courier CSV export (`no-store`, max 10,000 rows, formula-guarded text cells) |
+| `GET` | `/courier/offers` | `TenantContext` (`courier`) | Open offers JSON (fee + order neighborhood only, `server_now_unix`, `no-store`) |
+| `POST` | `/courier/offers/{id}/accept`, `/decline` | `TenantContext` (`courier`) + CSRF (`fleet.offer.accept` on accept) | Idempotent offer response; accept assigns via `assign_in` and joins unstarted trip |
+| `POST` | `/courier/trips/{id}/stops`, `/pickup` | `TenantContext` (`courier`) + CSRF | Reorder own trip stops or bulk-pick up all assigned stops with shared idempotency key |
+| `POST` | `/courier/location/customer-consent` | `TenantContext` (`courier`) + CSRF | Separate opt-in/out for next-stop consumer approximate position link (bound to `account_id`) |
 
 The application sends `Permissions-Policy` with `geolocation=(self)` solely on exact path `/courier`; all other paths keep `geolocation=()`. The shipped Caddy files still overwrite it with `geolocation=()` everywhere (open gate, see the [runbook](../operations/RUNBOOK.md)).
 

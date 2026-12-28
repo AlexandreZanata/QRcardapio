@@ -163,6 +163,7 @@ Migration `20261227000046_analytics_operations_goals.sql` (expand-only, idempote
 - `20261225000034_custom_domains.sql`: adds `custom_domains` (hostname unique per establishment, and globally only among `verified` rows; 32-byte random `verification_token`, `pending`/`verified`/`revoked` status, `served_at` for the first request that reached the platform, cascade on establishment delete) and `published_canonical_origins` (custom origin written into each live menu).
 - `20261225000035_multi_unit.sql`: adds `session_active_units (session_id PRIMARY KEY, establishment_id, updated_at)` without altering `sessions`, cascading on session or establishment delete, and `unit_menu_copies` (one-time keys of the menu copy form, kept for one day).
 - `20261225000036_courier_location.sql`: adds `fleet_courier_location_consents` (opt-in flag only, composite FK to `fleet_couriers`, `ON DELETE CASCADE`). No coordinates are stored in SQLite (ADR-020).
+- `20261227000043_fleet_offers_trips_tracking.sql`: adds `fleet_dispatch_settings`, `fleet_delivery_offers` (partial unique open offer per delivery and per courier, due index), `idx_fleet_deliveries_courier_assigned`, `fleet_trips`, `fleet_trip_stops`, `fleet_courier_customer_location_consents` (bound to `account_id`), and `fleet_delivery_proof_codes` (deleted on terminal delivery states). Expand-only, idempotent, `STRICT`, composite tenant FKs (ADR-027).
 
 ## QR POS
 

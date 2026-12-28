@@ -195,7 +195,7 @@ Effective actors are the intersection of the transition's contract actors and th
 
 Chargeback transitions (`confirmed`/`partially_refunded` → `chargeback_open`, `chargeback_open → confirmed`/`chargeback_lost`) and `pending → failed` are gateway-only and apply only once online payment exists (future scope). Cancellation compensations follow the contract: refund confirmed payments, cancel kitchen tickets (from `accepted` and `preparing`) and cancel pending deliveries; Delivery adds the coupon release (section 9.5). No loyalty compensation is needed because automatic points are credited only after completion.
 
-The consumer tracking view maps states to labels; for delivery orders `ready` reads "ready / on the way" unless QR Fleet supplies finer delivery states.
+The consumer tracking view maps states to labels; when QR Fleet is active and `customer_tracking_enabled` is turned on for the establishment, delivery orders in `ready` show finer delivery status (`waiting`, `assigned`, `picked_up`, `problem`), the courier's first name, and (under separate courier opt-in) an approximate map link for the next stop only. Storefront orders with `proof_mode = code` display their 4-digit confirmation code while the delivery is active. See [ADR-027](../decisions/ADR-027-fleet-offers-trips-and-tracking.md).
 
 ## 11. Permissions
 

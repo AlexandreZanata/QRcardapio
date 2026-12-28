@@ -1,6 +1,6 @@
 //! SQLite queries for QR Fleet settings, couriers, and append-only availability history.
 
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{Sqlite, SqliteExecutor, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use crate::error::AppResult;
@@ -30,8 +30,8 @@ pub async fn get_proof_mode<'e>(
     Ok(mode.unwrap_or_else(|| "none".to_owned()))
 }
 
-pub async fn upsert_proof_mode(
-    pool: &SqlitePool,
+pub async fn upsert_proof_mode_in(
+    tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,
     proof_mode: &str,
     now_iso: &str,
@@ -45,8 +45,20 @@ pub async fn upsert_proof_mode(
     .bind(establishment_id)
     .bind(proof_mode)
     .bind(now_iso)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+pub async fn upsert_proof_mode(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    proof_mode: &str,
+    now_iso: &str,
+) -> AppResult<()> {
+    let mut tx = begin_immediate(pool).await?;
+    upsert_proof_mode_in(&mut tx, establishment_id, proof_mode, now_iso).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -167,6 +179,15 @@ pub async fn set_availability(
     .bind(set_by_account_id)
     .execute(&mut *tx)
     .await?;
+    if status != "available" {
+        super::fleet_offers::withdraw_open_offers_for_courier_in(
+            &mut tx,
+            establishment_id,
+            courier_id,
+            now_iso,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(true)
 }

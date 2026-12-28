@@ -38,7 +38,7 @@ mod types;
 pub use quote::quote;
 use quote::{ResolvedCoupon, build_quote_response, evaluate_coupon, resolve_zone, zone_fee};
 pub use slots::slots;
-pub use tracking::{cancel_order, get_tracking};
+pub use tracking::{cancel_order, get_tracking, get_tracking_with_locations};
 pub use types::*;
 
 const STOREFRONT_CHANNEL: &str = "storefront";

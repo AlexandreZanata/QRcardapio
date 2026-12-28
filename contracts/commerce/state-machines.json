@@ -402,9 +402,11 @@
           "to": "assigned",
           "actors": [
             "owner",
-            "manager"
+            "manager",
+            "courier"
           ],
-          "event": "DeliveryAssigned"
+          "event": "DeliveryAssigned",
+          "notes": "Courier transitions only by accepting an open offer."
         },
         {
           "from": "assigned",

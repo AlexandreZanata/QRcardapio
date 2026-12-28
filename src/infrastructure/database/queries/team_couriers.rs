@@ -55,12 +55,49 @@ pub(super) async fn unlink_couriers_in(
     keep_courier_id: Option<&str>,
     now: &str,
 ) -> AppResult<()> {
-    // Clear location opt-in before unlinking so the next person linked to the profile starts opted out.
+    // Clear both location opt-ins and open offers before unlinking so the next person linked
+    // to the profile starts opted out and cannot inherit pending offers.
     sqlx::query(
         "UPDATE fleet_courier_location_consents
          SET opted_in = 0, updated_at = ?1
          WHERE establishment_id = ?2
            AND opted_in = 1
+           AND courier_id IN (
+               SELECT id FROM fleet_couriers
+               WHERE establishment_id = ?2 AND account_id = ?3
+                 AND (?4 IS NULL OR id <> ?4)
+           )",
+    )
+    .bind(now)
+    .bind(establishment_id)
+    .bind(account_id)
+    .bind(keep_courier_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE fleet_courier_customer_location_consents
+         SET opted_in = 0, updated_at = ?1
+         WHERE establishment_id = ?2
+           AND opted_in = 1
+           AND courier_id IN (
+               SELECT id FROM fleet_couriers
+               WHERE establishment_id = ?2 AND account_id = ?3
+                 AND (?4 IS NULL OR id <> ?4)
+           )",
+    )
+    .bind(now)
+    .bind(establishment_id)
+    .bind(account_id)
+    .bind(keep_courier_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE fleet_delivery_offers
+         SET state = 'withdrawn', responded_at = ?1
+         WHERE establishment_id = ?2
+           AND state = 'open'
            AND courier_id IN (
                SELECT id FROM fleet_couriers
                WHERE establishment_id = ?2 AND account_id = ?3

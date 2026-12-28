@@ -67,3 +67,8 @@ fn tables_staff_validates_visible_addons_and_renews_idempotency_key() {
 fn analytics_script_formats_dates_rates_and_durations() {
     run("analytics_formats.mjs");
 }
+
+#[test]
+fn fleet_offers_poll_safely_and_tracking_tolerates_legacy_bundles() {
+    run("fleet_offers_and_tracking.mjs");
+}

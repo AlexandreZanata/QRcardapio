@@ -174,11 +174,11 @@ pub async fn run(
     let consumers = consumers(enforcement);
     if let Some(sender) = sender {
         tokio::join!(
-            process_events(pool, &consumers, &kitchen_revisions),
+            process_events(pool, &consumers, &kitchen_revisions, enforcement),
             deliver_push(pool, Arc::new(sender))
         );
     } else {
-        process_events(pool, &consumers, &kitchen_revisions).await;
+        process_events(pool, &consumers, &kitchen_revisions, enforcement).await;
     }
 }
 
@@ -186,6 +186,7 @@ async fn process_events(
     pool: &SqlitePool,
     consumers: &[Consumer],
     kitchen_revisions: &KitchenRevisions,
+    enforcement: Enforcement,
 ) {
     let mut dispatch = interval(Duration::from_millis(250));
     let mut deadlines = interval(Duration::from_secs(1));
@@ -232,6 +233,22 @@ async fn process_events(
                         Ok(_) => (),
                         Err(error) => {
                             tracing::warn!(%error, "Commerce acceptance expiry failed");
+                            break;
+                        }
+                    }
+                }
+                for _ in 0..8 {
+                    match crate::application::fleet::offers::run_due(
+                        pool,
+                        enforcement,
+                        Utc::now(),
+                    )
+                    .await
+                    {
+                        Ok(0) => break,
+                        Ok(_) => (),
+                        Err(error) => {
+                            tracing::warn!(%error, "Fleet offer timer failed");
                             break;
                         }
                     }

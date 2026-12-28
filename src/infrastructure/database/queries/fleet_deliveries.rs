@@ -416,6 +416,23 @@ pub async fn get_payout_entry_in(
     .await?)
 }
 
+pub async fn payout_entry_already_reversed_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    entry_id: &str,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM fleet_courier_payout_entries
+            WHERE establishment_id = ? AND kind = 'reversal' AND reverses_entry_id = ?
+         )",
+    )
+    .bind(establishment_id)
+    .bind(entry_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 pub async fn list_payout_balances<'e>(
     executor: impl SqliteExecutor<'e>,
     establishment_id: &str,
