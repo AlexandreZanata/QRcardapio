@@ -56,6 +56,7 @@ Not targeted in this module: establishments that require fiscal documents at the
 9. Ticket printing (pickup number or production ticket) through browser print CSS for 58 mm and 80 mm thermal printers.
 10. Basic stock: stock items optionally linked to catalog products, append-only stock movements, low-stock alert.
 11. Operational closing report per session (not a fiscal "Redução Z").
+12. Half-and-half counter sales (ADR-029): `half_product_id` (`product:variation`) from the full catalog, `"pos.sale.v2"` replay hash only when a half is present (`"pos.sale.v1"` byte-identical otherwise), `pos.error.invalid_half`, and integer stock split (`q - q/2` first product, `q/2` second, zero skipped, merged by product).
 
 ## 5. Future scope
 
@@ -65,7 +66,6 @@ Not targeted in this module: establishments that require fiscal documents at the
 - TEF / integrated card terminals and Pix with automatic confirmation (gateway webhooks).
 - Operator quick-switch by PIN on a shared terminal.
 - Recipes (ficha técnica), purchase orders, suppliers and stock costing (CMV). Full inventory remains out of scope per `AGENTS.md`.
-- Half-and-half items are not sold in QR POS yet; counter sale forms sending `half`, `half_product_id`, or `half_variation_id` are refused.
 
 ## 6. Domain entities
 
@@ -299,7 +299,7 @@ QR POS works standalone on top of QR Core and Commerce Core: it uses the free dr
 | QR Tables | Table bills settled at the counter enter the session via `TableBillClosed`, what is paid after that via `PaymentConfirmed`, and later refunds leave it via `PaymentRefunded`. |
 | QR Kitchen | Counter orders produce kitchen tickets from `OrderAccepted`; printed tickets become optional; the order follows the Kitchen-driven `preparing → ready` path instead of the counter fast path. |
 | QR Loyalty | Loyalty credits points from `OrderCompleted` / `PaymentConfirmed`; reversals on refunds (`PaymentRefunded`). |
-| QR Analytics | Counts counter sales through the order and payment events, and reads the split of each payment and refund by method from `application::pos::tender_facts`. |
+| QR Analytics | Counts counter sales through the order and payment events, reads the split of each payment and refund by method from `application::pos::tender_facts`, and consumes `CashRegisterClosed` via `analytics.operations` using `application::pos::session_facts` ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)). |
 | QR Connect | Webhooks for `OrderCreated`, `OrderCompleted`, `OrderCancelled`, `PaymentConfirmed`, `PaymentRefunded`; cash events are not in Connect's v1 consumed list. |
 | QR Delivery | Independent channel; delivery orders never enter cash sessions unless paid at the counter. |
 

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Form;
 use axum::extract::{Path, State};
 use axum::http::header::CONTENT_TYPE;
@@ -8,11 +10,11 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::view_helpers::{build_trip_views, courier_delivery_card};
 use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
-use crate::application::fleet::couriers;
 use crate::application::fleet::deliveries::{self, DeliveryTransitionInput};
-use crate::application::fleet::locations;
+use crate::application::fleet::{couriers, locations, offers};
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::state_machine::{Actor, DeliveryState};
 use crate::domain::entitlements::{MemberRole, Operation};
@@ -22,8 +24,8 @@ use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::format_price;
-use crate::infrastructure::database::queries::{fleet_couriers, fleet_deliveries};
-use crate::rendering::fleet::{CourierPwaTemplate, DeliveryCardView};
+use crate::infrastructure::database::queries::{fleet_couriers, fleet_trips, fleet_views};
+use crate::rendering::fleet::{CourierOfferView, CourierPwaTemplate};
 use crate::rendering::{PageMeta, render_html};
 
 #[derive(Deserialize)]
@@ -36,7 +38,8 @@ pub struct AvailabilityForm {
 pub struct CourierTransitionForm {
     _csrf: String,
     to: String,
-    version: i64,
+    #[serde(default)]
+    version: String,
     #[serde(default)]
     idempotency_key: String,
     #[serde(default)]
@@ -49,7 +52,7 @@ pub struct CourierTransitionForm {
     incident_note: String,
 }
 
-async fn ensure_courier_context(
+pub(super) async fn ensure_courier_context(
     state: &AppState,
     tenant: &TenantContext,
 ) -> AppResult<fleet_couriers::FleetCourierRow> {
@@ -86,10 +89,12 @@ pub struct LocationConsentForm {
 #[derive(Deserialize)]
 pub struct ReportLocationForm {
     _csrf: String,
-    latitude_e6: i64,
-    longitude_e6: i64,
     #[serde(default)]
-    accuracy_m: i64,
+    latitude_e6: String,
+    #[serde(default)]
+    longitude_e6: String,
+    #[serde(default)]
+    accuracy_m: String,
 }
 
 pub async fn pwa_page(
@@ -99,7 +104,10 @@ pub async fn pwa_page(
     jar: CookieJar,
 ) -> AppResult<Response> {
     let courier = ensure_courier_context(&state, &tenant).await?;
-    let rows = fleet_deliveries::list_deliveries_for_courier(
+    let rows =
+        fleet_views::list_courier_deliveries(&state.pool, &tenant.establishment.id, &courier.id)
+            .await?;
+    let raw_trips = fleet_trips::list_active_trips_for_courier(
         &state.pool,
         &tenant.establishment.id,
         &courier.id,
@@ -107,39 +115,90 @@ pub async fn pwa_page(
     .await?;
     let location_opted_in =
         locations::is_opted_in(&state.pool, &tenant.establishment.id, &courier.id).await?;
+    let customer_location_opted_in = locations::is_customer_opted_in(
+        &state.pool,
+        &tenant.establishment.id,
+        &courier.id,
+        &tenant.auth.account.id,
+    )
+    .await?;
     let shares_location = location_opted_in
         && rows
             .iter()
             .any(|d| d.state == "picked_up" || d.state == "assigned");
+    let now_unix = Utc::now().timestamp();
+    let can_accept = authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        Operation::FleetOfferAccept,
+        billing_now().date_naive(),
+    )
+    .await?
+    .is_ok();
+    let offer_rows = if can_accept {
+        offers::list_courier_offers(&state.pool, &tenant.establishment.id, &courier.id, now_unix)
+            .await?
+    } else {
+        Vec::new()
+    };
+
+    let proof_mode = couriers::get_proof_mode(&state.pool, &tenant.establishment.id).await?;
+    let mut ids = Vec::with_capacity(rows.len());
+    let mut cards_by_id = HashMap::with_capacity(rows.len());
+    for d in rows {
+        let card = courier_delivery_card(d, locale, proof_mode);
+        ids.push(card.id.clone());
+        cards_by_id.insert(card.id.clone(), card);
+    }
+    let trips = build_trip_views(raw_trips, &mut cards_by_id);
+    let deliveries: Vec<_> = ids
+        .into_iter()
+        .filter_map(|id| cards_by_id.remove(&id))
+        .collect();
     let (jar, flash) = take_flash(jar);
+    let page = PageMeta::new(locale, "fleet.courier.heading", flash);
+    let offer_i18n_json = json!({
+        "empty": page.t("fleet.offers.empty"),
+        "fee_label": page.t("fleet.offers.fee_label"),
+        "neighborhood_label": page.t("fleet.offers.neighborhood_label"),
+        "no_address": page.t("fleet.offers.no_address"),
+        "expires_in": page.t("fleet.offers.expires_in"),
+        "accept": page.t("fleet.offers.accept"),
+        "decline": page.t("fleet.offers.decline"),
+        "sound_error": page.t("fleet.offers.sound_error"),
+        "new_banner": page.t("fleet.offers.new_banner"),
+        "stopped": page.t("fleet.offers.stopped"),
+    })
+    .to_string()
+    .replace("</", "<\\/");
     let tpl = CourierPwaTemplate {
-        page: PageMeta::new(locale, "fleet.courier.heading", flash),
+        page,
         establishment_id: tenant.establishment.id,
         establishment_name: tenant.establishment.name,
         courier_name: courier.display_name,
         availability: courier.availability,
         csrf_token: tenant.auth.csrf_token,
+        offer_i18n_json,
         location_opted_in,
+        customer_location_opted_in,
         shares_location,
-        deliveries: rows
+        offers: offer_rows
             .into_iter()
-            .map(|d| DeliveryCardView {
-                id: d.id,
-                source: d.source,
-                external_reference: d.external_reference,
-                recipient_label: d.recipient_label,
-                dropoff_address: d.dropoff_address,
-                notes: d.notes,
-                collect_formatted: format_price(d.collect_centavos, locale),
-                courier_name: d.courier_name,
-                courier_fee_formatted: format_price(d.courier_fee_centavos, locale),
-                state: d.state,
-                proof_required: d.proof_required != 0,
-                version: d.version,
-                created_at: d.created_at,
-                location_text: None,
+            .map(|o| CourierOfferView {
+                id: o.id,
+                source: o.source,
+                neighborhood: o.neighborhood_label,
+                fee_formatted: format_price(o.fee_per_delivery_centavos, locale),
+                fee_centavos: o.fee_per_delivery_centavos,
+                expires_at_unix: o.expires_at,
+                seconds_left: (o.expires_at - now_unix).max(0),
             })
             .collect(),
+        trips,
+        deliveries,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -185,8 +244,25 @@ pub async fn report_location_submit(
     {
         return Err(AppError::RateLimited);
     }
-    let coords =
-        CourierCoordinates::from_ints(form.latitude_e6, form.longitude_e6, form.accuracy_m)?;
+    let latitude_e6: i64 = form
+        .latitude_e6
+        .trim()
+        .parse()
+        .map_err(|_| AppError::Validation("courier_location.error.invalid_coordinates"))?;
+    let longitude_e6: i64 = form
+        .longitude_e6
+        .trim()
+        .parse()
+        .map_err(|_| AppError::Validation("courier_location.error.invalid_coordinates"))?;
+    let accuracy_m: i64 = if form.accuracy_m.trim().is_empty() {
+        0
+    } else {
+        form.accuracy_m
+            .trim()
+            .parse()
+            .map_err(|_| AppError::Validation("courier_location.error.invalid_coordinates"))?
+    };
+    let coords = CourierCoordinates::from_ints(latitude_e6, longitude_e6, accuracy_m)?;
     locations::record_position(
         &state.pool,
         &state.courier_locations,
@@ -237,13 +313,23 @@ pub async fn transition_submit(
         .to
         .parse()
         .map_err(|_| AppError::Conflict("fleet.error.state_conflict"))?;
+    if to_state == DeliveryState::Assigned {
+        return Err(AppError::Conflict("fleet.error.state_conflict"));
+    }
+    let version = form
+        .version
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|&v| v >= 1)
+        .ok_or(AppError::Conflict("fleet.error.state_conflict"))?;
     deliveries::transition_delivery(
         &state.pool,
         DeliveryTransitionInput {
             establishment_id: &tenant.establishment.id,
             delivery_id: &id,
             to_state,
-            expected_version: form.version,
+            expected_version: version,
             actor: Actor::Courier,
             actor_account_id: Some(&tenant.auth.account.id),
             courier_id: None,
@@ -292,7 +378,7 @@ pub async fn service_worker(tenant: TenantContext) -> Response {
     let cache_name = format!("qr-fleet-static-{}", tenant.establishment.id);
     let script = format!(
         "const CACHE = '{cache_name}';\n\
-         const SHELL = ['/static/css/tokens.css', '/static/css/fleet.css', '/static/js/fleet-courier.js', '/static/icons/fleet-scenes.svg'];\n\
+         const SHELL = ['/static/css/tokens.css', '/static/css/fleet.css', '/static/js/fleet-courier.js', '/static/js/fleet-offers.js', '/static/icons/fleet-scenes.svg'];\n\
          self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));\n\
          self.addEventListener('fetch', (e) => {{\n\
            const url = new URL(e.request.url);\n\

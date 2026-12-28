@@ -6,7 +6,7 @@
   <a href="/dashboard/menu" data-i18n="nav.menu">{{ page.t("nav.menu") }}</a>
   <h1 data-i18n="{{ page.title_key }}">{{ page.t(page.title_key) }}</h1>
   {% match view %}
-    {% when CatalogView::Groups with { groups, public_options_enabled } %}
+    {% when CatalogView::Groups with { groups, public_options_enabled, half_and_half_pricing } %}
     <div class="commerce-stack">
       <section class="commerce-card">
         <h2 data-i18n="commerce.catalog.public_options_title">{{ page.t("commerce.catalog.public_options_title") }}</h2>
@@ -14,6 +14,21 @@
           {{ fields::csrf() }}
           {{ fields::check("commerce.catalog.public_options_enabled", "enabled", *public_options_enabled) }}
           <p data-i18n="commerce.catalog.public_options_hint">{{ page.t("commerce.catalog.public_options_hint") }}</p>
+          <div>{{ fields::submit("commerce.action.save") }}</div>
+        </form>
+      </section>
+      <section class="commerce-card">
+        <h2 data-i18n="commerce.catalog.half_and_half_pricing">{{ page.t("commerce.catalog.half_and_half_pricing") }}</h2>
+        <form class="commerce-stack" method="post" action="/dashboard/menu/addons/half-and-half-pricing">
+          {{ fields::csrf() }}
+          <label class="dashboard-field">
+            <span class="dashboard-field-label" data-i18n="commerce.catalog.half_and_half_pricing">{{ page.t("commerce.catalog.half_and_half_pricing") }}</span>
+            <select class="dashboard-control" name="pricing_rule">
+              <option value="highest"{% if half_and_half_pricing.as_str() == "highest" %} selected{% endif %} data-i18n="commerce.catalog.half_and_half_highest">{{ page.t("commerce.catalog.half_and_half_highest") }}</option>
+              <option value="average"{% if half_and_half_pricing.as_str() == "average" %} selected{% endif %} data-i18n="commerce.catalog.half_and_half_average">{{ page.t("commerce.catalog.half_and_half_average") }}</option>
+            </select>
+          </label>
+          <p class="field-hint" data-i18n="commerce.catalog.half_and_half_pricing_hint">{{ page.t("commerce.catalog.half_and_half_pricing_hint") }}</p>
           <div>{{ fields::submit("commerce.action.save") }}</div>
         </form>
       </section>

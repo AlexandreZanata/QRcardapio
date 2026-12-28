@@ -8,11 +8,11 @@ use sqlx::SqlitePool;
 use tokio::sync::Notify;
 use tokio::time::{MissedTickBehavior, interval};
 
-use super::{consumer, exports, imports, menu_views::MenuViews};
+use super::{consumer, exports, imports, menu_views::MenuViews, operations};
 use crate::config::Config;
 use crate::error::AppResult;
 use crate::infrastructure::database::commerce_writes;
-use crate::infrastructure::database::queries::analytics_aggregates;
+use crate::infrastructure::database::queries::{analytics_aggregates, analytics_operations};
 
 const FLUSH_EVERY: Duration = Duration::from_secs(60);
 const CLEAN_EVERY: Duration = Duration::from_secs(3_600);
@@ -50,11 +50,12 @@ pub async fn clean_up(pool: &SqlitePool, config: &Config) -> AppResult<()> {
     exports::sweep(pool, config, now).await
 }
 
-/// Drops the live aggregates and rewinds the consumer. The running server then replays the
-/// outbox and rebuilds them. Imports and menu views stay.
+/// Drops live sales, timing and cash session aggregates and rewinds both consumers. The running
+/// server then replays the outbox and rebuilds them. Goals, imports and menu views stay.
 pub async fn rebuild(pool: &SqlitePool) -> AppResult<()> {
     let (_turn, mut tx) = commerce_writes::begin(pool).await?;
     analytics_aggregates::reset_live_in(&mut tx, consumer::NAME).await?;
+    analytics_operations::reset_operations_in(&mut tx, operations::NAME).await?;
     tx.commit().await?;
     Ok(())
 }

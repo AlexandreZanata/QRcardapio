@@ -4,6 +4,10 @@
   min-height: 44px;
 }
 
+.print-toolbar > .alert {
+  flex-basis: 100%;
+}
+
 .pos-thermal {
   margin: 0 auto;
   padding: 0.85rem;

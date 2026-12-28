@@ -8,6 +8,7 @@ use crate::application::loyalty::ledger::{self, RedeemActor, RedeemResult};
 use crate::domain::billing::billing_now;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::entitlements::{ActorRole, Operation};
+use crate::domain::loyalty::growth::{BonusLabelInfo, TierStatus};
 use crate::domain::loyalty::{
     DEFAULT_TIMEZONE, MAX_CARD_REDEMPTIONS_PER_DAY, ProgramStatus, RewardKind,
     coupon_discount_from_values, is_valid_card_token, local_date_for_tz,
@@ -16,6 +17,7 @@ use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::{
     loyalty_card_links::{self, ActiveCouponRow},
+    loyalty_growth,
     loyalty_ledger::{self, LedgerEntryRow},
     loyalty_programs, loyalty_wallets,
 };
@@ -55,7 +57,11 @@ pub struct CardPageData {
     pub storefront_ordering_available: bool,
     pub balance_points: i64,
     pub next_expiry: Option<CardNextExpiry>,
+    pub tier_status: Option<TierStatus>,
+    pub has_birthday: bool,
+    pub birthday_bonus_points: i64,
     pub entries: Vec<LedgerEntryRow>,
+    pub entry_bonus_labels: std::collections::HashMap<String, BonusLabelInfo>,
     pub rewards: Vec<CardRewardItem>,
     pub active_coupons: Vec<ActiveCouponRow>,
     pub can_redeem: bool,
@@ -192,6 +198,14 @@ pub async fn load_card_view(
     let can_redeem = module_redeem_allowed && program_active && daily_remaining > 0;
 
     let entries = loyalty_ledger::list_for_wallet(pool, est_id, wallet_id, 20, 0).await?;
+    let entry_ids: Vec<String> = entries.iter().map(|e| e.id.clone()).collect();
+    let entry_bonus_labels =
+        loyalty_growth::bonus_labels_for_entries(pool, est_id, &entry_ids).await?;
+    let tier_status = super::growth::wallet_tier_status(pool, est_id, wallet_id, now).await?;
+    let growth_settings = loyalty_growth::get_settings_or_default(pool, est_id).await?;
+    let has_birthday = loyalty_growth::get_birthday(pool, est_id, wallet_id)
+        .await?
+        .is_some();
     let rewards_raw = loyalty_programs::list_rewards(pool, est_id).await?;
     let rewards = rewards_raw
         .into_iter()
@@ -229,7 +243,11 @@ pub async fn load_card_view(
         storefront_ordering_available,
         balance_points: effective_balance,
         next_expiry,
+        tier_status,
+        has_birthday,
+        birthday_bonus_points: growth_settings.birthday_bonus_points,
         entries,
+        entry_bonus_labels,
         rewards,
         active_coupons,
         can_redeem,

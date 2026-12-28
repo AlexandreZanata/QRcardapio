@@ -86,3 +86,57 @@ pub async fn list_eligible_active_deliveries(
     .fetch_all(pool)
     .await?)
 }
+
+/// Separate consent for sharing an approximate position with the next stop's customer.
+/// Counts only when the consent row's `account_id` still matches `fleet_couriers.account_id`.
+pub async fn is_customer_opted_in(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    courier_id: &str,
+    account_id: &str,
+) -> AppResult<bool> {
+    let flag: Option<i64> = sqlx::query_scalar(
+        "SELECT c.opted_in
+         FROM fleet_courier_customer_location_consents c
+         INNER JOIN fleet_couriers f
+           ON f.establishment_id = c.establishment_id
+          AND f.id = c.courier_id
+          AND f.account_id = c.account_id
+         WHERE c.establishment_id = ?
+           AND c.courier_id = ?
+           AND c.account_id = ?",
+    )
+    .bind(establishment_id)
+    .bind(courier_id)
+    .bind(account_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(flag == Some(1))
+}
+
+pub async fn set_customer_opted_in(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    courier_id: &str,
+    account_id: &str,
+    opted_in: bool,
+    now_iso: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO fleet_courier_customer_location_consents (
+            establishment_id, courier_id, account_id, opted_in, updated_at
+         ) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(establishment_id, courier_id) DO UPDATE SET
+            account_id = excluded.account_id,
+            opted_in = excluded.opted_in,
+            updated_at = excluded.updated_at",
+    )
+    .bind(establishment_id)
+    .bind(courier_id)
+    .bind(account_id)
+    .bind(i64::from(opted_in))
+    .bind(now_iso)
+    .execute(pool)
+    .await?;
+    Ok(())
+}

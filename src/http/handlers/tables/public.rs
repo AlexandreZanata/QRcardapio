@@ -7,6 +7,7 @@ use axum_extra::extract::cookie::{Cookie, SameSite};
 use chrono::Utc;
 use serde::Deserialize;
 
+use super::catalog_view::build_guest_catalog;
 use crate::app::AppState;
 use crate::application::entitlements::resolve_capability_with_catalog;
 use crate::application::tables::{TABLE_CATALOG_CHANNEL, TABLE_COOKIE_NAME};
@@ -18,7 +19,7 @@ use crate::i18n::format_price;
 use crate::infrastructure::database::queries::{
     catalog_snapshots, table_sessions, table_tabs, tables,
 };
-use crate::rendering::tables::{PublicTableProduct, PublicTableTemplate};
+use crate::rendering::tables::PublicTableTemplate;
 use crate::rendering::{PageMeta, render_html};
 
 fn participant_cookie(token: String, secure: bool) -> Cookie<'static> {
@@ -66,6 +67,8 @@ pub async fn table_page(
     let mut session_id = None;
     let mut catalog_version = None;
     let mut products = Vec::new();
+    let mut catalog_json = String::from("{}");
+    let mut i18n_json = String::from("{}");
     let mut order_total = None;
 
     if let Some(session) = &active_session {
@@ -101,17 +104,10 @@ pub async fn table_page(
         {
             catalog_version = Some(snap.version);
             if let Ok(content) = snap.decode() {
-                for cat in content.categories {
-                    for p in cat.products {
-                        if p.is_available {
-                            products.push(PublicTableProduct {
-                                id: p.id,
-                                name: p.name,
-                                price: format_price(p.price_centavos, locale),
-                            });
-                        }
-                    }
-                }
+                let built = build_guest_catalog(snap.version, &content, locale)?;
+                products = built.0;
+                catalog_json = built.1;
+                i18n_json = built.2;
             }
         }
     }
@@ -130,6 +126,8 @@ pub async fn table_page(
         default_tab_id,
         catalog_version,
         products,
+        catalog_json,
+        i18n_json,
         order_total,
     };
     render_html(&tpl, StatusCode::OK)

@@ -320,7 +320,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current order state and public summary",
+            "description": "Current order state and public summary (Cache-Control: no-store)",
             "content": {
               "application/json": {
                 "schema": {
@@ -332,6 +332,12 @@
               "ETag": {
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
                 }
               }
             }
@@ -348,6 +354,116 @@
           },
           "404": {
             "description": "Order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/storefront/v1/{slug}/orders/{order_id}/rating": {
+      "post": {
+        "operationId": "rateStorefrontOrder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay of the stored rating",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingSummary"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Rating stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingSummary"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 32 KiB"
+          },
+          "422": {
+            "description": "Malformed JSON, invalid stars, or comment above 500 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request or invalid cancel token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Order not completed, delivery still in progress, window expired, or already rated with different data",
             "content": {
               "application/json": {
                 "schema": {
@@ -806,6 +922,41 @@
                       "applied",
                       "invalid"
                     ]
+                  },
+                  "free_delivery": {
+                    "type": "boolean"
+                  },
+                  "first_order_only": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "schedule"
+                    ]
+                  },
+                  "schedule": {
+                    "type": "object",
+                    "required": [
+                      "weekdays_mask"
+                    ],
+                    "properties": {
+                      "weekdays_mask": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 127
+                      },
+                      "start_minute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1439
+                      },
+                      "end_minute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1439
+                      }
+                    }
                   }
                 }
               },
@@ -1469,6 +1620,130 @@
               }
             ],
             "description": "Formatted local day and time (DD/MM HH:MM) when this is a scheduled order."
+          },
+          "proof_code": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Four-digit delivery confirmation code, shown from the moment a courier is assigned until the delivery ends, also when the store completes the order before that."
+          },
+          "delivery_in_progress": {
+            "type": "boolean",
+            "description": "True when the store completed the order while its delivery is still assigned or picked up; the client keeps polling. Omitted when false."
+          },
+          "courier": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "description": "Delivery status from QR Fleet when customer tracking is enabled and the delivery order is ready.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "assigned",
+                  "picked_up",
+                  "problem"
+                ]
+              },
+              "first_name": {
+                "type": "string",
+                "description": "Courier first name while assigned or out for delivery."
+              },
+              "stops_before": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of picked-up stops ahead of this order."
+              },
+              "location": {
+                "type": "object",
+                "required": [
+                  "latitude_e6",
+                  "longitude_e6",
+                  "recorded_at_unix"
+                ],
+                "description": "Approximate last position (rounded to about 100 m) only while picked up, consented by the courier, recent, and next stop.",
+                "properties": {
+                  "latitude_e6": {
+                    "type": "integer",
+                    "minimum": -90000000,
+                    "maximum": 90000000
+                  },
+                  "longitude_e6": {
+                    "type": "integer",
+                    "minimum": -180000000,
+                    "maximum": 180000000
+                  },
+                  "recorded_at_unix": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          },
+          "server_now_unix": {
+            "type": "integer",
+            "description": "Current server Unix timestamp (seconds), excluded from the ETag so clients can compute position age without relying on the device clock."
+          },
+          "can_rate": {
+            "type": "boolean",
+            "description": "True when the order is completed, unrated, without a delivery in progress, and within the 30-day rating window; omitted when false."
+          },
+          "rating": {
+            "$ref": "#/components/schemas/RatingSummary"
+          }
+        }
+      },
+      "RatingRequest": {
+        "type": "object",
+        "required": [
+          "cancel_token",
+          "stars"
+        ],
+        "properties": {
+          "cancel_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "RatingSummary": {
+        "type": "object",
+        "required": [
+          "stars",
+          "comment",
+          "created_at"
+        ],
+        "properties": {
+          "stars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "reply": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "replied_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

@@ -31,6 +31,7 @@
   ],
   "operations": [
     "analytics.report.advanced",
+    "analytics.report.read",
     "analytics.import.run"
   ],
   "entities": [
@@ -38,6 +39,9 @@
     "HourlyAggregate",
     "ProductAggregate",
     "ChannelAggregate",
+    "DurationAggregate",
+    "CashSessionAggregate",
+    "Goal",
     "ImportJob",
     "ExportJob"
   ],
@@ -53,7 +57,11 @@
       "PaymentRefunded",
       "LoyaltyPointsGranted",
       "OrderRejected",
-      "LoyaltyPointsReversed"
+      "LoyaltyPointsReversed",
+      "KitchenTicketReady",
+      "OrderReady",
+      "DeliveryCompleted",
+      "CashRegisterClosed"
     ]
   },
   "http": [
@@ -61,6 +69,48 @@
       "method": "GET",
       "path": "/dashboard/analytics",
       "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/analytics/operations",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/analytics/operations.csv",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/analytics/goals",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/reports/sales",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/reports/channels",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/reports/products",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/reports/times",
+      "audience": "integration_credential",
       "status": "internal_preview"
     },
     {

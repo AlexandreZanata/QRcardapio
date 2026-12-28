@@ -93,17 +93,57 @@ pub struct HalfSoldOutOptionView {
 
 pub struct UpcomingTicketView {
     pub label: String,
+    pub order_note: String,
     pub release_at: String,
     pub release_label: String,
     pub scheduled_for: Option<String>,
     pub scheduled_label: Option<String>,
-    pub items_summary: String,
+    pub items: Vec<UpcomingItemView>,
+}
+
+/// One item of an upcoming order. The note stays apart from the summary, so the template tags its
+/// label and the label follows the language switch.
+pub struct UpcomingItemView {
+    pub summary: String,
+    pub note: String,
+}
+
+/// Builds one upcoming item: quantity, name, optional size and add-ons, and the line note.
+pub fn upcoming_item(
+    quantity: i64,
+    name: &str,
+    variation_name: Option<&str>,
+    addons: &[KitchenAddonView],
+    note: &str,
+) -> UpcomingItemView {
+    let mut out = format!("{quantity}× {name}");
+    if let Some(size) = variation_name.map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str(" (");
+        out.push_str(size);
+        out.push(')');
+    }
+    for addon in addons {
+        out.push_str(" + ");
+        out.push_str(&addon.quantity.to_string());
+        out.push_str("× ");
+        out.push_str(&addon.name);
+    }
+    UpcomingItemView {
+        summary: out,
+        note: note.trim().to_owned(),
+    }
+}
+
+pub struct KitchenAddonView {
+    pub name: String,
+    pub quantity: i64,
 }
 
 pub struct DisplayItemView {
     pub id: String,
     pub product_id: Option<String>,
     pub item_name: String,
+    pub variation_name: Option<String>,
     pub quantity: i64,
     pub notes: String,
     pub state: String,
@@ -115,6 +155,7 @@ pub struct DisplayItemView {
     pub can_ready: bool,
     pub can_handoff: bool,
     pub can_cancel: bool,
+    pub addons: Vec<KitchenAddonView>,
     pub halves: Vec<HalfSoldOutOptionView>,
 }
 
@@ -122,6 +163,9 @@ pub struct DisplayTicketView {
     pub id: String,
     pub label: String,
     pub notes: String,
+    pub order_note: String,
+    pub table_label: String,
+    pub channel_key: Option<&'static str>,
     pub source_key: &'static str,
     pub status: String,
     pub status_key: &'static str,

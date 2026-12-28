@@ -27,8 +27,14 @@
       <h2 data-i18n="tables.public.join_title">{{ page.t("tables.public.join_title") }}</h2>
       <p data-i18n="tables.public.join_hint">{{ page.t("tables.public.join_hint") }}</p>
       <form method="post" action="/t/{{ table_token }}/join" class="tables-stack">
-        <input class="dashboard-control" name="join_code" maxlength="12" placeholder="ABC234" required autocomplete="one-time-code">
-        <input class="dashboard-control" name="display_label" maxlength="40" placeholder="{{ page.t("tables.placeholder.guest_name") }}" data-i18n-placeholder="tables.placeholder.guest_name">
+        <label class="dashboard-field">
+          <span class="dashboard-field-label" data-i18n="tables.session.join_code">{{ page.t("tables.session.join_code") }}</span>
+          <input class="dashboard-control" name="join_code" maxlength="12" placeholder="ABC234" required autocomplete="one-time-code">
+        </label>
+        <label class="dashboard-field">
+          <span class="dashboard-field-label" data-i18n="tables.placeholder.guest_name">{{ page.t("tables.placeholder.guest_name") }}</span>
+          <input class="dashboard-control" name="display_label" maxlength="40" placeholder="{{ page.t("tables.placeholder.guest_name") }}" data-i18n-placeholder="tables.placeholder.guest_name">
+        </label>
         <button class="btn btn-primary" type="submit" data-i18n="tables.public.join_submit">{{ page.t("tables.public.join_submit") }}</button>
       </form>
     </section>
@@ -37,35 +43,78 @@
       <section class="table-public-card"
                data-table-session="{{ sid }}"
                data-table-tab="{{ tab_id }}"
-               data-msg-call-ok="{{ page.t("tables.public.msg_call_ok") }}"
-               data-msg-call-err="{{ page.t("tables.public.msg_call_err") }}"
-               data-msg-order-ok="{{ page.t("tables.public.msg_order_ok") }}"
-               data-msg-order-err="{{ page.t("tables.public.msg_order_err") }}"
                {% if let Some(ver) = catalog_version %} data-catalog-version="{{ ver }}"{% endif %}>
         {% if let Some(total) = order_total %}
         <p><span data-i18n="tables.session.total">{{ page.t("tables.session.total") }}</span>: <strong data-table-total>{{ total }}</strong></p>
         {% endif %}
         <div class="inline-actions">
-          <button class="btn btn-secondary" type="button" data-waiter-call="call" data-i18n="tables.calls.call">{{ page.t("tables.calls.call") }}</button>
-          <button class="btn btn-secondary" type="button" data-waiter-call="help" data-i18n="tables.calls.help">{{ page.t("tables.calls.help") }}</button>
-          <button class="btn btn-primary" type="button" data-waiter-call="bill" data-i18n="tables.calls.bill">{{ page.t("tables.calls.bill") }}</button>
+          <button class="btn btn-secondary table-touch-btn" type="button" data-waiter-call="call" data-i18n="tables.calls.call">{{ page.t("tables.calls.call") }}</button>
+          <button class="btn btn-secondary table-touch-btn" type="button" data-waiter-call="help" data-i18n="tables.calls.help">{{ page.t("tables.calls.help") }}</button>
+          <button class="btn btn-primary table-touch-btn" type="button" data-waiter-call="bill" data-i18n="tables.calls.bill">{{ page.t("tables.calls.bill") }}</button>
         </div>
-        <p role="status" data-table-feedback></p>
+        <p role="status" class="tables-feedback" data-table-feedback></p>
       </section>
 
       {% if !products.is_empty() %}
+      <section class="table-public-card" data-table-cart hidden>
+        <div class="table-card-head">
+          <h2 data-i18n="tables.public.cart_heading">{{ page.t("tables.public.cart_heading") }}</h2>
+          <span class="badge badge-neutral" data-table-cart-count></span>
+        </div>
+        <ul class="tables-list" data-table-cart-items></ul>
+        <label class="dashboard-field">
+          <span class="dashboard-field-label" data-i18n="tables.order.note_label">{{ page.t("tables.order.note_label") }}</span>
+          <textarea class="dashboard-control" rows="2" maxlength="240" data-table-order-note placeholder="{{ page.t("tables.placeholder.order_note") }}" data-i18n-placeholder="tables.placeholder.order_note"></textarea>
+        </label>
+        <div class="table-cart-footer">
+          <strong data-table-cart-total></strong>
+          <button class="btn btn-primary table-touch-btn" type="button" data-table-cart-send data-i18n="tables.public.cart_send">{{ page.t("tables.public.cart_send") }}</button>
+        </div>
+      </section>
+
       <section class="table-public-card">
         <h2 data-i18n="tables.public.catalog_title">{{ page.t("tables.public.catalog_title") }}</h2>
         <ul class="tables-list">
           {% for p in products %}
           <li class="tables-list-row">
-            <span><strong>{{ p.name }}</strong> — {{ p.price }}</span>
-            <button class="btn btn-primary" type="button" data-order-product="{{ p.id }}" data-i18n="tables.public.order_one">{{ page.t("tables.public.order_one") }}</button>
+            <div>
+              <strong>{{ p.name }}</strong>
+              {% if p.half_and_half %}
+              <span class="badge badge-neutral" data-i18n="tables.public.half_badge">{{ page.t("tables.public.half_badge") }}</span>
+              {% endif %}
+              <div class="field-hint">
+                {% if p.has_variations %}<span data-i18n="tables.public.from_price">{{ page.t("tables.public.from_price") }}</span> {% endif %}{{ p.price }}
+              </div>
+            </div>
+            <button class="btn btn-primary table-touch-btn" type="button" data-open-product="{{ p.id }}" data-i18n="tables.public.choose_item">{{ page.t("tables.public.choose_item") }}</button>
           </li>
           {% endfor %}
         </ul>
       </section>
+
+      <dialog class="table-dialog" id="table-item-dialog" aria-labelledby="sf-modal-title">
+        <form method="dialog" class="tables-stack">
+          <h2 id="sf-modal-title"></h2>
+          <div id="sf-modal-options" class="tables-stack"></div>
+          <label class="dashboard-field">
+            <span class="dashboard-field-label" data-i18n="tables.order.quantity_label">{{ page.t("tables.order.quantity_label") }}</span>
+            <input class="dashboard-control" id="table-item-qty" type="number" min="1" max="99" value="1">
+          </label>
+          <label class="dashboard-field">
+            <span class="dashboard-field-label" data-i18n="tables.order.item_note_label">{{ page.t("tables.order.item_note_label") }}</span>
+            <input class="dashboard-control" id="table-item-note" maxlength="140" placeholder="{{ page.t("tables.placeholder.item_note") }}" data-i18n-placeholder="tables.placeholder.item_note">
+          </label>
+          <p id="sf-modal-error" class="tables-error" role="alert" hidden></p>
+          <div class="inline-actions">
+            <button class="btn btn-secondary table-touch-btn" type="button" data-table-dialog-cancel data-i18n="common.cancel">{{ page.t("common.cancel") }}</button>
+            <button class="btn btn-primary table-touch-btn" type="submit" data-i18n="tables.public.add_to_order">{{ page.t("tables.public.add_to_order") }}</button>
+          </div>
+        </form>
+      </dialog>
       {% endif %}
+
+      <script type="application/json" id="table-catalog-data">{{ catalog_json|safe }}</script>
+      <script type="application/json" id="table-i18n-data">{{ i18n_json|safe }}</script>
       <script type="module" src="/static/js/tables-consumer.js"></script>
       {% endif %}
     {% endif %}

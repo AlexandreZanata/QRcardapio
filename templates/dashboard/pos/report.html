@@ -14,7 +14,7 @@
 <main class="pos-thermal pos-thermal-{{ printer_width }}">
   <h1 class="pos-thermal-title">{{ brand_name }}</h1>
   <p class="pos-thermal-banner" data-i18n="pos.report.non_fiscal_banner">{{ page.t("pos.report.non_fiscal_banner") }}</p>
-  <p class="pos-thermal-meta">{{ register_name }} · {{ opened_by_code }} · {{ business_date }}</p>
+  <p class="pos-thermal-meta">{{ register_name }} · {{ opened_by_code }} · <time datetime="{{ business_date }}" data-local-date="{{ business_date }}">{{ page.local_date(&business_date) }}</time></p>
   <p class="pos-thermal-meta"><span data-i18n="pos.receipt.session_ref">{{ page.t("pos.receipt.session_ref") }}</span> {{ session_ref }}</p>
   <p class="pos-thermal-meta" data-i18n="{{ state_key }}">{{ page.t(state_key) }}</p>
   <hr class="pos-thermal-rule">

@@ -1,5 +1,6 @@
 mod api;
 mod api_order_writes;
+mod api_reports;
 mod api_support;
 mod api_writes;
 mod dashboard;

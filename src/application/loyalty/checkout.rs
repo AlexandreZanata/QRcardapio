@@ -3,14 +3,15 @@
 use chrono::{DateTime, Duration, Utc};
 use sqlx::{Sqlite, Transaction};
 
+use super::earning::order_earning_in;
 use crate::application::entitlements::{Enforcement, resolve_capability_with_catalog};
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::discount::Discount;
 use crate::domain::commercial::{CommercialCatalog, GrantPolicy};
 use crate::domain::entitlements::{Capability, OperationalStatus};
 use crate::domain::loyalty::{
-    DEFAULT_TIMEZONE, ProgramStatus, compute_earned_points, coupon_discount_from_values,
-    hash_coupon_code, is_loyalty_coupon_code_format, local_date_for_tz,
+    DEFAULT_TIMEZONE, ProgramStatus, coupon_discount_from_values, hash_coupon_code,
+    is_loyalty_coupon_code_format, local_date_for_tz,
 };
 use crate::error::AppResult;
 use crate::infrastructure::database::queries::entitlements as ent_queries;
@@ -228,16 +229,9 @@ pub async fn estimate_order_points_in(
         return Ok(None);
     }
     let eligible = (items_subtotal_centavos - discount_centavos).max(0);
-    let local_date = local_date_for_tz(at, &program.timezone);
-    let campaign =
-        loyalty_programs::active_campaign_on(&mut **tx, establishment_id, local_date).await?;
-    let boost = campaign.as_ref().and_then(|c| c.as_boost());
-    let points = compute_earned_points(
-        eligible,
-        program.points_per_real,
-        program.min_eligible_centavos,
-        boost,
-    );
+    let points = order_earning_in(tx, establishment_id, &program, eligible, at)
+        .await?
+        .points;
     Ok((points > 0).then_some(points))
 }
 

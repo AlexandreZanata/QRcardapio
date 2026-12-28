@@ -72,24 +72,6 @@
   border-bottom: 1px solid var(--border-subtle, #e7e0d5);
 }
 
-.fleet-code-banner {
-  padding: 0.9rem 1.1rem;
-  margin-bottom: 1rem;
-  background: #ffdc38;
-  color: #161721;
-  border: 2px solid #161721;
-  border-radius: 0.85rem;
-  font-weight: 600;
-}
-.fleet-code-banner code {
-  font-family: var(--font-mono, monospace);
-  font-size: 1.25rem;
-  letter-spacing: 0.16em;
-  padding: 0.1rem 0.45rem;
-  background: #fff9ee;
-  border: 1.5px solid #161721;
-  border-radius: 0.4rem;
-}
 
 .fleet-empty {
   display: grid;
@@ -103,12 +85,103 @@
 }
 .fleet-empty img { max-width: 140px; height: auto; }
 
-/* Mobile-first Courier PWA */
+/* Mobile-first Courier PWA (standalone stylesheet: does not load app.css) */
 .courier-body {
   margin: 0;
   font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
   background: #fff9ee;
   color: #161721;
+}
+.courier-body *,
+.courier-body *::before,
+.courier-body *::after {
+  box-sizing: border-box;
+}
+.courier-body [hidden] { display: none !important; }
+.courier-body .fleet-card { padding: 1rem; }
+.courier-body .btn {
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.6rem 1rem;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  border-radius: 0.75rem;
+  border: 2px solid #161721;
+  background: #fff;
+  color: #161721;
+  text-decoration: none;
+  cursor: pointer;
+}
+.courier-body .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.courier-body .panel-action-primary { background: #263be8; color: #fff; }
+.courier-body .btn-secondary { background: #fff; color: #161721; }
+.courier-body .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1.5px solid #161721;
+}
+.courier-body .badge-success {
+  background: var(--status-success-bg, #ecfdf5);
+  color: var(--status-success-ink, #065f46);
+  border-color: var(--status-success-border, #a7f3d0);
+}
+.courier-body .badge-warn {
+  background: var(--status-warn-bg, #fffbeb);
+  color: var(--status-warn-ink, #92400e);
+  border-color: var(--status-warn-border, #fde68a);
+}
+.courier-body .badge-neutral {
+  background: var(--bg-subtle, #f3ede2);
+  color: var(--ink-secondary, #57534e);
+  border-color: var(--border-subtle, #e7e0d5);
+}
+.courier-body .badge-danger {
+  background: var(--status-danger-bg, #fef2f2);
+  color: var(--status-danger-ink, #991b1b);
+  border-color: var(--status-danger-border, #fecaca);
+}
+.courier-body .field-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-muted, #57534e);
+}
+.courier-body .dashboard-control {
+  min-height: 44px;
+  padding: 0.55rem 0.75rem;
+  font-family: inherit;
+  font-size: 0.95rem;
+  color: #161721;
+  background: #fff;
+  border: 1.5px solid #161721;
+  border-radius: 0.65rem;
+  max-width: 100%;
+}
+.courier-body .alert {
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  border: 2px solid #161721;
+  font-weight: 600;
+}
+.courier-body .alert-success {
+  background: var(--status-success-bg, #ecfdf5);
+  color: var(--status-success-ink, #065f46);
+  border-color: var(--status-success-border, #a7f3d0);
+}
+.courier-body .alert-error {
+  background: var(--status-danger-bg, #fef2f2);
+  color: var(--status-danger-ink, #991b1b);
+  border-color: var(--status-danger-border, #fecaca);
 }
 .courier-main {
   max-width: 34rem;
@@ -133,7 +206,93 @@
 .courier-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .courier-actions .btn { min-height: 44px; }
 
+.fleet-fieldset {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border: 2px solid #161721;
+  border-radius: 0.85rem;
+  background: #fff;
+}
+.fleet-fieldset legend { padding: 0 0.35rem; font-weight: 700; color: #161721; }
+
+.fleet-trip-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fleet-trip-check input { width: 1.15rem; height: 1.15rem; accent-color: #263be8; }
+
+.fleet-trip-stops {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+.fleet-trip-stop {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  border: 1.5px solid #161721;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+.fleet-trip-stop.is-next-stop {
+  border-width: 2.5px;
+  border-color: #263be8;
+  box-shadow: 3px 3px 0 #263be8;
+}
+.fleet-stop-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.fleet-offer-card {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.85rem;
+  border: 2px solid #263be8;
+  border-radius: 0.85rem;
+  background: #eef1ff;
+}
+.fleet-offer-card p { margin: 0; }
+.fleet-offer-status {
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #eef1ff;
+  border: 1.5px solid #263be8;
+  font-weight: 600;
+}
+.fleet-offer-warning,
+.fleet-offer-alert {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.5rem;
+  background: #ffdc38;
+  border: 2px solid #161721;
+  color: #161721;
+  font-weight: 700;
+}
+.badge-primary { background: #263be8; color: #fff; }
+.fleet-card .btn:focus-visible,
+.courier-main .btn:focus-visible,
+.fleet-trip-check input:focus-visible {
+  outline: 3px solid #263be8;
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .fleet-offer-alert {
+    animation: fleet-alert-pulse 2s ease-in-out infinite;
+  }
   .fleet-ride {
     animation: fleet-scooter-bob 2.2s ease-in-out infinite;
   }
@@ -167,3 +326,61 @@
   0%, 100% { box-shadow: 4px 4px 0 #161721; }
   50% { box-shadow: 4px 4px 0 #ff5596; }
 }
+
+/* Text for screen readers only (works without app.css on the courier page). */
+.fleet-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.fleet-nowrap { white-space: nowrap; }
+.fleet-hero-banner > div { flex: 1 1 18rem; min-width: 0; }
+
+/* Courier: equal columns, full-width main actions, long text folded. */
+.courier-body .courier-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.courier-body .courier-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.courier-body .courier-actions .btn,
+.courier-body .courier-outcome .btn { width: 100%; }
+.courier-body .courier-reorder .btn { border-width: 1px; font-weight: 600; font-size: 0.82rem; padding-inline: 0.4rem; }
+.courier-outcome { display: grid; gap: 0.5rem; }
+.courier-field { display: grid; gap: 0.25rem; font-weight: 700; font-size: 0.9rem; }
+.courier-field .dashboard-control { width: 100%; }
+.courier-body .courier-confirm { min-height: 52px; font-size: 1.05rem; }
+.courier-fail > summary,
+.courier-how > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 700; }
+.courier-fail > summary { color: #991b1b; }
+#courier-location-heading { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.courier-location-item { display: grid; gap: 0.35rem; padding-top: 0.75rem; border-top: 1.5px solid #161721; }
+.courier-body h3 { margin: 0; font-size: 0.98rem; }
+.courier-body summary:focus-visible { outline: 3px solid #263be8; outline-offset: 2px; }
+
+/* Dashboard forms: aligned grid, hints and buttons on their own row. */
+.fleet-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.85rem;
+  align-items: end;
+}
+.fleet-form-wide { grid-column: 1 / -1; margin: 0; }
+.fleet-form-bottom { align-items: flex-end; }
+.fleet-trip-summary { flex-basis: 100%; margin: 0; font-weight: 700; }
+.fleet-section .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.fleet-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 750; }
+.fleet-balances h3 { margin: 0; font-size: 1.05rem; }
+.fleet-balance-value { font-size: 1.8rem; white-space: nowrap; }
+
+/* A trip stop: who and where, money, actions. Cards on phones, one row on wide screens. */
+.fleet-stop-row > div { display: grid; gap: 0.3rem; align-content: start; min-width: 0; }
+.fleet-stop-row p { margin: 0; }
+.fleet-reorder { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.fleet-reorder .btn { min-height: 44px; }
+@media (min-width: 64rem) {
+  .fleet-stop-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 1rem; }
+}
+
+/* Classes with a `display` rule must not defeat the `hidden` attribute. */
+.fleet-section [hidden],
+.fleet-card [hidden] { display: none !important; }

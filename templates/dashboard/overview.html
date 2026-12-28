@@ -10,6 +10,7 @@
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/dashboard-overview.css">
+{% if !analytics_alerts.is_empty() %}<link rel="stylesheet" href="/static/css/analytics-ops.css">{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -47,6 +48,7 @@
 </div>
 {% endif %}
 
+<div class="dashboard-modules">
 {% if delivery.orders || delivery.storefront_management %}
 <section class="card" aria-labelledby="panel-delivery-title">
   {{ controls::section_heading("panel-delivery-title", "delivery.panel_title", "store", "yellow") }}
@@ -101,8 +103,16 @@
 {% if analytics.report || analytics.import %}
 <section class="card" aria-labelledby="panel-analytics-title">
   {{ controls::section_heading("panel-analytics-title", "analytics.report.heading", "activity", "violet") }}
+  {% if !analytics_alerts.is_empty() %}
+  <ul class="analytics-alerts-list" role="list">
+    {% for alert in analytics_alerts %}
+    <li><a href="{{ alert.href }}" data-i18n="{{ alert.key }}" data-i18n-args="{{ alert.args }}">{{ alert.message }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
   <div class="inline-actions">
     {% if analytics.report %}{{ controls::link("/dashboard/analytics", "analytics.report.open", "activity") }}{% endif %}
+    {% if analytics.report %}{{ controls::link("/dashboard/analytics/operations", "analytics.ops.open", "activity") }}{% endif %}
     {% if analytics.import %}{{ controls::link("/dashboard/analytics/imports", "analytics.import.open", "upload") }}{% endif %}
   </div>
 </section>
@@ -127,6 +137,7 @@
   </div>
 </section>
 {% endif %}
+</div>
 
 {% if can_manage_menu %}
 <div class="grid-2 dashboard-overview-grid">

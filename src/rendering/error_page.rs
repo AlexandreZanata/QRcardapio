@@ -17,7 +17,16 @@ struct ErrorTemplate {
 }
 
 pub fn error_page(locale: Locale, status: StatusCode, detail: Option<&'static str>) -> Response {
-    let (title_key, default_body, artwork, action_path, action_key) = match status {
+    error_page_for_path(locale, status, detail, "")
+}
+
+pub fn error_page_for_path(
+    locale: Locale,
+    status: StatusCode,
+    detail: Option<&'static str>,
+    path: &str,
+) -> Response {
+    let (title_key, default_body, artwork, mut action_path, mut action_key) = match status {
         StatusCode::NOT_FOUND => (
             "status.missing_title",
             "status.missing_body",
@@ -47,6 +56,12 @@ pub fn error_page(locale: Locale, status: StatusCode, detail: Option<&'static st
             "status.home",
         ),
     };
+    // A 401 or 403 on the courier page itself would only offer a button back to the same error.
+    let refused_home = path == "/courier" && matches!(status.as_u16(), 401 | 403);
+    if !refused_home && (path == "/courier" || path.starts_with("/courier/")) {
+        action_path = "/courier";
+        action_key = "status.courier";
+    }
     let template = ErrorTemplate {
         page: PageMeta::new(locale, title_key, None),
         status: status.as_u16(),

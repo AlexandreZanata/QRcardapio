@@ -1,7 +1,10 @@
 //! QR Analytics domain: buckets, periods and metric definitions. Integer math only.
 
+pub mod goals;
 pub mod import;
+pub mod insights;
 pub mod metrics;
+pub mod operations;
 pub mod period;
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};

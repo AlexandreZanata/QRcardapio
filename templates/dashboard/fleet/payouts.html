@@ -15,45 +15,125 @@
 </div>
 
 {% if !balances.is_empty() %}
-<div class="fleet-grid">
-  {% for b in balances %}
-  <article class="card fleet-card fleet-card-assigned">
-    <div class="fleet-card-head">
-      <h2>{{ b.display_name }}</h2>
-      <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
-        <use href="/static/icons/fleet-scenes.svg#fleet-coin"></use>
-      </svg>
-    </div>
-    <strong>{{ b.balance_formatted }}</strong>
-  </article>
-  {% endfor %}
-</div>
-{% endif %}
-
-{% if !couriers.is_empty() %}
-<section class="card fleet-section" aria-labelledby="fleet-payout-form-heading">
-  {{ controls::section_heading("fleet-payout-form-heading", "fleet.payouts.record_heading", "edit", "yellow") }}
-  <form method="post" action="/dashboard/fleet/payouts" class="fleet-inline-form">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    <select class="dashboard-control" name="courier_id" required aria-label="{{ page.t("fleet.action.select_courier") }}" data-i18n-aria="fleet.action.select_courier">
-      {% for c in couriers %}
-      <option value="{{ c.id }}">{{ c.display_name }}</option>
-      {% endfor %}
-    </select>
-    <select class="dashboard-control" name="kind" aria-label="{{ page.t("fleet.payouts.kind_label") }}" data-i18n-aria="fleet.payouts.kind_label">
-      <option value="settlement" data-i18n="fleet.payout_kind.settlement">{{ page.t("fleet.payout_kind.settlement") }}</option>
-      <option value="adjustment" data-i18n="fleet.payout_kind.adjustment">{{ page.t("fleet.payout_kind.adjustment") }}</option>
-    </select>
-    <input class="dashboard-control" name="amount_centavos" type="number" required placeholder="{{ page.t("fleet.placeholder.amount_centavos") }}" data-i18n-placeholder="fleet.placeholder.amount_centavos">
-    <input class="dashboard-control" name="note" maxlength="200" placeholder="{{ page.t("fleet.placeholder.payout_note") }}" data-i18n-placeholder="fleet.placeholder.payout_note">
-    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
-  </form>
+<section class="fleet-section" aria-labelledby="fleet-balances-heading">
+  <h2 id="fleet-balances-heading" data-i18n="fleet.payouts.balances_heading">{{ page.t("fleet.payouts.balances_heading") }}</h2>
+  <div class="fleet-grid fleet-balances">
+    {% for b in balances %}
+    <article class="card fleet-card fleet-card-assigned">
+      <div class="fleet-card-head">
+        <h3>{{ b.display_name }}</h3>
+        <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
+          <use href="/static/icons/fleet-scenes.svg#fleet-coin"></use>
+        </svg>
+      </div>
+      <strong class="fleet-balance-value">{{ b.balance_formatted }}</strong>
+    </article>
+    {% endfor %}
+  </div>
 </section>
 {% endif %}
 
-{% if !entries.is_empty() %}
+{% if !couriers.is_empty() %}
+<details class="card fleet-section fleet-fold"{% if entries.is_empty() && filter_from.is_empty() && filter_to.is_empty() && filter_courier_id.is_empty() %} open{% endif %}>
+  <summary data-i18n="fleet.payouts.record_heading">{{ page.t("fleet.payouts.record_heading") }}</summary>
+  <form method="post" action="/dashboard/fleet/payouts" class="fleet-form-grid">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label class="dashboard-field">
+      <span data-i18n="fleet.action.select_courier">{{ page.t("fleet.action.select_courier") }}</span>
+      <select class="dashboard-control" name="courier_id" required>
+        {% for c in couriers %}
+        <option value="{{ c.id }}">{{ c.display_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.payouts.kind_label">{{ page.t("fleet.payouts.kind_label") }}</span>
+      <select class="dashboard-control" name="kind">
+        <option value="settlement" data-i18n="fleet.payout_kind.settlement">{{ page.t("fleet.payout_kind.settlement") }}</option>
+        <option value="adjustment" data-i18n="fleet.payout_kind.adjustment">{{ page.t("fleet.payout_kind.adjustment") }}</option>
+      </select>
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.payouts.amount_label">{{ page.t("fleet.payouts.amount_label") }}</span>
+      <input class="dashboard-control" name="amount" type="text" required maxlength="16" pattern="\s*-?\s*(R\$\s*)?[0-9][0-9.,]*\s*" placeholder="0,00" aria-describedby="fleet-amount-hint">
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.payouts.note_label">{{ page.t("fleet.payouts.note_label") }}</span>
+      <input class="dashboard-control" name="note" maxlength="200" placeholder="{{ page.t("fleet.placeholder.payout_note") }}" data-i18n-placeholder="fleet.placeholder.payout_note">
+    </label>
+    <p id="fleet-amount-hint" class="field-hint fleet-form-wide" data-i18n="fleet.payouts.amount_hint">{{ page.t("fleet.payouts.amount_hint") }}</p>
+    <div class="fleet-form-wide">
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+    </div>
+  </form>
+</details>
+{% endif %}
+
+<section class="card fleet-section" aria-labelledby="fleet-payout-filter-heading">
+  {{ controls::section_heading("fleet-payout-filter-heading", "fleet.payouts.filter_heading", "history", "blue") }}
+  <form method="get" action="/dashboard/fleet/payouts" class="fleet-inline-form">
+    <label class="dashboard-field">
+      <span data-i18n="fleet.payouts.filter_from">{{ page.t("fleet.payouts.filter_from") }}</span>
+      <input class="dashboard-control" type="date" name="from" value="{{ filter_from }}">
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.payouts.filter_to">{{ page.t("fleet.payouts.filter_to") }}</span>
+      <input class="dashboard-control" type="date" name="to" value="{{ filter_to }}">
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.payouts.filter_courier">{{ page.t("fleet.payouts.filter_courier") }}</span>
+      <select class="dashboard-control" name="courier_id">
+        <option value="" data-i18n="fleet.payouts.filter_all_couriers">{{ page.t("fleet.payouts.filter_all_couriers") }}</option>
+        {% for c in couriers %}
+        <option value="{{ c.id }}"{% if filter_courier_id == c.id %} selected{% endif %}>{{ c.display_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.payouts.filter_apply">{{ page.t("fleet.payouts.filter_apply") }}</button>
+    <a class="btn btn-secondary" href="/dashboard/fleet/payouts" data-i18n="fleet.payouts.filter_clear">{{ page.t("fleet.payouts.filter_clear") }}</a>
+    {% if can_export %}
+    <a class="btn btn-secondary" href="/dashboard/fleet/payouts/export{{ export_query }}" data-i18n="fleet.payouts.export_csv">{{ page.t("fleet.payouts.export_csv") }}</a>
+    {% endif %}
+  </form>
+</section>
+
+{% if !period_totals.is_empty() %}
+<section class="card fleet-section" aria-labelledby="fleet-payout-totals-heading">
+  {{ controls::section_heading("fleet-payout-totals-heading", "fleet.payouts.totals_heading", "history", "yellow") }}
+  <div class="table-wrap">
+    <table class="mobile-table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="fleet.history.col_courier">{{ page.t("fleet.history.col_courier") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.col_fees">{{ page.t("fleet.payouts.col_fees") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.col_adjustments">{{ page.t("fleet.payouts.col_adjustments") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.col_settlements">{{ page.t("fleet.payouts.col_settlements") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.col_reversals">{{ page.t("fleet.payouts.col_reversals") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.col_net">{{ page.t("fleet.payouts.col_net") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in period_totals %}
+        <tr>
+          <td>{{ controls::mobile_cell_label("fleet.history.col_courier") }}<div class="mobile-table-value"><strong>{{ t.display_name }}</strong></div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.col_fees") }}<div class="mobile-table-value">{{ t.fees_formatted }}</div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.col_adjustments") }}<div class="mobile-table-value">{{ t.adjustments_formatted }}</div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.col_settlements") }}<div class="mobile-table-value">{{ t.settlements_formatted }}</div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.col_reversals") }}<div class="mobile-table-value">{{ t.reversals_formatted }}</div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.col_net") }}<div class="mobile-table-value"><strong>{{ t.net_formatted }}</strong></div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
 <section class="card fleet-section" aria-labelledby="fleet-payout-history">
   {{ controls::section_heading("fleet-payout-history", "fleet.payouts.ledger_heading", "history", "blue") }}
+  {% if entries.is_empty() %}
+  <p class="field-hint" data-i18n="fleet.payouts.empty_entries">{{ page.t("fleet.payouts.empty_entries") }}</p>
+  {% else %}
   <div class="table-wrap">
     <table class="mobile-table">
       <thead>
@@ -61,6 +141,7 @@
           <th scope="col" data-i18n="fleet.history.col_courier">{{ page.t("fleet.history.col_courier") }}</th>
           <th scope="col" data-i18n="fleet.payouts.kind_label">{{ page.t("fleet.payouts.kind_label") }}</th>
           <th scope="col" data-i18n="fleet.payouts.amount_label">{{ page.t("fleet.payouts.amount_label") }}</th>
+          <th scope="col" data-i18n="fleet.payouts.col_order">{{ page.t("fleet.payouts.col_order") }}</th>
           <th scope="col" data-i18n="fleet.payouts.note_label">{{ page.t("fleet.payouts.note_label") }}</th>
         </tr>
       </thead>
@@ -70,12 +151,13 @@
           <td>{{ controls::mobile_cell_label("fleet.history.col_courier") }}<div class="mobile-table-value"><strong>{{ e.courier_name }}</strong></div></td>
           <td>{{ controls::mobile_cell_label("fleet.payouts.kind_label") }}<div class="mobile-table-value" data-i18n="fleet.payout_kind.{{ e.kind }}">{{ page.t_ns("fleet.payout_kind", e.kind) }}</div></td>
           <td>{{ controls::mobile_cell_label("fleet.payouts.amount_label") }}<div class="mobile-table-value"><strong>{{ e.amount_formatted }}</strong></div></td>
+          <td>{{ controls::mobile_cell_label("fleet.payouts.col_order") }}<div class="mobile-table-value">{% if let Some(num) = e.order_number %}#{{ num }}{% else if !e.external_reference.is_empty() %}{{ e.external_reference }}{% else %}—{% endif %}</div></td>
           <td>{{ controls::mobile_cell_label("fleet.payouts.note_label") }}<div class="mobile-table-value">{{ e.note }}</div></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% endif %}
 </section>
-{% endif %}
 {% endblock %}

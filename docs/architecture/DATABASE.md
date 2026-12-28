@@ -150,13 +150,20 @@ Migration `20261225000031_qr_analytics_foundation.sql` (expand-only, ADR-010, [A
 - `analytics_import_jobs` (`STRICT`, partial unique index `uq_analytics_import_live_file` on `(establishment_id, file_sha256) WHERE status IN ('preview', 'applied')`) and `analytics_import_rows` (`STRICT, WITHOUT ROWID`, `PK (import_id, row_no)` with `establishment_id`). Staged rows are deleted on revert; unapplied `staging` jobs older than 1 hour and `preview` jobs older than 7 days are pruned hourly.
 - `analytics_export_jobs` (`STRICT`, indexed on `(establishment_id, created_at DESC, id)` and `expires_at`). CSV files live outside SQLite under `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` and expire after 7 days.
 
-Applied events are tracked by the shared dispatcher table `event_consumer_receipts` under consumer `analytics`. Queries live under `src/infrastructure/database/queries/analytics_{aggregates,exports,imports,menu_views,reports}.rs`.
+Applied events are tracked by the shared dispatcher table `event_consumer_receipts` under consumers `analytics` and `analytics.operations`. Queries live under `src/infrastructure/database/queries/analytics_{aggregates,exports,goals,imports,menu_views,operations,reports}.rs`.
+
+Migration `20261227000046_analytics_operations_goals.sql` (expand-only, idempotent, `STRICT`, tenant cascade, [ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)) adds:
+- `analytics_duration_aggregates` (`PK (establishment_id, local_date, hour, kind, subject_id)`, `WITHOUT ROWID`): `ticket_prep`, `order_prep`, `order_delivery`, `courier_trip`, `samples`, `total_seconds`, `max_seconds`, and 4 histogram counters.
+- `analytics_cash_sessions` (`PK (establishment_id, cash_session_id)`, `WITHOUT ROWID`, indexed on `(establishment_id, business_date DESC, closed_at DESC)`): closed POS reconciliation snapshot. `business_date` is the establishment's local opening day.
+- `analytics_goals` (`PK (establishment_id, month, metric)`, `WITHOUT ROWID`): monthly `net_sales`/`orders` targets (`> 0`).
+- `connect_credential_analytics_scopes` (`PK (credential_id, scope)`, composite FK to `connect_credentials(id, establishment_id)`): stores `analytics.read` separately from `connect_credential_scopes`.
 
 ## Phase 12 — Advanced expansion (additive, `STRICT`)
 
 - `20261225000034_custom_domains.sql`: adds `custom_domains` (hostname unique per establishment, and globally only among `verified` rows; 32-byte random `verification_token`, `pending`/`verified`/`revoked` status, `served_at` for the first request that reached the platform, cascade on establishment delete) and `published_canonical_origins` (custom origin written into each live menu).
 - `20261225000035_multi_unit.sql`: adds `session_active_units (session_id PRIMARY KEY, establishment_id, updated_at)` without altering `sessions`, cascading on session or establishment delete, and `unit_menu_copies` (one-time keys of the menu copy form, kept for one day).
 - `20261225000036_courier_location.sql`: adds `fleet_courier_location_consents` (opt-in flag only, composite FK to `fleet_couriers`, `ON DELETE CASCADE`). No coordinates are stored in SQLite (ADR-020).
+- `20261227000043_fleet_offers_trips_tracking.sql`: adds `fleet_dispatch_settings`, `fleet_delivery_offers` (partial unique open offer per delivery and per courier, due index), `idx_fleet_deliveries_courier_assigned`, `fleet_trips`, `fleet_trip_stops`, `fleet_courier_customer_location_consents` (bound to `account_id`), and `fleet_delivery_proof_codes` (deleted on terminal delivery states). On existing tables it adds the partial index `idx_fleet_transitions_ended` (recent ends of a delivery, read by customer tracking), `idx_fleet_proofs_delivery`, and the trigger `fleet_erase_customer_data`, which on LGPD erasure clears the address copy and the proof and incident notes; one-time updates do the same for customers erased earlier. Expand-only, idempotent, `STRICT`, composite tenant FKs (ADR-027).
 
 ## QR POS
 
@@ -201,3 +208,25 @@ Migration `20261226000042_scheduled_orders_and_halves.sql` (expand-only, idempot
 - `product_half_and_half`: `(establishment_id, product_id)` opt-in flag, composite FK to `products`; copied by `copy_menu_between_units`.
 - `half_and_half_settings`: `(establishment_id, pricing_rule)` (`highest` default | `average`).
 - `order_item_halves`: immutable two-row snapshot per half-and-half order item (`position IN (1, 2)`, `product_id`, copied `name`/`name_en`/`name_es`, `whole_price_centavos`), composite FK to `order_items`, immutable via `BEFORE UPDATE` and `BEFORE DELETE` triggers.
+
+## Table items and append-only paper ticket prints (ADR-029)
+
+Migration `20261227000045_table_items_and_prints.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds:
+
+- `table_order_prints`: `(id, establishment_id, order_id, copy_number, printed_by_account_id, printed_at)`, `UNIQUE (establishment_id, order_id, copy_number)`, composite FK to `orders(establishment_id, id) ON DELETE CASCADE`, `printed_by_account_id REFERENCES accounts(id) ON DELETE RESTRICT`, establishment cascade, index `(establishment_id, order_id, copy_number DESC)`, and append-only `BEFORE UPDATE`/`DELETE` triggers (delete trigger guarded by `WHEN EXISTS (SELECT 1 FROM establishments WHERE id = OLD.establishment_id)`).
+
+Table order item notes reuse `delivery_order_item_notes` (≤ 140 chars, composite FK to `order_items`). Kitchen reads item details, halves, add-ons, channel, table/tab labels, and notes directly from the order tables at display time (`kitchen_order_details.rs`).
+
+## Order ratings, coupon rules, loyalty tiers and birthday bonus (ADR-028)
+
+Migration `20261227000044_ratings_coupons_loyalty_growth.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds eight side tables and one erasure trigger:
+
+- `order_ratings`: `(order_id, establishment_id, stars, comment, reply, replied_at, replied_by_account_id, hidden_at, hidden_by_account_id, created_at, updated_at)`, composite FK to `orders`.
+- `delivery_rating_settings`: opt-in `show_average` (`0`/`1`, default `0`).
+- `delivery_rating_audit`: append-only moderation log (`reply`, `edit_reply`, `hide`, `unhide`) without storing comment or reply text.
+- `delivery_coupon_rules`: `(coupon_id, establishment_id, first_order_only, weekdays_mask, start_minute, end_minute, free_delivery, is_active, updated_at)`, composite FK to `coupons`. Restricted coupons keep `coupons.is_active = 0` for fail-closed rollback.
+- `loyalty_growth_settings`: `tier_period_days` (`90|180|365`, default `365`) and `birthday_bonus_points` (`0..=10000`, default `0`).
+- `loyalty_tiers`: up to 4 per establishment (`name_pt/en/es`, `min_points` unique per establishment, `multiplier_bps` in `10000..=50000`).
+- `loyalty_bonus_entries`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot for separate `order_credit` bonus entries (`bonus_kind` in `'tier_bonus'|'birthday_bonus'`, `source_event_id = NULL`, `source_order_id = NULL`).
+- `loyalty_birthdays`: opt-in day/month only (`birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_by_account_id`, `updated_at`).
+- Trigger `growth_erase_customer_data`: fires on `customers.erased_at` transition from `NULL` to non-`NULL`, blanking rating comments/replies and deleting `loyalty_birthdays` in the same transaction.

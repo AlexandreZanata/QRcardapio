@@ -1,4 +1,5 @@
 {% extends "layouts/dashboard.html" %}
+{% import "components/choice_rule.html" as choice %}
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/tables.css">
 {% endblock %}
@@ -68,21 +69,90 @@
 {% if is_open && !products.is_empty() %}
 <section class="card tables-section">
   <h2 data-i18n="tables.order.new">{{ page.t("tables.order.new") }}</h2>
-  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders" class="tables-inline-form">
+  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders" class="tables-stack" data-tables-staff-order-form data-whole-label="{{ page.t("storefront.whole_item") }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    <select class="dashboard-control" name="tab_id">
-      {% for tab in tabs %}
-      <option value="{{ tab.id }}">{{ tab.label }}</option>
-      {% endfor %}
-    </select>
-    <select class="dashboard-control" name="product_id">
-      {% for p in products %}
-      <option value="{{ p.0 }}">{{ p.1 }} — {{ p.2 }}</option>
-      {% endfor %}
-    </select>
-    <input class="dashboard-control" name="quantity" type="number" min="1" max="99" value="1">
-    <button class="btn btn-primary" type="submit" data-i18n="tables.order.submit">{{ page.t("tables.order.submit") }}</button>
+    <input type="hidden" name="idempotency_key" value="{{ idempotency_seed }}">
+    {% if let Some(ver) = catalog_version %}
+    <input type="hidden" name="catalog_version" value="{{ ver }}">
+    {% endif %}
+    <div class="tables-order-grid">
+      <label class="dashboard-field">
+        <span class="dashboard-field-label" data-i18n="tables.order.tab_label">{{ page.t("tables.order.tab_label") }}</span>
+        <select class="dashboard-control" name="tab_id">
+          {% for tab in tabs %}
+          <option value="{{ tab.id }}">{{ tab.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="dashboard-field">
+        <span class="dashboard-field-label" data-i18n="tables.order.product_label">{{ page.t("tables.order.product_label") }}</span>
+        <select class="dashboard-control" name="product_id" data-table-staff-product>
+          {% for p in products %}
+          <option value="{{ p.value }}" data-unit-price="{{ p.price_centavos }}" data-addon-groups="{{ p.addon_groups }}"{% if p.half_and_half %} data-half-enabled="1"{% endif %}>{{ p.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="dashboard-field">
+        <span class="dashboard-field-label" data-i18n="tables.order.quantity_label">{{ page.t("tables.order.quantity_label") }}</span>
+        <input class="dashboard-control" name="quantity" type="number" min="1" max="99" value="1" data-table-staff-qty>
+      </label>
+    </div>
+
+    {% if !half_options.is_empty() %}
+    <label class="dashboard-field" data-table-staff-half-wrap>
+      <span class="dashboard-field-label" data-i18n="tables.order.half_label">{{ page.t("tables.order.half_label") }}</span>
+      <select class="dashboard-control" name="half_product_id" data-table-staff-half>
+        <option value="" data-i18n="storefront.whole_item">{{ page.t("storefront.whole_item") }}</option>
+        {% for h in half_options %}
+        <option value="{{ h.value }}">{{ h.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+
+    {% if !addon_groups.is_empty() %}
+    <details class="tables-addons-box" data-table-staff-addons>
+      <summary data-i18n="tables.order.addons_label">{{ page.t("tables.order.addons_label") }}</summary>
+      <div class="tables-stack">
+        {% for g in addon_groups %}
+        <fieldset class="tables-addon-group" data-table-addon-group="{{ g.id }}" data-min-select="{{ g.min_select }}" data-max-select="{{ g.max_select }}">
+          <legend>{{ g.name }}{{ choice::badge(g.min_select) }}</legend>
+          {{ choice::hint(g.rule_key, g.min_select, g.max_select) }}
+          <p class="tables-error" role="alert" data-table-addon-error hidden></p>
+          {% for o in g.options %}
+          <label class="tables-addon-option">
+            {% if o.max_quantity > 1 %}
+            <input class="dashboard-control tables-addon-qty" type="number" min="0" max="{{ o.max_quantity }}" value="0" name="addon_qty:{{ o.id }}" data-unit-price="{{ o.price_centavos }}">
+            {% else %}
+            <input type="checkbox" name="addon" value="{{ o.id }}" data-unit-price="{{ o.price_centavos }}">
+            {% endif %}
+            <span>{{ o.name }}{% if o.price_centavos > 0 %} (+{{ o.price_label }}){% endif %}</span>
+          </label>
+          {% endfor %}
+        </fieldset>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+
+    <div class="tables-order-grid">
+      <label class="dashboard-field">
+        <span class="dashboard-field-label" data-i18n="tables.order.item_note_label">{{ page.t("tables.order.item_note_label") }}</span>
+        <input class="dashboard-control" name="item_note" maxlength="140" placeholder="{{ page.t("tables.placeholder.item_note") }}" data-i18n-placeholder="tables.placeholder.item_note">
+      </label>
+      <label class="dashboard-field">
+        <span class="dashboard-field-label" data-i18n="tables.order.note_label">{{ page.t("tables.order.note_label") }}</span>
+        <input class="dashboard-control" name="note" maxlength="240" placeholder="{{ page.t("tables.placeholder.order_note") }}" data-i18n-placeholder="tables.placeholder.order_note">
+      </label>
+    </div>
+
+    <div class="inline-actions">
+      <span class="tables-preview-total" data-table-staff-total hidden></span>
+      <button class="btn btn-primary" type="submit" data-i18n="tables.order.submit">{{ page.t("tables.order.submit") }}</button>
+    </div>
   </form>
+  <script type="application/json" id="tables-staff-catalog">{{ staff_catalog_json|safe }}</script>
+  <script type="module" src="/static/js/tables-staff.js"></script>
 </section>
 {% endif %}
 
@@ -99,6 +169,7 @@
         {% endif %}
       </div>
       <div class="inline-actions">
+        <a class="btn btn-secondary" href="/dashboard/tables/orders/{{ o.order_id }}/ticket" data-i18n="tables.ticket.print_one">{{ page.t("tables.ticket.print_one") }}</a>
         {% if o.state == "placed" %}
         <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders/{{ o.order_id }}/transition">
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">
@@ -249,7 +320,7 @@
   <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/close" class="tables-stack">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     {% if has_unsettled_balance && can_override_close %}
-    <label><input type="checkbox" name="override_pending" value="1"> <span data-i18n="tables.session.override_pending">{{ page.t("tables.session.override_pending") }}</span></label>
+    <label class="tables-check"><input type="checkbox" name="override_pending" value="1"> <span data-i18n="tables.session.override_pending">{{ page.t("tables.session.override_pending") }}</span></label>
     <input class="dashboard-control" name="override_reason" placeholder="{{ page.t("tables.placeholder.override_reason") }}" data-i18n-placeholder="tables.placeholder.override_reason" maxlength="200">
     {% endif %}
     <button class="btn btn-primary" type="submit" data-i18n="tables.session.close_bill">{{ page.t("tables.session.close_bill") }}</button>

@@ -931,6 +931,7 @@ async fn save_settings_commits_storefront_schedule_and_pricing_atomically() {
             max_orders_per_slot: Some(5),
         }),
         Some(HalfAndHalfPricingRule::Average),
+        None,
     )
     .await;
     assert!(res.is_err());

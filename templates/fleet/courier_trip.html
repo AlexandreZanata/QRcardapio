@@ -1,0 +1,55 @@
+<section class="card fleet-card fleet-trip-card fleet-card-{{ trip.state }}" aria-label="{{ page.t("fleet.trip.heading") }}">
+  <div class="fleet-card-head">
+    <div>
+      <h2 data-i18n="fleet.trip.heading">{{ page.t("fleet.trip.heading") }}</h2>
+      <span class="badge {% if trip.state == "in_progress" %}badge-success{% else if trip.state == "failed" %}badge-danger{% else %}badge-warn{% endif %}" data-i18n="fleet.trip_state.{{ trip.state }}">{{ page.t_ns("fleet.trip_state", trip.state) }}</span>
+    </div>
+  </div>
+  {% if trip.assigned_count >= 1 %}
+  <form method="post" action="/courier/trips/{{ trip.id }}/pickup" class="courier-outcome" data-courier-transition-form>
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="idempotency_key" value="">
+    {% for spec in trip.assigned_stop_specs %}<input type="hidden" name="stop" value="{{ spec }}">{% endfor %}
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.trip.pickup_all">{{ page.t("fleet.trip.pickup_all") }}</button>
+  </form>
+  {% endif %}
+  <ol class="fleet-trip-stops">
+    {% for stop in trip.stops %}
+    <li class="fleet-trip-stop{% if stop.is_next_stop %} is-next-stop{% endif %}">
+      <div class="fleet-stop-head">
+        <strong>{{ stop.position }}. {% if let Some(num) = stop.delivery.order_number %}<span data-i18n="fleet.label.order_number">{{ page.t("fleet.label.order_number") }}</span> #{{ num }}{% else if !stop.delivery.recipient_label.is_empty() %}{{ stop.delivery.recipient_label }}{% else %}{{ stop.delivery.external_reference }}{% endif %}</strong>
+        <span class="badge {% if stop.delivery.state == "picked_up" %}badge-success{% else if stop.delivery.state == "failed" %}badge-danger{% else %}badge-warn{% endif %}" data-i18n="fleet.state.{{ stop.delivery.state }}">{{ page.t_ns("fleet.state", stop.delivery.state) }}</span>
+        {% if stop.is_next_stop %}<span class="badge badge-primary" data-i18n="fleet.trip.next_stop">{{ page.t("fleet.trip.next_stop") }}</span>{% endif %}
+      </div>
+      {{ details::address(stop.delivery) }}
+      <div class="courier-actions">
+        {% if let Some(url) = stop.delivery.map_url %}
+        <a class="btn btn-secondary" href="{{ url }}" target="_blank" rel="noopener noreferrer" data-i18n="fleet.action.open_map">{{ page.t("fleet.action.open_map") }}</a>
+        {% endif %}
+        {% if stop.delivery.state == "assigned" %}{{ actions::assigned(stop.delivery, csrf_token) }}{% else if stop.delivery.state == "failed" %}{{ actions::returned(stop.delivery, csrf_token) }}{% endif %}
+      </div>
+      {% if stop.delivery.state == "picked_up" %}{{ actions::outcome(stop.delivery, csrf_token) }}{% endif %}
+      {% if trip.can_reorder && (!stop.move_up_ids.is_empty() || !stop.move_down_ids.is_empty()) %}
+      <div class="courier-actions courier-reorder">
+        {% if !stop.move_up_ids.is_empty() %}
+        <form method="post" action="/courier/trips/{{ trip.id }}/stops">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ trip.version }}">
+          {% for did in stop.move_up_ids %}<input type="hidden" name="delivery_id" value="{{ did }}">{% endfor %}
+          <button class="btn btn-secondary" type="submit">{{ moves::label("fleet.trip.move_up", "↑", stop.position) }}</button>
+        </form>
+        {% endif %}
+        {% if !stop.move_down_ids.is_empty() %}
+        <form method="post" action="/courier/trips/{{ trip.id }}/stops">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="version" value="{{ trip.version }}">
+          {% for did in stop.move_down_ids %}<input type="hidden" name="delivery_id" value="{{ did }}">{% endfor %}
+          <button class="btn btn-secondary" type="submit">{{ moves::label("fleet.trip.move_down", "↓", stop.position) }}</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>

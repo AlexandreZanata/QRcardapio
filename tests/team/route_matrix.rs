@@ -78,6 +78,7 @@ fn address(path: &str, gate: &Gate) -> String {
         ("/dashboard/kitchen/stations/{id}", &gate.station),
         ("/dashboard/kitchen/display/{station_id}", &gate.station),
         ("/dashboard/ocr/{id}", &gate.import),
+        ("/dashboard/tables/orders/{order_id}", &gate.table_order),
         ("/dashboard/tables/sessions/{session_id}", &gate.session),
         ("/dashboard/tables/{id}", &gate.table),
         ("/dashboard/pos/sessions/{id}", &gate.cash_session),

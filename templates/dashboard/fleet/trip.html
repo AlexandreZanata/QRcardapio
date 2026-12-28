@@ -1,0 +1,62 @@
+<article class="card fleet-card fleet-trip-card fleet-card-{{ trip.state }}">
+  <div class="fleet-card-head">
+    <div>
+      <h3>{{ trip.courier_name }}</h3>
+      <span class="badge {% if trip.state == "in_progress" %}badge-success{% else if trip.state == "failed" %}badge-danger{% else %}badge-warn{% endif %}" data-i18n="fleet.trip_state.{{ trip.state }}">{{ page.t_ns("fleet.trip_state", trip.state) }}</span>
+    </div>
+    <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
+      <use href="/static/icons/fleet-scenes.svg#fleet-pin"></use>
+    </svg>
+  </div>
+  <ol class="fleet-trip-stops">
+    {% for stop in trip.stops %}
+    <li class="fleet-trip-stop fleet-stop-row{% if stop.is_next_stop %} is-next-stop{% endif %}">
+      <div class="fleet-stop-main">
+        <div class="fleet-stop-head">
+          <strong>{{ stop.position }}. {% if let Some(num) = stop.delivery.order_number %}<span data-i18n="fleet.label.order_number">{{ page.t("fleet.label.order_number") }}</span> #{{ num }}{% if !stop.delivery.recipient_label.is_empty() %} · {{ stop.delivery.recipient_label }}{% endif %}{% else if !stop.delivery.external_reference.is_empty() %}{{ stop.delivery.external_reference }}{% if !stop.delivery.recipient_label.is_empty() %} · {{ stop.delivery.recipient_label }}{% endif %}{% else if !stop.delivery.recipient_label.is_empty() %}{{ stop.delivery.recipient_label }}{% else %}<span data-i18n="fleet.source.{{ stop.delivery.source }}">{{ page.t_ns("fleet.source", stop.delivery.source) }}</span>{% endif %}</strong>
+          <span class="badge {% if stop.delivery.state == "failed" %}badge-danger{% else if stop.delivery.state == "picked_up" %}badge-success{% else if stop.delivery.state == "assigned" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="fleet.state.{{ stop.delivery.state }}">{{ page.t_ns("fleet.state", stop.delivery.state) }}</span>
+          {% if stop.is_next_stop %}
+          <span class="badge badge-primary" data-i18n="fleet.trip.next_stop">{{ page.t("fleet.trip.next_stop") }}</span>
+          {% endif %}
+        </div>
+        <p>{{ stop.delivery.dropoff_address }}</p>
+        {% if !stop.delivery.complement.is_empty() %}<p class="field-hint"><span data-i18n="fleet.label.complement">{{ page.t("fleet.label.complement") }}</span>: {{ stop.delivery.complement }}</p>{% endif %}
+        {% if !stop.delivery.reference.is_empty() %}<p class="field-hint"><span data-i18n="fleet.label.reference">{{ page.t("fleet.label.reference") }}</span>: {{ stop.delivery.reference }}</p>{% endif %}
+        {% if let Some(when) = stop.delivery.scheduled_label %}<p class="field-hint"><span data-i18n="fleet.label.scheduled">{{ page.t("fleet.label.scheduled") }}</span>: {{ when }}</p>{% endif %}
+        {% if !stop.delivery.notes.is_empty() %}<p class="field-hint">{{ stop.delivery.notes }}</p>{% endif %}
+        {% if let Some(loc) = stop.delivery.location_text %}
+        <p class="field-hint"><span data-i18n="courier_location.last_position">{{ page.t("courier_location.last_position") }}</span>: <code>{{ loc }}</code></p>
+        {% endif %}
+      </div>
+      <div class="fleet-stop-money">
+        {% if let Some(code) = stop.delivery.proof_code %}<p><span data-i18n="fleet.label.proof_code">{{ page.t("fleet.label.proof_code") }}</span>: <code class="fleet-nowrap">{{ code }}</code></p>{% endif %}
+        <p><span data-i18n="fleet.label.collect">{{ page.t("fleet.label.collect") }}</span>: <strong class="fleet-nowrap">{{ stop.delivery.collect_formatted }}</strong></p>
+        <p class="field-hint"><span data-i18n="fleet.label.courier_fee">{{ page.t("fleet.label.courier_fee") }}</span>: <span class="fleet-nowrap">{{ stop.delivery.courier_fee_formatted }}</span></p>
+      </div>
+      <div class="fleet-stop-actions">
+        {% if can_assign && trip.can_reorder && (!stop.move_up_ids.is_empty() || !stop.move_down_ids.is_empty()) %}
+        <div class="fleet-reorder">
+          {% if !stop.move_up_ids.is_empty() %}
+          <form method="post" action="/dashboard/fleet/trips/{{ trip.id }}/stops" data-submit-once>
+            <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="version" value="{{ trip.version }}">
+            {% for did in stop.move_up_ids %}<input type="hidden" name="delivery_id" value="{{ did }}">{% endfor %}
+            <button class="btn btn-secondary" type="submit">{{ moves::label("fleet.trip.move_up", "↑", stop.position) }}</button>
+          </form>
+          {% endif %}
+          {% if !stop.move_down_ids.is_empty() %}
+          <form method="post" action="/dashboard/fleet/trips/{{ trip.id }}/stops" data-submit-once>
+            <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="version" value="{{ trip.version }}">
+            {% for did in stop.move_down_ids %}<input type="hidden" name="delivery_id" value="{{ did }}">{% endfor %}
+            <button class="btn btn-secondary" type="submit">{{ moves::label("fleet.trip.move_down", "↓", stop.position) }}</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endif %}
+        {{ fleet_actions::card_actions(stop.delivery, csrf_token, can_assign, couriers) }}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+</article>

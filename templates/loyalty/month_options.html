@@ -1,0 +1,7 @@
+{% macro options(selected) %}
+<option value="">—</option>
+{% for month in 1..13 %}
+{% let key = ("loyalty.birthday.month_" ~ month).to_string() %}
+<option value="{{ month }}"{% if selected == month %} selected{% endif %} data-i18n="{{ key }}">{{ page.t(key) }}</option>
+{% endfor %}
+{% endmacro %}

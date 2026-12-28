@@ -103,6 +103,38 @@ pub(crate) async fn channel_in(
     )
 }
 
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct OrderTiming {
+    pub channel: String,
+    pub fulfillment: String,
+    pub accepted_at: Option<DateTime<Utc>>,
+    pub preparing_at: Option<DateTime<Utc>>,
+    pub ready_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub is_scheduled: bool,
+}
+
+pub(crate) async fn timing_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    id: &str,
+) -> AppResult<Option<OrderTiming>> {
+    Ok(sqlx::query_as(
+        "SELECT o.channel, o.fulfillment, o.accepted_at, o.preparing_at, o.ready_at,
+                o.completed_at,
+                EXISTS (
+                    SELECT 1 FROM scheduled_orders s
+                    WHERE s.establishment_id = o.establishment_id AND s.order_id = o.id
+                ) AS is_scheduled
+         FROM orders o
+         WHERE o.establishment_id = ? AND o.id = ?",
+    )
+    .bind(establishment_id)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 #[derive(sqlx::FromRow)]
 pub(crate) struct ExpiredOrder {
     pub establishment_id: String,

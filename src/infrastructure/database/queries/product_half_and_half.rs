@@ -133,3 +133,33 @@ pub async fn set_pricing_rule_in(
     .await?;
     Ok(())
 }
+
+/// Updates the pricing rule and marks establishment and storefront unpublished when changed.
+pub async fn set_pricing_rule_and_mark_dirty(
+    pool: &SqlitePool,
+    est_id: &str,
+    rule: HalfAndHalfPricingRule,
+    now: &str,
+) -> AppResult<()> {
+    let mut tx = begin_immediate(pool).await?;
+    let current = get_pricing_rule(&mut *tx, est_id).await?;
+    if current != rule {
+        set_pricing_rule_in(&mut tx, est_id, rule, now).await?;
+        sqlx::query(
+            "UPDATE establishments SET has_unpublished_changes = 1, updated_at = ? WHERE id = ?",
+        )
+        .bind(now)
+        .bind(est_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE storefronts SET has_unpublished_changes = 1, updated_at = ? WHERE establishment_id = ?",
+        )
+        .bind(now)
+        .bind(est_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}

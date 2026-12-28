@@ -113,6 +113,21 @@ pub async fn overview_page(
         crate::domain::billing::billing_now().date_naive(),
     )
     .await?;
+    let analytics_alerts = if analytics.report {
+        crate::application::analytics::insights::overview_alerts(
+            &state.pool,
+            &est.id,
+            chrono::Utc::now(),
+        )
+        .await?
+        .into_iter()
+        .map(|alert| {
+            crate::rendering::analytics::insights::AnalyticsAlertView::from_alert(&alert, locale)
+        })
+        .collect()
+    } else {
+        Vec::new()
+    };
     let (jar, flash) = take_flash(jar);
 
     let tpl = OverviewTemplate {
@@ -141,6 +156,7 @@ pub async fn overview_page(
         fleet,
         loyalty,
         analytics,
+        analytics_alerts,
         pos,
         connect,
     };

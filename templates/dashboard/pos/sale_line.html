@@ -12,6 +12,17 @@
     <span class="dashboard-field-label" data-i18n="pos.sale.qty_label">{{ page.t("pos.sale.qty_label") }}</span>
     <input class="dashboard-control pos-touch" name="quantity" type="number" min="1" max="99" value="1" required data-pos-qty>
   </label>
+  {% if !half_options.is_empty() %}
+  <label class="dashboard-field" data-pos-half-wrap>
+    <span class="dashboard-field-label" data-i18n="pos.sale.half_label">{{ page.t("pos.sale.half_label") }}</span>
+    <select class="dashboard-control pos-touch" name="half_product_id" data-pos-half>
+      <option value="" data-i18n="pos.sale.whole_item">{{ page.t("pos.sale.whole_item") }}</option>
+      {% for h in half_options %}
+      <option value="{{ h.id }}">{{ h.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
   <label class="dashboard-field">
     <span class="dashboard-field-label" data-i18n="pos.sale.line_discount_kind">{{ page.t("pos.sale.line_discount_kind") }}</span>
     <select class="dashboard-control pos-touch" name="line_discount_kind" data-pos-line-disc-kind>
@@ -28,8 +39,9 @@
   <details class="pos-addons" data-pos-addons>
     <summary class="pos-touch" data-i18n="pos.sale.addons">{{ page.t("pos.sale.addons") }}</summary>
     {% for g in addon_groups %}
-    <fieldset class="pos-addon-group" data-pos-group="{{ g.id }}">
-      <legend>{{ g.name }} ({{ g.min_select }}–{{ g.max_select }})</legend>
+    <fieldset class="pos-addon-group" data-pos-group="{{ g.id }}" data-max-select="{{ g.max_select }}">
+      <legend>{{ g.name }}{{ choice::badge(g.min_select) }}</legend>
+      {{ choice::hint(g.rule_key, g.min_select, g.max_select) }}
       {% for o in g.options %}
       <label class="pos-addon pos-touch">
         <input type="checkbox" name="addon" value="{{ o.id }}" data-pos-price="{{ o.price_centavos }}">

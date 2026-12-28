@@ -7,6 +7,7 @@ use crate::error::AppResult;
 use crate::infrastructure::database::queries::{order_items, order_payments, orders};
 
 pub use order_items::SoldProduct;
+pub use orders::OrderTiming;
 
 /// Units and revenue per product of one order. Revenue includes variations and add-ons and
 /// is taken before order-level discounts and fees.
@@ -24,6 +25,15 @@ pub async fn channel_in(
     order_id: &str,
 ) -> AppResult<Option<String>> {
     orders::channel_in(tx, establishment_id, order_id).await
+}
+
+/// Timestamps and scheduling flag of one order without customer data.
+pub async fn timing_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    order_id: &str,
+) -> AppResult<Option<OrderTiming>> {
+    orders::timing_in(tx, establishment_id, order_id).await
 }
 
 /// Order channel and method of one payment.

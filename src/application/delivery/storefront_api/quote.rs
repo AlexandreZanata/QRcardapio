@@ -11,6 +11,7 @@ use crate::application::loyalty::checkout::{self as loyalty_checkout, CouponRefu
 use crate::domain::commerce::business_hours::ServiceMode;
 use crate::domain::commerce::checkout::{CheckoutCart, CheckoutQuote, CheckoutTarget};
 use crate::domain::commerce::discount::Discount;
+use crate::domain::commerce::order_payment::OfflinePaymentChoice;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::coupon::{Coupon, CouponEvaluation, validate_coupon_code};
 use crate::domain::delivery::schedule::{normalize_slot_utc, validate_requested_slot};
@@ -18,7 +19,8 @@ use crate::domain::delivery::zone::DeliveryZone;
 use crate::domain::loyalty::is_loyalty_coupon_code_format;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::{
-    business_hours, delivery_coupons, delivery_schedule, delivery_storefronts, delivery_zones,
+    business_hours, delivery_coupon_rules, delivery_coupons, delivery_schedule,
+    delivery_storefronts, delivery_zones,
 };
 use crate::infrastructure::security::failure_limit::FailureLimiter;
 use crate::infrastructure::security::rate_limit::AppRateLimiters;
@@ -98,8 +100,10 @@ pub async fn quote(
     )
     .await?;
 
-    let discount = coupon.map(|(_, discount)| discount);
-    let effective_fee = zone_fee(zone.as_ref(), subtotal);
+    let discount = coupon.as_ref().map(|(_, discount, _)| *discount);
+    let free_delivery = coupon.as_ref().is_some_and(|(_, _, free)| *free);
+    let base_fee = zone_fee(zone.as_ref(), subtotal);
+    let effective_fee = if free_delivery { 0 } else { base_fee };
     let final_quote = if discount.is_some() || effective_fee > 0 {
         let final_target = CheckoutTarget {
             establishment_id: &est.id,
@@ -156,6 +160,31 @@ pub(super) fn zone_fee(zone: Option<&DeliveryZone>, subtotal: Option<i64>) -> i6
     })
 }
 
+fn minimum_order(quote: &CheckoutQuote, zone: Option<&DeliveryZone>) -> i64 {
+    zone.map_or(quote.minimum_order_centavos, |zone| {
+        zone.effective_min_order_centavos(quote.minimum_order_centavos)
+    })
+}
+
+/// The remaining conditions of the checkout core that do not depend on the phone. The core checks
+/// them again when it writes the order; here they must answer before any phone rule does.
+pub(super) fn ensure_placeable(
+    quote: &CheckoutQuote,
+    zone: Option<&DeliveryZone>,
+    payment: OfflinePaymentChoice,
+) -> AppResult<()> {
+    let Some(totals) = quote.totals else {
+        return Ok(());
+    };
+    if totals.items_subtotal_centavos < minimum_order(quote, zone) {
+        return Err(AppError::Validation("delivery.below_minimum"));
+    }
+    if !payment.accepts_change(totals.total_centavos) {
+        return Err(AppError::Validation("commerce.invalid_cash_change"));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn evaluate_coupon(
     tx: &mut Transaction<'_, Sqlite>,
@@ -170,7 +199,7 @@ pub(super) async fn evaluate_coupon(
     phone_e164: Option<&str>,
     guess_limiter: Option<&FailureLimiter<String>>,
 ) -> AppResult<(
-    Option<(ResolvedCoupon, Discount)>,
+    Option<(ResolvedCoupon, Discount, bool)>,
     Option<StorefrontCouponResult>,
 )> {
     let Some(raw) = raw_code.map(str::trim).filter(|s| !s.is_empty()) else {
@@ -180,12 +209,13 @@ pub(super) async fn evaluate_coupon(
     let Some(sub) = subtotal else {
         return Ok((None, None));
     };
-    let rejected = (None, Some(StorefrontCouponResult { status: "invalid" }));
+    let rejected = (None, Some(StorefrontCouponResult::invalid()));
     let Ok(code) = validate_coupon_code(raw) else {
         return Ok(rejected);
     };
     // A Delivery coupon with the same text always wins over a loyalty code.
     if let Some(coupon) = delivery_coupons::get_by_code_in(&mut **tx, est_id, &code).await? {
+        let rules = delivery_coupon_rules::get_for_coupon_in(&mut **tx, est_id, &coupon.id).await?;
         let redemptions = match (phone_e164, coupon.max_per_customer) {
             (Some(phone), Some(_)) => {
                 delivery_coupons::count_customer_redemptions_in(
@@ -195,11 +225,44 @@ pub(super) async fn evaluate_coupon(
             }
             _ => 0,
         };
-        return match coupon.evaluate(mode, sub, now, time_zone, redemptions) {
+        let has_prior_order = match (phone_e164, rules.as_ref().map(|r| r.first_order_only)) {
+            (Some(phone), Some(true)) => {
+                delivery_coupon_rules::has_prior_order_by_phone_in(&mut **tx, est_id, phone).await?
+            }
+            _ => false,
+        };
+        let first_order_only = rules.as_ref().is_some_and(|r| r.first_order_only);
+        return match coupon.evaluate_with_rules(
+            mode,
+            sub,
+            now,
+            time_zone,
+            redemptions,
+            rules.as_ref(),
+            has_prior_order,
+        ) {
             CouponEvaluation::Applied(discount) => Ok((
-                Some((ResolvedCoupon::Delivery(coupon), discount)),
-                Some(StorefrontCouponResult { status: "applied" }),
+                Some((ResolvedCoupon::Delivery(coupon), discount, false)),
+                Some(StorefrontCouponResult {
+                    first_order_only,
+                    ..StorefrontCouponResult::applied()
+                }),
             )),
+            CouponEvaluation::AppliedFreeDelivery => Ok((
+                Some((
+                    ResolvedCoupon::Delivery(coupon),
+                    Discount::FixedCentavos(0),
+                    true,
+                )),
+                Some(StorefrontCouponResult {
+                    free_delivery: true,
+                    first_order_only,
+                    ..StorefrontCouponResult::applied()
+                }),
+            )),
+            CouponEvaluation::RejectedSchedule(cond) => {
+                Ok((None, Some(StorefrontCouponResult::schedule_invalid(cond))))
+            }
             CouponEvaluation::Rejected => Ok(rejected),
         };
     }
@@ -222,8 +285,12 @@ pub(super) async fn evaluate_coupon(
     .await?
     {
         Ok(eval) => Ok((
-            Some((ResolvedCoupon::Loyalty(eval.normalized_code), eval.discount)),
-            Some(StorefrontCouponResult { status: "applied" }),
+            Some((
+                ResolvedCoupon::Loyalty(eval.normalized_code),
+                eval.discount,
+                false,
+            )),
+            Some(StorefrontCouponResult::applied()),
         )),
         Err(CouponRefusal::NotFound) => {
             if let Some(limiter) = guess_limiter {
@@ -243,9 +310,7 @@ pub(super) fn build_quote_response(
     scheduling_enabled: bool,
     scheduled_for: Option<DateTime<Utc>>,
 ) -> StorefrontQuoteResponse {
-    let min_order = zone.map_or(quote.minimum_order_centavos, |z| {
-        z.effective_min_order_centavos(quote.minimum_order_centavos)
-    });
+    let min_order = minimum_order(quote, zone);
     let mut issues = Vec::new();
     if let Some(issue) = quote.issue {
         issues.push(issue.i18n_key().to_owned());

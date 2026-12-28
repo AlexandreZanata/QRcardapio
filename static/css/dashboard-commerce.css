@@ -40,3 +40,50 @@
   .commerce-order form.commerce-actions :is(select, input[type="text"]) { flex: 1 1 100%; }
   .commerce-order .commerce-actions form > .btn { width: 100%; }
 }
+
+.coupon-rules-box {
+  margin: 0;
+  padding: 0.85rem;
+  border: 2px solid #161721;
+  border-radius: 10px;
+}
+
+.coupon-rules-box legend {
+  padding: 0 0.35rem;
+  font-weight: 700;
+}
+
+.weekday-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.weekday-fieldset legend {
+  padding: 0;
+  margin-block-end: 0.25rem;
+  font-weight: 650;
+}
+
+.weekday-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.85rem;
+}
+
+.weekday-checks .commerce-check {
+  min-height: 44px;
+}
+
+/* Coupon summary: what it gives, then the conditions as tags. */
+.coupon-summary .coupon-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-block-start: 0.25rem; }
+.coupon-summary .coupon-tags:empty { display: none; }
+.coupon-summary .coupon-gives { font-weight: 600; }
+
+/* "Add" forms stay folded once there is an item. */
+.commerce-add > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none; }
+.commerce-add > summary::-webkit-details-marker { display: none; }
+.commerce-add > summary::before { content: "+"; margin-inline-end: 0.4rem; font-weight: 800; }
+.commerce-add[open] > summary::before { content: "−"; margin-inline-end: 0.4rem; }
+.commerce-add > form { margin-block-start: 0.9rem; }

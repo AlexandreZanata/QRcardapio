@@ -1,0 +1,67 @@
+{% macro assigned(d, csrf_token) %}
+<form method="post" action="/courier/deliveries/{{ d.id }}/transition" data-courier-transition-form>
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ d.version }}">
+  <input type="hidden" name="to" value="picked_up">
+  <input type="hidden" name="idempotency_key" value="">
+  <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.action.pickup">{{ page.t("fleet.action.pickup") }}</button>
+</form>
+<form method="post" action="/courier/deliveries/{{ d.id }}/transition" data-courier-transition-form>
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ d.version }}">
+  <input type="hidden" name="to" value="pending">
+  <input type="hidden" name="idempotency_key" value="">
+  <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.decline">{{ page.t("fleet.action.decline") }}</button>
+</form>
+{% endmacro %}
+
+{% macro returned(d, csrf_token) %}
+<form method="post" action="/courier/deliveries/{{ d.id }}/transition" data-courier-transition-form>
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ d.version }}">
+  <input type="hidden" name="to" value="returned">
+  <input type="hidden" name="idempotency_key" value="">
+  <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.return">{{ page.t("fleet.action.return") }}</button>
+</form>
+{% endmacro %}
+
+{% macro outcome(d, csrf_token) %}
+<form method="post" action="/courier/deliveries/{{ d.id }}/transition" class="courier-outcome" data-courier-transition-form>
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="version" value="{{ d.version }}">
+  <input type="hidden" name="to" value="delivered">
+  <input type="hidden" name="idempotency_key" value="">
+  {% if d.proof_required && d.has_proof_code %}
+  <label class="courier-field">
+    <span data-i18n="fleet.placeholder.proof_code">{{ page.t("fleet.placeholder.proof_code") }}</span>
+    <input class="dashboard-control" name="proof_code" maxlength="8" inputmode="numeric" autocomplete="off">
+  </label>
+  {% endif %}
+  <label class="courier-field">
+    <span data-i18n="{{ d.proof_note_key }}">{{ page.t(d.proof_note_key) }}</span>
+    <input class="dashboard-control" name="proof_note" maxlength="120">
+  </label>
+  <button class="btn panel-action panel-action-primary courier-confirm" type="submit" data-i18n="fleet.action.deliver">{{ page.t("fleet.action.deliver") }}</button>
+</form>
+<details class="courier-fail">
+  <summary data-i18n="fleet.action.not_delivered">{{ page.t("fleet.action.not_delivered") }}</summary>
+  <form method="post" action="/courier/deliveries/{{ d.id }}/transition" class="courier-outcome" data-courier-transition-form>
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="version" value="{{ d.version }}">
+    <input type="hidden" name="to" value="failed">
+    <input type="hidden" name="idempotency_key" value="">
+    <label class="courier-field">
+      <span data-i18n="fleet.incident.label">{{ page.t("fleet.incident.label") }}</span>
+      <select class="dashboard-control" name="incident_reason">
+        <option value="customer_absent" data-i18n="fleet.incident.customer_absent">{{ page.t("fleet.incident.customer_absent") }}</option>
+        <option value="wrong_address" data-i18n="fleet.incident.wrong_address">{{ page.t("fleet.incident.wrong_address") }}</option>
+        <option value="refused" data-i18n="fleet.incident.refused">{{ page.t("fleet.incident.refused") }}</option>
+        <option value="damaged" data-i18n="fleet.incident.damaged">{{ page.t("fleet.incident.damaged") }}</option>
+        <option value="vehicle_problem" data-i18n="fleet.incident.vehicle_problem">{{ page.t("fleet.incident.vehicle_problem") }}</option>
+        <option value="other" data-i18n="fleet.incident.other">{{ page.t("fleet.incident.other") }}</option>
+      </select>
+    </label>
+    <button class="btn btn-secondary" type="submit" data-i18n="fleet.action.fail">{{ page.t("fleet.action.fail") }}</button>
+  </form>
+</details>
+{% endmacro %}

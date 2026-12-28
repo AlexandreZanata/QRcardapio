@@ -33,12 +33,16 @@
     "fleet.delivery.assign",
     "fleet.delivery.complete",
     "fleet.delivery.register",
-    "fleet.courier.manage"
+    "fleet.courier.manage",
+    "fleet.offer.accept"
   ],
   "entities": [
     "Courier",
     "CourierAvailability",
     "Delivery",
+    "DeliveryOffer",
+    "Trip",
+    "TripStop",
     "DeliveryProof",
     "DeliveryIncident",
     "CourierPayoutEntry"
@@ -55,6 +59,7 @@
     ],
     "consumes": [
       "OrderReady",
+      "OrderCompleted",
       "OrderCancelled"
     ]
   },
@@ -117,6 +122,66 @@
       "method": "GET",
       "path": "/dashboard/fleet/locations",
       "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/fleet/settings",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/fleet/trips",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/fleet/trips/{id}/stops",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/fleet/payouts/export",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/courier/offers",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/offers/{id}/accept",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/offers/{id}/decline",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/trips/{id}/stops",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/trips/{id}/pickup",
+      "audience": "courier",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/courier/location/customer-consent",
+      "audience": "courier",
       "status": "internal_preview"
     }
   ],

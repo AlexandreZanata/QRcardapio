@@ -1,4 +1,10 @@
 pub mod access;
 pub mod couriers;
 pub mod deliveries;
+pub mod delivery_facts;
+pub mod dispatch_settings;
 pub mod locations;
+pub mod offers;
+pub mod order_completed;
+pub mod payout_export;
+pub mod trips;

@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{access, authorize};
 use crate::app::AppState;
-use crate::application::analytics::{local_today, reports};
+use crate::application::analytics::{goals, insights, local_today, reports};
 use crate::domain::account::AccountRole;
 use crate::domain::analytics::SourceFilter;
 use crate::domain::analytics::period::{Compare, DEFAULT_PERIOD_DAYS, Period};
@@ -16,9 +16,10 @@ use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::TenantContext;
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::take_flash;
+use crate::i18n::Locale;
 use crate::infrastructure::database::queries::analytics_exports;
-use crate::rendering::analytics::report::{ReportTemplate, ReportView};
-use crate::rendering::{PageMeta, render_html};
+use crate::rendering::analytics::report::{GoalProblem, ReportTemplate, ReportView};
+use crate::rendering::{FlashMessage, PageMeta, render_html};
 
 const INVALID_PERIOD: AppError = AppError::Validation("analytics.error.invalid_period");
 
@@ -51,10 +52,50 @@ pub async fn report_page(
     let period = requested_period(&query, today)?;
     let compare = choice(&query.compare, Compare::parse)?;
     let source = parse_source(&query.source)?;
-    let report = reports::load(&state.pool, &est.id, period, compare, source).await?;
-    let exports = analytics_exports::list_active(&state.pool, &est.id, &now.to_rfc3339()).await?;
-    let can_import = access(&state, &tenant).await?.import;
     let (jar, flash) = take_flash(jar);
+    let view = ReportRequest {
+        period,
+        compare,
+        source,
+    };
+    let page = render_report(&state, &tenant, locale, view, flash, None).await?;
+    Ok((jar, page).into_response())
+}
+
+/// The filters the report is shown with.
+pub(super) struct ReportRequest {
+    pub period: Period,
+    pub compare: Compare,
+    pub source: SourceFilter,
+}
+
+/// The report page. A refused goals form comes back on it, with status 422.
+pub(super) async fn render_report(
+    state: &AppState,
+    tenant: &TenantContext,
+    locale: Locale,
+    request: ReportRequest,
+    flash: Option<FlashMessage>,
+    goal_problem: Option<GoalProblem>,
+) -> AppResult<Response> {
+    let ReportRequest {
+        period,
+        compare,
+        source,
+    } = request;
+    let est = &tenant.establishment;
+    let now = Utc::now();
+    let today = local_today(&state.pool, &est.id, now).await?;
+    let status = if goal_problem.is_some() {
+        StatusCode::UNPROCESSABLE_ENTITY
+    } else {
+        StatusCode::OK
+    };
+    let report = reports::load(&state.pool, &est.id, period, compare, source).await?;
+    let goals = goals::load(&state.pool, &est.id, today).await?;
+    let forecast = insights::forecast(&state.pool, &est.id, today).await?;
+    let exports = analytics_exports::list_active(&state.pool, &est.id, &now.to_rfc3339()).await?;
+    let can_import = access(state, tenant).await?.import;
 
     let tpl = ReportTemplate {
         page: PageMeta::new(locale, "analytics.report.heading", flash)
@@ -71,8 +112,11 @@ pub async fn report_page(
         source,
         view: ReportView::new(period, report),
         exports,
+        goals,
+        goal_problem,
+        forecast,
     };
-    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+    render_html(&tpl, status)
 }
 
 pub(super) fn parse_source(raw: &str) -> AppResult<SourceFilter> {
@@ -93,12 +137,21 @@ fn choice<T: Default>(raw: &str, parse: impl Fn(&str) -> Option<T>) -> AppResult
 
 /// A preset wins over the date fields, because its links carry only `days`.
 fn requested_period(query: &ReportQuery, today: NaiveDate) -> AppResult<Period> {
-    if !query.days.is_empty() {
-        let days = query.days.parse().map_err(|_| INVALID_PERIOD)?;
+    requested_period_raw(&query.days, &query.from, &query.to, today)
+}
+
+pub(super) fn requested_period_raw(
+    days: &str,
+    from: &str,
+    to: &str,
+    today: NaiveDate,
+) -> AppResult<Period> {
+    if !days.is_empty() {
+        let days = days.parse().map_err(|_| INVALID_PERIOD)?;
         return Ok(Period::trailing(today, days));
     }
-    if query.from.is_empty() && query.to.is_empty() {
+    if from.is_empty() && to.is_empty() {
         return Ok(Period::trailing(today, DEFAULT_PERIOD_DAYS));
     }
-    parse_period(&query.from, &query.to)
+    parse_period(from, to)
 }

@@ -164,6 +164,15 @@ if (dataEl && i18nEl) {
       el.setAttribute("aria-current", String(active));
     });
     $id("sf-privacy-notice").textContent = t("storefront.privacy_notice").replace("{establishment}", data.name);
+    const storeRating = $id("sf-store-rating");
+    if (storeRating && data.rating && Number.isSafeInteger(data.rating.average_tenths) && Number.isSafeInteger(data.rating.count)) {
+      const avg = (data.rating.average_tenths / 10).toFixed(1).replace(".", locale === "en" ? "." : ",");
+      const pill = textOr("storefront.rating_pill", "");
+      storeRating.textContent = pill
+        ? pill.replace("{average}", avg).replace("{count}", String(data.rating.count))
+        : "★ " + avg + " (" + data.rating.count + ")";
+      storeRating.removeAttribute("aria-label");
+    }
     window.dispatchEvent(new CustomEvent("qr:langchange", { detail: { locale, dict: bundle[locale] } }));
     refreshCartUi();
     checkout.localize();
@@ -171,7 +180,7 @@ if (dataEl && i18nEl) {
     filter();
   }
 
-  const tracking = setupTracking({ $id, t, locale: () => locale, localized, money, request, orders, show });
+  const tracking = setupTracking({ $id, t, textOr, locale: () => locale, localized, money, request, orders, show });
   const checkout = setupCheckout({
     data, $id, t, textOr, locale: () => locale, money, localized, request, cart, readLocal, writeLocal, createSchedule,
     memory: createCheckoutMemory(data.establishment_id),
@@ -184,7 +193,7 @@ if (dataEl && i18nEl) {
     online: () => navigator.onLine,
     cartChanged: refreshCartUi,
     complete(order) {
-      const historyItem = { order_id: order.order_id, cancel_token: order.cancel_token };
+      const historyItem = { order_id: order.order_id, cancel_token: order.cancel_token, placed_at: new Date().toISOString() };
       writeLocal(orderKey, [historyItem, ...orders().filter(item => item.order_id !== order.order_id)].slice(0, 20));
       refreshCartUi();
       tracking.open(order);
@@ -219,7 +228,7 @@ if (dataEl && i18nEl) {
       if (!product?.is_available) return;
       if (product.variations.length || product.addon_groups.length ||
           validHalfCandidates(product, null, categoryProductsIndex.get(product.id) || []).length) {
-        showProductOptions(modal, product, { t, localized, money }, addLine, {
+        showProductOptions(modal, product, { t, localized, money, optional: key => textOr(key, "") }, addLine, {
           categoryProducts: categoryProductsIndex.get(product.id) || [],
           halfPricingRule: data.half_and_half_pricing || "highest",
         });

@@ -416,6 +416,23 @@ pub async fn get_payout_entry_in(
     .await?)
 }
 
+pub async fn payout_entry_already_reversed_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    entry_id: &str,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM fleet_courier_payout_entries
+            WHERE establishment_id = ? AND kind = 'reversal' AND reverses_entry_id = ?
+         )",
+    )
+    .bind(establishment_id)
+    .bind(entry_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 pub async fn list_payout_balances<'e>(
     executor: impl SqliteExecutor<'e>,
     establishment_id: &str,
@@ -475,6 +492,34 @@ pub async fn list_cancellable_order_deliveries_in(
     .await?)
 }
 
+/// Deliveries of a completed order that nobody has to make any more: those never assigned, and
+/// those already back in the queue at `completed_at`. A delivery that a courier or the store put
+/// back in the queue after that instant is a decision of a person and stays.
+pub async fn list_waiting_at_completion_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    order_id: &str,
+    completed_at: &str,
+) -> AppResult<Vec<FleetDeliveryRow>> {
+    Ok(sqlx::query_as(
+        "SELECT d.id, d.source, d.order_id, d.external_reference, d.recipient_label,
+                d.dropoff_address, d.notes, d.collect_centavos, d.courier_id,
+                '' AS courier_name, d.courier_fee_centavos, d.state, d.proof_required,
+                d.proof_code_hash, d.proof_code_attempts, d.assignment_no, d.failure_attempt_no,
+                d.version, d.created_at
+         FROM fleet_deliveries d
+         WHERE d.establishment_id = ? AND d.order_id = ? AND d.state = 'pending'
+           AND (d.assignment_no = 0
+                OR unixepoch(d.updated_at, 'subsec') <= unixepoch(?, 'subsec'))",
+    )
+    .bind(establishment_id)
+    .bind(order_id)
+    .bind(completed_at)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// `(fulfillment, total, address)` of an order that is `ready`.
 pub async fn order_delivery_view_in(
     tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,
@@ -487,7 +532,8 @@ pub async fn order_delivery_view_in(
                  FROM order_delivery_details d
                  WHERE d.establishment_id = o.establishment_id AND d.order_id = o.id) AS addr
          FROM orders o
-         WHERE o.establishment_id = ? AND o.id = ? AND o.channel <> 'external'",
+         WHERE o.establishment_id = ? AND o.id = ? AND o.channel <> 'external'
+           AND o.state = 'ready'",
     )
     .bind(establishment_id)
     .bind(order_id)

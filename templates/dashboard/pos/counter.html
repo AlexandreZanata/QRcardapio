@@ -1,5 +1,6 @@
 {% extends "layouts/dashboard.html" %}
 {% import "components/dashboard_metric.html" as metrics %}
+{% import "components/choice_rule.html" as choice %}
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/pos.css">
@@ -53,5 +54,6 @@
   {% endif %}
 </div>
 
+<script type="application/json" id="pos-catalog-data">{{ catalog_json|safe }}</script>
 <script type="module" src="/static/js/pos.js"></script>
 {% endblock %}

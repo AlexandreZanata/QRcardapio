@@ -715,33 +715,38 @@ async fn analytics_keeps_first_half_label_after_whole_and_half_orders() {
 }
 
 #[test]
-fn other_channels_refuse_half_field() {
-    let table_item: Result<qrcardapio::http::handlers::tables::api::ConsumerItemInput, _> =
+fn other_channels_accept_half_field() {
+    let table_item: qrcardapio::http::handlers::tables::api::ConsumerItemInput =
         serde_json::from_value(json!({
             "product_id": "p1",
             "quantity": 1,
             "half": { "product_id": "p2" }
-        }));
-    assert!(table_item.is_err());
+        }))
+        .unwrap();
+    assert_eq!(table_item.half.unwrap().product_id, "p2");
 
-    let ext_line: Result<
-        qrcardapio::application::connect::external_orders::ExternalOrderLineInput,
-        _,
-    > = serde_json::from_value(json!({
-        "product_id": "p1",
-        "quantity": 1,
-        "half": { "product_id": "p2" }
-    }));
-    assert!(ext_line.is_err());
+    let ext_line: qrcardapio::application::connect::external_orders::ExternalOrderLineInput =
+        serde_json::from_value(json!({
+            "product_id": "p1",
+            "quantity": 1,
+            "half": { "product_id": "p2" }
+        }))
+        .unwrap();
+    assert_eq!(ext_line.half.unwrap().product_id, "p2");
 }
 
 #[tokio::test]
-async fn tables_staff_order_form_refuses_half_field() {
+async fn tables_staff_order_form_accepts_and_prices_half_field() {
     let h = harness(false).await;
     let app = preview_router(&h).await;
-    let (owner_sess, est_id) = owner(&h.pool, "halves-tables-refuse").await;
+    let (owner_sess, est_id) = owner(&h.pool, "halves-tables-accept").await;
     grant_module(&h.pool, &est_id, &owner_sess.account.id, "tables").await;
+    insert_pizza_catalog(&h.pool, &est_id).await;
+    mark_halves(&app, &owner_sess, &["p-calabresa", "p-portuguesa"]).await;
     let now = Utc::now().to_rfc3339();
+    catalog_snapshots::publish(&h.pool, &est_id, "table", &now)
+        .await
+        .unwrap();
     let table_id = Uuid::now_v7().to_string();
     sqlx::query(
         "INSERT INTO restaurant_tables (id, establishment_id, label, area, capacity, position, is_active, created_at, updated_at)
@@ -755,6 +760,7 @@ async fn tables_staff_order_form_refuses_half_field() {
     .await
     .unwrap();
     let session_id = Uuid::now_v7().to_string();
+    let tab_id = Uuid::now_v7().to_string();
     sqlx::query(
         "INSERT INTO table_sessions (id, establishment_id, table_id, state, version, business_date, opened_by_account_id, opened_at, updated_at)
          VALUES (?, ?, ?, 'open', 1, date('now'), ?, ?, ?)",
@@ -768,37 +774,85 @@ async fn tables_staff_order_form_refuses_half_field() {
     .execute(&h.pool)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO table_tabs (id, establishment_id, session_id, label, is_default, created_at)
+         VALUES (?, ?, ?, 'Principal', 1, ?)",
+    )
+    .bind(&tab_id)
+    .bind(&est_id)
+    .bind(&session_id)
+    .bind(&now)
+    .execute(&h.pool)
+    .await
+    .unwrap();
 
     let res = submit(
         &app,
         &owner_sess,
         &format!("/dashboard/tables/sessions/{session_id}/orders"),
-        "tab_id=tab1&product_id=p1&quantity=1&half_product_id=p2",
+        &format!(
+            "tab_id={tab_id}&product_id=p-calabresa:v-cal-g&quantity=1&half_product_id=p-portuguesa:v-por-g"
+        ),
     )
     .await;
-    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let html = body(res).await;
-    assert!(
-        html.contains("commerce.invalid_checkout")
-            || html.contains("inválid")
-            || html.contains("invalid")
-            || html.contains("revise"),
-        "expected invalid checkout response, got: {html}"
-    );
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE establishment_id = ?")
-        .bind(&est_id)
-        .fetch_one(&h.pool)
-        .await
-        .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let total: i64 =
+        sqlx::query_scalar("SELECT total_centavos FROM orders WHERE establishment_id = ? LIMIT 1")
+            .bind(&est_id)
+            .fetch_one(&h.pool)
+            .await
+            .unwrap();
+    assert_eq!(total, 6001);
 }
 
 #[tokio::test]
-async fn pos_counter_sale_refuses_half_field() {
+async fn pos_counter_sale_accepts_and_prices_half_field() {
     let h = harness(false).await;
     let app = preview_router(&h).await;
-    let (owner_sess, est_id) = owner(&h.pool, "halves-pos-refuse").await;
+    let (owner_sess, est_id) = owner(&h.pool, "halves-pos-accept").await;
     grant_module(&h.pool, &est_id, &owner_sess.account.id, "pos").await;
+    insert_pizza_catalog(&h.pool, &est_id).await;
+    mark_halves(&app, &owner_sess, &["p-calabresa", "p-portuguesa"]).await;
+    let now = Utc::now().to_rfc3339();
+    let op_id = Uuid::now_v7().to_string();
+    let reg_id = Uuid::now_v7().to_string();
+    let sess_id = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO pos_operators (id, establishment_id, account_id, display_code, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, 'OP1', 1, ?, ?)",
+    )
+    .bind(&op_id)
+    .bind(&est_id)
+    .bind(&owner_sess.account.id)
+    .bind(&now)
+    .bind(&now)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO pos_cash_registers (id, establishment_id, name, is_active, created_at, updated_at)
+         VALUES (?, ?, 'Caixa 1', 1, ?, ?)",
+    )
+    .bind(&reg_id)
+    .bind(&est_id)
+    .bind(&now)
+    .bind(&now)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO pos_cash_sessions (id, establishment_id, cash_register_id, opened_by_operator_id, state, version, business_date, opening_float_centavos, opened_at, updated_at)
+         VALUES (?, ?, ?, ?, 'open', 1, date('now'), 0, ?, ?)",
+    )
+    .bind(&sess_id)
+    .bind(&est_id)
+    .bind(&reg_id)
+    .bind(&op_id)
+    .bind(&now)
+    .bind(&now)
+    .execute(&h.pool)
+    .await
+    .unwrap();
     let res = app
         .clone()
         .oneshot(
@@ -809,41 +863,25 @@ async fn pos_counter_sale_refuses_half_field() {
                 )
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(Body::from(format!(
-                    "_csrf={}&product_id=p1&quantity=1&half_product_id=p2",
+                    "_csrf={}&idempotency_key=pos-half-accept-1&cash_session_id={sess_id}\
+                     &product_id=p-calabresa:v-cal-g&half_product_id=p-portuguesa:v-por-g\
+                     &quantity=1&line_discount_kind=none&line_discount_value=0\
+                     &order_discount_kind=none&order_discount_value=0\
+                     &cash_amount=60,01&cash_tendered=60,01&complete_now=1",
                     owner_sess.csrf_token
                 )))
                 .unwrap(),
         )
         .await
         .unwrap();
-    let loc = res
-        .headers()
-        .get(header::LOCATION)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let cookies: Vec<&str> = res
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .collect();
-    assert!(
-        res.status() == StatusCode::SEE_OTHER
-            && loc.starts_with("/dashboard/pos")
-            && cookies
-                .iter()
-                .any(|c| c.contains("commerce.invalid_checkout"))
-            || res.status() == StatusCode::UNPROCESSABLE_ENTITY,
-        "unexpected POS response: {} loc={loc} cookies={cookies:?}",
-        res.status()
-    );
-    let sale_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE establishment_id = ?")
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let total: i64 =
+        sqlx::query_scalar("SELECT total_centavos FROM orders WHERE establishment_id = ? LIMIT 1")
             .bind(&est_id)
             .fetch_one(&h.pool)
             .await
             .unwrap();
-    assert_eq!(sale_count, 0);
+    assert_eq!(total, 6001);
 }
 
 #[tokio::test]

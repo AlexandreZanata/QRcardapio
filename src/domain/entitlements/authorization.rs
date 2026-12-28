@@ -117,6 +117,8 @@ pub enum Operation {
     DeliveryOrderRefund,
     DeliverySettingsUpdate,
     DeliveryOrderCancel,
+    DeliveryOrderRate,
+    DeliveryRatingModerate,
     TablesSessionOpen,
     TablesOrderPlace,
     TablesWaiterCall,
@@ -133,12 +135,14 @@ pub enum Operation {
     FleetDeliveryAssign,
     FleetDeliveryComplete,
     FleetCourierManage,
+    FleetOfferAccept,
     LoyaltyPointsCredit,
     LoyaltyPointsReverse,
     LoyaltyPointsDebit,
     LoyaltyRewardConfigure,
     LoyaltyRewardRedeem,
     AnalyticsReportAdvanced,
+    AnalyticsReportRead,
     AnalyticsImportRun,
     ConfigureCustomDomain,
     PosSaleRegister,
@@ -205,6 +209,7 @@ const FLEET_COMPLETE_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Manager),
     ActorRole::Member(MemberRole::Courier),
 ];
+const COURIER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Courier)];
 const LOYALTY_COUNTER_ACTORS: &[ActorRole] = &[
     ActorRole::Member(MemberRole::Owner),
     ActorRole::Member(MemberRole::Manager),
@@ -230,7 +235,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 65] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -247,6 +252,8 @@ impl Operation {
         Self::DeliveryOrderRefund,
         Self::DeliverySettingsUpdate,
         Self::DeliveryOrderCancel,
+        Self::DeliveryOrderRate,
+        Self::DeliveryRatingModerate,
         Self::TablesSessionOpen,
         Self::TablesOrderPlace,
         Self::TablesWaiterCall,
@@ -263,12 +270,14 @@ impl Operation {
         Self::FleetDeliveryAssign,
         Self::FleetDeliveryComplete,
         Self::FleetCourierManage,
+        Self::FleetOfferAccept,
         Self::LoyaltyPointsCredit,
         Self::LoyaltyPointsReverse,
         Self::LoyaltyPointsDebit,
         Self::LoyaltyRewardConfigure,
         Self::LoyaltyRewardRedeem,
         Self::AnalyticsReportAdvanced,
+        Self::AnalyticsReportRead,
         Self::AnalyticsImportRun,
         Self::ConfigureCustomDomain,
         Self::PosSaleRegister,
@@ -312,6 +321,8 @@ impl Operation {
             Self::DeliveryOrderRefund => "delivery.order.refund",
             Self::DeliverySettingsUpdate => "delivery.settings.update",
             Self::DeliveryOrderCancel => "delivery.order.cancel",
+            Self::DeliveryOrderRate => "delivery.order.rate",
+            Self::DeliveryRatingModerate => "delivery.rating.moderate",
             Self::TablesSessionOpen => "tables.session.open",
             Self::TablesOrderPlace => "tables.order.place",
             Self::TablesWaiterCall => "tables.waiter.call",
@@ -328,12 +339,14 @@ impl Operation {
             Self::FleetDeliveryAssign => "fleet.delivery.assign",
             Self::FleetDeliveryComplete => "fleet.delivery.complete",
             Self::FleetCourierManage => "fleet.courier.manage",
+            Self::FleetOfferAccept => "fleet.offer.accept",
             Self::LoyaltyPointsCredit => "loyalty.points.credit",
             Self::LoyaltyPointsReverse => "loyalty.points.reverse",
             Self::LoyaltyPointsDebit => "loyalty.points.debit",
             Self::LoyaltyRewardConfigure => "loyalty.reward.configure",
             Self::LoyaltyRewardRedeem => "loyalty.reward.redeem",
             Self::AnalyticsReportAdvanced => "analytics.report.advanced",
+            Self::AnalyticsReportRead => "analytics.report.read",
             Self::AnalyticsImportRun => "analytics.import.run",
             Self::ConfigureCustomDomain => "branding.custom_domain.configure",
             Self::PosSaleRegister => "pos.sale.register",
@@ -379,6 +392,7 @@ impl Operation {
             | Self::DeliveryStorefrontPublish
             | Self::DeliveryStorefrontUnpublish
             | Self::DeliveryOrderRefund
+            | Self::DeliveryRatingModerate
             | Self::ConnectOrderRefund
             | Self::DeliverySettingsUpdate
             | Self::TablesSettingsManage
@@ -402,12 +416,14 @@ impl Operation {
             | Self::PosCashRegisterOpen
             | Self::PosCashMovementRegister
             | Self::PosCashRegisterClose => POS_COUNTER_ACTORS,
-            Self::ConnectApiCall | Self::ConnectCatalogWrite | Self::ConnectOrderPlace => {
-                INTEGRATION_CREDENTIAL_ONLY
-            }
+            Self::ConnectApiCall
+            | Self::ConnectCatalogWrite
+            | Self::ConnectOrderPlace
+            | Self::AnalyticsReportRead => INTEGRATION_CREDENTIAL_ONLY,
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit => LOYALTY_COUNTER_ACTORS,
             Self::LoyaltyRewardRedeem => LOYALTY_REDEEM_ACTORS,
             Self::FleetDeliveryComplete => FLEET_COMPLETE_ACTORS,
+            Self::FleetOfferAccept => COURIER_ONLY,
             Self::KitchenTicketProgress => KITCHEN_PROGRESS_ACTORS,
             Self::KitchenTicketCreate => KITCHEN_CREATE_ACTORS,
             Self::KitchenProductAvailability => KITCHEN_AVAILABILITY_ACTORS,
@@ -419,9 +435,10 @@ impl Operation {
                 TABLES_SESSION_STAFF
             }
             Self::TablesOrderPlace => TABLES_ORDER_ACTORS,
-            Self::DeliveryOrderPlace | Self::DeliveryOrderCancel | Self::TablesWaiterCall => {
-                CONSUMER_ONLY
-            }
+            Self::DeliveryOrderPlace
+            | Self::DeliveryOrderCancel
+            | Self::DeliveryOrderRate
+            | Self::TablesWaiterCall => CONSUMER_ONLY,
         }
     }
 
@@ -445,7 +462,9 @@ impl Operation {
             Self::KitchenTicketCreate => Some(Capability::KitchenTicketCreate),
             Self::KitchenStationConfigure => Some(Capability::KitchenStationManage),
             Self::FleetDeliveryRegister => Some(Capability::FleetDeliveryCreate),
-            Self::FleetDeliveryAssign => Some(Capability::FleetDeliveryAssign),
+            Self::FleetDeliveryAssign | Self::FleetOfferAccept => {
+                Some(Capability::FleetDeliveryAssign)
+            }
             Self::FleetCourierManage => Some(Capability::FleetDriverManage),
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit => {
                 Some(Capability::LoyaltyPointsManage)
@@ -453,7 +472,9 @@ impl Operation {
             Self::LoyaltyRewardConfigure | Self::LoyaltyRewardRedeem => {
                 Some(Capability::LoyaltyRewardManage)
             }
-            Self::AnalyticsReportAdvanced => Some(Capability::AnalyticsReportsAdvanced),
+            Self::AnalyticsReportAdvanced | Self::AnalyticsReportRead => {
+                Some(Capability::AnalyticsReportsAdvanced)
+            }
             Self::AnalyticsImportRun => Some(Capability::AnalyticsImport),
             Self::ConfigureCustomDomain => Some(Capability::BrandingCustomDomain),
             Self::PosSaleRegister | Self::PosStockAdjust => Some(Capability::PosSaleCreate),

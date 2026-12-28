@@ -33,6 +33,13 @@
     return prefix + grouped + decimalSep + cents;
   }
 
+  // `YYYY-MM-DD` as the server writes it for the same language.
+  function formatDate(iso, locale) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    if (!match || locale === "en") return iso || "";
+    return match[3] + "/" + match[2] + "/" + match[1];
+  }
+
   function applyTemplate(text, argsJson) {
     if (!argsJson) return text;
     try {
@@ -130,6 +137,17 @@
 
     document.querySelectorAll("[data-price-centavos]").forEach((el) => {
       el.textContent = formatPriceCentavos(el.dataset.priceCentavos, locale);
+    });
+
+    document.querySelectorAll("[data-local-date]").forEach((el) => {
+      const prefix = el.dataset.datePrefix || "";
+      const suffix = el.dataset.dateSuffix || "";
+      el.textContent = prefix + formatDate(el.dataset.localDate, locale) + suffix;
+    });
+
+    document.querySelectorAll("[data-i18n-text-pt]").forEach((el) => {
+      const lang = locale === "pt-BR" ? "pt" : locale;
+      el.textContent = el.getAttribute("data-i18n-text-" + lang) || el.dataset.i18nTextPt;
     });
 
     updateButtons(locale);

@@ -59,15 +59,15 @@ Items marked **(proposed)** are design proposals that do not yet appear in any J
 | Occupancy | A board of free, occupied and bill-requested tables, with time since opening and guest count. |
 | Staff permissions | Owner, manager, waiter and cashier, according to the permission matrix in section 11. |
 | Optional service charge | A percentage in basis points, configured per establishment, shown separately and removable by the consumer **(proposed)**. |
+| Complete items & guest cart | Guest page and staff form support variations, add-ons (min/max and quantities), line notes (≤ 140 chars, tabs normalized to spaces), and half-and-half items over the published `table` catalog (ADR-029). Guest page builds a local list ("Seu pedido") with `storefront-cart.js` helpers, migrates carts across catalog versions (keeping the key if unchanged), locks while sending, shows post-reload order confirmation, and submits idempotently; staff form verifies idempotency payload parity (`409 tables.error.idempotency_mismatch`), validates visible add-on groups (`422 tables.error.invalid_addons` / `tables.error.invalid_half`), and works without JS for simple products. Tables board warns when the published table catalog is outdated or missing. |
+| Paper order tickets | `GET /dashboard/tables/orders/{order_id}/ticket` (`80mm`/`58mm`, no prices, `"2ª via"` on reprint, flash confirmation inside `.no-print`, width preserved) and `GET /dashboard/tables/tickets` ("Imprimir pedidos") with ETag polling (invalidated on table move/rename), `sessionStorage`-scoped "Marcar todos como impressos", audio alert, and append-only `table_order_prints` confirmation (`POST /dashboard/tables/tickets/mark-printed`, `tables.order.progress`, ADR-029). |
 
 ## 5. Future scope
 
 - A native staff app (Kotlin Multiplatform) that reuses the same versioned API. It is not started; see [White-label architecture](../architecture/WHITE_LABEL.md).
-- Printing kitchen and bar tickets without QR Kitchen (thermal printers).
 - Online payment at the table through the gateway once `order_payments` supports gateway methods.
 - A floor-plan editor with drag-and-drop table layout.
 - Out of scope for this module: reservations, fiscal documents (NFC-e, which stays a separate future domain under POS), inventory and delivery.
-- Half-and-half items are not sold in QR Tables yet; consumer order lines carrying a `half` field are refused (`deny_unknown_fields`).
 
 ## 6. Domain entities
 
@@ -230,9 +230,12 @@ Routes declared in `tables.json`. All are `planned` and none is available.
 | Method | Path | Audience | Behavior (design) |
 |---|---|---|---|
 | `GET` | `/t/{table_token}` | consumer | Resolves the token to a table. Shows the brand, table label and catalog. Offers the join form while a session is open. `no-store`, `noindex`, never in the sitemap. Unknown or revoked token: localized `404`. |
-| `POST` | `/api/tables/v1/sessions/{session_id}/orders` | consumer | Operation `tables.order.place`. JSON `{ idempotency_key, catalog_version, items: [{ product_id, quantity, notes }] }`. Returns `201` with server-computed integer totals. `403` when the device has not joined, or when the session is closed or not `open`. `409` on stale catalog or unavailable item. `429` when rate limited. |
+| `POST` | `/api/tables/v1/sessions/{session_id}/orders` | consumer | Operation `tables.order.place`. Header `Idempotency-Key`. JSON `{ tab_id?, catalog_version?, note?, items: [{ product_id, variation_id?, quantity, addons?, note?, half?: { product_id, variation_id? } }] }`. Returns `201` with server-computed integer totals. `403` when the device has not joined, or when the session is closed or not `open`. `409` on stale catalog or unavailable item. `429` when rate limited. |
 | `POST` | `/api/tables/v1/sessions/{session_id}/waiter-calls` | consumer | Operation `tables.waiter.call`. JSON `{ reason }`. Returns `201`, or `200` when an open call is refreshed. |
 | `GET` | `/dashboard/tables` | member | Occupancy board and session management. Conditional `GET` with `ETag`. |
+| `GET` | `/dashboard/tables/tickets` | member | "Imprimir pedidos": open-session unprinted orders, print all/one, ETag polling, audio alert (`tables.order.progress`). |
+| `POST` | `/dashboard/tables/tickets/mark-printed` | member | Append-only confirmation in `table_order_prints`, idempotent per `(order_id, copy_number)` (`tables.order.progress`). |
+| `GET` | `/dashboard/tables/orders/{order_id}/ticket` | member | Printable `80mm`/`58mm` ticket without prices (`GET` never writes; `"2ª via"` on copy ≥ 2; `tables.order.progress`). |
 
 Routes still to add to the contract **(proposed)**:
 

@@ -4,7 +4,8 @@ use super::sales::SaleLineInput;
 use crate::domain::commerce::catalog_snapshot::CatalogContent;
 use crate::domain::commerce::discount::Discount;
 use crate::domain::commerce::order::{
-    LineError, OrderItemSelection, OrderItemSnapshot, snapshot_lines,
+    LineError, OrderItemSelection, OrderItemSnapshot, SelectionIssue, classify_selection_error,
+    snapshot_lines,
 };
 use crate::domain::commerce::pricing::{OrderTotal, price_order};
 use crate::domain::pos::DiscountInput;
@@ -35,28 +36,6 @@ impl PricedSale<'_> {
     }
 }
 
-/// Tells a wrong choice of add-ons, which the operator can correct, from a product that left
-/// the catalog.
-fn selection_error(content: &CatalogContent, selections: &[OrderItemSelection]) -> &'static str {
-    let on_sale = |selection: &OrderItemSelection| {
-        content
-            .product(&selection.product_id)
-            .is_some_and(|product| {
-                let mut variations = product.variations.iter().filter(|v| v.is_available);
-                product.is_available
-                    && match selection.variation_id.as_deref() {
-                        Some(id) => variations.any(|variation| variation.id == id),
-                        None => variations.next().is_none(),
-                    }
-            })
-    };
-    if selections.iter().all(on_sale) {
-        "pos.error.invalid_addons"
-    } else {
-        "pos.error.product_unavailable"
-    }
-}
-
 pub(super) fn price_sale<'a>(
     content: &'a CatalogContent,
     selections: &[OrderItemSelection],
@@ -64,7 +43,13 @@ pub(super) fn price_sale<'a>(
     order_discount: DiscountInput,
 ) -> AppResult<PricedSale<'a>> {
     let items = snapshot_lines(content, selections).map_err(|error| match error {
-        LineError::InvalidSelection => AppError::Validation(selection_error(content, selections)),
+        LineError::InvalidSelection => match classify_selection_error(content, selections) {
+            SelectionIssue::ProductUnavailable => {
+                AppError::Validation("pos.error.product_unavailable")
+            }
+            SelectionIssue::InvalidHalf => AppError::Validation("pos.error.invalid_half"),
+            SelectionIssue::InvalidAddons => AppError::Validation("pos.error.invalid_addons"),
+        },
         LineError::Price => AppError::Validation("commerce.invalid_order_price"),
     })?;
 

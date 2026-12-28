@@ -1,0 +1,57 @@
+{% extends "layouts/print.html" %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/css/pos-print.css">
+<div class="print-toolbar no-print">
+  {% include "components/flash.html" %}
+  <a class="btn btn-secondary btn-sm" href="/dashboard/tables/tickets?width={{ printer_width }}" data-i18n="tables.tickets.heading">{{ page.t("tables.tickets.heading") }}</a>
+  <a class="btn btn-secondary btn-sm" href="/dashboard/tables/sessions/{{ ticket.session_id }}" data-i18n="tables.board.open_session_view">{{ page.t("tables.board.open_session_view") }}</a>
+  <a class="btn btn-secondary btn-sm" href="/dashboard/tables/orders/{{ ticket.order_id }}/ticket?width=80mm">80 mm</a>
+  <a class="btn btn-secondary btn-sm" href="/dashboard/tables/orders/{{ ticket.order_id }}/ticket?width=58mm">58 mm</a>
+  <button type="button" class="btn btn-primary" data-action="print" data-i18n="print.button">{{ page.t("print.button") }}</button>
+  <form method="post" action="/dashboard/tables/tickets/mark-printed">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="order_entry" value="{{ ticket.order_id }}:{{ ticket.next_copy }}">
+    <input type="hidden" name="return_to" value="/dashboard/tables/orders/{{ ticket.order_id }}/ticket?width={{ printer_width }}">
+    {% if ticket.is_copy %}
+    <button type="submit" class="btn btn-secondary" data-i18n="tables.tickets.mark_copy_printed">{{ page.t("tables.tickets.mark_copy_printed") }}</button>
+    {% else %}
+    <button type="submit" class="btn btn-secondary" data-i18n="tables.tickets.mark_printed">{{ page.t("tables.tickets.mark_printed") }}</button>
+    {% endif %}
+  </form>
+</div>
+
+<main class="pos-thermal pos-thermal-{{ printer_width }}">
+  <h1 class="pos-thermal-title">{{ establishment_name }}</h1>
+  <p class="pos-thermal-banner"><span data-i18n="tables.ticket.heading">{{ page.t("tables.ticket.heading") }}</span> #{{ ticket.order_number }}</p>
+  {% if ticket.is_copy %}
+  <p class="pos-thermal-copy" data-i18n="tables.ticket.copy_badge">{{ page.t("tables.ticket.copy_badge") }}</p>
+  {% endif %}
+  <p class="pos-thermal-meta"><strong>{{ ticket.table_label }}</strong> · {{ ticket.tab_label }}</p>
+  <p class="pos-thermal-meta">{{ ticket.placed_label }}</p>
+  {% if !ticket.order_note.is_empty() %}
+  <hr class="pos-thermal-rule">
+  <p class="pos-thermal-strong"><span data-i18n="tables.ticket.order_note">{{ page.t("tables.ticket.order_note") }}</span>: {{ ticket.order_note }}</p>
+  {% endif %}
+  <hr class="pos-thermal-rule">
+  <ul class="pos-thermal-lines">
+    {% for line in ticket.lines %}
+    <li class="pos-thermal-strong">
+      <span>{{ line.quantity }}× {{ line.name }}</span>
+    </li>
+    {% if let Some(size) = line.variation_name %}
+    <li class="pos-thermal-sub"><span><span data-i18n="tables.ticket.size_label">{{ page.t("tables.ticket.size_label") }}</span>: {{ size }}</span></li>
+    {% endif %}
+    {% if !line.halves.is_empty() %}
+    <li class="pos-thermal-sub"><span>{% for h in line.halves %}{% if !loop.first %} / {% endif %}½ {{ h }}{% endfor %}</span></li>
+    {% endif %}
+    {% for addon in line.addons %}
+    <li class="pos-thermal-sub"><span>+ {{ addon.quantity }}× {{ addon.name }}</span></li>
+    {% endfor %}
+    {% if !line.note.is_empty() %}
+    <li class="pos-thermal-strong"><span><span data-i18n="tables.ticket.item_note">{{ page.t("tables.ticket.item_note") }}</span>: {{ line.note }}</span></li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+</main>
+{% endblock %}

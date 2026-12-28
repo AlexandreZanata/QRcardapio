@@ -86,6 +86,23 @@ pub(crate) async fn draft_content(pool: &SqlitePool, est_id: &str) -> AppResult<
     Ok(content)
 }
 
+/// Returns `(current_version, is_outdated)` by comparing the draft catalog hash against the
+/// channel's current published snapshot.
+pub async fn channel_status(
+    pool: &SqlitePool,
+    est_id: &str,
+    channel: &str,
+) -> AppResult<(Option<i64>, bool)> {
+    let mut conn = pool.acquire().await?;
+    let (_, content) = capture_in(&mut conn, est_id).await?;
+    let (_, draft_hash) = content.canonical()?;
+    let current = current_in(&mut conn, est_id, channel).await?;
+    Ok(match current {
+        None => (None, true),
+        Some(snap) => (Some(snap.version), snap.content_hash != draft_hash),
+    })
+}
+
 /// Ensures `channel` has a current snapshot matching the establishment's draft catalog.
 /// Reuses the existing snapshot when its content hash is unchanged.
 pub(crate) async fn ensure_current_in(

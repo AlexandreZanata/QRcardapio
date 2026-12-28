@@ -11,6 +11,7 @@
     <h1 data-i18n="tables.board.heading">{{ page.t("tables.board.heading") }}</h1>
     <p data-i18n="tables.board.intro">{{ page.t("tables.board.intro") }}</p>
     <div class="inline-actions mt-4">
+      <a class="btn btn-secondary" href="/dashboard/tables/tickets" data-i18n="tables.tickets.heading">{{ page.t("tables.tickets.heading") }}</a>
       {% if can_manage_settings %}
       {{ controls::link("/dashboard/tables/settings", "tables.settings.heading", "settings") }}
       {% endif %}
@@ -20,6 +21,24 @@
     <use href="/static/icons/kitchen-scenes.svg#tables-scene"></use>
   </svg>
 </header>
+
+{% if catalog_missing || catalog_outdated %}
+<section class="card tables-notice" role="status" data-tables-catalog-notice>
+  <div>
+    {% if catalog_missing %}
+    <strong data-i18n="tables.board.catalog_missing">{{ page.t("tables.board.catalog_missing") }}</strong>
+    {% else %}
+    <strong data-i18n="tables.board.catalog_outdated">{{ page.t("tables.board.catalog_outdated") }}</strong>
+    {% endif %}
+  </div>
+  {% if can_manage_settings %}
+  <form method="post" action="/dashboard/tables/catalog/publish">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="tables.settings.publish_catalog">{{ page.t("tables.settings.publish_catalog") }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if tables.is_empty() %}
 <section class="tables-empty">

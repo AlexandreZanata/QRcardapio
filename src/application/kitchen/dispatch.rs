@@ -19,7 +19,9 @@ use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::kitchen_dispatch::{
     self, DispatchItemRow, DispatchTicketRow,
 };
-use crate::infrastructure::database::queries::order_items::{self, OrderItemHalfRow};
+use crate::infrastructure::database::queries::kitchen_order_details::{
+    self, KitchenOrderDetails, KitchenOrderItemAddon, KitchenOrderItemHalf,
+};
 use crate::infrastructure::events::dispatcher::notify_committed;
 
 #[derive(Debug, Clone)]
@@ -28,11 +30,17 @@ pub struct DispatchCardItem {
     pub order_item_id: Option<String>,
     pub product_id: Option<String>,
     pub item_name: String,
+    pub name_en: String,
+    pub name_es: String,
+    pub variation_name: Option<String>,
+    pub variation_name_en: Option<String>,
+    pub variation_name_es: Option<String>,
     pub quantity: i64,
     pub notes: String,
     pub state: String,
     pub version: i64,
-    pub halves: Vec<OrderItemHalfRow>,
+    pub addons: Vec<KitchenOrderItemAddon>,
+    pub halves: Vec<KitchenOrderItemHalf>,
 }
 
 #[derive(Debug, Clone)]
@@ -52,6 +60,8 @@ pub struct DispatchCard {
     pub is_order: bool,
     pub target_id: String,
     pub label: String,
+    pub table_label: String,
+    pub order_note: String,
     pub channel: Option<String>,
     pub promised_at: Option<String>,
     pub release_at: Option<String>,
@@ -113,12 +123,14 @@ async fn build_cards_from_tickets(
     }
     let ticket_ids: Vec<String> = tickets.iter().map(|t| t.id.clone()).collect();
     let items = kitchen_dispatch::list_dispatch_items(pool, establishment_id, &ticket_ids).await?;
+    let order_ids: Vec<String> = tickets.iter().filter_map(|t| t.order_id.clone()).collect();
     let order_item_ids: Vec<String> = items
         .iter()
         .filter_map(|i| i.order_item_id.clone())
         .collect();
-    let halves_map =
-        order_items::list_halves_for_order_items(pool, establishment_id, &order_item_ids).await?;
+    let details =
+        kitchen_order_details::load_for_board(pool, establishment_id, &order_ids, &order_item_ids)
+            .await?;
     let mut items_by_ticket: HashMap<String, Vec<DispatchItemRow>> = HashMap::new();
     for item in items {
         items_by_ticket
@@ -148,7 +160,7 @@ async fn build_cards_from_tickets(
             order_id,
             group,
             &mut items_by_ticket,
-            &halves_map,
+            &details,
         ));
     }
     for ticket in manual_tickets {
@@ -159,7 +171,7 @@ async fn build_cards_from_tickets(
             tid,
             vec![ticket],
             &mut items_by_ticket,
-            &halves_map,
+            &details,
         ));
     }
 
@@ -195,9 +207,13 @@ fn build_card(
     target_id: String,
     group: Vec<DispatchTicketRow>,
     items_by_ticket: &mut HashMap<String, Vec<DispatchItemRow>>,
-    halves_map: &HashMap<String, Vec<OrderItemHalfRow>>,
+    details: &KitchenOrderDetails,
 ) -> DispatchCard {
     let first = &group[0];
+    let order_ctx = first
+        .order_id
+        .as_deref()
+        .and_then(|oid| details.orders.get(oid));
     let label = if let Some(number) = first.order_number {
         format!("#{number}")
     } else if !first.label.is_empty() {
@@ -205,8 +221,20 @@ fn build_card(
     } else {
         "—".into()
     };
+    let table_label = order_ctx
+        .map(kitchen_order_details::KitchenOrderContext::table_and_tab_label)
+        .unwrap_or_default();
+    let order_note = if is_order {
+        order_ctx
+            .map(|ctx| ctx.order_note.clone())
+            .unwrap_or_default()
+    } else {
+        first.notes.clone()
+    };
     let channel = if is_order {
-        first.order_channel.clone()
+        order_ctx
+            .map(|ctx| ctx.channel.clone())
+            .or_else(|| first.order_channel.clone())
     } else {
         None
     };
@@ -235,21 +263,59 @@ fn build_card(
                     all_ready_pairs.push((item.id.clone(), item.version));
                 }
             }
-            let halves = item
+            let detail = item
                 .order_item_id
                 .as_deref()
-                .and_then(|oid| halves_map.get(oid))
-                .cloned()
-                .unwrap_or_default();
+                .and_then(|oid| details.items.get(oid));
+            let (
+                item_name,
+                name_en,
+                name_es,
+                variation_name,
+                variation_name_en,
+                variation_name_es,
+                notes,
+                addons,
+                halves,
+            ) = match detail {
+                Some(d) => (
+                    d.name.clone(),
+                    d.name_en.clone(),
+                    d.name_es.clone(),
+                    d.variation_name.clone(),
+                    d.variation_name_en.clone(),
+                    d.variation_name_es.clone(),
+                    d.note.clone(),
+                    d.addons.clone(),
+                    d.halves.clone(),
+                ),
+                None => (
+                    item.item_name,
+                    String::new(),
+                    String::new(),
+                    None,
+                    None,
+                    None,
+                    item.notes,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            };
             items.push(DispatchCardItem {
                 id: item.id,
                 order_item_id: item.order_item_id,
                 product_id: item.product_id,
-                item_name: item.item_name,
+                item_name,
+                name_en,
+                name_es,
+                variation_name,
+                variation_name_en,
+                variation_name_es,
                 quantity: item.quantity,
-                notes: item.notes,
+                notes,
                 state: item.state,
                 version: item.version,
+                addons,
                 halves,
             });
         }
@@ -278,6 +344,8 @@ fn build_card(
         is_order,
         target_id,
         label,
+        table_label,
+        order_note,
         channel,
         promised_at,
         release_at,

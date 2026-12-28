@@ -10,7 +10,7 @@
 <header class="pos-hero">
   <div>
     <h1 data-i18n="pos.session.heading">{{ page.t("pos.session.heading") }}</h1>
-    <p>{{ register_name }} · {{ opened_by_code }} · {{ business_date }} · <span data-i18n="pos.receipt.session_ref">{{ page.t("pos.receipt.session_ref") }}</span> {{ session_ref }}</p>
+    <p>{{ register_name }} · {{ opened_by_code }} · <time datetime="{{ business_date }}" data-local-date="{{ business_date }}">{{ page.local_date(&business_date) }}</time> · <span data-i18n="pos.receipt.session_ref">{{ page.t("pos.receipt.session_ref") }}</span> {{ session_ref }}</p>
     <div class="pos-badge-row">
       <span class="pos-pill {% if state == "open" %}pos-pill-cobalt{% else if state == "counting" %}pos-pill-warn{% endif %}" data-i18n="{{ state_key }}">{{ page.t(state_key) }}</span>
       <span class="pos-pill pos-pill-nonfiscal" data-i18n="pos.report.non_fiscal_banner">{{ page.t("pos.report.non_fiscal_banner") }}</span>

@@ -9,12 +9,14 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::application::loyalty::card as card_app;
+use crate::domain::loyalty::growth::format_statement_reason;
 use crate::domain::loyalty::{EntryKind, RewardKind, is_valid_card_token};
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::delivery::api::enforce_same_origin;
 use crate::http::middleware::auth::ClientIp;
 use crate::http::middleware::locale::RequestLocale;
 use crate::i18n::pick_localized_text;
+use crate::rendering::loyalty::build_tier_summary_view;
 use crate::rendering::loyalty_card::{
     CardCouponView, CardEntryView, CardRewardView, IssuedCouponView, LoyaltyCardTemplate,
     format_card_date, format_card_timestamp, format_coupon_label,
@@ -44,7 +46,9 @@ pub struct CardRedeemForm {
 #[derive(Deserialize)]
 pub struct CardLangQuery {
     #[serde(default)]
-    lang: Option<String>,
+    pub(super) lang: Option<String>,
+    #[serde(default)]
+    pub(super) notice: Option<String>,
 }
 
 /// Redirects accidental GET requests on `/f/{token}/redeem` back to the card page.
@@ -65,7 +69,10 @@ pub async fn redeem_get_redirect(
 /// Allows literal `Origin: null` from our `no-referrer` card form when `Sec-Fetch-Site` is
 /// `same-origin` or absent (older browsers), while refusing `cross-site`, `same-site` and any
 /// other value. All other origins go through the strict `enforce_same_origin` check.
-fn enforce_card_same_origin(headers: &HeaderMap, public_base_url: &str) -> Result<(), AppError> {
+pub(super) fn enforce_card_same_origin(
+    headers: &HeaderMap,
+    public_base_url: &str,
+) -> Result<(), AppError> {
     if headers.get_all(ORIGIN).iter().count() > 1
         || headers.get_all("sec-fetch-site").iter().count() > 1
     {
@@ -95,11 +102,26 @@ pub async fn card_page(
     RequestLocale(locale): RequestLocale,
     ClientIp(ip): ClientIp,
     Path(token): Path<String>,
+    Query(query): Query<CardLangQuery>,
 ) -> AppResult<Response> {
     if state.rate_limiters.loyalty_card_ip.check_key(&ip).is_err() {
         return Err(AppError::RateLimited);
     }
-    render_card(&state, locale, &token, None, false, None, StatusCode::OK).await
+    let notice_key = match query.notice.as_deref() {
+        Some("birthday_saved") => Some("loyalty.flash.birthday_saved"),
+        Some("birthday_removed") => Some("loyalty.flash.birthday_removed"),
+        _ => None,
+    };
+    render_card(
+        &state,
+        locale,
+        &token,
+        notice_key,
+        false,
+        None,
+        StatusCode::OK,
+    )
+    .await
 }
 
 pub async fn card_theme_css(
@@ -210,7 +232,7 @@ pub async fn redeem_submit(
     }
 }
 
-async fn render_card(
+pub(super) async fn render_card(
     state: &AppState,
     locale: crate::i18n::Locale,
     token: &str,
@@ -283,9 +305,14 @@ async fn render_card(
         .map(|e| {
             let kind = EntryKind::parse(&e.kind).unwrap_or(EntryKind::ManualCredit);
             let is_positive = e.points > 0;
+            let label = data
+                .entry_bonus_labels
+                .get(&e.id)
+                .map(|info| format_statement_reason(locale, &e.reason, Some(info)));
             CardEntryView {
                 seq: e.seq,
                 kind_key: kind.i18n_key(),
+                label,
                 points_display: if is_positive {
                     format!("+{}", e.points)
                 } else {
@@ -297,6 +324,10 @@ async fn render_card(
             }
         })
         .collect();
+
+    let tier_summary = data.tier_status.map(|s| build_tier_summary_view(s, locale));
+    let can_save_birthday =
+        data.program_active && data.module_redeem_allowed && data.birthday_bonus_points > 0;
 
     let tpl = LoyaltyCardTemplate {
         page: PageMeta::new(locale, "loyalty_card.title", None),
@@ -311,6 +342,10 @@ async fn render_card(
         balance_points: data.balance_points,
         next_expiry_date,
         next_expiry_points,
+        tier_summary,
+        has_birthday: data.has_birthday,
+        can_save_birthday,
+        birthday_bonus_points: data.birthday_bonus_points,
         can_redeem: data.can_redeem,
         program_active: data.program_active,
         module_redeem_allowed: data.module_redeem_allowed,

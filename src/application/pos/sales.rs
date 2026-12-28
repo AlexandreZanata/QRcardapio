@@ -215,10 +215,23 @@ pub async fn register_sale(
     .await?;
     settle_in(&mut tx, &sale, &payment.id).await?;
 
-    let sold: Vec<_> = items
-        .iter()
-        .map(|item| (item.product_id.clone(), item.quantity))
-        .collect();
+    let mut sold_map: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
+    for (item, snap) in items.iter().zip(&priced.items) {
+        let q = item.quantity;
+        if let Some(half) = &snap.half {
+            let first_units = q - q / 2;
+            let second_units = q / 2;
+            if first_units > 0 {
+                *sold_map.entry(item.product_id.clone()).or_insert(0) += first_units;
+            }
+            if second_units > 0 {
+                *sold_map.entry(half.second_product.id.clone()).or_insert(0) += second_units;
+            }
+        } else if q > 0 {
+            *sold_map.entry(item.product_id.clone()).or_insert(0) += q;
+        }
+    }
+    let sold: Vec<_> = sold_map.into_iter().collect();
     let low_stock_warning = stock::apply_sale_in(
         &mut tx,
         input.establishment_id,

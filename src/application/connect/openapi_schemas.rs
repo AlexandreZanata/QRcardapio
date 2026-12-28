@@ -107,7 +107,17 @@ pub(super) fn request_body(operation: ApiOperation) -> Option<Value> {
                                     }
                                 }
                             },
-                            "note": { "type": "string", "maxLength": 140, "description": "Optional line note. Do not include consumer personal data." }
+                            "note": { "type": "string", "maxLength": 140, "description": "Optional line note. Do not include consumer personal data." },
+                            "half": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["product_id"],
+                                "description": "Optional second half when both products allow half-and-half in the same category and size.",
+                                "properties": {
+                                    "product_id": { "type": "string" },
+                                    "variation_id": { "type": ["string", "null"] }
+                                }
+                            }
                         }
                     }
                 },

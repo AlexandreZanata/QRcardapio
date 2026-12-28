@@ -1,5 +1,127 @@
 /* QR Tables — cream/cobalt/yellow/pink bold-outline design system */
 
+[hidden] {
+  display: none !important;
+}
+
+.table-public-body,
+.table-public-body *,
+.table-public-body *::before,
+.table-public-body *::after,
+.table-print-body,
+.table-print-body *,
+.table-print-body *::before,
+.table-print-body *::after {
+  box-sizing: border-box;
+}
+
+.table-public-body .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.6rem 1rem;
+  border: 2px solid #161721;
+  border-radius: 0.75rem;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.table-public-body .btn:focus-visible {
+  outline: 3px solid #263be8;
+  outline-offset: 2px;
+}
+
+.table-public-body .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.table-public-body .btn-primary {
+  background: #263be8;
+  color: #fff9ee;
+}
+
+.table-public-body .btn-secondary {
+  background: #fff9ee;
+  color: #161721;
+}
+
+.table-public-body .badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border: 1.5px solid #161721;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.table-public-body .badge-neutral {
+  background: #fff9ee;
+  color: #161721;
+}
+
+.table-public-body .inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.table-public-body .field-hint {
+  margin: 0;
+  color: #3d3e4a;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.table-public-body .dashboard-field,
+.table-dialog .sf-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.table-public-body .dashboard-field-label,
+.table-dialog .sf-field > span {
+  font-size: 0.93rem;
+  font-weight: 700;
+  color: #161721;
+}
+
+.table-public-body .dashboard-control,
+.table-dialog .sf-field input,
+.table-dialog .sf-field select,
+.table-dialog .sf-field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  border: 1.5px solid #161721;
+  border-radius: 0.65rem;
+  background: #fff;
+  color: #161721;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.table-public-body textarea.dashboard-control {
+  min-height: 4.75rem;
+  resize: vertical;
+}
+
+.table-public-body .dashboard-control:focus-visible,
+.table-dialog .sf-field input:focus-visible,
+.table-dialog .sf-field select:focus-visible,
+.table-dialog .sf-field textarea:focus-visible {
+  outline: 3px solid #263be8;
+  outline-offset: 1px;
+}
+
 .tables-hero-banner {
   display: flex;
   flex-wrap: wrap;
@@ -143,4 +265,236 @@
 @keyframes tables-card-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+.tables-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.9rem 1.1rem;
+  background: #ffdc38;
+  color: #161721;
+  border: 2px solid #161721;
+  border-radius: 1rem;
+  box-shadow: 4px 4px 0 #161721;
+}
+
+.tables-order-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+}
+
+.tables-addons-box {
+  padding: 0.65rem 0.85rem;
+  background: #fff9ee;
+  border: 1.5px solid #161721;
+  border-radius: 0.75rem;
+}
+
+.tables-addons-box summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.tables-addon-group {
+  margin: 0.4rem 0 0;
+  padding: 0.6rem;
+  border: 1.5px solid #161721;
+  border-radius: 0.65rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.tables-addon-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+
+.tables-addon-option .tables-addon-qty {
+  flex: 0 0 4.5rem;
+  width: 4.5rem;
+}
+
+.tables-preview-total {
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+
+.table-touch-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.table-cart-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.tables-feedback {
+  margin: 0;
+  font-weight: 700;
+  color: #161721;
+}
+
+.tables-error {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  background: #ffe4ee;
+  border: 1.5px solid #161721;
+  border-radius: 0.5rem;
+  font-weight: 700;
+  color: #161721;
+}
+
+.table-dialog {
+  width: min(calc(100% - 1.5rem), 28rem);
+  max-width: calc(100vw - 1.5rem);
+  padding: 1.25rem;
+  background: #fff9ee;
+  color: #161721;
+  border: 2.5px solid #161721;
+  border-radius: 1.15rem;
+  box-shadow: 6px 6px 0 #161721;
+}
+
+.table-dialog::backdrop {
+  background: rgba(22, 23, 33, 0.55);
+}
+
+.table-dialog fieldset {
+  margin: 0;
+  padding: 0.65rem;
+  border: 1.5px solid #161721;
+  border-radius: 0.65rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.table-dialog .sf-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+
+.table-dialog .sf-option input[type="radio"],
+.table-dialog .sf-option input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.table-dialog .sf-option input[type="number"] {
+  width: 4.5rem;
+  min-height: 44px;
+  padding: 0.45rem 0.6rem;
+  border: 1.5px solid #161721;
+  border-radius: 0.55rem;
+  background: #fff;
+  color: #161721;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.tables-ticket-card {
+  display: grid;
+  gap: 0.6rem;
+  padding: 1rem;
+  background: #fff9ee;
+  border: 2px solid #161721;
+  border-radius: 1rem;
+  box-shadow: 4px 4px 0 #161721;
+}
+
+.tables-ticket-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.tables-ticket-note {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  background: #fff3b0;
+  border: 1.5px solid #161721;
+  border-left: 4px solid #161721;
+  border-radius: 0.45rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.tables-ticket-all {
+  display: grid;
+  gap: 1rem;
+}
+
+@media print {
+  .dashboard-sidebar,
+  .dashboard-topbar,
+  .dashboard-nav,
+  .dashboard-container > .alert,
+  .no-print {
+    display: none !important;
+  }
+
+  body.is-printing-one-card .tables-ticket-card:not(.is-printing-one) {
+    display: none !important;
+  }
+
+  .tables-ticket-card {
+    border: 0;
+    box-shadow: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    padding: 0;
+    background: #ffffff;
+  }
+}
+
+/* Add-on groups: how many to choose, and the required mark. */
+
+.choice-badge {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border: 2px solid #161721;
+  border-radius: 999px;
+  background: #ffdc38;
+  color: #161721;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.choice-rule {
+  margin: 0;
+  color: #3d3e4a;
+  font-size: 0.88rem;
+}
+
+.tables-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+}
+
+.tables-check input[type="checkbox"],
+.tables-addon-option input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
 }

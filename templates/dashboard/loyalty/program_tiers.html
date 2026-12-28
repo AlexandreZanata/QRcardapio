@@ -1,0 +1,88 @@
+  <section class="loyalty-card" aria-labelledby="loyalty-tiers-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-trophy"></use></svg>
+      <h2 id="loyalty-tiers-heading" data-i18n="loyalty.tiers.heading">{{ page.t("loyalty.tiers.heading") }}</h2>
+    </div>
+    <p class="field-hint" data-i18n="loyalty.tiers.subtitle">{{ page.t("loyalty.tiers.subtitle") }}</p>
+    {% if tiers.is_empty() %}
+    <p class="field-hint mb-4" data-i18n="loyalty.tiers.empty">{{ page.t("loyalty.tiers.empty") }}</p>
+    {% else %}
+    <div class="loyalty-wallet-list loyalty-tier-list mb-4">
+      {% for t in tiers %}
+      <details class="loyalty-tier-entry">
+        <summary>
+          <strong>{{ t.display_name }}</strong>
+          <span class="field-hint"> · {{ t.min_points }} pts · {{ t.multiplier_display }}</span>
+        </summary>
+        <form class="form-stack mt-3" method="post" action="/dashboard/loyalty/tiers/{{ t.id }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <div class="dashboard-field-pair">
+            <div class="dashboard-field">
+              <label class="dashboard-field-label" for="t-pt-{{ t.id }}" data-i18n="loyalty.tiers.name_pt">{{ page.t("loyalty.tiers.name_pt") }}</label>
+              <input class="dashboard-control" id="t-pt-{{ t.id }}" name="name_pt" type="text" maxlength="40" value="{{ t.name_pt }}" required>
+            </div>
+            <div class="dashboard-field">
+              <label class="dashboard-field-label" for="t-en-{{ t.id }}" data-i18n="loyalty.tiers.name_en">{{ page.t("loyalty.tiers.name_en") }}</label>
+              <input class="dashboard-control" id="t-en-{{ t.id }}" name="name_en" type="text" maxlength="40" value="{{ t.name_en }}" required>
+            </div>
+          </div>
+          <div class="dashboard-field-pair">
+            <div class="dashboard-field">
+              <label class="dashboard-field-label" for="t-es-{{ t.id }}" data-i18n="loyalty.tiers.name_es">{{ page.t("loyalty.tiers.name_es") }}</label>
+              <input class="dashboard-control" id="t-es-{{ t.id }}" name="name_es" type="text" maxlength="40" value="{{ t.name_es }}" required>
+            </div>
+            <div class="dashboard-field">
+              <label class="dashboard-field-label" for="t-min-{{ t.id }}" data-i18n="loyalty.tiers.min_points">{{ page.t("loyalty.tiers.min_points") }}</label>
+              <input class="dashboard-control" id="t-min-{{ t.id }}" name="min_points" type="number" min="0" max="10000000" value="{{ t.min_points }}" required>
+            </div>
+          </div>
+          <div class="dashboard-field">
+            <label class="dashboard-field-label" for="t-mult-{{ t.id }}" data-i18n="loyalty.tiers.multiplier">{{ page.t("loyalty.tiers.multiplier") }}</label>
+            <input class="dashboard-control" id="t-mult-{{ t.id }}" name="multiplier" type="text" value="{{ t.multiplier_input }}" placeholder="1,50" required>
+          </div>
+          <button class="btn panel-action panel-action-primary btn-sm" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+        </form>
+        <form class="mt-2" method="post" action="/dashboard/loyalty/tiers/{{ t.id }}/delete">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary btn-sm" type="submit" data-i18n="commerce.action.remove">{{ page.t("commerce.action.remove") }}</button>
+        </form>
+      </details>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if can_add_tier %}
+    <details class="loyalty-add"{% if tiers.is_empty() %} open{% endif %}>
+      <summary class="btn btn-secondary" data-i18n="loyalty.tiers.add">{{ page.t("loyalty.tiers.add") }}</summary>
+    <form class="form-stack" method="post" action="/dashboard/loyalty/tiers" data-submit-once="3000">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="new-t-pt" data-i18n="loyalty.tiers.name_pt">{{ page.t("loyalty.tiers.name_pt") }}</label>
+          <input class="dashboard-control" id="new-t-pt" name="name_pt" type="text" maxlength="40" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="new-t-en" data-i18n="loyalty.tiers.name_en">{{ page.t("loyalty.tiers.name_en") }}</label>
+          <input class="dashboard-control" id="new-t-en" name="name_en" type="text" maxlength="40" required>
+        </div>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="new-t-es" data-i18n="loyalty.tiers.name_es">{{ page.t("loyalty.tiers.name_es") }}</label>
+          <input class="dashboard-control" id="new-t-es" name="name_es" type="text" maxlength="40" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="new-t-min" data-i18n="loyalty.tiers.min_points">{{ page.t("loyalty.tiers.min_points") }}</label>
+          <input class="dashboard-control" id="new-t-min" name="min_points" type="number" min="0" max="10000000" value="100" required>
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="new-t-mult" data-i18n="loyalty.tiers.multiplier">{{ page.t("loyalty.tiers.multiplier") }}</label>
+        <input class="dashboard-control" id="new-t-mult" name="multiplier" type="text" value="1,25" placeholder="1,50" required>
+      </div>
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="loyalty.tiers.add">{{ page.t("loyalty.tiers.add") }}</button>
+    </form>
+    </details>
+    {% else %}
+    <p class="field-hint" data-i18n="loyalty.tiers.max_reached">{{ page.t("loyalty.tiers.max_reached") }}</p>
+    {% endif %}
+  </section>

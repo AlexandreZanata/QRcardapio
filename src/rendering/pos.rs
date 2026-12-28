@@ -6,6 +6,12 @@ use super::PageMeta;
 use crate::application::pos::access::PosStaffAccess;
 use crate::application::pos::receipts::{ReceiptLineSnapshot, ReceiptTenderSnapshot};
 
+pub struct PosHalfOption {
+    /// Product id, or `product:variation` when the product has variations.
+    pub id: String,
+    pub name: String,
+}
+
 pub struct PosProductOption {
     /// Product id, or `product:variation` when the product has variations.
     pub id: String,
@@ -20,6 +26,7 @@ pub struct PosAddonGroupView {
     pub name: String,
     pub min_select: i64,
     pub max_select: i64,
+    pub rule_key: Option<&'static str>,
     pub options: Vec<PosAddonOptionView>,
 }
 
@@ -177,7 +184,9 @@ pub struct PosCounterTemplate {
     pub previous_sessions: Option<i64>,
     pub next_sessions: Option<i64>,
     pub products: Vec<PosProductOption>,
+    pub half_options: Vec<PosHalfOption>,
     pub addon_groups: Vec<PosAddonGroupView>,
+    pub catalog_json: String,
     pub recent_sales: Vec<PosSaleRowView>,
     pub search_query: String,
     pub idempotency_seed: String,

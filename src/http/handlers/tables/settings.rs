@@ -52,9 +52,8 @@ pub async fn settings_page(
     let settings = queries::get_settings_or_default(&state.pool, &est.id).await?;
     let table_list = queries::list_tables(&state.pool, &est.id).await?;
     let staff = queries::list_staff(&state.pool, &est.id).await?;
-    let snapshot_version = catalog_snapshots::current(&state.pool, &est.id, TABLE_CATALOG_CHANNEL)
-        .await?
-        .map(|s| s.version);
+    let (snapshot_version, catalog_outdated) =
+        catalog_snapshots::channel_status(&state.pool, &est.id, TABLE_CATALOG_CHANNEL).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = TablesSettingsTemplate {
         page: PageMeta::new(locale, "tables.settings.heading", flash).with_member_role(tenant.role),
@@ -68,6 +67,7 @@ pub async fn settings_page(
         tables: table_list,
         staff,
         snapshot_version,
+        catalog_outdated,
         public_base_url: state.config.public_base_url.clone(),
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
@@ -178,6 +178,9 @@ pub async fn update_table_submit(
         return Err(AppError::Validation("error.tables_invalid_capacity"));
     }
     let area: String = form.area.trim().chars().take(40).collect();
+    let previous_label = queries::get_table(&state.pool, &tenant.establishment.id, &table_id)
+        .await?
+        .map(|t| t.label);
     let updated = queries::update_table(
         &state.pool,
         &tenant.establishment.id,
@@ -191,6 +194,15 @@ pub async fn update_table_submit(
     .await?;
     if !updated {
         return Err(AppError::NotFound("error.not_found"));
+    }
+    if previous_label.as_deref() != Some(label.as_str()) {
+        refresh_boards_or_warn(
+            &state.pool,
+            &state.kitchen_revisions,
+            &tenant.establishment.id,
+            "table_label_rename",
+        )
+        .await;
     }
     Ok(with_flash_redirect(
         jar,

@@ -79,6 +79,13 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
+        name: "fleet.deliveries.order_completed",
+        event_types: &[EventType::OrderCompleted],
+        handle: |tx, event| {
+            Box::pin(crate::application::fleet::order_completed::handle_order_completed(tx, event))
+        },
+    },
+    Consumer {
         name: "commerce.fleet_completed",
         event_types: &[EventType::DeliveryCompleted],
         handle: |tx, event| {
@@ -142,6 +149,11 @@ pub const CONSUMERS: &[Consumer] = &[
         handle: |tx, event| Box::pin(crate::application::analytics::consumer::handle(tx, event)),
     },
     Consumer {
+        name: crate::application::analytics::operations::NAME,
+        event_types: crate::application::analytics::operations::EVENT_TYPES,
+        handle: |tx, event| Box::pin(crate::application::analytics::operations::handle(tx, event)),
+    },
+    Consumer {
         name: connect::NAME,
         event_types: &crate::domain::connect::WEBHOOK_EVENTS,
         // Replaced by `consumers` when this deployment does not bill in production.
@@ -169,11 +181,11 @@ pub async fn run(
     let consumers = consumers(enforcement);
     if let Some(sender) = sender {
         tokio::join!(
-            process_events(pool, &consumers, &kitchen_revisions),
+            process_events(pool, &consumers, &kitchen_revisions, enforcement),
             deliver_push(pool, Arc::new(sender))
         );
     } else {
-        process_events(pool, &consumers, &kitchen_revisions).await;
+        process_events(pool, &consumers, &kitchen_revisions, enforcement).await;
     }
 }
 
@@ -181,6 +193,7 @@ async fn process_events(
     pool: &SqlitePool,
     consumers: &[Consumer],
     kitchen_revisions: &KitchenRevisions,
+    enforcement: Enforcement,
 ) {
     let mut dispatch = interval(Duration::from_millis(250));
     let mut deadlines = interval(Duration::from_secs(1));
@@ -231,6 +244,22 @@ async fn process_events(
                         }
                     }
                 }
+                for _ in 0..8 {
+                    match crate::application::fleet::offers::run_due(
+                        pool,
+                        enforcement,
+                        Utc::now(),
+                    )
+                    .await
+                    {
+                        Ok(0) => break,
+                        Ok(_) => (),
+                        Err(error) => {
+                            tracing::warn!(%error, "Fleet offer timer failed");
+                            break;
+                        }
+                    }
+                }
             }
             _ = cleanup.tick() => {
                 let now = Utc::now();
@@ -253,10 +282,23 @@ async fn process_events(
                 }
             }
             _ = loyalty_expiry.tick() => {
-                match crate::application::loyalty::ledger::expire_due_lots(pool, Utc::now()).await {
+                let now = Utc::now();
+                match crate::application::loyalty::ledger::expire_due_lots(pool, now).await {
                     Ok(0) => (),
                     Ok(count) => tracing::info!(expired_lots = count, "QR Loyalty expiration sweep completed"),
                     Err(error) => tracing::warn!(%error, "QR Loyalty expiration sweep failed"),
+                }
+                match crate::application::loyalty::birthday_sweep::grant_due_birthdays(
+                    pool,
+                    crate::domain::commercial::catalog(),
+                    Some("production"),
+                    now,
+                )
+                .await
+                {
+                    Ok(0) => (),
+                    Ok(count) => tracing::info!(granted = count, "QR Loyalty birthday sweep completed"),
+                    Err(error) => tracing::warn!(%error, "QR Loyalty birthday sweep failed"),
                 }
             }
         }

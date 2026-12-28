@@ -25,6 +25,10 @@ pub enum ApiOperation {
     PublishCatalog,
     CreateOrder,
     TransitionOrder,
+    GetSalesReport,
+    GetChannelsReport,
+    GetProductsReport,
+    GetTimesReport,
 }
 
 impl ApiOperation {
@@ -47,6 +51,10 @@ impl ApiOperation {
             Self::PublishCatalog => "publishCatalog",
             Self::CreateOrder => "createExternalOrder",
             Self::TransitionOrder => "transitionExternalOrder",
+            Self::GetSalesReport => "getSalesReport",
+            Self::GetChannelsReport => "getChannelsReport",
+            Self::GetProductsReport => "getProductsReport",
+            Self::GetTimesReport => "getTimesReport",
         }
     }
 }
@@ -182,6 +190,34 @@ pub const API_ROUTES: &[ApiRouteSpec] = &[
         summary: "Read a single order payment without consumer personal data.",
         required_scope: Some(ConnectScope::PaymentsRead),
     },
+    ApiRouteSpec {
+        method: "GET",
+        path: "/api/v1/reports/sales",
+        operation: ApiOperation::GetSalesReport,
+        summary: "Read daily sales totals in integer centavos (requires QR Analytics).",
+        required_scope: Some(ConnectScope::AnalyticsRead),
+    },
+    ApiRouteSpec {
+        method: "GET",
+        path: "/api/v1/reports/channels",
+        operation: ApiOperation::GetChannelsReport,
+        summary: "Read sales mix by channel and payment method in integer centavos (requires QR Analytics).",
+        required_scope: Some(ConnectScope::AnalyticsRead),
+    },
+    ApiRouteSpec {
+        method: "GET",
+        path: "/api/v1/reports/products",
+        operation: ApiOperation::GetProductsReport,
+        summary: "Read top products by revenue in integer centavos (requires QR Analytics).",
+        required_scope: Some(ConnectScope::AnalyticsRead),
+    },
+    ApiRouteSpec {
+        method: "GET",
+        path: "/api/v1/reports/times",
+        operation: ApiOperation::GetTimesReport,
+        summary: "Read preparation and delivery durations in integer seconds by kind and station without courier, operator or consumer data (requires QR Analytics).",
+        required_scope: Some(ConnectScope::AnalyticsRead),
+    },
 ];
 
 /// Finds the route that Axum matched by HTTP method and path template.
@@ -258,6 +294,37 @@ pub fn generate_openapi(base_url: &str) -> Value {
                 "required": false,
                 "schema": { "type": "string" }
             }));
+        }
+        if spec.path.starts_with("/api/v1/reports/") && spec.method == "GET" {
+            params.push(json!({
+                "name": "from",
+                "in": "query",
+                "required": false,
+                "description": "Local date, inclusive (YYYY-MM-DD). Send both from and to together, at most 366 days, without days.",
+                "schema": { "type": "string", "format": "date" }
+            }));
+            params.push(json!({
+                "name": "to",
+                "in": "query",
+                "required": false,
+                "description": "Local date, inclusive (YYYY-MM-DD). Send both from and to together, at most 366 days, without days.",
+                "schema": { "type": "string", "format": "date" }
+            }));
+            params.push(json!({
+                "name": "days",
+                "in": "query",
+                "required": false,
+                "description": "Trailing local days ending today. Do not combine with from/to. When days, from and to are all absent, the last 30 days are used.",
+                "schema": { "type": "integer", "minimum": 1, "maximum": 366 }
+            }));
+            if spec.path != "/api/v1/reports/times" {
+                params.push(json!({
+                    "name": "source",
+                    "in": "query",
+                    "required": false,
+                    "schema": { "type": "string", "enum": ["live", "import", "all"], "default": "live" }
+                }));
+            }
         }
         if !params.is_empty() {
             op.insert("parameters".into(), Value::Array(params));

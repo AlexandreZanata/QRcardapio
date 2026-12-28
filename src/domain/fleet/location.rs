@@ -53,6 +53,17 @@ impl CourierCoordinates {
         let frac = abs % 1_000_000;
         format!("{sign}{whole}.{frac:06}")
     }
+
+    /// Rounds integer microdegrees to the nearest 0.001 degree (~110 m) without floating point.
+    pub fn round_e6_to_100m(value: i32) -> i32 {
+        let v = i64::from(value);
+        let rounded = if v >= 0 {
+            ((v + 500) / 1_000) * 1_000
+        } else {
+            ((v - 500) / 1_000) * 1_000
+        };
+        rounded as i32
+    }
 }
 
 #[cfg(test)]
@@ -77,5 +88,28 @@ mod tests {
         assert!(CourierCoordinates::from_ints(0, -180_000_001, 10).is_err());
         assert!(CourierCoordinates::from_ints(0, 0, -1).is_err());
         assert!(CourierCoordinates::from_ints(0, 0, 50_001).is_err());
+    }
+
+    #[test]
+    fn rounds_microdegrees_to_about_100m_without_floats() {
+        assert_eq!(
+            CourierCoordinates::round_e6_to_100m(-23_561_414),
+            -23_561_000
+        );
+        assert_eq!(
+            CourierCoordinates::round_e6_to_100m(-23_561_500),
+            -23_562_000
+        );
+        assert_eq!(
+            CourierCoordinates::round_e6_to_100m(-46_655_881),
+            -46_656_000
+        );
+        assert_eq!(CourierCoordinates::round_e6_to_100m(12_345_500), 12_346_000);
+        assert_eq!(CourierCoordinates::round_e6_to_100m(0), 0);
+        assert_eq!(CourierCoordinates::round_e6_to_100m(90_000_000), 90_000_000);
+        assert_eq!(
+            CourierCoordinates::round_e6_to_100m(-180_000_000),
+            -180_000_000
+        );
     }
 }

@@ -270,3 +270,48 @@
     grid-template-columns: 1fr;
   }
 }
+
+.loyalty-weekdays {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  border: 2px solid #161721;
+  border-radius: 10px;
+}
+
+.loyalty-weekdays legend {
+  padding: 0 0.35rem;
+}
+
+.loyalty-weekday-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+}
+
+.loyalty-weekday-grid .checkbox-row {
+  min-height: 44px;
+}
+
+.loyalty-tier-entry {
+  padding: 0.8rem 0.95rem;
+  background: #ffffff;
+  border: 2.5px solid #161721;
+  border-radius: 12px;
+}
+
+.loyalty-tier-entry summary {
+  cursor: pointer;
+  min-height: 36px;
+  display: list-item;
+}
+
+/* Create forms stay folded once there is something in the list. */
+.loyalty-add { margin-top: 1rem; }
+.loyalty-add > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none; }
+.loyalty-add > summary::-webkit-details-marker { display: none; }
+.loyalty-add > summary::before { content: "+"; margin-inline-end: 0.4rem; font-weight: 800; }
+.loyalty-add[open] > summary::before { content: "−"; }
+.loyalty-add > form { margin-top: 0.9rem; }
+.loyalty-tier-list { margin-top: 0.9rem; }
+.loyalty-card [hidden] { display: none !important; }
+.loyalty-bday-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0.75rem; }

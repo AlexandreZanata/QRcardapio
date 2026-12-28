@@ -88,6 +88,7 @@ pub async fn serve_table(
                 addons: Vec::new(),
                 half: None,
             }],
+            item_notes: Vec::new(),
             note: "",
             idempotency_key: None,
             payment_method: method,

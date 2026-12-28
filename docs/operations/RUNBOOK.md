@@ -61,6 +61,14 @@ docker compose start app
 
 `restore.sh` validates `SHA256SUMS`, removes stale `-wal`/`-shm` sidecars, verifies `PRAGMA integrity_check`, restores `media/`, and executes `qrcardapio republish-all` to regenerate static public snapshots cleanly.
 
+## Impressão de pedidos das mesas (sem ou com QR Kitchen)
+
+1. Abra **Mesas → Imprimir pedidos** (`/dashboard/tables/tickets`) em um navegador conectado à impressora térmica (80 mm ou 58 mm).
+2. Ative **Ativar som** uma vez para tocar alerta quando chegar pedido novo de mesa aberta. A página atualiza automaticamente por ETag e pausa enquanto a janela de impressão estiver aberta.
+3. Clique em **Imprimir** (um pedido) ou **Imprimir todos**. Somente depois que o papel sair da impressora, clique em **Marcar como impresso** (ou **Marcar todos como impressos**).
+4. Reimpressões exibem **2ª via** e podem ser abertas a partir da seção **Impressos recentemente** ou direto na comanda. Para impressão silenciosa em tablet/PC dedicado, use o modo quiosque do navegador.
+5. Sempre que editar preços, tamanhos, adicionais ou regras de meio a meio no cardápio, clique em **Publicar cardápio** no aviso exibido em **Mesas** (`/dashboard/tables`) para atualizar o catálogo das mesas.
+
 ## Logging & Incident Recovery
 
 - Production sets `LOG_FORMAT=json` (`stdout`). Docker's `json-file` log driver or `journald` should rotate logs (`max-size: 20m, max-file: 5`).
@@ -330,17 +338,17 @@ Use a staging HTTPS deployment with Web Push configured, two granted test establ
 
 QR Analytics is in `internal_preview` (sales disabled; access only through an explicit operator grant). Its outbox consumer (`analytics`) runs continuously inside the server process for every establishment ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
 
-- **Rebuild live aggregates:** clears `source = 'live'` rows from `analytics_{daily,hourly,channel,product}_aggregates`, clears `analytics_publications`, and deletes `analytics` rows from `event_consumer_receipts`, `event_consumer_failures` and `event_consumer_checkpoints`. The running server then replays `domain_events` and rebuilds live aggregates using the current `commercial_settings.time_zone`, so an establishment that changed its zone gets its whole live history in the new one. Imported history (`source = 'import'`, `analytics_import_jobs`, `analytics_import_rows`) and `analytics_menu_views` are kept.
+- **Rebuild live aggregates:** clears `source = 'live'` rows from `analytics_{daily,hourly,channel,product}_aggregates`, clears `analytics_publications`, `analytics_duration_aggregates` and `analytics_cash_sessions`, and deletes `analytics` and `analytics.operations` rows from `event_consumer_receipts`, `event_consumer_failures` and `event_consumer_checkpoints`. The running server then replays `domain_events` and rebuilds live aggregates using the current `commercial_settings.time_zone`, so an establishment that changed its zone gets its whole live history in the new one. Monthly goals (`analytics_goals`), imported history (`source = 'import'`, `analytics_import_jobs`, `analytics_import_rows`) and `analytics_menu_views` are kept. Because `pos_tenders::session_totals` inspects current order state in `cancelled_here`, a session's gross/refund totals after rebuild can differ from the closing moment while its stored `expected`, `counted` and `difference` stay unchanged.
 
   ```bash
   qrcardapio analytics rebuild
   ```
 
-- **Check the consumer:** inspect `/admin/outbox` (or `/readyz` warnings) for lag or dead letters on consumer `analytics`, or query SQLite read-only:
+- **Check the consumers:** inspect `/admin/outbox` (or `/readyz` warnings) for lag or dead letters on consumers `analytics` and `analytics.operations`, or query SQLite read-only:
 
   ```bash
-  sqlite3 /data/db/qrcardapio.sqlite "SELECT last_seq FROM event_consumer_checkpoints WHERE consumer = 'analytics';"
-  sqlite3 /data/db/qrcardapio.sqlite "SELECT event_seq, status, attempts, error_key, next_attempt_at FROM event_consumer_failures WHERE consumer = 'analytics' ORDER BY event_seq;"
+  sqlite3 /data/db/qrcardapio.sqlite "SELECT consumer, last_seq FROM event_consumer_checkpoints WHERE consumer IN ('analytics', 'analytics.operations');"
+  sqlite3 /data/db/qrcardapio.sqlite "SELECT consumer, event_seq, status, attempts, error_key, next_attempt_at FROM event_consumer_failures WHERE consumer IN ('analytics', 'analytics.operations') ORDER BY event_seq;"
   ```
 
   `the event refers to a missing order` (or `payment`, `ledger entry`) means the record does not exist for that establishment. Inspect the dead letter via `/admin/outbox/recovery`.
@@ -422,6 +430,8 @@ curl -sI -b "qr_session=<courier session>" https://qrcardapio.com.br/courier | g
 
 - Consent flags live in `fleet_courier_location_consents`. Coordinates live solely in RAM (`CourierLocationStore`, 300 s TTL) and are never included in `scripts/backup.sh`, exports, events, or logs.
 - Restarting the service clears all cached positions immediately; couriers continue sharing only while opted in with `/courier` visible and an active assigned delivery.
+- Automatic offers, trips, and customer tracking toggles live on `/dashboard/fleet/couriers` (off by default). Payout period filtering and owner-only CSV export live on `/dashboard/fleet/payouts` (max 10,000 rows per download; narrow the date range if `422` is returned).
+- Revoking a courier's consumer-location consent on `/courier` takes effect on the next tracking request. Unlinking a courier clears both location consents and withdraws any open offer immediately.
 
 ## QR POS (internal preview)
 
@@ -504,3 +514,9 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
   2. Warn those stores that the previous release ignores `kitchen_ticket_releases` and `scheduled_orders`, so those orders appear immediately on active kitchen boards and in the order center without a scheduled time (and accepting a waiting scheduled order promises `now + prep + eta`).
   3. After switching the symlink and restarting the service, run `republish-all` with the previous binary so published store pages revert to the old scripts and catalog JSON.
   4. Republishing does not clear carts saved in visitors' `localStorage`. The previous checkout sends `cart.lines` unchanged without rejecting the unknown `half` field, so any half-and-half line still in a customer's cart is charged and prepared as the whole first product.
+
+## Order ratings, coupon rules, loyalty tiers and birthday bonus (ADR-028)
+
+- **Storefront rating average refresh**: runs on publish, when toggling "Mostrar a nota na loja" in `/dashboard/delivery/settings`, and in a bounded daily batch (`refresh_storefront_ratings_batch`, limit 100, every 24 hourly maintenance ticks) without creating a new `catalog_snapshots` version or repricing open carts.
+- **Birthday bonus sweep**: runs hourly inside the commerce worker (`grant_due_birthdays`) with a 7-day catch-up window, Feb 29 → Feb 28 mapping in non-leap years, and a 30-day cooldown after `loyalty_birthdays.updated_at`.
+- **Rollback**: migration `20261227000044_ratings_coupons_loyalty_growth.sql` is expand-only (`ignore_missing = true`). Coupons with rules keep `coupons.is_active = 0`, so rolling back to an older binary fails closed instead of applying unrestricted discounts. Bonus ledger rows use existing `order_credit` with `NULL` `source_event_id` and `source_order_id`. Refunds processed by the previous binary reverse only the main order credit and leave the separate tier bonus entry intact; the owner can reverse that entry manually on the wallet page. Trigger `growth_erase_customer_data` keeps working during rollback.

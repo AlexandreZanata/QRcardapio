@@ -233,6 +233,8 @@ These are the routes declared in `menu.json`. All of them are implemented.
 | `GET` | `/c/{slug}` | public | Static `index.html` from disk with an `ETag`, `304` and `Cache-Control: public, max-age=60, stale-while-revalidate=300`. Returns the branded `404` when unpublished. Zero database queries. |
 | `GET` | `/dashboard/menu` | member | Editor with `?page=N`, 12 rows per page, tenant-scoped. |
 | `POST` | `/dashboard/menu/addons/public-options` | owner, manager | `_csrf` plus `menu.draft.edit`. Saves the display preference in the draft and redirects to the add-on groups page. |
+| `POST` | `/dashboard/menu/addons/half-and-half-pricing` | owner, manager | `_csrf` plus `menu.draft.edit`. Saves the half-and-half pricing rule (`highest` or `average`) in `half_and_half_settings` and marks the draft/storefront unpublished when changed. |
+| `POST` | `/dashboard/products/{id}/half-and-half` | owner, manager | `_csrf` plus `menu.draft.edit`. Enables or disables half-and-half ordering on a product belonging to the establishment. |
 | `POST` | `/dashboard/publish` | member | `_csrf`, then `authorize(menu.publish)`. On success, redirects to `/dashboard` with `flash.published`. An entitlement denial redirects to `/dashboard/billing`. A rendering failure redirects with `error.publish_failed` and leaves the previous snapshot intact. |
 | `POST` | `/dashboard/unpublish` | member | `_csrf`. Removes the snapshot and redirects with `flash.unpublished`. |
 | `GET` | `/dashboard/qr` | member | QR preview for `/c/{slug}`. Sub-routes: `/dashboard/qr/print`, `/dashboard/qr.svg`, `/dashboard/qr.png`. |

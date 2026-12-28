@@ -1,5 +1,6 @@
 //! Pure domain types and invariants for QR Fleet (Phase 7).
 
+pub mod dispatch;
 pub mod location;
 
 use crate::infrastructure::security::{constant_time_eq, sha256_hex};

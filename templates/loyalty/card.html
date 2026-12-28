@@ -1,3 +1,4 @@
+{% import "loyalty/month_options.html" as months %}
 {% import "components/lang_switcher.html" as lang_switcher %}
 <!doctype html>
 <html lang="{{ page.locale_code }}">
@@ -68,6 +69,64 @@
         {% endif %}
         {% if let Some(store_coupon_url) = coupon.storefront_coupon_url %}
         <a class="lcard-btn lcard-btn-primary" href="{{ store_coupon_url }}" data-i18n="loyalty_card.use_in_store">{{ page.t("loyalty_card.use_in_store") }}</a>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      {% if let Some(tier) = tier_summary %}
+      <section class="lcard-card" aria-labelledby="lcard-tier-heading">
+        <div class="lcard-card-head">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-trophy"></use></svg>
+          <h2 id="lcard-tier-heading" data-i18n="loyalty.tiers.wallet_heading">{{ page.t("loyalty.tiers.wallet_heading") }}</h2>
+        </div>
+        {% if let (Some(name), Some(mult)) = (tier.current_name.as_deref(), tier.current_multiplier.as_deref()) %}
+        <p class="lcard-tier-line"><strong>{{ name }}</strong> <span class="lcard-pill lcard-pill-cobalt">{{ mult }}</span></p>
+        <p class="lcard-meta">{{ tier.current_benefit_text }}</p>
+        {% else %}
+        <p class="lcard-hint" data-i18n="loyalty.tiers.none_yet">{{ page.t("loyalty.tiers.none_yet") }}</p>
+        {% endif %}
+        <p class="lcard-meta">{{ tier.period_points_text }}</p>
+        {% if tier.next_name.is_some() %}
+        <p class="lcard-missing">{{ tier.missing_text }}</p>
+        {% else if tier.is_top_tier %}
+        <p class="lcard-ready" data-i18n="loyalty.tiers.top_reached">{{ page.t("loyalty.tiers.top_reached") }}</p>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      {% if has_birthday || can_save_birthday %}
+      <section class="lcard-card" aria-labelledby="lcard-birthday-heading">
+        <div class="lcard-card-head">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+          <h2 id="lcard-birthday-heading" data-i18n="loyalty.birthday.heading">{{ page.t("loyalty.birthday.heading") }}</h2>
+        </div>
+        {% if has_birthday %}
+        <p class="lcard-tier-line" data-i18n="loyalty.birthday.saved_on_card">{{ page.t("loyalty.birthday.saved_on_card") }}</p>
+        <form class="lcard-redeem-form" method="post" action="/f/{{ card_token }}/birthday?lang={{ page.locale_code }}">
+          <input type="hidden" name="action" value="remove">
+          <button class="lcard-btn" type="submit" data-i18n="loyalty.birthday.remove">{{ page.t("loyalty.birthday.remove") }}</button>
+        </form>
+        {% else if can_save_birthday %}
+        <p class="lcard-meta"><span data-i18n="loyalty.birthday.bonus_hint">{{ page.t("loyalty.birthday.bonus_hint") }}</span> <strong>{{ birthday_bonus_points }} pts</strong></p>
+        <form class="lcard-redeem-form" method="post" action="/f/{{ card_token }}/birthday?lang={{ page.locale_code }}">
+          <input type="hidden" name="action" value="save">
+          <div class="lcard-bday-row">
+            <label class="lcard-field">
+              <span data-i18n="loyalty.birthday.day_label">{{ page.t("loyalty.birthday.day_label") }}</span>
+              <input type="number" name="birth_day" inputmode="numeric" min="1" max="31" required>
+            </label>
+            <label class="lcard-field">
+              <span data-i18n="loyalty.birthday.month_label">{{ page.t("loyalty.birthday.month_label") }}</span>
+              <select name="birth_month" required>{{ months::options(0) }}</select>
+            </label>
+          </div>
+          <label class="lcard-confirm">
+            <input type="checkbox" name="consent" value="1" required>
+            <span data-i18n="loyalty.birthday.consent_label">{{ page.t("loyalty.birthday.consent_label") }}</span>
+          </label>
+          <p class="lcard-hint" data-i18n="loyalty.birthday.cooldown_hint">{{ page.t("loyalty.birthday.cooldown_hint") }}</p>
+          <button class="lcard-btn lcard-btn-primary" type="submit" data-i18n="loyalty.birthday.save">{{ page.t("loyalty.birthday.save") }}</button>
+        </form>
         {% endif %}
       </section>
       {% endif %}
@@ -168,7 +227,11 @@
           {% for e in entries %}
           <li class="lcard-item">
             <div>
+              {% if let Some(label) = e.label.as_deref() %}
+              <strong>{{ label }}</strong>
+              {% else %}
               <strong data-i18n="{{ e.kind_key }}">{{ page.t(e.kind_key) }}</strong>
+              {% endif %}
               <div class="lcard-meta">
                 #{{ e.seq }} · {{ e.occurred_at }}
                 {% if let Some(exp) = e.expires_on %}

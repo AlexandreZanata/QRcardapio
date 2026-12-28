@@ -4,7 +4,9 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::domain::commerce::order::{OrderAction, OrderAddonSelection, OrderItemSelection};
+use crate::domain::commerce::order::{
+    OrderAction, OrderAddonSelection, OrderHalfSelection, OrderItemSelection,
+};
 use crate::domain::commerce::pricing::{MAX_LINE_QUANTITY, OrderTotal};
 use crate::domain::commerce::state_machine::OrderState;
 use crate::domain::connect::writes::{
@@ -23,6 +25,14 @@ pub struct ExternalOrderOptionInput {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ExternalOrderHalfInput {
+    pub product_id: String,
+    #[serde(default)]
+    pub variation_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExternalOrderLineInput {
     pub product_id: String,
     #[serde(default)]
@@ -32,6 +42,8 @@ pub struct ExternalOrderLineInput {
     pub options: Vec<ExternalOrderOptionInput>,
     #[serde(default, deserialize_with = "reject_null")]
     pub note: Option<String>,
+    #[serde(default, deserialize_with = "reject_null")]
+    pub half: Option<ExternalOrderHalfInput>,
 }
 
 #[derive(Deserialize)]
@@ -94,12 +106,24 @@ pub(super) fn validate_lines(
                 quantity: opt.quantity,
             })
             .collect();
+        let half = match &line.half {
+            None => None,
+            Some(h) => {
+                if h.product_id.trim().is_empty() || h.product_id.chars().any(char::is_control) {
+                    return Err(AppError::Validation("connect.error.invalid_external_order"));
+                }
+                Some(OrderHalfSelection {
+                    product_id: h.product_id.clone(),
+                    variation_id: h.variation_id.clone(),
+                })
+            }
+        };
         out.push(OrderItemSelection {
             product_id: line.product_id.clone(),
             variation_id: line.variation_id.clone(),
             quantity: line.quantity,
             addons,
-            half: None,
+            half,
         });
     }
     Ok(out)
