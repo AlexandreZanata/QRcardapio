@@ -839,7 +839,7 @@
   "audit.entry.team_changed": "Se cambió el rol de {member} a {role}",
   "audit.entry.team_removed": "Se eliminó a {member} del equipo ({role})",
   "audit.entry.team_member_fallback": "miembro",
-  "audit.entry.data_exported": "Pidió un archivo con todos los datos del establecimiento",
+  "audit.entry.data_exported": "Se pidió un archivo con todos los datos del establecimiento",
   "audit.entry.platform_granted": "Se habilitó el acceso a un recurso",
   "audit.entry.platform_revoked": "Se revocó el acceso a un recurso",
   "audit.entry.platform_suspended": "Se suspendieron nuevas acciones del establecimiento",

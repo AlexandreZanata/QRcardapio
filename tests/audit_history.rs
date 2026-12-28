@@ -636,7 +636,7 @@ async fn a_full_export_is_told_with_the_person_who_asked() {
         ),
         (
             "es",
-            "Pidió un archivo con todos los datos del establecimiento",
+            "Se pidió un archivo con todos los datos del establecimiento",
         ),
     ] {
         assert_eq!(shop.sentences(language).await, [text]);
