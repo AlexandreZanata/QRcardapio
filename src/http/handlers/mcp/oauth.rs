@@ -16,10 +16,15 @@ use super::{AUTHORIZE_PATH, CONSENT_PATH, TOKEN_PATH, connections};
 use crate::app::AppState;
 use crate::application::{
     auth::login,
+    entitlements::resolve_capability_with_catalog,
     mcp::oauth::{self, AuthorizeParams, TokenForm},
     units::{ActiveUnit, active_unit},
 };
-use crate::domain::mcp::{OAuthError, READ, READ_WRITE, WRITE, is_url_token, provider_name};
+use crate::domain::billing::billing_now;
+use crate::domain::entitlements::{Capability, OperationalStatus};
+use crate::domain::mcp::{
+    OAuthError, ORDERS_READ, READ, READ_WRITE, REPORTS_READ, WRITE, is_url_token, provider_name,
+};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::{
     auth::{ClientIp, OptionalAuth, TenantContext, build_session_cookie, verify_csrf},
@@ -27,7 +32,7 @@ use crate::http::middleware::{
 };
 use crate::http::responses::take_flash;
 use crate::infrastructure::database::queries::{
-    is_establishment_owner,
+    entitlements as ent_queries, is_establishment_owner,
     mcp_oauth::{self as queries, Authorization},
 };
 use crate::infrastructure::security::{constant_time_eq, generate_token_32, sha256_hex};
@@ -187,6 +192,7 @@ pub async fn consent(
     if !is_establishment_owner(&state.pool, &est.id, &auth.account.id).await? {
         return Err(AppError::Forbidden("mcp.owner_required"));
     }
+    let (offer_orders_read, offer_reports_read) = available_module_scopes(&state, &est.id).await?;
     let callback =
         Url::parse(&flow.redirect_uri).map_err(|_| AppError::Validation("mcp.expired"))?;
     let view = ConsentTemplate {
@@ -198,6 +204,8 @@ pub async fn consent(
             .host_str()
             .ok_or(AppError::Validation("mcp.expired"))?,
         read_write: flow.scope == READ_WRITE,
+        offer_orders_read,
+        offer_reports_read,
         csrf: &auth.csrf_token,
         google_enabled: false,
         email: "",
@@ -277,6 +285,8 @@ fn login_response(
             establishment: None,
             callback_host: "",
             read_write: flow.scope == READ_WRITE,
+            offer_orders_read: false,
+            offer_reports_read: false,
             csrf,
             google_enabled,
             email,
@@ -291,6 +301,49 @@ pub struct ConsentForm {
     flow: String,
     _csrf: String,
     decision: String,
+    #[serde(default)]
+    orders_read: Option<String>,
+    #[serde(default)]
+    reports_read: Option<String>,
+}
+
+pub(super) async fn available_module_scopes(
+    state: &AppState,
+    est_id: &str,
+) -> AppResult<(bool, bool)> {
+    let op_status = ent_queries::operational_status(&state.pool, est_id).await?;
+    if OperationalStatus::parse(&op_status) != Some(OperationalStatus::Active) {
+        return Ok((false, false));
+    }
+    let today = billing_now().date_naive();
+    let connect_ok = resolve_capability_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        est_id,
+        Capability::ConnectApiUse,
+        today,
+    )
+    .await?
+    .is_allowed();
+    if !connect_ok {
+        return Ok((false, false));
+    }
+    let reports_ok = resolve_capability_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        est_id,
+        Capability::AnalyticsReportsAdvanced,
+        today,
+    )
+    .await?
+    .is_allowed();
+    Ok((true, reports_ok))
+}
+
+fn checkbox_checked(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| !v.trim().is_empty())
 }
 
 pub async fn consent_submit(
@@ -309,6 +362,17 @@ pub async fn consent_submit(
         "deny" => None,
         _ => return Err(AppError::Validation("mcp.expired")),
     };
+    let mut module_scopes = Vec::new();
+    if code.is_some() {
+        let (allow_orders, allow_reports) =
+            available_module_scopes(&state, &tenant.establishment.id).await?;
+        if allow_orders && checkbox_checked(form.orders_read.as_deref()) {
+            module_scopes.push(ORDERS_READ.to_owned());
+        }
+        if allow_reports && checkbox_checked(form.reports_read.as_deref()) {
+            module_scopes.push(REPORTS_READ.to_owned());
+        }
+    }
     let hash = code.as_deref().map(sha256_hex);
     let flow = queries::finish_authorization(
         &state.pool,
@@ -316,6 +380,7 @@ pub async fn consent_submit(
         &sha256_hex(browser),
         &connections::owner(&tenant),
         hash.as_deref(),
+        &module_scopes,
         Utc::now().timestamp(),
     )
     .await?

@@ -86,13 +86,11 @@
     {
       "type": "SubscriptionExpired",
       "version": 1,
-      "status": "planned",
+      "status": "implemented",
       "producer": "commercial",
       "aggregate": "commercial_contract",
-      "payload": {
-        "contract_id": "string",
-        "ended_on": "date"
-      }
+      "schema": "schemas/SubscriptionExpired.v1.json",
+      "dedupe": "contract id + ended_on"
     },
     {
       "type": "OrderCreated",

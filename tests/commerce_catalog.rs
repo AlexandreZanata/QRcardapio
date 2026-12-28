@@ -1,8 +1,9 @@
 use qrcardapio::application::publishing::{PublishLocks, republish_all, write_static_snapshot};
+use qrcardapio::domain::audit::AuditScope;
 use qrcardapio::error::AppError;
 use qrcardapio::infrastructure::database::queries::{
-    addon_groups, addon_options, catalog_snapshots, find_establishment_by_id, load_menu_snapshot,
-    product_variations, update_product_for_est,
+    PhotoChange, addon_groups, addon_options, catalog_snapshots, find_establishment_by_id,
+    find_product_for_est, load_menu_snapshot, product_variations, update_product_with_scope,
 };
 use qrcardapio::infrastructure::database::{MIGRATOR, init_pool, open_pool_at};
 use sha2::{Digest, Sha256};
@@ -200,27 +201,15 @@ async fn catalog_snapshots_are_canonical_scoped_versioned_and_derived_only_from_
     product_variations::save(&pool, "a", "a-product", &variation, NOW)
         .await
         .unwrap();
-    assert!(
-        update_product_for_est(
-            &pool,
-            "a",
-            "a-product",
-            "a-cat",
-            "Segredo",
-            "",
-            "",
-            "",
-            "",
-            "",
-            9999,
-            None,
-            true,
-            true,
-            NOW
-        )
+    let mut product = find_product_for_est(&pool, "a", "a-product")
         .await
         .unwrap()
-    );
+        .unwrap();
+    product.name = "Segredo".into();
+    product.price_centavos = 9999;
+    update_product_with_scope(&pool, AuditScope::system("a"), &product, PhotoChange::Keep)
+        .await
+        .unwrap();
     assert_eq!(
         catalog_snapshots::current(&pool, "a", CHANNEL)
             .await

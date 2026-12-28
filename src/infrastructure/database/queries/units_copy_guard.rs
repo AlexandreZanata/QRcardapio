@@ -8,26 +8,38 @@ use crate::error::{AppError, AppResult};
 /// after a copy. It bounds how long one copy can hold the only SQLite write lock.
 pub const MAX_MENU_ROWS_AFTER_COPY: i64 = 5_000;
 
+/// Counts menu rows belonging to one establishment inside the caller's transaction.
+pub(super) async fn count_menu_rows(
+    tx: &mut SqliteConnection,
+    establishment_id: &str,
+) -> AppResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM categories WHERE establishment_id = ?1)
+              + (SELECT COUNT(*) FROM products WHERE establishment_id = ?1)
+              + (SELECT COUNT(*) FROM product_variations WHERE establishment_id = ?1)
+              + (SELECT COUNT(*) FROM addon_groups WHERE establishment_id = ?1)
+              + (SELECT COUNT(*) FROM addon_options WHERE establishment_id = ?1)
+              + (SELECT COUNT(*) FROM product_addon_groups WHERE establishment_id = ?1)
+              + (SELECT COUNT(*) FROM product_half_and_half WHERE establishment_id = ?1)",
+    )
+    .bind(establishment_id)
+    .fetch_one(&mut *tx)
+    .await?)
+}
+
 /// Counts source and target inside the copy transaction and refuses a copy above the limit.
 pub(super) async fn ensure_copy_fits(
     tx: &mut SqliteConnection,
     source: &str,
     target: &str,
 ) -> AppResult<()> {
-    let rows: i64 = sqlx::query_scalar(
-        "SELECT (SELECT COUNT(*) FROM categories WHERE establishment_id IN (?1, ?2))
-              + (SELECT COUNT(*) FROM products WHERE establishment_id IN (?1, ?2))
-              + (SELECT COUNT(*) FROM product_variations WHERE establishment_id IN (?1, ?2))
-              + (SELECT COUNT(*) FROM addon_groups WHERE establishment_id IN (?1, ?2))
-              + (SELECT COUNT(*) FROM addon_options WHERE establishment_id IN (?1, ?2))
-              + (SELECT COUNT(*) FROM product_addon_groups WHERE establishment_id IN (?1, ?2))
-              + (SELECT COUNT(*) FROM product_half_and_half WHERE establishment_id IN (?1, ?2))",
-    )
-    .bind(source)
-    .bind(target)
-    .fetch_one(&mut *tx)
-    .await?;
-    if rows > MAX_MENU_ROWS_AFTER_COPY {
+    let source_rows = count_menu_rows(tx, source).await?;
+    let target_rows = if source == target {
+        0
+    } else {
+        count_menu_rows(tx, target).await?
+    };
+    if source_rows.saturating_add(target_rows) > MAX_MENU_ROWS_AFTER_COPY {
         return Err(AppError::Validation("units.error.copy_too_large"));
     }
     Ok(())

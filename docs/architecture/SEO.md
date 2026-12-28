@@ -29,7 +29,7 @@ All JSON-LD payloads are serialized through `src/seo/schema.rs` using `safe_json
 - **Free Tools**: `Organization`, `WebSite`, `WebApplication` (`isAccessibleForFree: true`, `price: "0"`), `BreadcrumbList`, `FAQPage`.
 - **Guides**: `Organization`, `WebSite`, `Article`, `BreadcrumbList`, `FAQPage`.
 - **Terms and Privacy**: `Organization`, `WebSite`, `WebPage`, `BreadcrumbList` on `/termos`, `/en/terms`, `/es/terminos`, `/privacidade`, `/en/privacy`, and `/es/privacidad`.
-- **Published Static Menus (`/c/{slug}`)**: `FoodEstablishment` + `Menu` (`MenuSection` -> `MenuItem` -> `Offer` formatted via exact integer centavos math). Draft previews (`/dashboard/preview`) emit `noindex, nofollow` and omit canonical/JSON-LD.
+- **Published Static Menus (`/c/{slug}`)**: `FoodEstablishment` + `Menu` (`MenuSection` -> `MenuItem` -> `Offer` formatted via exact integer centavos math). When opted in via `public_menu_profiles`, `FoodEstablishment` also emits `PostalAddress` (`addressCountry: "BR"`, never `reference`), `openingHoursSpecification` (`24:00` mapped to `23:59`; overnight windows keep their closing time), and `specialOpeningHoursSpecification` (60 latest exceptions; closed days as `00:00`–`00:00`). An uploaded cover becomes the hero, Open Graph (`og:image`), Twitter Card, and JSON-LD `image`. Draft previews (`/dashboard/preview`) emit `noindex, nofollow` and omit canonical/JSON-LD.
 
 ## 4. Programmatic SEO (pSEO), Free Tools & GEO Content
 

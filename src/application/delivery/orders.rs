@@ -1,8 +1,9 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::application::commerce::{order_transitions, payments};
+use crate::application::delivery::acceptance::acceptance_promise_in;
 use crate::application::entitlements::{
     Denial, Enforcement, authorize_existing_with_catalog, authorize_with_catalog,
 };
@@ -17,12 +18,10 @@ use crate::domain::commerce::order_payment::{
 use crate::domain::commerce::state_machine::{Actor, OrderState};
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::csv::text_cell;
-use crate::domain::delivery::schedule::scheduled_lead_minutes;
-use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::{
-    delivery_exports::OrderExportRow, delivery_orders, delivery_schedule, order_payments, orders,
+    delivery_exports::OrderExportRow, order_payments, orders,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -63,23 +62,16 @@ pub async fn transition_staff_order(
     // - preparing/ready from preparing, and staff cancellations require Owner or Manager.
     let action = match (order.state, target) {
         (OrderState::Placed, OrderState::Accepted) => {
-            let delivery = order.fulfillment == Fulfillment::Delivery;
-            let scheduled_for = delivery_schedule::get_for_order(pool, est_id, &order.id).await?;
-            let promised_at = if let (Some(sched), None) = (scheduled_for, prep_minutes) {
-                sched
-            } else {
-                let (default_prep, zone_eta) = if prep_minutes.is_none() || delivery {
-                    delivery_orders::acceptance_estimates(pool, est_id, &order.id, delivery).await?
-                } else {
-                    (None, 0)
-                };
-                let prep = prep_minutes
-                    .or(default_prep)
-                    .unwrap_or(DEFAULT_PREP_MINUTES)
-                    .clamp(1, 240);
-                let lead = scheduled_lead_minutes(prep, delivery, Some(zone_eta));
-                now + Duration::minutes(lead)
-            };
+            let mut conn = pool.acquire().await?;
+            let promised_at = acceptance_promise_in(
+                &mut conn,
+                est_id,
+                &order.id,
+                order.fulfillment == Fulfillment::Delivery,
+                prep_minutes,
+                now,
+            )
+            .await?;
             OrderAction::Accept { promised_at }
         }
         (OrderState::Placed, OrderState::Rejected) => {

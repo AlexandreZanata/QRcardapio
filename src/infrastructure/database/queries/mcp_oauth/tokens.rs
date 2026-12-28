@@ -41,6 +41,13 @@ pub async fn exchange_code(
         scope: String,
     }
     let mut tx = begin_immediate(pool).await?;
+    // Read code module scopes BEFORE deleting the code row (FK cascade deletes them).
+    let module_scopes: Vec<String> = sqlx::query_scalar(
+        "SELECT scope FROM mcp_code_module_scopes WHERE code_hash = ? ORDER BY scope ASC",
+    )
+    .bind(code.hash)
+    .fetch_all(&mut *tx)
+    .await?;
     let owner: Option<CodeOwner> = sqlx::query_as(
         "DELETE FROM mcp_codes WHERE code_hash = ? AND client_id = ? AND redirect_uri = ?
             AND challenge = ? AND resource = ? AND expires_at > ?
@@ -58,11 +65,25 @@ pub async fn exchange_code(
          ON CONFLICT (establishment_id, account_id, client_id) DO UPDATE SET id = excluded.id, resource = excluded.resource,
             scope = excluded.scope, access_hash = excluded.access_hash, refresh_hash = excluded.refresh_hash,
             access_expires_at = excluded.access_expires_at, refresh_expires_at = excluded.refresh_expires_at, created_at = excluded.created_at",
-    ).bind(grant_id).bind(owner.establishment_id).bind(owner.account_id).bind(code.client).bind(code.resource)
+    ).bind(grant_id).bind(&owner.establishment_id).bind(owner.account_id).bind(code.client).bind(code.resource)
         .bind(&owner.scope).bind(credentials.access_hash).bind(credentials.refresh_hash).bind(credentials.access_expiry)
         .bind(refresh_expiry).bind(now).execute(&mut *tx).await?;
+    for scope in &module_scopes {
+        sqlx::query(
+            "INSERT INTO mcp_grant_module_scopes (grant_id, establishment_id, scope)
+             VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+        )
+        .bind(grant_id)
+        .bind(&owner.establishment_id)
+        .bind(scope)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
-    Ok(Some(owner.scope))
+    Ok(Some(crate::domain::mcp::append_module_scopes(
+        &owner.scope,
+        &module_scopes,
+    )))
 }
 
 pub async fn rotate_refresh(
@@ -74,17 +95,34 @@ pub async fn rotate_refresh(
     credentials: CredentialRotation<'_>,
     now: i64,
 ) -> AppResult<Option<(String, i64)>> {
-    Ok(sqlx::query_as(
+    let mut tx = begin_immediate(pool).await?;
+    let updated: Option<(String, String, String, i64)> = sqlx::query_as(
         "UPDATE mcp_grants SET access_hash = ?, refresh_hash = ?, access_expires_at = MIN(?, refresh_expires_at),
             scope = COALESCE(?, scope)
          WHERE refresh_hash = ? AND client_id = ? AND resource = ? AND refresh_expires_at > ?
            AND (? IS NULL OR ? = scope OR ? = 'menu.read')
            AND EXISTS (SELECT 1 FROM establishment_members m WHERE m.account_id = mcp_grants.account_id
                AND m.establishment_id = mcp_grants.establishment_id AND m.member_role = 'owner')
-         RETURNING scope, access_expires_at",
+         RETURNING id, establishment_id, scope, access_expires_at",
     ).bind(credentials.access_hash).bind(credentials.refresh_hash).bind(credentials.access_expiry).bind(scope)
         .bind(old_hash).bind(client).bind(resource).bind(now).bind(scope).bind(scope).bind(scope)
-        .fetch_optional(pool).await?)
+        .fetch_optional(&mut *tx).await?;
+    let Some((grant_id, est_id, menu_scope, access_expires_at)) = updated else {
+        return Ok(None);
+    };
+    let module_scopes: Vec<String> = sqlx::query_scalar(
+        "SELECT scope FROM mcp_grant_module_scopes
+         WHERE grant_id = ? AND establishment_id = ? ORDER BY scope ASC",
+    )
+    .bind(&grant_id)
+    .bind(&est_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some((
+        crate::domain::mcp::append_module_scopes(&menu_scope, &module_scopes),
+        access_expires_at,
+    )))
 }
 
 pub async fn authenticate(
@@ -93,12 +131,25 @@ pub async fn authenticate(
     resource: &str,
     now: i64,
 ) -> AppResult<Option<Grant>> {
-    Ok(sqlx::query_as(
+    let grant: Option<Grant> = sqlx::query_as(
         "SELECT g.id, g.account_id, g.establishment_id, g.scope, a.preferred_locale FROM mcp_grants g
          JOIN establishment_members m ON m.account_id = g.account_id AND m.establishment_id = g.establishment_id
          JOIN accounts a ON a.id = g.account_id
          WHERE g.access_hash = ? AND g.resource = ? AND g.access_expires_at > ? AND m.member_role = 'owner'",
-    ).bind(hash).bind(resource).bind(now).fetch_optional(pool).await?)
+    ).bind(hash).bind(resource).bind(now).fetch_optional(pool).await?;
+    let Some(mut grant) = grant else {
+        return Ok(None);
+    };
+    let module_scopes: Vec<String> = sqlx::query_scalar(
+        "SELECT scope FROM mcp_grant_module_scopes
+         WHERE grant_id = ? AND establishment_id = ? ORDER BY scope ASC",
+    )
+    .bind(&grant.id)
+    .bind(&grant.establishment_id)
+    .fetch_all(pool)
+    .await?;
+    grant.scope = crate::domain::mcp::append_module_scopes(&grant.scope, &module_scopes);
+    Ok(Some(grant))
 }
 
 pub async fn has_active_owner_write_grant(

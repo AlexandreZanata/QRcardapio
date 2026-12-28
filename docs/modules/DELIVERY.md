@@ -335,9 +335,9 @@ The staff app has its own manifest and notification worker. Device subscriptions
 
 ### 16.2 Quote and order bodies
 
-Quote request: `catalog_version`, `fulfillment` (`delivery`/`pickup`), `zone_id` (delivery), optional `coupon_code`, optional `scheduled_for` (RFC 3339), `lines[]` of `{product_id, variation_id, quantity, options[{option_id, quantity}], note, half?{product_id, variation_id}}`. Quote response: per-line `unit_price_centavos`, `line_total_centavos`, `available`; `items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`, `minimum_order_centavos`, `coupon` (with `status` and optional `free_delivery`, `first_order_only`, `reason`, `schedule`), `open_now`, `eta_minutes[min,max]`, `issues[]`, optional `loyalty_program_active`, optional `scheduling_enabled`, and optional `scheduled_for`.
+Quote request: `catalog_version`, `fulfillment` (`delivery`/`pickup`), `zone_id` (delivery), optional `coupon_code`, optional `scheduled_for` (RFC 3339), `lines[]` of `{product_id, variation_id, quantity, options[{option_id, quantity}], note, half?{product_id, variation_id}}`. Quote response: per-line `unit_price_centavos`, `line_total_centavos`, `available`; `items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`, `minimum_order_centavos`, `coupon` (with `status` and optional `free_delivery`, `first_order_only`, `reason`, `schedule`), `open_now`, `eta_minutes[min,max]`, `issues[]`, optional `loyalty_program_active`, optional `referral_active`, optional `referral_min_order_centavos`, optional `scheduling_enabled`, and optional `scheduled_for`.
 
-Order placement uses the `Idempotency-Key` header with a UUID generated when checkout opens and reused on retries. The body extends the quote request with `expected_total_centavos`, `expected_totals`, `customer{name, phone}`, `address{street, number, complement, neighborhood_zone_id, city, uf, cep, reference}` (delivery only), `payment{method, change_for_centavos}`, `note`, and optional `loyalty_opt_in` (default `false`). Tracking responses add optional `estimated_loyalty_points` computed solely from the order and active program rules (never a balance or wallet existence indicator), plus optional `can_rate` and `rating` (stars, comment, reply, timestamps). Tracking ETags hash rating state so updates invalidate `304` caching.
+Order placement uses the `Idempotency-Key` header with a UUID generated when checkout opens and reused on retries. The body extends the quote request with `expected_total_centavos`, `expected_totals`, `customer{name, phone}`, `address{street, number, complement, neighborhood_zone_id, city, uf, cep, reference}` (delivery only), `payment{method, change_for_centavos}`, `note`, optional `loyalty_opt_in` (default `false`), and optional `referral_code` (10 characters, omitted when absent, used only with `loyalty_opt_in`). Tracking responses add optional `estimated_loyalty_points` computed solely from the order and active program rules (never a balance or wallet existence indicator), plus optional `can_rate` and `rating` (stars, comment, reply, timestamps). Tracking ETags hash rating state so updates invalidate `304` caching.
 
 The storefront adapter passes the confirmed `expected_totals` (`items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`) to Commerce Core. The fields represent the quote shown to the customer. The server calculates the payable amounts, and any change in the breakdown requires reconfirmation even when the total matches.
 
@@ -353,7 +353,7 @@ The storefront adapter passes the confirmed `expected_totals` (`items_subtotal_c
 
 ### 16.3 Remaining optional endpoints not yet in `delivery.json`
 
-Decide before `beta` whether to add: `POST /dashboard/delivery/availability` (sold-out toggles; QR Core already provides `derive_availability`), consumer push registration on the tracking page. All authenticated `POST`s verify `_csrf`.
+Decide before `beta` whether to add: `POST /dashboard/delivery/availability` (sold-out toggles; QR Core already provides `derive_availability`). Customer per-order Web Push (`POST /api/storefront/v1/{slug}/orders/{order_id}/notifications`) is implemented in `internal_preview` ([ADR-035](../decisions/ADR-035-notifications.md)). All authenticated `POST`s verify `_csrf`.
 
 ## 17. Integration contracts
 
@@ -470,7 +470,7 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 | Module `retired` | Unpublished | Refused | `allow` operations only (refunds, consumer cancellation) | Export available |
 | Owner unpublishes storefront | `/s/{slug}` returns `404`; `/c/{slug}` unaffected | Refused | Continue in the order center | Retained |
 
-Suspension follows the top-level `suspension` rule of `authorization-rules.json`, implemented by `OperationalStatus::blocks`: it blocks only operations whose `after_expiry` is `deny`. Time-based expiry emits no event yet (ADR-008; `SubscriptionExpired` is planned), so the API check is authoritative; a later consumer of expiry events will re-render the storefront in "not accepting orders" mode.
+Suspension follows the top-level `suspension` rule of `authorization-rules.json`, implemented by `OperationalStatus::blocks`: it blocks only operations whose `after_expiry` is `deny`. Time-based expiry emits `SubscriptionExpired` v1 daily in enforced deployments without suspending or unpublishing (no consumer reacts yet), so the API check remains authoritative.
 
 ## 25. Acceptance criteria
 

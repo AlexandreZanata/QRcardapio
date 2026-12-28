@@ -2,9 +2,11 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -48,6 +50,7 @@ class FakeOps(agent.SystemOps):
         attest_src: Path,
         main_head: str,
         fail_smoke_on_first_restart: bool = False,
+        fail_republish_of: str | None = None,
         etag: str = '"etag-1"',
     ) -> None:
         self.manifest = manifest
@@ -55,7 +58,9 @@ class FakeOps(agent.SystemOps):
         self.attest_src = attest_src
         self.main_head = main_head
         self.fail_smoke_on_first_restart = fail_smoke_on_first_restart
+        self.fail_republish_of = fail_republish_of
         self.etag = etag
+        self.republished_by: list[str] = []
         self.restarts: list[str] = []
         self.cli_calls: list[list[str]] = []
         self.attested_shas: list[str] = []
@@ -110,6 +115,11 @@ class FakeOps(agent.SystemOps):
         self.cli_calls.append(args)
         if args[:2] == ["db", "backup"]:
             Path(args[3]).write_bytes(b"sqlite-backup")
+        if args == ["republish-all"]:
+            release = binary.resolve().parent.parent.name
+            self.republished_by.append(release)
+            if release == self.fail_republish_of:
+                raise agent.DeployError("republish-all timed out")
 
     def restart_service(self, service_name: str) -> None:
         self.restarts.append(service_name)
@@ -134,6 +144,17 @@ class FakeOps(agent.SystemOps):
 
 
 class DeployAgentTests(unittest.TestCase):
+    def test_a_command_that_runs_too_long_ends_with_its_children(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mark = Path(tmp) / "written-late"
+            script = f"(sleep 1; touch {mark}) & wait"
+            with self.assertRaisesRegex(agent.DeployError, "more than 0.2 s"):
+                agent.run_bounded(["sh", "-c", script], dict(os.environ), 0.2)
+            time.sleep(1.3)
+            self.assertFalse(mark.exists())
+        code, stderr = agent.run_bounded(["sh", "-c", "echo no >&2; exit 3"], dict(os.environ), 5)
+        self.assertEqual((code, stderr), (3, "no\n"))
+
     def test_safe_extract_rejects_traversal_and_symlinks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -237,10 +258,35 @@ class DeployAgentTests(unittest.TestCase):
             state = agent.load_state(cfg.state_file)
             self.assertEqual(state["current_sha"], sha1)
             self.assertEqual(state["failed_sha"], sha2)
+            self.assertEqual(ops2.republished_by, [], "no page was rewritten before the failure")
 
             # Subsequent poll with new ETag for same failed SHA skips cleanly instead of crash-looping.
             ops2.etag = '"etag-2-again"'
             self.assertEqual(agent.deploy_once(cfg, ops2), "skipped_failed")
+
+            # A failure during republish-all leaves pages of the new release on disk: the previous
+            # binary writes them again after the symlink returns.
+            sha3 = "3" * 40
+            manifest3 = {
+                **manifest2,
+                "sha": sha3,
+                "short_sha": sha3[:12],
+                "bundle": f"qrcardapio-{sha3[:12]}-linux-amd64.tar.gz",
+                "attestation_bundle": f"qrcardapio-{sha3[:12]}-linux-amd64.tar.gz.sigstore.json",
+            }
+            ops3 = FakeOps(
+                manifest=manifest3,
+                bundle_src=bundle2,
+                attest_src=attest1,
+                main_head=sha3,
+                fail_republish_of=sha3[:12],
+                etag='"etag-3"',
+            )
+            with self.assertRaises(agent.DeployError):
+                agent.deploy_once(cfg, ops3)
+            self.assertEqual(cfg.current_link.resolve(), (cfg.releases_dir / sha1[:12]).resolve())
+            self.assertEqual(ops3.republished_by, [sha3[:12], sha1[:12]])
+            self.assertEqual(agent.load_state(cfg.state_file)["failed_sha"], sha3)
 
 
 if __name__ == "__main__":

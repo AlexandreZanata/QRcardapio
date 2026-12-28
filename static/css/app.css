@@ -369,6 +369,42 @@ textarea:focus {
   accent-color: var(--brand-accent);
 }
 
+.mcp-optional-scopes {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.mcp-optional-scopes legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.mcp-scope-option {
+  min-height: 44px;
+  align-items: flex-start;
+  padding-block: 0.25rem;
+}
+
+.mcp-scope-option input[type="checkbox"] {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+}
+
+.mcp-scope-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.mcp-scope-title {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
 .hp-field {
   position: absolute;
   left: -10000px;

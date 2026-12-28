@@ -6,6 +6,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday};
 use crate::infrastructure::security::{constant_time_eq, sha256_hex};
 
 pub mod growth;
+pub mod referral;
 
 pub const MAX_REASON_LEN: usize = 140;
 pub const MAX_MANUAL_ENTRY_POINTS: i64 = 10_000;

@@ -297,7 +297,13 @@ pub async fn apply(
 
     // Remove orphaned media files from disk only after the SQLite transaction has committed.
     for asset in &orphaned_assets {
-        assets.remove_files(asset);
+        crate::infrastructure::database::queries::remove_files_if_unused(
+            pool,
+            assets,
+            &grant.establishment_id,
+            asset,
+        )
+        .await;
     }
     Ok(applied)
 }

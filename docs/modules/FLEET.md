@@ -51,11 +51,11 @@ Give establishments with their own couriers a simple dispatch board, a courier w
 - Optional customer tracking view (delivery status, first name, and approximate next-stop position link behind a separate revocable courier consent).
 - One-tap external map link on `/courier` (discloses delivery address to Google Maps only when the courier taps).
 - Courier PWA at `/courier`: installable, server-rendered pages with small vanilla JS, live offer polling while visible, offline shell cache.
+- Opt-in phone notices for couriers (new offers, manual assignments, trips, and cancelled or reassigned deliveries) that arrive with the page closed or the phone locked, when the server has a VAPID key ([ADR-035](../decisions/ADR-035-notifications.md)). Without the notices, offers need `/courier` to stay open.
 - Full `pt-BR`, `en` and `es` UI with zero-reload switching.
 
 ## 5. Future scope
 
-- Web Push notifications to couriers when the page is closed or the phone is locked (offers currently require `/courier` to stay open).
 - Route optimization and ETA prediction.
 - Delivery-fee calculation by distance (requires maps with external costs, billed through the `external_usage` add-on).
 - Courier hiring, marketplaces, bank/PIX payouts or payment intermediation remain out of scope.
@@ -173,7 +173,7 @@ The `system` role (planned) covers idempotent outbox consumers acting for one es
 | `media` | implemented | Proof photos through the existing magic-byte and EXIF-stripping pipeline |
 | `events` | partial | Outbox append exists; consumption needs the dispatcher (Commerce Core, phase 3) |
 | `addresses` | planned | Dropoff addresses for order deliveries and stored manual addresses |
-| `notifications` | planned | Web push to couriers on assignment (degrades to in-app refresh) |
+| `notifications` | internal_preview | Opt-in courier Web Push for offers, manual assignments, trips, and cancelled/reassigned deliveries ([ADR-035](../decisions/ADR-035-notifications.md)) |
 | `orders` | planned | Read port for `OrderReady` handling (fulfillment, address id, amount to collect) |
 
 Optional integrations: `delivery`, `analytics`, `connect`. The `courier` role lives in `establishment_member_roles` and is linked to `fleet_couriers.account_id` via invitation links on `/dashboard/team` ([ADR-022](../decisions/ADR-022-team-invitations.md)). Removing a courier unlinks `account_id`, clears location-sharing consent, and keeps profile, delivery, and payout history.
@@ -209,7 +209,7 @@ Contract endpoints (all **planned**, none available):
 | `POST` | `/dashboard/fleet/deliveries` | member | `fleet.delivery.register` | Register a manual or external delivery |
 | `GET` | `/courier` | courier | membership (courier) | Courier PWA shell and assigned deliveries |
 
-**Implemented internal-preview routes (ADR-020, ADR-027)**: `POST /courier/location/consent`, `POST /courier/location/customer-consent` (separate opt-in for next-stop approximate consumer link), `POST /courier/location`, `GET /dashboard/fleet/locations`, `POST /dashboard/fleet/settings` (proof mode, automatic dispatch, and customer tracking toggle), `POST /dashboard/fleet/trips`, `POST /dashboard/fleet/trips/{id}/stops`, `GET /dashboard/fleet/payouts/export` (`data.export`, owner-only, `no-store`, CSV capped at 10,000 rows), `GET /courier/offers` (polling JSON, `no-store`), `POST /courier/offers/{id}/accept` (`fleet.offer.accept`), `POST /courier/offers/{id}/decline`, `POST /courier/trips/{id}/stops`, and `POST /courier/trips/{id}/pickup`.
+**Implemented internal-preview routes (ADR-020, ADR-027, ADR-035)**: `POST /courier/location/consent`, `POST /courier/location/customer-consent` (separate opt-in for next-stop approximate consumer link), `POST /courier/location`, `GET /dashboard/fleet/locations`, `POST /dashboard/fleet/settings` (proof mode, automatic dispatch, and customer tracking toggle), `POST /dashboard/fleet/trips`, `POST /dashboard/fleet/trips/{id}/stops`, `GET /dashboard/fleet/payouts/export` (`data.export`, owner-only, `no-store`, CSV capped at 10,000 rows), `GET /courier/offers` (polling JSON, `no-store`), `POST /courier/offers/{id}/accept` (`fleet.offer.accept`), `POST /courier/offers/{id}/decline`, `POST /courier/trips/{id}/stops`, `POST /courier/trips/{id}/pickup`, `GET /courier/notifications/sw.js`, `POST /courier/notifications`, and `POST /courier/notifications/{id}/revoke`.
 
 **Open decision** (endpoints not in the contract yet): `POST /dashboard/fleet/deliveries/{id}/transition` (assign and unassign under `fleet.delivery.assign`; cancel, return and on-behalf completion), `GET`/`POST /dashboard/fleet/couriers` and `/dashboard/fleet/couriers/{id}` (`fleet.courier.manage`), `GET`/`POST /dashboard/fleet/payouts` (entries per courier), `POST /courier/deliveries/{id}/transition` and `POST /courier/deliveries/{id}/proof` (multipart; 5 MiB photo and 6 MiB multipart body, matching the QR Core product-photo caps), `POST /courier/availability`, `GET /courier/manifest.webmanifest` and `GET /courier/sw.js`.
 

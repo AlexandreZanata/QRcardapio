@@ -1,16 +1,17 @@
 //! Live role of a team member, read inside the transaction that changes the team (ADR-022).
 
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Sqlite, SqliteExecutor, Transaction};
 
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::team::can_manage_role;
 use crate::error::{AppError, AppResult};
 
-pub(super) async fn find_member_role_in(
-    tx: &mut Transaction<'_, Sqlite>,
+/// Returns the live role of an account in an establishment across both membership tables.
+pub async fn member_role<'e>(
+    executor: impl SqliteExecutor<'e>,
     establishment_id: &str,
     account_id: &str,
-) -> AppResult<Option<(MemberRole, Option<String>)>> {
+) -> AppResult<Option<MemberRole>> {
     let raw: Option<String> = sqlx::query_scalar(
         "SELECT member_role FROM (
              SELECT member_role, 0 AS priority
@@ -26,13 +27,24 @@ pub(super) async fn find_member_role_in(
     )
     .bind(establishment_id)
     .bind(account_id)
-    .fetch_optional(&mut **tx)
+    .fetch_optional(executor)
     .await?;
     let Some(raw) = raw else {
         return Ok(None);
     };
     let role = MemberRole::parse(&raw)
         .ok_or_else(|| AppError::Internal("invalid stored member_role".into()))?;
+    Ok(Some(role))
+}
+
+pub(super) async fn find_member_role_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    account_id: &str,
+) -> AppResult<Option<(MemberRole, Option<String>)>> {
+    let Some(role) = member_role(&mut **tx, establishment_id, account_id).await? else {
+        return Ok(None);
+    };
     let courier_id: Option<String> = sqlx::query_scalar(
         "SELECT id FROM fleet_couriers
          WHERE establishment_id = ? AND account_id = ?",

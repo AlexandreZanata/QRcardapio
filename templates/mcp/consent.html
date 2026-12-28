@@ -16,11 +16,36 @@
       {% if read_write %}<p data-i18n="mcp.scope_write">{{ page.t("mcp.scope_write") }}</p>{% endif %}
       <p><span data-i18n="mcp.callback_domain">{{ page.t("mcp.callback_domain") }}</span> <strong>{{ callback_host }}</strong></p>
       <p data-i18n="mcp.review_notice">{{ page.t("mcp.review_notice") }}</p>
-      <form class="inline-actions" method="post" action="/mcp/oauth/consent">
+      <form class="form-stack" method="post" action="/mcp/oauth/consent">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <input type="hidden" name="flow" value="{{ flow }}">
-        <button class="btn btn-secondary" name="decision" value="deny" data-i18n="mcp.deny">{{ page.t("mcp.deny") }}</button>
-        <button class="btn btn-primary" name="decision" value="allow" data-i18n="mcp.allow">{{ page.t("mcp.allow") }}</button>
+        {% if offer_orders_read || offer_reports_read %}
+        <fieldset class="mcp-optional-scopes">
+          <legend class="field-label" data-i18n="mcp.optional_scopes_legend">{{ page.t("mcp.optional_scopes_legend") }}</legend>
+          {% if offer_orders_read %}
+          <label class="checkbox-row mcp-scope-option">
+            <input type="checkbox" name="orders_read" value="1">
+            <span class="mcp-scope-copy">
+              <span class="mcp-scope-title" data-i18n="mcp.scope_orders_read">{{ page.t("mcp.scope_orders_read") }}</span>
+              <span class="field-hint" data-i18n="mcp.scope_orders_read_hint">{{ page.t("mcp.scope_orders_read_hint") }}</span>
+            </span>
+          </label>
+          {% endif %}
+          {% if offer_reports_read %}
+          <label class="checkbox-row mcp-scope-option">
+            <input type="checkbox" name="reports_read" value="1">
+            <span class="mcp-scope-copy">
+              <span class="mcp-scope-title" data-i18n="mcp.scope_reports_read">{{ page.t("mcp.scope_reports_read") }}</span>
+              <span class="field-hint" data-i18n="mcp.scope_reports_read_hint">{{ page.t("mcp.scope_reports_read_hint") }}</span>
+            </span>
+          </label>
+          {% endif %}
+        </fieldset>
+        {% endif %}
+        <div class="inline-actions">
+          <button class="btn btn-secondary" name="decision" value="deny" data-i18n="mcp.deny">{{ page.t("mcp.deny") }}</button>
+          <button class="btn btn-primary" name="decision" value="allow" data-i18n="mcp.allow">{{ page.t("mcp.allow") }}</button>
+        </div>
       </form>
       {% else %}
       <p data-i18n="mcp.login_prompt">{{ page.t("mcp.login_prompt") }}</p>

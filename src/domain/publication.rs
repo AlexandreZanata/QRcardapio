@@ -2,6 +2,7 @@ use super::category::Category;
 use super::commerce::catalog_options::ProductVariation;
 use super::commerce::catalog_snapshot::CatalogAddonGroup;
 use super::establishment::Establishment;
+use super::menu_profile::MenuPlace;
 use super::product::Product;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +88,8 @@ pub struct MenuItemChoice {
 pub struct MenuSnapshot {
     pub establishment: Establishment,
     pub logo: Option<MediaAsset>,
+    pub cover: Option<MediaAsset>,
+    pub place: Option<MenuPlace>,
     pub categories: Vec<SnapshotCategory>,
 }
 
@@ -98,5 +101,11 @@ impl MenuSnapshot {
             .flat_map(|section| &section.products)
             .filter(|item| item.product.is_visible && item.product.is_available)
             .find_map(|item| item.image.as_ref())
+    }
+
+    /// Cover shown on the public menu (owner-uploaded cover first, else the first product photo).
+    /// Delivery storefronts keep using `cover_image()`.
+    pub fn menu_cover(&self) -> Option<&MediaAsset> {
+        self.cover.as_ref().or_else(|| self.cover_image())
     }
 }

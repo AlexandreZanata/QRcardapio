@@ -77,6 +77,20 @@ pub async fn list_unit_summaries_for_account(
     Ok(out)
 }
 
+/// `true` when the account is a member of more than one unit, with any role.
+pub async fn works_in_several_units(pool: &SqlitePool, account_id: &str) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT COUNT(*) > 1 FROM (
+             SELECT establishment_id FROM establishment_members WHERE account_id = ?1
+             UNION
+             SELECT establishment_id FROM establishment_member_roles WHERE account_id = ?1
+         )",
+    )
+    .bind(account_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 /// Explicitly creates an additional unit owned by `account_id` (caller must already own at least
 /// one establishment and stay within `MAX_OWNED_UNITS`). Leaves single-unit `/onboarding` untouched.
 pub async fn create_additional_unit(

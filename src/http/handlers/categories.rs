@@ -97,7 +97,7 @@ pub async fn create_category_submit(
 
     match create_category(
         &state.pool,
-        &tenant.establishment.id,
+        tenant.audit_scope(),
         CategoryInput {
             name: &form.name,
             name_en: &form.name_en,
@@ -255,13 +255,7 @@ pub async fn delete_category_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
-    delete_category(
-        &state.pool,
-        &state.assets,
-        &tenant.establishment.id,
-        &cat_id,
-    )
-    .await?;
+    delete_category(&state.pool, &state.assets, tenant.audit_scope(), &cat_id).await?;
     Ok(with_flash_redirect(
         jar,
         &query.menu_url(),

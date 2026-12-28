@@ -81,6 +81,42 @@
     },
     {
       "method": "POST",
+      "path": "/dashboard/pos/pin",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/pos/pin/settings",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/pos/operator/switch",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/pos/operators/{id}/pin/clear",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/pos/sales/context",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/pos/sales/discard",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
       "path": "/dashboard/pos/settings",
       "audience": "member",
       "status": "internal_preview"

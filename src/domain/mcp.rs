@@ -4,6 +4,8 @@ pub const PATH: &str = "/mcp";
 pub const READ: &str = "menu.read";
 pub const WRITE: &str = "menu.write";
 pub const READ_WRITE: &str = "menu.read menu.write";
+pub const ORDERS_READ: &str = "orders.read";
+pub const REPORTS_READ: &str = "reports.read";
 
 const CHATGPT: &str = "https://chatgpt.com/oauth/client.json";
 const CLAUDE: &str = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -48,12 +50,16 @@ pub fn has_scope(granted: &str, required: &str) -> bool {
 
 pub fn normalize_scope(scope: Option<&str>) -> Option<&'static str> {
     let raw = scope.map(str::trim).filter(|s| !s.is_empty());
+    let Some(raw) = raw else {
+        return Some(READ_WRITE);
+    };
     let mut read = false;
     let mut write = false;
-    for item in raw.unwrap_or(READ_WRITE).split_ascii_whitespace() {
+    for item in raw.split_ascii_whitespace() {
         match item {
             READ => read = true,
             WRITE => write = true,
+            ORDERS_READ | REPORTS_READ => {}
             _ => return None,
         }
     }
@@ -62,6 +68,17 @@ pub fn normalize_scope(scope: Option<&str>) -> Option<&'static str> {
         (_, true) => Some(READ_WRITE),
         _ => None,
     }
+}
+
+pub fn append_module_scopes(menu_scope: &str, module_scopes: &[String]) -> String {
+    let mut out = menu_scope.to_owned();
+    for scope in module_scopes {
+        if !has_scope(&out, scope) {
+            out.push(' ');
+            out.push_str(scope);
+        }
+    }
+    out
 }
 
 pub fn is_url_token(raw: &str, min: usize, max: usize) -> bool {
@@ -105,6 +122,12 @@ mod tests {
             Some(READ_WRITE)
         );
         assert_eq!(normalize_scope(Some("menu.read admin")), None);
+        assert_eq!(
+            normalize_scope(Some("menu.read menu.write orders.read reports.read")),
+            Some(READ_WRITE)
+        );
+        assert_eq!(normalize_scope(Some("orders.read")), None);
+        assert_eq!(normalize_scope(Some("orders.read reports.read")), None);
         assert!(has_scope(READ_WRITE, WRITE));
         assert!(!has_scope(READ, WRITE));
     }

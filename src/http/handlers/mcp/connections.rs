@@ -10,7 +10,7 @@ use crate::app::AppState;
 use crate::application::mcp::oauth::resource;
 use crate::domain::{
     account::AccountRole,
-    mcp::{READ_WRITE, provider_name},
+    mcp::{ORDERS_READ, REPORTS_READ, WRITE, has_scope, provider_name},
 };
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
@@ -48,7 +48,9 @@ pub async fn page(
 ) -> AppResult<Response> {
     require_owner(&state, &tenant).await?;
     let endpoint = resource(&state.config.public_base_url);
-    let connections = queries::list_grants(
+    let (offer_orders_read, offer_reports_read) =
+        super::oauth::available_module_scopes(&state, &tenant.establishment.id).await?;
+    let connections: Vec<Connection> = queries::list_grants(
         &state.pool,
         &owner(&tenant),
         &endpoint,
@@ -60,11 +62,21 @@ pub async fn page(
         Some(Connection {
             id: grant.id,
             provider: provider_name(&grant.client_id)?,
-            read_write: grant.scope == READ_WRITE,
+            read_write: has_scope(&grant.scope, WRITE),
+            orders_read: has_scope(&grant.scope, ORDERS_READ),
+            reports_read: has_scope(&grant.scope, REPORTS_READ),
             created_at: grant.created_at,
         })
     })
     .collect();
+    let missing_orders = offer_orders_read && connections.iter().any(|c| !c.orders_read);
+    let missing_reports = offer_reports_read && connections.iter().any(|c| !c.reports_read);
+    let reconnect_hint_key = match (missing_orders, missing_reports) {
+        (true, true) => Some("mcp.reconnect_for_scopes_hint"),
+        (true, false) => Some("mcp.reconnect_for_orders_hint"),
+        (false, true) => Some("mcp.reconnect_for_reports_hint"),
+        (false, false) => None,
+    };
     let (jar, flash) = take_flash(jar);
     let view = ConnectionsTemplate {
         page: PageMeta::new(locale, "mcp.integrations", flash).with_member_role(tenant.role),
@@ -76,6 +88,7 @@ pub async fn page(
         csrf_token: tenant.auth.csrf_token,
         endpoint,
         connections,
+        reconnect_hint_key,
     };
     Ok((jar, render_html(&view, StatusCode::OK)?).into_response())
 }

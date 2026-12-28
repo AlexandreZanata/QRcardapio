@@ -33,6 +33,7 @@ pub struct AppRateLimiters {
     pub delivery_track_ip: Arc<KeyedLimiter<IpAddr>>,
     pub delivery_cancel_ip: Arc<KeyedLimiter<IpAddr>>,
     pub delivery_rating_ip: Arc<KeyedLimiter<IpAddr>>,
+    pub delivery_notify_ip: Arc<KeyedLimiter<IpAddr>>,
     pub loyalty_card_ip: Arc<KeyedLimiter<IpAddr>>,
     pub loyalty_card_redeem_ip: Arc<KeyedLimiter<IpAddr>>,
     /// Keyed by verified hostname; every other name shares the empty key.
@@ -45,6 +46,7 @@ pub struct AppRateLimiters {
     pub pos_movement_est: Arc<KeyedLimiter<String>>,
     pub pos_movement_account: Arc<KeyedLimiter<String>>,
     pub pos_approval_account: Arc<KeyedLimiter<String>>,
+    pub pos_pin_account: Arc<KeyedLimiter<String>>,
     pub connect_auth_failure_ip: Arc<FailureLimiter>,
     pub connect_credential: Arc<KeyedLimiter<String>>,
     pub connect_establishment: Arc<KeyedLimiter<String>>,
@@ -121,6 +123,9 @@ impl AppRateLimiters {
             delivery_rating_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(10).expect("non-zero"),
             ))),
+            delivery_notify_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(20).expect("non-zero"),
+            ))),
             loyalty_card_ip: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(60).expect("non-zero"),
             ))),
@@ -153,6 +158,9 @@ impl AppRateLimiters {
             ))),
             pos_approval_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
                 NonZeroU32::new(5).expect("non-zero"),
+            ))),
+            pos_pin_account: Arc::new(RateLimiter::dashmap(Quota::per_minute(
+                NonZeroU32::new(20).expect("non-zero"),
             ))),
             connect_auth_failure_ip: Arc::new(FailureLimiter::new(30, Duration::from_secs(60))),
             connect_credential: Arc::new(RateLimiter::dashmap(Quota::per_minute(
@@ -218,6 +226,8 @@ impl AppRateLimiters {
         self.delivery_cancel_ip.shrink_to_fit();
         self.delivery_rating_ip.retain_recent();
         self.delivery_rating_ip.shrink_to_fit();
+        self.delivery_notify_ip.retain_recent();
+        self.delivery_notify_ip.shrink_to_fit();
         self.loyalty_card_ip.retain_recent();
         self.loyalty_card_ip.shrink_to_fit();
         self.loyalty_card_redeem_ip.retain_recent();
@@ -240,6 +250,8 @@ impl AppRateLimiters {
         self.pos_movement_account.shrink_to_fit();
         self.pos_approval_account.retain_recent();
         self.pos_approval_account.shrink_to_fit();
+        self.pos_pin_account.retain_recent();
+        self.pos_pin_account.shrink_to_fit();
         self.connect_auth_failure_ip.prune_stale();
         self.connect_credential.retain_recent();
         self.connect_credential.shrink_to_fit();

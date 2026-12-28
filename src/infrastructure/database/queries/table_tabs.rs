@@ -476,8 +476,8 @@ pub async fn transfer_item(pool: &SqlitePool, cmd: ItemTransferCommand<'_>) -> A
     Ok(moved_centavos)
 }
 
-pub async fn insert_waiter_call(
-    pool: &SqlitePool,
+pub async fn insert_waiter_call_in(
+    tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,
     session_id: &str,
     tab_id: Option<&str>,
@@ -498,8 +498,32 @@ pub async fn insert_waiter_call(
     .bind(participant_id)
     .bind(kind)
     .bind(now.to_rfc3339())
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
+    Ok(id)
+}
+
+pub async fn insert_waiter_call(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    session_id: &str,
+    tab_id: Option<&str>,
+    participant_id: Option<&str>,
+    kind: &str,
+    now: DateTime<Utc>,
+) -> AppResult<String> {
+    let mut tx = begin_immediate(pool).await?;
+    let id = insert_waiter_call_in(
+        &mut tx,
+        establishment_id,
+        session_id,
+        tab_id,
+        participant_id,
+        kind,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
     Ok(id)
 }
 

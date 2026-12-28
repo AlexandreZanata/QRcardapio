@@ -7,6 +7,7 @@ use serde_json::Value;
 pub enum EventType {
     SubscriptionActivated,
     SubscriptionChanged,
+    SubscriptionExpired,
     EntitlementGranted,
     EntitlementRevoked,
     EstablishmentSuspended,
@@ -43,9 +44,10 @@ pub enum EventType {
 }
 
 impl EventType {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::SubscriptionActivated,
         Self::SubscriptionChanged,
+        Self::SubscriptionExpired,
         Self::EntitlementGranted,
         Self::EntitlementRevoked,
         Self::EstablishmentSuspended,
@@ -85,6 +87,7 @@ impl EventType {
         match self {
             Self::SubscriptionActivated => "SubscriptionActivated",
             Self::SubscriptionChanged => "SubscriptionChanged",
+            Self::SubscriptionExpired => "SubscriptionExpired",
             Self::EntitlementGranted => "EntitlementGranted",
             Self::EntitlementRevoked => "EntitlementRevoked",
             Self::EstablishmentSuspended => "EstablishmentSuspended",
@@ -127,7 +130,9 @@ impl EventType {
 
     pub const fn aggregate_type(self) -> &'static str {
         match self {
-            Self::SubscriptionActivated | Self::SubscriptionChanged => "commercial_contract",
+            Self::SubscriptionActivated | Self::SubscriptionChanged | Self::SubscriptionExpired => {
+                "commercial_contract"
+            }
             Self::EntitlementGranted | Self::EntitlementRevoked => "entitlement_grant",
             Self::EstablishmentSuspended
             | Self::EstablishmentReinstated

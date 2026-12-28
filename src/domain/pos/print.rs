@@ -2,15 +2,17 @@
 
 use chrono::{DateTime, Utc};
 
+use crate::domain::commerce::business_hours;
 use crate::i18n::Locale;
 
-/// Date and time of a sale in São Paulo, the calendar that also gives its business date.
+/// Date and time in the establishment's time zone (falls back to `America/Sao_Paulo`).
 /// `None` when `stored` is not an RFC 3339 timestamp.
-pub fn local_time_label(stored: &str, locale: Locale) -> Option<String> {
+pub fn local_time_label_in(stored: &str, time_zone: &str, locale: Locale) -> Option<String> {
     let at = stored.parse::<DateTime<Utc>>().ok()?;
+    let tz = business_hours::zone(time_zone).unwrap_or_else(|| jiff::tz::get!("America/Sao_Paulo"));
     let at = jiff::Timestamp::from_second(at.timestamp())
         .ok()?
-        .to_zoned_datetime(jiff::tz::get!("America/Sao_Paulo"))
+        .to_zoned_datetime(tz)
         .datetime();
     let (year, month, day) = (at.year(), at.month(), at.day());
     let (hour, minute) = (at.hour(), at.minute());
@@ -20,6 +22,23 @@ pub fn local_time_label(stored: &str, locale: Locale) -> Option<String> {
         }
         Locale::En => format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}"),
     })
+}
+
+/// Clock time (`HH:MM`) in the establishment's time zone (falls back to `America/Sao_Paulo`).
+pub fn local_clock_in(stored: &str, time_zone: &str) -> Option<String> {
+    let at = stored.parse::<DateTime<Utc>>().ok()?;
+    let tz = business_hours::zone(time_zone).unwrap_or_else(|| jiff::tz::get!("America/Sao_Paulo"));
+    let at = jiff::Timestamp::from_second(at.timestamp())
+        .ok()?
+        .to_zoned_datetime(tz)
+        .datetime();
+    Some(format!("{:02}:{:02}", at.hour(), at.minute()))
+}
+
+/// Date and time of a sale in São Paulo, the calendar that also gives its business date.
+/// `None` when `stored` is not an RFC 3339 timestamp.
+pub fn local_time_label(stored: &str, locale: Locale) -> Option<String> {
+    local_time_label_in(stored, "America/Sao_Paulo", locale)
 }
 
 /// Last eight characters of an id, short enough to read aloud. The ids are UUIDv7, which

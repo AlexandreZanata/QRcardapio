@@ -18,12 +18,14 @@ use crate::application::publishing::PublishLocks;
 use crate::config::Config;
 use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
-    admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_changes,
+    admin, admin_affiliates, admin_outbox, affiliates, audit, auth, billing, billing_changes,
     billing_links, billing_payer, billing_webhooks, categories, connect, custom_domain_host,
-    custom_domains, dashboard, delivery, fleet, google, health, kitchen, loyalty, mcp, menu_editor,
-    ocr, onboarding, pos, products, public, qr, seo, settings, tables, team, units,
+    custom_domains, dashboard, data_export, delivery, fleet, google, health, kitchen, loyalty, mcp,
+    menu_editor, notifications, ocr, onboarding, pos, products, public, qr, seo, settings,
+    settings_menu, tables, team, units,
 };
 use crate::http::middleware::branded_errors::branded_errors;
+use crate::http::middleware::pos_leave::pos_leave_middleware;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
 use crate::http::responses::public_html::PublicHtmlCache;
 use crate::i18n::Catalog;
@@ -131,6 +133,7 @@ pub fn build_router(state: AppState) -> Router {
     let mcp_routes = mcp::routes(&state);
     let google_routes = google::routes(state.google.is_some());
     let host_middleware_state = state.clone();
+    let leave_middleware_state = state.clone();
 
     let upload_routes = Router::new()
         .route("/dashboard/products", post(products::create_product_submit))
@@ -141,6 +144,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/dashboard/settings/logo",
             post(settings::upload_logo_submit),
+        )
+        .route(
+            "/dashboard/settings/cover",
+            post(settings_menu::upload_cover_submit),
         )
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024));
 
@@ -301,12 +308,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/dashboard/menu", get(menu_editor::menu_editor_page))
         .merge(crate::http::handlers::commerce::router())
         .merge(delivery::router())
+        .merge(notifications::router())
         .merge(tables::router())
         .merge(kitchen::router())
         .merge(fleet::router())
         .merge(loyalty::router())
         .merge(crate::http::handlers::analytics::router())
         .merge(custom_domains::router())
+        .merge(data_export::routes())
         .merge(units::router())
         .merge(team::router())
         .merge(team::invite_router())
@@ -362,6 +371,15 @@ pub fn build_router(state: AppState) -> Router {
             "/dashboard/settings/logo/remove",
             post(settings::remove_logo_submit),
         )
+        .route(
+            "/dashboard/settings/menu-info",
+            post(settings_menu::menu_info_submit),
+        )
+        .route(
+            "/dashboard/settings/cover/remove",
+            post(settings_menu::remove_cover_submit),
+        )
+        .route("/dashboard/audit", get(audit::audit_page))
         .route("/dashboard/qr", get(qr::qr_page))
         .route("/dashboard/qr/print", get(qr::qr_print_page))
         .route("/dashboard/qr.svg", get(qr::download_qr_svg))
@@ -387,6 +405,10 @@ pub fn build_router(state: AppState) -> Router {
         .merge(google_routes)
         .nest_service("/static", ServeDir::new(static_dir))
         .with_state(state)
+        .layer(middleware::from_fn_with_state(
+            leave_middleware_state,
+            pos_leave_middleware,
+        ))
         .layer(middleware::from_fn_with_state(
             host_middleware_state,
             custom_domain_host::custom_domain_host_middleware,

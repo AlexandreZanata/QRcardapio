@@ -1,0 +1,288 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_dialog.html" as modal %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/connect.css">
+<link rel="stylesheet" href="/static/css/connect-automations.css">
+{% endblock %}
+
+{% block panel_dialogs %}
+{% if can_disable %}
+{% for rule in automations %}
+<form id="delete-automation-{{ rule.id }}-form" method="post" action="/dashboard/integrations/automations/{{ rule.id }}/delete" data-submit-once hidden>
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+</form>
+<dialog class="panel-dialog panel-confirm-dialog" id="delete-automation-{{ rule.id }}"
+        aria-labelledby="delete-automation-{{ rule.id }}-heading"
+        aria-describedby="delete-automation-{{ rule.id }}-effect delete-automation-{{ rule.id }}-recovery">
+  {{ modal::heading("delete-automation-" ~ rule.id ~ "-heading", "connect.automations.delete_heading", "delete", tone="pink") }}
+  <div class="panel-dialog-body panel-confirm-body">
+    <div class="panel-confirm-art">
+      <img src="/static/images/state-empty.svg" width="384" height="288" loading="lazy" alt="">
+    </div>
+    <div class="panel-confirm-copy">
+      <p id="delete-automation-{{ rule.id }}-effect" data-i18n="connect.automations.delete_effect">{{ page.t("connect.automations.delete_effect") }}</p>
+      <p class="panel-confirm-recovery" id="delete-automation-{{ rule.id }}-recovery">
+        {{ icons::panel("settings") }} <span data-i18n="connect.automations.delete_recovery">{{ page.t("connect.automations.delete_recovery") }}</span>
+      </p>
+    </div>
+  </div>
+  {{ modal::actions("delete-automation-" ~ rule.id ~ "-form", "connect.automations.action_delete", "delete", danger=true) }}
+</dialog>
+{% endfor %}
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<header class="connect-hero auto-hero">
+  <div>
+    <h1 data-i18n="connect.automations.heading">{{ page.t("connect.automations.heading") }}</h1>
+    <p data-i18n="connect.automations.subtitle">{{ page.t("connect.automations.subtitle") }}</p>
+    <div class="connect-badge-row">
+      {% if can_view_credentials %}
+      <a class="btn btn-secondary btn-sm connect-btn" href="/dashboard/integrations/credentials" data-i18n="connect.open_integrations">{{ page.t("connect.open_integrations") }}</a>
+      {% endif %}
+      {% if can_view_orders %}
+      <a class="btn btn-secondary btn-sm connect-btn" href="/dashboard/integrations/orders" data-i18n="connect.open_orders">{{ page.t("connect.open_orders") }}</a>
+      {% endif %}
+    </div>
+  </div>
+  <svg class="auto-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/fleet-scenes.svg#admin-console"></use>
+  </svg>
+</header>
+
+{% if automations.is_empty() %}
+<section class="connect-card connect-section">
+  <h2 data-i18n="connect.automations.empty_title">{{ page.t("connect.automations.empty_title") }}</h2>
+  {% if can_manage %}
+  <p class="field-hint" data-i18n="connect.automations.empty_hint">{{ page.t("connect.automations.empty_hint") }}</p>
+  {% else %}
+  <p class="field-hint" data-i18n="connect.automations.empty_hint_readonly">{{ page.t("connect.automations.empty_hint_readonly") }}</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="auto-list" aria-label="{{ page.t("connect.automations.heading") }}" data-i18n-aria="connect.automations.heading">
+  {% for rule in automations %}
+  <article class="connect-card auto-card{% if !rule.enabled %} auto-card-paused{% endif %}">
+    {% if rule.hourly_limit_disabled %}
+    <aside class="auto-alert" role="alert">
+      <strong data-i18n="connect.automations.disabled.hourly_limit">{{ page.t("connect.automations.disabled.hourly_limit") }}</strong>
+      <p data-i18n="connect.automations.disabled.hourly_limit_hint">{{ page.t("connect.automations.disabled.hourly_limit_hint") }}</p>
+    </aside>
+    {% endif %}
+
+    <div class="auto-card-head">
+      <div>
+        {% if rule.recipe_kind == "accept" %}
+        <h2><span data-i18n="connect.automations.rule.accept_prefix">{{ page.t("connect.automations.rule.accept_prefix") }}</span> <span data-price-centavos="{{ rule.amount_centavos }}">{{ rule.amount_display }}</span></h2>
+        {% else if rule.recipe_kind == "webhook" %}
+        <h2><span data-i18n="connect.automations.rule.webhook_notify">{{ page.t("connect.automations.rule.webhook_notify") }}</span> {% if let Some(target) = rule.endpoint_label %}{{ target }}{% else %}<span data-i18n="connect.automations.missing_endpoint">{{ page.t("connect.automations.missing_endpoint") }}</span>{% endif %} <span data-i18n="connect.automations.rule.webhook_above">{{ page.t("connect.automations.rule.webhook_above") }}</span> <span data-price-centavos="{{ rule.amount_centavos }}">{{ rule.amount_display }}</span> (<span data-i18n="{{ rule.event_label_key }}">{{ page.t(rule.event_label_key) }}</span>)</h2>
+        {% else %}
+        <h2 data-i18n="connect.automations.rule.complete_summary">{{ page.t("connect.automations.rule.complete_summary") }}</h2>
+        {% endif %}
+        <div class="connect-badge-row">
+          {% if rule.enabled %}
+          <span class="connect-pill" data-i18n="connect.automations.status_active">{{ page.t("connect.automations.status_active") }}</span>
+          {% else %}
+          <span class="connect-pill connect-pill-pink" data-i18n="connect.automations.status_paused">{{ page.t("connect.automations.status_paused") }}</span>
+          {% if let Some(reason_key) = rule.disabled_reason_key %}
+          {% if !rule.hourly_limit_disabled %}
+          <span class="field-hint" data-i18n="{{ reason_key }}">{{ page.t(reason_key) }}</span>
+          {% endif %}
+          {% endif %}
+          {% endif %}
+        </div>
+      </div>
+
+      {% if can_manage || can_disable %}
+      <div class="auto-actions">
+        {% if !rule.enabled && can_manage %}
+        <form method="post" action="/dashboard/integrations/automations/{{ rule.id }}/enable" data-submit-once="3000">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn panel-action panel-action-primary connect-btn" type="submit" data-i18n="connect.automations.action_enable">{{ page.t("connect.automations.action_enable") }}</button>
+        </form>
+        {% endif %}
+        {% if rule.enabled && can_disable %}
+        <form method="post" action="/dashboard/integrations/automations/{{ rule.id }}/disable" data-submit-once="3000">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary btn-sm connect-btn" type="submit" data-i18n="connect.automations.action_disable">{{ page.t("connect.automations.action_disable") }}</button>
+        </form>
+        {% endif %}
+        {% if can_disable %}
+        <details class="panel-confirm-fallback">
+          <summary class="btn btn-danger btn-sm connect-btn" data-panel-dialog-open="delete-automation-{{ rule.id }}">
+            {{ icons::panel("delete") }} <span data-i18n="connect.automations.action_delete">{{ page.t("connect.automations.action_delete") }}</span>
+          </summary>
+          <div class="panel-confirm-fallback-body">
+            <p data-i18n="connect.automations.delete_effect">{{ page.t("connect.automations.delete_effect") }}</p>
+            <p data-i18n="connect.automations.delete_recovery">{{ page.t("connect.automations.delete_recovery") }}</p>
+            <button class="btn panel-action panel-action-danger connect-btn" form="delete-automation-{{ rule.id }}-form" type="submit">
+              {{ icons::panel("delete") }} <span data-i18n="connect.automations.action_delete">{{ page.t("connect.automations.action_delete") }}</span>
+            </button>
+          </div>
+        </details>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="auto-stats">
+      <span class="field-hint" data-i18n="connect.automations.stats_7d">{{ page.t("connect.automations.stats_7d") }}</span>
+      <span class="{% if rule.succeeded_stat.is_zero %}auto-stat-zero{% else %}connect-pill{% endif %}" data-i18n="{{ rule.succeeded_stat.key }}" data-i18n-args="{{ rule.succeeded_stat.args }}">{{ rule.succeeded_stat.text }}</span>
+      <span class="{% if rule.skipped_stat.is_zero %}auto-stat-zero{% else %}connect-pill connect-pill-muted{% endif %}" data-i18n="{{ rule.skipped_stat.key }}" data-i18n-args="{{ rule.skipped_stat.args }}">{{ rule.skipped_stat.text }}</span>
+      <span class="{% if rule.failed_stat.is_zero %}auto-stat-zero{% else %}connect-pill connect-pill-pink{% endif %}" data-i18n="{{ rule.failed_stat.key }}" data-i18n-args="{{ rule.failed_stat.args }}">{{ rule.failed_stat.text }}</span>
+    </div>
+
+    <details class="auto-runs-details">
+      <summary data-i18n="connect.automations.runs_heading">{{ page.t("connect.automations.runs_heading") }}</summary>
+      {% if rule.runs.is_empty() %}
+      <p class="field-hint" data-i18n="connect.automations.runs_empty">{{ page.t("connect.automations.runs_empty") }}</p>
+      {% else %}
+      <ul class="auto-runs-list">
+        {% for run in rule.runs %}
+        <li class="auto-run-row">
+          <span class="connect-pill {% if run.is_failed %}connect-pill-pink{% else if !run.is_succeeded %}connect-pill-muted{% endif %}" data-i18n="{{ run.status_key }}">{{ page.t(run.status_key) }}</span>
+          {% if let Some(num) = run.order_number %}
+          {% if let Some(href) = run.order_href %}
+          <a class="auto-run-order" href="{{ href }}">#{{ num }}</a>
+          {% else %}
+          <span class="auto-run-order">#{{ num }}</span>
+          {% endif %}
+          {% endif %}
+          {% if let Some(amount) = run.amount_centavos %}
+          <span class="auto-run-amount" data-price-centavos="{{ amount }}">{{ run.amount_display }}</span>
+          {% endif %}
+          <span data-i18n="{{ run.event_label_key }}">{{ page.t(run.event_label_key) }}</span>
+          {% if let Some(reason) = run.reason_key %}
+          <span class="field-hint" data-i18n="{{ reason }}">{{ page.t(reason) }}</span>
+          {% endif %}
+          <time class="field-hint" datetime="{{ run.created_at_iso }}">{{ run.created_at_display }}</time>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </details>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if can_manage %}
+<details class="auto-create-details"{% if open_recipes %} open{% endif %}>
+  <summary class="auto-create-summary" data-i18n="connect.automations.create_section">{{ page.t("connect.automations.create_section") }}</summary>
+  <section class="auto-recipes" aria-label="{{ page.t("connect.automations.recipes_heading") }}" data-i18n-aria="connect.automations.recipes_heading">
+    <article class="connect-card auto-recipe-card">
+      <h2 data-i18n="connect.automations.recipe.accept_title">{{ page.t("connect.automations.recipe.accept_title") }}</h2>
+      <p data-i18n="connect.automations.recipe.accept_desc">{{ page.t("connect.automations.recipe.accept_desc") }}</p>
+      <ul class="auto-notices">
+        <li data-i18n="connect.automations.recipe.accept_notice_cancel">{{ page.t("connect.automations.recipe.accept_notice_cancel") }}</li>
+        <li data-i18n="connect.automations.recipe.accept_notice_kitchen">{{ page.t("connect.automations.recipe.accept_notice_kitchen") }}</li>
+        <li data-i18n="connect.automations.recipe.accept_notice_silent">{{ page.t("connect.automations.recipe.accept_notice_silent") }}</li>
+      </ul>
+      <form class="auto-recipe-form" method="post" action="/dashboard/integrations/automations" data-submit-once>
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="form_id" value="{{ form.accept_form_id }}">
+        <input type="hidden" name="recipe" value="accept_up_to">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="auto-accept-amount" data-i18n="connect.automations.amount_label">{{ page.t("connect.automations.amount_label") }}</label>
+          <input class="dashboard-control" id="auto-accept-amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" value="{{ form.accept_amount }}"{% if form.accept_amount_error %} aria-invalid="true" aria-describedby="auto-accept-err"{% endif %} required>
+          {% if form.accept_amount_error %}
+          {% if let Some(err) = form.accept_error_key %}
+          <p class="auto-field-error" id="auto-accept-err" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+          {% endif %}
+          {% endif %}
+        </div>
+        {% if !form.accept_amount_error %}
+        {% if let Some(err) = form.accept_error_key %}
+        <p class="auto-field-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+        {% endif %}
+        {% endif %}
+        <button class="btn panel-action panel-action-primary connect-btn auto-submit" type="submit" data-i18n="connect.automations.action_save">{{ page.t("connect.automations.action_save") }}</button>
+      </form>
+    </article>
+
+    {% if can_configure_webhook %}
+    <article class="connect-card auto-recipe-card">
+      <h2 data-i18n="connect.automations.recipe.webhook_title">{{ page.t("connect.automations.recipe.webhook_title") }}</h2>
+      <p data-i18n="connect.automations.recipe.webhook_desc">{{ page.t("connect.automations.recipe.webhook_desc") }}</p>
+      {% if !webhook_key_configured %}
+      <p class="field-hint" data-i18n="connect.automations.recipe.webhook_key_missing">{{ page.t("connect.automations.recipe.webhook_key_missing") }}</p>
+      {% endif %}
+      {% if webhook_choices.is_empty() %}
+      <p class="field-hint" data-i18n="connect.automations.recipe.webhook_no_endpoints">{{ page.t("connect.automations.recipe.webhook_no_endpoints") }}</p>
+      {% if let Some(err) = form.webhook_error_key %}
+      <p class="auto-field-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+      {% endif %}
+      {% if can_view_credentials %}
+      <a class="btn btn-secondary btn-sm connect-btn auto-submit" href="/dashboard/integrations/credentials" data-i18n="connect.open_integrations">{{ page.t("connect.open_integrations") }}</a>
+      {% endif %}
+      {% else %}
+      <form class="auto-recipe-form" method="post" action="/dashboard/integrations/automations" data-submit-once>
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="form_id" value="{{ form.webhook_form_id }}">
+        <input type="hidden" name="recipe" value="webhook_above">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="auto-wh-endpoint" data-i18n="connect.automations.endpoint_label">{{ page.t("connect.automations.endpoint_label") }}</label>
+          <select class="dashboard-control connect-select" id="auto-wh-endpoint" name="webhook_endpoint_id"{% if form.webhook_endpoint_error %} aria-invalid="true" aria-describedby="auto-wh-endpoint-err"{% endif %} required>
+            {% for ep in webhook_choices %}
+            <option value="{{ ep.id }}"{% if ep.selected %} selected{% endif %}>{{ ep.label }}</option>
+            {% endfor %}
+          </select>
+          {% if form.webhook_endpoint_error %}
+          {% if let Some(err) = form.webhook_error_key %}
+          <p class="auto-field-error" id="auto-wh-endpoint-err" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+          {% endif %}
+          {% endif %}
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="auto-wh-event" data-i18n="connect.automations.event_label">{{ page.t("connect.automations.event_label") }}</label>
+          <select class="dashboard-control connect-select" id="auto-wh-event" name="trigger_event"{% if form.webhook_event_error %} aria-invalid="true" aria-describedby="auto-wh-event-err"{% endif %} required>
+            {% for ev in event_choices %}
+            <option value="{{ ev.value }}"{% if ev.selected %} selected{% endif %} data-i18n="{{ ev.label_key }}">{{ page.t(ev.label_key) }}</option>
+            {% endfor %}
+          </select>
+          {% if form.webhook_event_error %}
+          {% if let Some(err) = form.webhook_error_key %}
+          <p class="auto-field-error" id="auto-wh-event-err" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+          {% endif %}
+          {% endif %}
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="auto-wh-amount" data-i18n="connect.automations.amount_label">{{ page.t("connect.automations.amount_label") }}</label>
+          <input class="dashboard-control" id="auto-wh-amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" value="{{ form.webhook_amount }}"{% if form.webhook_amount_error %} aria-invalid="true" aria-describedby="auto-wh-amount-err"{% endif %} required>
+          {% if form.webhook_amount_error %}
+          {% if let Some(err) = form.webhook_error_key %}
+          <p class="auto-field-error" id="auto-wh-amount-err" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+          {% endif %}
+          {% endif %}
+        </div>
+        {% if !form.webhook_endpoint_error && !form.webhook_event_error && !form.webhook_amount_error %}
+        {% if let Some(err) = form.webhook_error_key %}
+        <p class="auto-field-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+        {% endif %}
+        {% endif %}
+        <button class="btn panel-action panel-action-primary connect-btn auto-submit" type="submit" data-i18n="connect.automations.action_save">{{ page.t("connect.automations.action_save") }}</button>
+      </form>
+      {% endif %}
+    </article>
+    {% endif %}
+
+    <article class="connect-card auto-recipe-card">
+      <h2 data-i18n="connect.automations.recipe.complete_title">{{ page.t("connect.automations.recipe.complete_title") }}</h2>
+      <p data-i18n="connect.automations.recipe.complete_desc">{{ page.t("connect.automations.recipe.complete_desc") }}</p>
+      <form class="auto-recipe-form" method="post" action="/dashboard/integrations/automations" data-submit-once>
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="form_id" value="{{ form.complete_form_id }}">
+        <input type="hidden" name="recipe" value="complete_pickup_on_payment">
+        {% if let Some(err) = form.complete_error_key %}
+        <p class="auto-field-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</p>
+        {% endif %}
+        <button class="btn panel-action panel-action-primary connect-btn auto-submit" type="submit" data-i18n="connect.automations.action_save">{{ page.t("connect.automations.action_save") }}</button>
+      </form>
+    </article>
+  </section>
+</details>
+{% endif %}
+{% endblock %}

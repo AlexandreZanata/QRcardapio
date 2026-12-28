@@ -1,5 +1,6 @@
 use sqlx::{Row, SqlitePool};
 
+use super::{commerce_notifications, notification_devices};
 use crate::domain::account::{Account, AccountRole};
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
@@ -142,12 +143,14 @@ pub async fn insert_reset_token(
     Ok(())
 }
 
+/// Sets the new password and ends everything the previous one opened. `true` when phone notices of
+/// the account stopped with it.
 pub async fn redeem_reset_token(
     pool: &SqlitePool,
     token_hash: &str,
     new_password_hash: &str,
     now: &str,
-) -> AppResult<()> {
+) -> AppResult<bool> {
     let mut tx = begin_immediate(pool).await?;
     let row = sqlx::query(
         "SELECT id, account_id FROM password_reset_tokens
@@ -191,7 +194,10 @@ pub async fn redeem_reset_token(
         .bind(&account_id)
         .execute(&mut *tx)
         .await?;
+    // A browser that somebody opened with the previous password stops receiving notices too.
+    let stopped = notification_devices::clear_addresses_of_account_in(&mut tx, &account_id).await?
+        + commerce_notifications::revoke_all_of_account_in(&mut tx, &account_id).await?;
 
     tx.commit().await?;
-    Ok(())
+    Ok(stopped > 0)
 }

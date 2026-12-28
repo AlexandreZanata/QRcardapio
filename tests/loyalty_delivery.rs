@@ -1374,7 +1374,10 @@ fn delivery_openapi_contract_lists_optional_loyalty_fields() {
 
     for (schema, field) in [
         ("QuoteResponse", "loyalty_program_active"),
+        ("QuoteResponse", "referral_active"),
+        ("QuoteResponse", "referral_min_order_centavos"),
         ("OrderRequest", "loyalty_opt_in"),
+        ("OrderRequest", "referral_code"),
         ("Tracking", "estimated_loyalty_points"),
     ] {
         assert!(

@@ -68,7 +68,8 @@
              data-es="{{ establishment_description_es }}"
              data-hide-if-empty="1">{{ establishment_display_description }}</p>
         </div>
-      </div>
+      </div>{%- if let Some(place) = place %}
+      {% include "menu/place.html" %}{%- endif %}
     </header>
 
     <main id="menu-content" tabindex="-1">

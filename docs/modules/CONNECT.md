@@ -1,6 +1,6 @@
 # QR Connect
 
-> **Status: Internal preview — not sellable, lifecycle `internal_preview`.** Access needs an explicit operator grant. The existing MCP connector (`/mcp`) is **not** part of Connect and stays available as described in [MCP.md](../architecture/MCP.md). Decision records: [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md), [ADR-023](../decisions/ADR-023-connect-write-api.md).
+> **Status: Internal preview — not sellable, lifecycle `internal_preview`.** Access needs an explicit operator grant. The six original MCP tools (`menu.read`, `menu.write`) are **not** part of Connect and stay available as described in [MCP.md](../architecture/MCP.md); the three optional read-only tools (`orders.read`, `reports.read`) require Connect. Decision records: [ADR-017](../decisions/ADR-017-qr-connect-api-and-webhooks.md), [ADR-023](../decisions/ADR-023-connect-write-api.md), [ADR-032](../decisions/ADR-032-connect-automations-import-and-mcp-tools.md).
 
 | Field | Value |
 |---|---|
@@ -52,14 +52,17 @@ Not targeted: consumers, couriers, or owners who only use AI assistants through 
 8. `GET /api/v1/openapi.json` generated from implemented routes only (including request bodies, responses, and `Idempotency-Key`).
 9. Dashboard pages `GET /dashboard/integrations/credentials` and `GET /dashboard/integrations/orders` in `pt-BR`, `en` and `es`.
 10. Half-and-half external orders (ADR-029): `POST /api/v1/orders` accepts optional `half: { product_id, variation_id }` (documented in OpenAPI), and order reads expose `halves` when present (`position`, `product_id`, `name`, `whole_price_centavos`).
+11. Automations (ADR-032): `/dashboard/integrations/automations` offers three fixed recipes (`accept_up_to`, `webhook_above`, `complete_pickup_on_payment`) with 7-day counters, last 10 runs (order number, amount of the event that started the run — for a partial refund, the refunded amount — and a link to the order center on the business date of the order, or to the external orders page while it still lists the order), loop protection (causation check, unique `(automation_id, event_id)`, 200 runs/hour auto-pause with `hourly_limit`, max 10 rules), and a 10-minute staleness cutoff.
+12. Batch catalog import (ADR-032): `POST /api/v1/catalog/imports` creates or updates up to 200 draft products atomically (`1 MiB` limit, `Idempotency-Key`, per-line `422` errors, `published: false`). Creating requires `category_id`, `name` and `price_centavos` (without `id`); updating requires `id` plus at least one changed field (`visible` refused; `client_ref` does not count).
+13. Period filters (ADR-032): optional inclusive `from`/`to` (`YYYY-MM-DD`, max 366 days) on `GET /api/v1/orders` and `GET /api/v1/payments`, filtering by stored `business_date`.
+14. Read-only MCP module tools (ADR-032): `list_orders`, `get_order` (`orders.read`) and `get_sales_report` (`reports.read`, also requires `analytics.reports.advanced`) behind separate optional consent checkboxes without changing existing MCP grants.
 
 ## 5. Future scope
 
-- Bulk import/export jobs over the API (catalog, orders history).
-- Automations: declarative rules "on event X, call webhook / perform contracted operation Y".
-- Advanced MCP features: new MCP tools for orders, analytics or POS gated by Connect, with new OAuth scopes beyond `menu.read` / `menu.write`.
+- Async bulk export jobs over the API (orders history CSV/JSON files).
 - Third-party developer apps (OAuth authorization code for partners) and named external integrations; integrations Connect does not cover remain the `exclusive_integrations` add-on (custom quote).
-- Read endpoints (`GET /api/v1/orders`, `GET /api/v1/orders/{id}`) expose nullable `scheduled_for`.
+- Additional MCP write tools or POS tools gated by Connect.
+- Usage metering (`usage_metering`) counters for billing reconciliation.
 
 ## 6. Domain entities
 
@@ -72,10 +75,12 @@ Not targeted: consumers, couriers, or owners who only use AI assistants through 
 | `ApiRequestLog` | Metadata of one API call. | `credential_id`, method, route template, status, latency, request id, timestamp |
 | `IdempotencyRecord` | Stored outcome of a write. | `(establishment_id, credential_id, idempotency_key)`, `request_hash`, `status_code`, `response_body`, `expires_at_ms` |
 | `ExternalOrder` | Integration metadata for a Commerce Core `external` order. | `order_id`, `establishment_id`, `credential_id`, `external_reference`, `label`, `note` |
+| `Automation` | Owner-configured fixed-recipe automation rule. | `id`, `establishment_id`, `recipe`, `trigger_event`, `amount_centavos`, `webhook_endpoint_id`, `enabled`, `disabled_reason`, `enabled_at_ms` |
+| `AutomationRun` | Queued and executed run record for one automation and event (no amounts, no PII). | `id`, `establishment_id`, `automation_id`, `event_id`, `event_seq`, `event_type`, `order_id`, `status`, `reason_code`, `attempts`, `created_at_ms` |
 
 ## 7. Responsibilities
 
-Connect **owns**: credentials, scopes, authentication of `/api/v1/*`, rate limiting, request logs, idempotency records, webhook endpoints and deliveries, OpenAPI generation, and (future) automations and advanced MCP tools.
+Connect **owns**: credentials, scopes, authentication of `/api/v1/*`, rate limiting, request logs, idempotency records, webhook endpoints and deliveries, OpenAPI generation, automations, and optional Connect MCP tools (`list_orders`, `get_order`, `get_sales_report`).
 
 Connect **delegates**: every business operation to the owning module's application layer, which runs its own `authorize(...)`. Connect never bypasses another module's lifecycle, roles or capability (for example, publishing a menu through the API still requires `menu.publish`).
 
@@ -86,7 +91,7 @@ Connect **does not own**: the existing MCP connector, OAuth for AI clients, inte
 | Surface | Audience | Owner | Connect? |
 |---|---|---|---|
 | `/dashboard/*` (session + `_csrf`) | Members | Each module | No |
-| `/mcp` and `/mcp/oauth/*` (`menu.read`, `menu.write`) | AI clients authorized by an owner | QR Menu / QR Core | No |
+| `/mcp` and `/mcp/oauth/*` (`menu.read`, `menu.write`) | AI clients authorized by an owner | QR Menu / QR Core | No (the three optional `orders.read`/`reports.read` tools depend on Connect) |
 | `/api/storefront/v1/*` | Consumers of the Delivery storefront | QR Delivery | No |
 | `/api/tables/v1/*` | Consumers in a table session | QR Tables | No |
 | `/api/tools/qr.svg`, `/api/tools/qr.png` | Public free tools | QR Core | No |
@@ -132,7 +137,7 @@ The six tools `get_account_settings`, `update_account_settings`, `get_menu_draft
 
 ## 10. State machines
 
-`state_machines` is empty in the module contract. Connect drives no machine of [state-machines.json](../../contracts/commerce/state-machines.json) by itself; write APIs call Commerce Core, which enforces the `order` and `order_payment` machines (including the `integration` actor for `channel = 'external'` orders). Credential validity (active, expired, revoked) and webhook endpoint health (enabled, disabled) are internal statuses, not contracted machines, and emit no events in contract version 1.
+`state_machines` is empty in the module contract. Connect drives no machine of [state-machines.json](../../contracts/commerce/state-machines.json) by itself; write APIs call Commerce Core as `integration` (for `channel = 'external'` orders), and the automation runner asks Commerce Core to execute `placed → accepted` and `ready → completed` as `system` (for owner-configured automations). Credential validity (active, expired, revoked), webhook endpoint health (enabled, disabled), and automation pause states are internal statuses, not contracted machines, and emit no events in contract version 1.
 
 ## 11. Permissions
 
@@ -148,6 +153,9 @@ The six tools `get_account_settings`, `update_account_settings`, `get_menu_draft
 | `connect.credential.revoke` | `owner` | none | `allow` | authorization-rules.json |
 | `connect.webhook.configure` | `owner` | `connect.webhook.manage` | `deny` | authorization-rules.json |
 | `connect.webhook.disable` | `owner` | none | `allow` | authorization-rules.json |
+| `connect.automation.manage` | `owner` | `connect.api.use` | `deny` | authorization-rules.json |
+| `connect.automation.disable` | `owner` | none | `allow` | authorization-rules.json |
+| `connect.mcp.read` | `owner` | `connect.api.use` | `deny` | authorization-rules.json |
 
 Open decisions closed (ADR-017): `owner` and `manager` may view `/dashboard/integrations/credentials` and logs via `connect.integrations.view`; disabling or deleting a webhook endpoint after expiry or during suspension uses `connect.webhook.disable` (`after_expiry: allow`).
 
@@ -205,11 +213,12 @@ All routes are in `internal_preview` and need an operator grant. The OpenAPI 3.1
 | `GET` | `/api/v1/openapi.json` | `integration_credential` | Internal preview | OpenAPI 3.1 of implemented `/api/v1/*` routes only; `Authorization: Bearer` required. |
 | `GET` | `/api/v1/establishment` | `integration_credential` | Internal preview | Establishment profile (`catalog.read`, no owner PII). |
 | `GET` | `/api/v1/catalog` | `integration_credential` | Internal preview | Categories, cursor-paginated products, variations, add-ons (`catalog.read`). |
-| `GET` | `/api/v1/orders` | `integration_credential` | Internal preview | Cursor-paginated orders (`orders.read`, optional `state`, no consumer PII). |
+| `GET` | `/api/v1/orders` | `integration_credential` | Internal preview | Cursor-paginated orders (`orders.read`, optional `state`, `from`/`to` inclusive `business_date`, no consumer PII). |
 | `GET` | `/api/v1/orders/{id}` | `integration_credential` | Internal preview | Single order and items (`orders.read`, no consumer PII and no consumer tracking id). |
-| `GET` | `/api/v1/payments` | `integration_credential` | Internal preview | Cursor-paginated payments (`payments.read`, optional `order_id`, no consumer PII). |
+| `GET` | `/api/v1/payments` | `integration_credential` | Internal preview | Cursor-paginated payments (`payments.read`, optional `order_id`, `from`/`to` inclusive order `business_date`, no consumer PII). |
 | `GET` | `/api/v1/payments/{id}` | `integration_credential` | Internal preview | Single payment (`payments.read`, no consumer PII). |
 | `POST` | `/api/v1/catalog/products` | `integration_credential` | Internal preview | Create draft product (`catalog.write`, `connect.catalog.write`, returns `published: false`). |
+| `POST` | `/api/v1/catalog/imports` | `integration_credential` | Internal preview | Atomic batch create/update up to 200 draft products (`catalog.write`, 1 MiB limit, per-line `422` errors, `published: false`). Do not put personal data in `client_ref`. |
 | `PATCH` | `/api/v1/catalog/products/{id}` | `integration_credential` | Internal preview | Partial update of draft product (`catalog.write`, `connect.catalog.write`, unknown/`null` fields `400`). |
 | `DELETE` | `/api/v1/catalog/products/{id}` | `integration_credential` | Internal preview | Delete draft product (`catalog.write`, `connect.catalog.write`, historical order items untouched). |
 | `POST` | `/api/v1/catalog/categories` | `integration_credential` | Internal preview | Create draft category (`catalog.write`, `connect.catalog.write`, returns `published: false`). |
@@ -232,6 +241,13 @@ All routes are in `internal_preview` and need an operator grant. The OpenAPI 3.1
 | `POST` | `/dashboard/integrations/webhooks/{id}/enable` | `member` | Internal preview | Re-validate and re-enable webhook (`connect.webhook.configure`). |
 | `POST` | `/dashboard/integrations/webhooks/{id}/disable` | `member` | Internal preview | Disable webhook (`connect.webhook.disable`, `after_expiry: allow`). |
 | `POST` | `/dashboard/integrations/webhooks/{id}/delete` | `member` | Internal preview | Delete webhook (`connect.webhook.disable`, `after_expiry: allow`). |
+| `GET` | `/dashboard/integrations/automations` | `member` | Internal preview | Askama SSR automations page (`connect.integrations.view`; opens when Connect active or existing rules remain). |
+| `POST` | `/dashboard/integrations/automations` | `member` | Internal preview | Create automation from a fixed recipe (`connect.automation.manage`; webhook recipe also checks `connect.webhook.configure`). |
+| `POST` | `/dashboard/integrations/automations/{id}/enable` | `member` | Internal preview | Re-enable automation and reset `enabled_at_ms` (`connect.automation.manage`). |
+| `POST` | `/dashboard/integrations/automations/{id}/disable` | `member` | Internal preview | Pause automation (`connect.automation.disable`, `after_expiry: allow`). |
+| `POST` | `/dashboard/integrations/automations/{id}/delete` | `member` | Internal preview | Delete automation (`connect.automation.disable`, `after_expiry: allow`). |
+
+Period filter note: `business_date` is stored differently per channel — storefront orders use the establishment's time zone with a 04:00 cutoff (`Schedule::business_date_at`), whereas external, table, counter and manual orders use the São Paulo calendar date (`domain::commerce::order::business_date`). `/api/v1/reports/*` aggregates by the establishment's local calendar day, so totals near midnight can differ.
 
 Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `Authorization: Bearer <credential>` header only (never query strings or session cookies), cursor pagination, invalid or oversized query parameters answered with `422`, `X-Request-Id` on every response, `Cache-Control: no-store`, no `Set-Cookie`, CORS disabled.
 
@@ -239,7 +255,7 @@ Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `
 
 - **Inbound API.** `ApiGuard` checks the failed-authentication limit of the IP address, authenticates the credential, resolves `establishment_id` from it, applies the credential and establishment limits, calls `authorize(connect.api.call)` and checks the scope of the matched route (`HEAD` maps to `GET` on read routes). Read handlers run tenant-scoped queries; write handlers enforce `Idempotency-Key`, reject non-object JSON bodies (including nested structs), and call the owning module's application function, which runs its own authorization.
 - **Outbound webhooks.** The outbox consumer (`application::connect::consumers`) queues one delivery per endpoint, idempotent by `event_id`, under the same billing mode as the API and the sender (sandbox, production or not enforced). A separate sender (`application::connect::dispatcher`) leases and sends them; request-log writes and cleanup run in their own task (`application::connect::maintenance`). Headers carry delivery id, event type, timestamp and signature; body is the registry envelope (`event_id`, `event_type`, `event_version`, `establishment_id`, `aggregate_type`, `aggregate_id`, `correlation_id`, `causation_id`, `occurred_at`, `payload`). Receivers must answer `2xx` within 10 seconds.
-- **MCP.** The existing connector keeps its own OAuth (`mcp_grants`, `menu.read` / `menu.write`). The `scope` columns of the MCP tables only accept `menu.read` and `menu.read menu.write`, so advanced MCP scopes require a new expand-only table (ADR-010), not an altered CHECK constraint.
+- **MCP.** The existing connector keeps its own OAuth (`mcp_grants`, `menu.read` / `menu.write`). The `scope` columns of the original MCP tables only accept `menu.read` and `menu.read menu.write`, so the optional Connect scopes `orders.read` and `reports.read` live in the expand-only tables `mcp_code_module_scopes` and `mcp_grant_module_scopes` (migration `20261227000048`, ADR-010, ADR-032).
 - **Analytics.** Exposed through scope `analytics.read` (table `connect_credential_analytics_scopes`) and `GET /api/v1/reports/{sales,channels,products,times}`, enforcing both `connect.api.call` and `analytics.report.read` (`analytics.reports.advanced`). Integer centavos and seconds only, with optional station breakdown and no courier, operator, register, cash session or consumer data ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)).
 - **Usage metering.** Connect reports call and delivery counts; external costs, if any, follow the `external_usage` add-on policy.
 
@@ -256,8 +272,12 @@ Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `
 | `connect_credential_analytics_scopes` | `(credential_id, scope)` | Analytics read scope (`analytics.read`, migration `20261227000046`), composite FK to `connect_credentials(id, establishment_id)`. |
 | `connect_idempotency_records` | `(credential_id, idempotency_key)` | `establishment_id`, SHA-256 `request_hash`, `status_code`, `response_body`, `expires_at_ms` (7 days). |
 | `connect_external_orders` | `order_id`; unique `(establishment_id, external_reference)` | `credential_id` (`ON DELETE SET NULL`), optional `label` (≤ 40) and `note` (≤ 280), composite FK to `orders(establishment_id, id)`. |
+| `connect_automations` | `id`; unique `(id, establishment_id)` | `recipe`, `trigger_event`, optional `amount_centavos` (`1..=1000000`), optional `webhook_endpoint_id` (no FK), `enabled`, `disabled_reason`, `enabled_at_ms`. |
+| `connect_automation_runs` | `id`; unique `(automation_id, event_id)` | Composite FK to `connect_automations(id, establishment_id)` `ON DELETE CASCADE`; holds ids, status, reason codes, attempts and timestamps only (no amounts or PII). |
+| `mcp_code_module_scopes` | `(code_hash, scope)` | `establishment_id`; FK `code_hash` → `mcp_codes(code_hash)` `ON DELETE CASCADE`. |
+| `mcp_grant_module_scopes` | `(grant_id, scope)` | `establishment_id`; no FK to `mcp_grants`, cleaned by `AFTER DELETE` and `AFTER UPDATE OF id` triggers. |
 
-Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (`src/config/connect.rs`), establishment id, endpoint id, and `secret_version` so no plaintext secret is stored. The version starts at the creation time in milliseconds, so an endpoint created again with the id of a deleted one never repeats its secret. Migrations: `migrations/20261225000033_qr_connect_foundation.sql` and `migrations/20261226000039_connect_write_api.sql`. Queries live in `src/infrastructure/database/queries/connect_*.rs`.
+Webhook secrets are derived via HMAC-SHA256 from optional `CONNECT_WEBHOOK_MASTER_KEY` (`src/config/connect.rs`), establishment id, endpoint id, and `secret_version` so no plaintext secret is stored. The version starts at the creation time in milliseconds, so an endpoint created again with the id of a deleted one never repeats its secret. Migrations: `migrations/20261225000033_qr_connect_foundation.sql`, `migrations/20261226000039_connect_write_api.sql`, `migrations/20261227000046_analytics_times_goals_and_reports_api.sql` and `migrations/20261227000048_connect_automations_mcp_scopes.sql`. Queries live in `src/infrastructure/database/queries/connect_*.rs`.
 
 ## 19. Security requirements
 

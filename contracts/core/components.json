@@ -70,8 +70,8 @@
     },
     {
       "id": "audit",
-      "status": "partial",
-      "summary": "Publication log, outbox events for commercial and operational actions. A general admin audit log is planned."
+      "status": "implemented",
+      "summary": "Per-establishment append-only audit log (180-day retention, owner-only /dashboard/audit), publication log, and outbox events for commercial and operational actions."
     },
     {
       "id": "business_hours",
@@ -106,12 +106,12 @@
     {
       "id": "notifications",
       "status": "partial",
-      "summary": "Opt-in staff Web Push with localized new-order templates, durable delivery records and VAPID. Channel subscription UI, email and messaging are planned."
+      "summary": "Opt-in Web Push for team devices, couriers, and storefront orders with per-device preferences, VAPID key generation, bounded per-provider sending, and legacy new-order staff push kept compatible."
     },
     {
       "id": "usage_metering",
-      "status": "planned",
-      "summary": "Per-establishment counters for storage, OCR, messages and external costs."
+      "status": "partial",
+      "summary": "Per-establishment counters for image storage (500 MiB) and monthly OCR pages (60 pages/month in UTC-03:00). Message and external-cost metering are planned."
     },
     {
       "id": "publishing",
@@ -123,13 +123,13 @@
     "status": "partial",
     "implemented": [
       "Rate limits per IP and per account (governor) on auth, uploads, OCR and billing",
-      "Upload caps: 2 MiB logos, 5 MiB product photos (6 MiB multipart body), 16 MiB OCR requests, 64 KiB webhooks",
+      "Upload caps: 2 MiB logos, 5 MiB product photos and covers (6 MiB multipart body), 16 MiB OCR requests, 64 KiB webhooks",
       "OCR concurrency Semaphore(1) with subprocess timeouts",
-      "Mandatory review before OCR results reach the draft"
+      "Mandatory review before OCR results reach the draft",
+      "Per-establishment image storage quota (500 MiB, large variant byte_size; blocks new larger uploads only)",
+      "Monthly OCR page quota (60 pages/month in UTC-03:00 across uploaded images and scanned PDFs; text PDFs and pasted text stay free)"
     ],
     "planned": [
-      "Per-establishment storage quota",
-      "Monthly OCR page quota",
       "Per-establishment notification and external-cost quotas"
     ]
   }

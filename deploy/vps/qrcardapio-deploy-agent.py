@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -36,6 +37,7 @@ HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 SAFE_ASSET_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 MAX_BUNDLE_BYTES = 128 * 1024 * 1024
 MAX_META_BYTES = 2 * 1024 * 1024
+APP_CLI_TIMEOUT_SECS = 60
 KEEP_RELEASES = 5
 KEEP_BACKUPS = 10
 
@@ -336,9 +338,9 @@ class SystemOps:
         app_env = os.environ.copy()
         app_env.update(parse_env_file(cfg.env_file))
         cmd = ["runuser", "-u", cfg.app_user, "--", str(binary), *args]
-        res = subprocess.run(cmd, env=app_env, capture_output=True, text=True, timeout=60)
-        if res.returncode != 0:
-            raise DeployError(f"app CLI {' '.join(args)} failed: {res.stderr.strip()}")
+        code, stderr = run_bounded(cmd, app_env, APP_CLI_TIMEOUT_SECS)
+        if code != 0:
+            raise DeployError(f"app CLI {' '.join(args)} failed: {stderr.strip()}")
 
     def restart_service(self, service_name: str) -> None:
         res = subprocess.run(
@@ -362,6 +364,26 @@ class SystemOps:
             return err.code, hdrs, body
         except (urllib.error.URLError, TimeoutError, OSError) as err:
             raise DeployError(f"probe failed for {url}: {err}") from err
+
+
+def run_bounded(cmd: list[str], env: dict[str, str], timeout: float) -> tuple[int, str]:
+    """Runs `cmd` in its own process group. After `timeout` the whole group ends: `runuser` starts
+    the program as a child, and killing only `runuser` would leave it writing pages."""
+    proc = subprocess.Popen(
+        cmd,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        _, stderr = proc.communicate(timeout=timeout)
+        return proc.returncode, stderr
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise DeployError(f"command ran for more than {timeout:g} s: {cmd[-1]}") from None
 
 
 def wait_for_health_and_smoke(ops: SystemOps, cfg: Config, mcp_enabled: bool) -> None:
@@ -492,10 +514,12 @@ def deploy_once(cfg: Config, ops: SystemOps, *, force: bool = False) -> str:
     env_values = parse_env_file(cfg.env_file)
     mcp_enabled = env_values.get("MCP_ENABLED", "").strip().lower() in ("1", "true", "yes")
 
+    pages_rewritten = False
     try:
         atomic_symlink(cfg.current_link, release_dir)
         ops.restart_service(cfg.service_name)
         wait_for_health_and_smoke(ops, cfg, mcp_enabled=mcp_enabled)
+        pages_rewritten = True
         ops.run_as_app_user(cfg, new_bin, ["republish-all"])
     except Exception as exc:
         log("deploy_failed_rolling_back", sha=sha, error=str(exc))
@@ -508,6 +532,15 @@ def deploy_once(cfg: Config, ops: SystemOps, *, force: bool = False) -> str:
             ops.restart_service(cfg.service_name)
             wait_for_health_and_smoke(ops, cfg, mcp_enabled=mcp_enabled)
             log("rollback_succeeded", restored=str(prev_target))
+            if pages_rewritten:
+                # Pages of the refused release point to static files that are gone again.
+                try:
+                    ops.run_as_app_user(
+                        cfg, prev_target / "bin" / "qrcardapio", ["republish-all"]
+                    )
+                    log("rollback_pages_restored", restored=str(prev_target))
+                except Exception as restore_exc:
+                    log("rollback_republish_failed", error=str(restore_exc))
         raise
 
     state["current_sha"] = sha

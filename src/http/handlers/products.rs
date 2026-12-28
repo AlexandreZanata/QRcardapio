@@ -114,7 +114,7 @@ pub async fn create_product_submit(
     let res = create_product(
         &state.pool,
         &state.assets,
-        &tenant.establishment.id,
+        tenant.audit_scope(),
         ProductInput {
             category_id: &parsed.category_id,
             name: &parsed.name,
@@ -253,7 +253,7 @@ pub async fn update_product_submit(
     let res = update_product(
         &state.pool,
         &state.assets,
-        &tenant.establishment.id,
+        tenant.audit_scope(),
         &prod_id,
         ProductInput {
             category_id: &parsed.category_id,
@@ -321,7 +321,7 @@ pub async fn toggle_product_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
-    toggle_product_availability(&state.pool, &tenant.establishment.id, &prod_id).await?;
+    toggle_product_availability(&state.pool, tenant.audit_scope(), &prod_id).await?;
     refresh_boards_or_warn(
         &state.pool,
         &state.kitchen_revisions,
@@ -342,13 +342,7 @@ pub async fn delete_product_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
-    delete_product(
-        &state.pool,
-        &state.assets,
-        &tenant.establishment.id,
-        &prod_id,
-    )
-    .await?;
+    delete_product(&state.pool, &state.assets, tenant.audit_scope(), &prod_id).await?;
     refresh_boards_or_warn(
         &state.pool,
         &state.kitchen_revisions,

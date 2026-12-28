@@ -156,6 +156,23 @@
   font-size: 0.85rem;
   color: var(--ink-muted, #57534e);
 }
+.courier-help-details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+.courier-help-details > summary::before,
+.courier-how > summary::before {
+  content: "▸";
+  margin-inline-end: 0.4rem;
+}
+.courier-help-details[open] > summary::before,
+.courier-how[open] > summary::before { content: "▾"; }
+.courier-help-details p {
+  margin-top: 0.35rem;
+}
 .courier-body .dashboard-control {
   min-height: 44px;
   padding: 0.55rem 0.75rem;
@@ -203,6 +220,14 @@
 }
 .courier-header h1 { margin: 0; font-size: 1.25rem; color: #fff9ee; }
 .courier-header p { margin: 0.15rem 0 0; opacity: 0.85; font-size: 0.85rem; }
+.courier-unit-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #ffdc38;
+  font-weight: 700;
+}
+.courier-unit-link:focus-visible { outline: 3px solid #ffdc38; outline-offset: 2px; }
 .courier-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .courier-actions .btn { min-height: 44px; }
 

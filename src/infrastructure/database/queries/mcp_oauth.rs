@@ -46,6 +46,7 @@ pub async fn finish_authorization(
     browser: &str,
     owner: &Owner<'_>,
     code_hash: Option<&str>,
+    module_scopes: &[String],
     now: i64,
 ) -> AppResult<Option<Authorization>> {
     let mut tx = begin_immediate(pool).await?;
@@ -62,6 +63,17 @@ pub async fn finish_authorization(
         let result = insert_code(&mut tx, owner, flow, hash, now + 120).await?;
         if !result {
             return Ok(None);
+        }
+        for scope in module_scopes {
+            sqlx::query(
+                "INSERT INTO mcp_code_module_scopes (code_hash, establishment_id, scope)
+                 VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+            )
+            .bind(hash)
+            .bind(owner.establishment)
+            .bind(scope)
+            .execute(&mut *tx)
+            .await?;
         }
     }
     tx.commit().await?;
@@ -103,8 +115,20 @@ pub async fn list_grants(
     resource: &str,
     now: i64,
 ) -> AppResult<Vec<GrantView>> {
-    Ok(sqlx::query_as("SELECT id, client_id, scope, created_at FROM mcp_grants WHERE account_id = ? AND establishment_id = ? AND resource = ? AND refresh_expires_at > ? ORDER BY created_at DESC")
-        .bind(owner.account).bind(owner.establishment).bind(resource).bind(now).fetch_all(pool).await?)
+    let mut grants: Vec<GrantView> = sqlx::query_as("SELECT id, client_id, scope, created_at FROM mcp_grants WHERE account_id = ? AND establishment_id = ? AND resource = ? AND refresh_expires_at > ? ORDER BY created_at DESC")
+        .bind(owner.account).bind(owner.establishment).bind(resource).bind(now).fetch_all(pool).await?;
+    for grant in &mut grants {
+        let extra: Vec<String> = sqlx::query_scalar(
+            "SELECT scope FROM mcp_grant_module_scopes
+             WHERE grant_id = ? AND establishment_id = ? ORDER BY scope ASC",
+        )
+        .bind(&grant.id)
+        .bind(owner.establishment)
+        .fetch_all(pool)
+        .await?;
+        grant.scope = crate::domain::mcp::append_module_scopes(&grant.scope, &extra);
+    }
+    Ok(grants)
 }
 
 pub async fn revoke_grant(pool: &SqlitePool, owner: &Owner<'_>, grant: &str) -> AppResult<()> {

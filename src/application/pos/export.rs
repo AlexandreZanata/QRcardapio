@@ -10,8 +10,8 @@ use crate::domain::commercial::CommercialCatalog;
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::AppResult;
 use crate::infrastructure::database::queries::{
-    pos_bill_payments, pos_movements, pos_receipts, pos_refunds, pos_sales, pos_sessions,
-    pos_stock, pos_table_bills, pos_tenders,
+    pos_bill_payments, pos_discarded_sales, pos_movements, pos_offline_sales, pos_pins,
+    pos_receipts, pos_refunds, pos_sales, pos_sessions, pos_stock, pos_table_bills, pos_tenders,
 };
 
 pub async fn export_pos_data(
@@ -43,6 +43,10 @@ pub async fn export_pos_data(
     let table_bills = pos_table_bills::list_all_for_export(pool, establishment_id).await?;
     let bill_payments = pos_bill_payments::list_all_for_export(pool, establishment_id).await?;
     let bill_refunds = pos_refunds::list_bill_refunds_for_export(pool, establishment_id).await?;
+    let pin_idle_minutes = pos_pins::idle_minutes_or_default(pool, establishment_id).await?;
+    let operator_events = pos_pins::list_all_events_for_export(pool, establishment_id).await?;
+    let discarded_sales = pos_discarded_sales::list_all_for_export(pool, establishment_id).await?;
+    let offline_sales = pos_offline_sales::list_all_for_export(pool, establishment_id).await?;
 
     let sessions_json: Vec<_> = sessions
         .into_iter()
@@ -217,6 +221,43 @@ pub async fn export_pos_data(
             })
         })
         .collect();
+    let operator_events_json: Vec<_> = operator_events
+        .into_iter()
+        .map(|e| {
+            json!({
+                "id": e.id,
+                "operator_code": e.operator_code,
+                "signed_in_as": e.signed_in_as,
+                "kind": e.kind,
+                "created_at": e.created_at,
+            })
+        })
+        .collect();
+    let discarded_sales_json: Vec<_> = discarded_sales
+        .into_iter()
+        .map(|d| {
+            json!({
+                "id": d.id,
+                "operator_code": d.operator_code,
+                "cash_session_id": d.cash_session_id,
+                "total_centavos": d.total_centavos,
+                "reason": d.reason,
+                "sold_at": d.sold_at,
+                "discarded_at": d.discarded_at,
+            })
+        })
+        .collect();
+    let offline_sales_json: Vec<_> = offline_sales
+        .into_iter()
+        .map(|o| {
+            json!({
+                "order_id": o.order_id,
+                "operator_code": o.operator_code,
+                "sold_at": o.sold_at,
+                "received_at": o.received_at,
+            })
+        })
+        .collect();
 
     Ok(json!({
         "module": "pos",
@@ -232,5 +273,9 @@ pub async fn export_pos_data(
         "table_bill_refunds": bill_refunds_json,
         "stock_items": stock_json,
         "stock_movements": stock_mov_json,
+        "pin_settings": { "idle_minutes": pin_idle_minutes },
+        "operator_events": operator_events_json,
+        "discarded_sales": discarded_sales_json,
+        "offline_sales": offline_sales_json,
     }))
 }

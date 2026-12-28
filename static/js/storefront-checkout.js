@@ -76,12 +76,15 @@ export function setupCheckout({
   const couponApplied = $id("sf-coupon-applied");
   const loyaltyWrap = $id("sf-loyalty-opt-in");
   const loyaltyCheck = $id("sf-loyalty-opt-in-input");
+  const refBanner = $id("sf-referral-banner");
+  const refHint = $id("sf-referral-hint");
   const mismatchNotice = $id("sf-idempotency-warning");
   const remember = $id("sf-remember-address");
   const forget = $id("sf-forget-address");
   const addressKey = "qrc:customer:" + data.establishment_id;
   let initializedAddress = false;
   let quote;
+  let lastQuote;
   let quoteController;
   let busy = false;
   let mismatchedAttempt = false;
@@ -118,6 +121,23 @@ export function setupCheckout({
     const saved = memory.coupon;
     couponBanner.hidden = !saved;
     couponBanner.textContent = saved ? t("storefront.coupon_loaded").replace("{code}", saved) : "";
+  }
+
+  function renderReferral(q = lastQuote) {
+    const code = memory.referral;
+    const show = Boolean(code && (!q || q.referral_active));
+    const min = q?.referral_min_order_centavos;
+    const fmt = (base, minKey) => min > 0 ? textOr(minKey, "").replace("{amount}", money(min)) : textOr(base, "");
+    if (refBanner) {
+      const msg = show ? fmt("storefront.referral_banner", "storefront.referral_banner_min") : "";
+      refBanner.hidden = !msg;
+      refBanner.textContent = msg;
+    }
+    if (refHint) {
+      const msg = show && q?.referral_active ? fmt("storefront.referral_hint", "storefront.referral_hint_min") : "";
+      refHint.hidden = !msg;
+      refHint.textContent = msg;
+    }
   }
 
   function forgetCoupon() {
@@ -220,6 +240,8 @@ export function setupCheckout({
       loyaltyWrap.hidden = !quoteData.loyalty_program_active;
       if (loyaltyWrap.hidden) loyaltyCheck.checked = false;
     }
+    if (quoteData) lastQuote = quoteData;
+    renderReferral(quoteData || lastQuote);
     schedule.renderNote();
     const closedKey = schedule.enabled && !schedule.emptyConfirmed()
       ? "storefront.closed_choose_schedule"
@@ -442,6 +464,9 @@ export function setupCheckout({
     const payload = quotePayload();
     const pending = pendingAttempt(payload);
     const chosenSlot = schedule.captureForSubmit();
+    const loyaltyOn = Boolean(loyaltyWrap && !loyaltyWrap.hidden && loyaltyCheck.checked);
+    // An attempt sent without the opt-in had no code to repeat.
+    const refCode = (loyaltyOn && (pending?.form.loyalty_opt_in ? pending.ref : memory.referral)) || null;
     // A send without an answer goes again with its own key and prices. The form is read again: with
     // the same details the server repeats its answer, and a correction is never dropped in silence.
     const attempt = {
@@ -450,6 +475,7 @@ export function setupCheckout({
       quote,
       quote_mode: payload.fulfillment,
       form: Object.fromEntries(fields),
+      ...(refCode ? { ref: refCode } : {}),
       ...(chosenSlot ? { slot: chosenSlot } : {}),
     };
     payload.catalog_version = quote.catalog_version;
@@ -463,7 +489,8 @@ export function setupCheckout({
     payload.payment = { method: payment.value, change_for_centavos: changeFor };
     payload.note = value("note") || null;
     payload.website = value("website");
-    payload.loyalty_opt_in = Boolean(loyaltyWrap && !loyaltyWrap.hidden && loyaltyCheck.checked);
+    payload.loyalty_opt_in = loyaltyOn;
+    if (refCode) payload.referral_code = refCode;
 
     const triggeredFrom = document.activeElement;
     schedule.abort();
@@ -492,6 +519,8 @@ export function setupCheckout({
           });
         }
         dropCoupon();
+        memory.forgetReferral?.();
+        renderReferral();
         form.reset();
         coupon.value = memory.coupon;
         prefillAddress();
@@ -578,18 +607,26 @@ export function setupCheckout({
   coupon.addEventListener("change", applyCoupon);
   $id("sf-apply-coupon").addEventListener("click", applyCoupon);
 
-  /** The loyalty card opens the store with `#cupom=CODE`. The fragment never reaches the server. */
-  function readCouponHash() {
-    const code = new URLSearchParams(location.hash.slice(1)).get("cupom");
-    if (!code || !memory.saveCoupon(code)) return;
-    coupon.value = memory.coupon;
+  /** Reads `#cupom=` and `#indica=` once; the fragment never reaches the server. */
+  function readHash() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const code = params.get("cupom");
+    const ref = params.get("indica");
+    const savedCoupon = code && memory.saveCoupon(code);
+    const savedRef = ref && memory.saveReferral?.(ref);
+    if (!savedCoupon && !savedRef) return;
     history.replaceState(null, "", location.pathname + location.search);
-    renderCouponBanner();
-    refreshQuote();
+    if (savedCoupon) {
+      coupon.value = memory.coupon;
+      renderCouponBanner();
+      refreshQuote();
+    }
+    if (savedRef) renderReferral();
   }
   coupon.value = memory.coupon;
-  readCouponHash();
-  window.addEventListener("hashchange", readCouponHash);
+  readHash();
+  renderReferral();
+  window.addEventListener("hashchange", readHash);
 
   return {
     get busy() { return busy; },
@@ -610,6 +647,7 @@ export function setupCheckout({
       populateSelects();
       schedule.refreshLabels();
       renderCouponBanner();
+      renderReferral();
       if (!initializedAddress) {
         initializedAddress = true;
         prefillAddress();

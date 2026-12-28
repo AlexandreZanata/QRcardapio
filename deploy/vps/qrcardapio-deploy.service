@@ -16,7 +16,7 @@ Environment=XDG_DATA_HOME=/var/lib/qrcardapio-deploy/data
 ExecStart=/usr/bin/python3 /opt/qrcardapio/agent/qrcardapio-deploy-agent.py
 StandardOutput=journal
 StandardError=journal
-TimeoutStartSec=240
+TimeoutStartSec=420
 Nice=15
 IOSchedulingClass=idle
 UMask=0022

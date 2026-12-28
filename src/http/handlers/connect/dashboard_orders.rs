@@ -17,6 +17,7 @@ use crate::domain::pos::print::local_time_label;
 use crate::domain::product::parse_price_centavos;
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::billing_changes::{first_value, parse_form_pairs};
+use crate::http::handlers::notifications;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
@@ -163,6 +164,7 @@ pub async fn orders_page(
         })
         .collect();
 
+    let notifications_enabled = notifications::page_available(&state, &tenant).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = ConnectExternalOrdersTemplate {
         page: PageMeta::new(locale, "connect.orders.page_title", flash)
@@ -174,6 +176,8 @@ pub async fn orders_page(
         active_nav: "connect",
         csrf_token: tenant.auth.csrf_token,
         can_view_credentials: access.linked,
+        can_view_automations: access.automations_linked,
+        notifications_enabled,
         orders: cards,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())

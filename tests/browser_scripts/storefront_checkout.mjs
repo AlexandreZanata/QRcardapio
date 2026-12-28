@@ -1695,4 +1695,175 @@ for (const deliveryHas19 of [true, false]) {
   assert.equal(formatTrackingScheduled({ scheduled_local: "02/01 01:30" }, "pt-BR"), "02/01 01:30");
   assert.equal(formatTrackingScheduled({ scheduled_local: "02/01 01:30" }, "es"), "02/01 01:30");
 }
+
+// Stage 8: referral code handling (`#indica=`), banners, 409 repriced hint, retry pinning, opt-in gate, and legacy HTML.
+{
+  const REF = "ABCDEFGHJK";
+  const REF2 = "MNPRSTUVWX";
+  const makeRefServer = ({ referralActive = true, minOrder = 3000, couponUsed = false } = {}) => {
+    const server = { orders: [], attempts: new Map(), referralActive, minOrder, couponUsed, next: "answer" };
+    const price = coupon => {
+      const applied = coupon === CODE && !server.couponUsed;
+      const status = !coupon ? {} : { coupon: { status: applied ? "applied" : "invalid" } };
+      return {
+        catalog_version: 7, open_now: true, issues: [], lines: [{ available: true }],
+        items_subtotal_centavos: 5000, discount_centavos: applied ? 1000 : 0, delivery_fee_centavos: 0,
+        total_centavos: applied ? 4000 : 5000, loyalty_program_active: true,
+        ...(server.referralActive ? { referral_active: true } : {}),
+        ...(server.referralActive && server.minOrder ? { referral_min_order_centavos: server.minOrder } : {}),
+        ...status,
+      };
+    };
+    const reply = (status, body) => ({ response: { ok: status < 400, status }, body });
+    server.request = async (path, payload, options) => {
+      if (path === "/quotes") return reply(200, price(payload.coupon_code));
+      const mode = server.next;
+      server.next = "answer";
+      if (mode === "never arrives") throw new Error("offline");
+      if (mode === "answer is lost") {
+        const order = { order_id: "ref-" + (server.orders.length + 1), payload };
+        server.orders.push(order);
+        server.attempts.set(options.headers["Idempotency-Key"], { body: JSON.stringify(payload), order });
+        throw new Error("offline");
+      }
+      const known = server.attempts.get(options.headers["Idempotency-Key"]);
+      if (known) {
+        return known.body === JSON.stringify(payload)
+          ? reply(201, known.order)
+          : reply(409, { code: "commerce.idempotency_mismatch" });
+      }
+      const now = price(payload.coupon_code);
+      if (now.coupon?.status === "invalid" || now.total_centavos !== payload.expected_total_centavos) {
+        return reply(409, { quote: now });
+      }
+      const order = { order_id: "ref-" + (server.orders.length + 1), payload };
+      server.orders.push(order);
+      server.attempts.set(options.headers["Idempotency-Key"], { body: JSON.stringify(payload), order });
+      return reply(201, order);
+    };
+    return server;
+  };
+
+  // Code read from hash and removed; banner visible before any quote.
+  {
+    const server = makeRefServer();
+    const page = openPage(server, undefined, "#indica=" + REF.toLowerCase());
+    assert.equal(globalThis.location.hash, "");
+    assert.equal(page.tab.session.getItem("qrc:ref:est"), REF);
+    assert.equal(page.$id("sf-referral-banner").hidden, false);
+    assert.equal(page.$id("sf-referral-banner").textContent, "storefront.referral_banner");
+  }
+
+  // That first text cannot know the minimum of the store yet, so in every language it says there may be one.
+  for (const locale of ["pt-BR", "en", "es"]) {
+    const texts = JSON.parse(readFileSync(join(process.argv[2], "../../i18n", locale + ".json"), "utf8"));
+    assert.match(texts["storefront.referral_banner"], /m[ií]nim/i, locale);
+  }
+
+  // Coupon + referral code together (valid coupon and bad coupon).
+  {
+    const server = makeRefServer();
+    const page = openPage(server, undefined, `#cupom=${CODE}&indica=${REF}`);
+    assert.equal(globalThis.location.hash, "");
+    assert.equal(page.tab.session.getItem("qrc:coupon:est"), CODE);
+    assert.equal(page.tab.session.getItem("qrc:ref:est"), REF);
+    const badCoupon = openPage(server, undefined, `#cupom=!!&indica=${REF}`);
+    assert.equal(globalThis.location.hash, "");
+    assert.equal(badCoupon.tab.session.getItem("qrc:coupon:est"), null);
+    assert.equal(badCoupon.tab.session.getItem("qrc:ref:est"), REF);
+  }
+
+  // Quote with referral_active shows hint with minimum; 409 keeps hint visible; inactive quote hides both and keeps code.
+  {
+    const server = makeRefServer({ referralActive: true, minOrder: 3000 });
+    const page = openPage(server, undefined, `#cupom=${CODE}&indica=${REF}`);
+    page.cart.update([line("pizza")]);
+    page.fill();
+    await page.open();
+    assert.equal(page.$id("sf-referral-banner").textContent, "storefront.referral_banner_min");
+    assert.equal(page.$id("sf-referral-hint").hidden, false);
+    assert.equal(page.$id("sf-referral-hint").textContent, "storefront.referral_hint_min");
+    server.couponUsed = true;
+    await page.send();
+    assert.equal(page.$id("sf-referral-hint").hidden, false);
+    assert.equal(page.$id("sf-referral-banner").hidden, false);
+    server.referralActive = false;
+    await page.checkout.refreshQuote();
+    assert.equal(page.$id("sf-referral-banner").hidden, true);
+    assert.equal(page.$id("sf-referral-hint").hidden, true);
+    assert.equal(page.tab.session.getItem("qrc:ref:est"), REF);
+  }
+
+  // No code sent without opt-in; retry sends the attempt's pinned code even if hash changed; confirmed order clears code.
+  {
+    const server = makeRefServer();
+    const page = await readyToSend(server, "#indica=" + REF);
+    page.field("loyalty_opt_in").checked = false;
+    await page.send();
+    assert.equal(server.orders[0].payload.referral_code, undefined);
+
+    const retryServer = makeRefServer();
+    const retryPage = await readyToSend(retryServer, "#indica=" + REF);
+    retryPage.field("loyalty_opt_in").checked = true;
+    retryServer.next = "answer is lost";
+    await retryPage.send();
+    retryPage.tab.session.setItem("qrc:ref:est", REF2);
+    await retryPage.send();
+    assert.equal(retryServer.orders.length, 1);
+    assert.equal(retryServer.orders[0].payload.referral_code, REF);
+    assert.equal(retryPage.tab.session.getItem("qrc:ref:est"), null);
+  }
+
+  // The first send had no opt-in and never arrived. The customer ticks the box and sends again: the code goes along.
+  {
+    const server = makeRefServer();
+    const page = await readyToSend(server, "#indica=" + REF);
+    page.field("loyalty_opt_in").checked = false;
+    server.next = "never arrives";
+    await page.send();
+    assert.equal(server.orders.length, 0);
+    page.field("loyalty_opt_in").checked = true;
+    await page.send();
+    assert.equal(server.orders.length, 1);
+    assert.deepEqual([server.orders[0].payload.loyalty_opt_in, server.orders[0].payload.referral_code], [true, REF]);
+  }
+
+  // Old published page without #sf-referral-banner or #sf-referral-hint still sends code safely.
+  {
+    const server = makeRefServer();
+    globalThis.localStorage = new Storage();
+    globalThis.sessionStorage = new Storage();
+    globalThis.location = { hash: "#indica=" + REF, pathname: "/s/loja/", search: "" };
+    const elements = new Map();
+    const $id = id => {
+      if (id === "sf-referral-banner" || id === "sf-referral-hint") return null;
+      if (!elements.has(id)) elements.set(id, new Field(FIELDS[id], id === "sf-loyalty-opt-in-input" ? "checkbox" : "text"));
+      return elements.get(id);
+    };
+    const form = $id("sf-checkout-form");
+    form.fields = [...Object.keys(FIELDS).map($id), ...NAMES.map(name => new Field(name))];
+    form.elements = { namedItem: name => form.fields.find(field => field.name === name) };
+    form.reset = () => form.fields.forEach(field => { field.value = ""; field.checked = false; });
+    $id("sf-checkout-section").hidden = false;
+    const cart = createCart("est-old", 7);
+    cart.update([line("pizza")]);
+    const checkout = setupCheckout({
+      data: { establishment_id: "est-old", zones: [{ id: "zone", neighborhood: "Centro", city: "SP", fee_centavos: 0 }], payments: { accept_cash: true } },
+      $id, t: k => k, locale: () => "pt-BR", money: String, localized: i => i.name, productFor: () => undefined,
+      cart, request: server.request, configuration: () => ({ mode: "pickup", catalogVersion: 7 }),
+      chooseMode() {}, online: () => true, cartChanged() {}, complete() {},
+      memory: createCheckoutMemory("est-old"), readLocal, writeLocal, createSchedule,
+    });
+    checkout.localize();
+    checkout.open();
+    await settle();
+    form.elements.namedItem("customer_name").value = "Ana";
+    form.elements.namedItem("customer_phone").value = "11999990000";
+    form.elements.namedItem("payment_method").value = "cash";
+    form.elements.namedItem("loyalty_opt_in").checked = true;
+    await form.fire("submit");
+    await settle();
+    assert.equal(server.orders[0].payload.referral_code, REF);
+  }
+}
 console.log("storefront checkout: ok");

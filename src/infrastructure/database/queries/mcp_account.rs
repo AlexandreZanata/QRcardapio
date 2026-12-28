@@ -1,8 +1,10 @@
 use sqlx::SqlitePool;
 
+use super::establishment_settings::{append_profile_diff_in, establishment_in};
 use super::mcp_menu::Operation;
 use super::mcp_oauth::Grant;
 use crate::application::auth::is_unique_violation;
+use crate::domain::audit::{Actor, AuditScope};
 use crate::domain::mcp_account::{AccountPatchOutcome, ValidatedAccountPatch};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
@@ -113,6 +115,7 @@ pub async fn apply_settings(
         let review_present = patch.google_review_url.is_some();
         let review_val = patch.google_review_url.as_ref().and_then(|v| v.as_deref());
 
+        let old = establishment_in(&mut tx, est).await?;
         let updated = sqlx::query(
             "UPDATE establishments
              SET slug = ?,
@@ -154,6 +157,10 @@ pub async fn apply_settings(
             Ok(res) if res.rows_affected() == 1 => {
                 final_slug = next_slug.to_string();
                 final_updated_at = operation.timestamp.to_string();
+                if let (Some(old), Some(new)) = (old, establishment_in(&mut tx, est).await?) {
+                    let scope = AuditScope::with_actor(est, Actor::assistant(&grant.account_id));
+                    append_profile_diff_in(&mut tx, scope, &old, &new).await?;
+                }
             }
             Ok(_) => return Err(AppError::Conflict("mcp.account_changed")),
             Err(err) if is_unique_violation(&err) => {

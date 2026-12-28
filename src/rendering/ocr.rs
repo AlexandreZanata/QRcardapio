@@ -4,6 +4,7 @@ use crate::domain::ocr::{OcrConfidence, OcrImportRecord, OcrImportStatus};
 use crate::domain::product::format_price_input;
 
 use super::PageMeta;
+use super::usage::OcrMeterView;
 
 pub struct OcrImportSummaryRow {
     pub id: String,
@@ -95,6 +96,7 @@ pub struct OcrIndexTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub imports: Vec<OcrImportSummaryRow>,
+    pub ocr: OcrMeterView,
     pub error_key: Option<String>,
 }
 

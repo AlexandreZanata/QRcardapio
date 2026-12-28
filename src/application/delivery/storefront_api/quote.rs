@@ -7,7 +7,9 @@ use super::types::{
 use super::{STOREFRONT_CHANNEL, authorize_consumer_place, parse_mode, validate_lines};
 use crate::application::commerce::checkout;
 use crate::application::entitlements::Enforcement;
-use crate::application::loyalty::checkout::{self as loyalty_checkout, CouponRefusal};
+use crate::application::loyalty::checkout::{
+    self as loyalty_checkout, CouponRefusal, StorefrontLoyaltyFlags,
+};
 use crate::domain::commerce::business_hours::ServiceMode;
 use crate::domain::commerce::checkout::{CheckoutCart, CheckoutQuote, CheckoutTarget};
 use crate::domain::commerce::discount::Discount;
@@ -116,16 +118,15 @@ pub async fn quote(
     } else {
         base_quote
     };
-    let loyalty_program_active =
-        loyalty_checkout::program_active_for_checkout_in(&mut tx, catalog, enforcement, &est.id)
-            .await?;
+    let loyalty_flags =
+        loyalty_checkout::storefront_flags_in(&mut tx, catalog, enforcement, &est.id).await?;
 
     tx.commit().await?;
     Ok(build_quote_response(
         &final_quote,
         zone.as_ref(),
         coupon_result,
-        loyalty_program_active,
+        loyalty_flags,
         schedule_settings.scheduling_enabled,
         scheduled_for,
     ))
@@ -306,7 +307,7 @@ pub(super) fn build_quote_response(
     quote: &CheckoutQuote,
     zone: Option<&DeliveryZone>,
     coupon: Option<StorefrontCouponResult>,
-    loyalty_program_active: bool,
+    loyalty: StorefrontLoyaltyFlags,
     scheduling_enabled: bool,
     scheduled_for: Option<DateTime<Utc>>,
 ) -> StorefrontQuoteResponse {
@@ -348,7 +349,9 @@ pub(super) fn build_quote_response(
         open_now: quote.open_now,
         eta_minutes: zone.map(|z| [z.eta_min_minutes, z.eta_max_minutes]),
         issues,
-        loyalty_program_active,
+        loyalty_program_active: loyalty.loyalty_program_active,
+        referral_active: loyalty.referral_active,
+        referral_min_order_centavos: loyalty.referral_min_order_centavos,
         scheduling_enabled,
         scheduled_for: scheduled_for.map(normalize_slot_utc),
     }

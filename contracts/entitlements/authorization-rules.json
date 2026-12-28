@@ -59,7 +59,7 @@
       "role": "system",
       "scope": "platform",
       "status": "implemented",
-      "notes": "Internal Commerce Core workers act for one establishment at a time to expire orders, compensate offline payments, and enqueue staff notifications. This role is not assignable to an account. Module consumers must re-check their module capability before creating work. The analytics and analytics.operations consumers are the exception (ADR-015, ADR-030): they only update derived counters without personal data for every establishment (analytics.operations also stores closed cash session snapshots with opaque ids), and reading them always requires the capability."
+      "notes": "Internal Commerce Core workers act for one establishment at a time to expire orders, compensate offline payments, and enqueue staff notifications. This role is not assignable to an account. Module consumers must re-check their module capability before creating work; connect.automations only queues runs and its runner re-checks access before acting. The analytics and analytics.operations consumers are the exception (ADR-015, ADR-030): they only update derived counters without personal data for every establishment (analytics.operations also stores closed cash session snapshots with opaque ids), and reading them always requires the capability."
     }
   ],
   "after_expiry_values": {
@@ -966,6 +966,45 @@
       ]
     },
     {
+      "operation": "connect.automation.manage",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner"
+      ],
+      "capability": "connect.api.use",
+      "after_expiry": "deny",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "connect.automation.disable",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "connect.mcp.read",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner"
+      ],
+      "capability": "connect.api.use",
+      "after_expiry": "deny",
+      "surfaces": [
+        "mcp"
+      ]
+    },
+    {
       "operation": "branding.custom_domain.configure",
       "status": "implemented",
       "lifecycle": "internal_preview",
@@ -997,6 +1036,18 @@
       "roles": [
         "owner",
         "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
+    },
+    {
+      "operation": "audit.view",
+      "status": "implemented",
+      "roles": [
+        "owner"
       ],
       "capability": null,
       "after_expiry": "allow",

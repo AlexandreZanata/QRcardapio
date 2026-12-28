@@ -20,7 +20,7 @@ Commerce Core is the single order engine shared by every selling channel. Module
 | `customers`, `addresses` | implemented for the dashboard and privacy operations | Establishment-scoped consumer records with LGPD export and erasure |
 | `orders` | internal checkout, transitions and acceptance expiry | The `Order` aggregate and its state machine |
 | `order_payments` | offline ledger implemented | Consumer-to-establishment payments, separate from SaaS billing |
-| `notifications` | opt-in staff Web Push implemented | Durable push deliveries and locale-specific new-order copy. Email, messaging and template editing remain planned. |
+| `notifications` | opt-in Web Push implemented for team, couriers and storefront customers | One durable queue with a choice of kinds per device, live access checks and text in the language of each person ([ADR-035](../decisions/ADR-035-notifications.md)). Email, messaging and template editing remain planned. |
 | `events` | implemented | The outbox dispatcher (section 11) |
 
 Rules that keep the boundary:
@@ -94,7 +94,7 @@ Actors: `owner`, `manager`, `cashier`, `waiter`, `kitchen_operator`, `courier` a
 
 | From → To | Actors | Event | Preconditions and side effects |
 |---|---|---|---|
-| `placed` → `accepted` | owner, manager, cashier, waiter, integration | `OrderAccepted` | Within acceptance window; sets `accepted_at`, `promised_at` |
+| `placed` → `accepted` | owner, manager, cashier, waiter, integration, system | `OrderAccepted` | Within acceptance window; sets `accepted_at`, `promised_at`; `system` only for owner-configured QR Connect automations (ADR-032) |
 | `placed` → `rejected` | owner, manager, cashier, system | `OrderRejected` | `reason_code` required; system only when the acceptance window expires |
 | `placed` → `cancelled` | consumer, integration | `OrderCancelled` | Only while `placed` (`delivery.order.cancel` or `external` order via Connect API); `cancelled_by = consumer` or `integration` |
 | `accepted` → `preparing` | owner, manager, kitchen_operator, system, integration | `OrderPreparing` | System on `KitchenTicketStarted` |
@@ -284,7 +284,7 @@ Commerce Core appends machine events in the transaction of the transition, with 
 - **Idempotent consumers**: each dispatcher pass commits its bounded scans, grouped `event_consumer_receipts(consumer, event_id)` rows, checkpoints and ready publications in one `BEGIN IMMEDIATE` transaction. Handler savepoints roll back individual failures. A crash before commit replays the whole pass without duplicate effects. The pass releases its FIFO writer turn before the next batch. Handlers with external effects store outbound records before calling out.
 - The Commerce worker groups commit notifications in a 100 ms window so successive order writes share an outbox dispatch transaction. The periodic 250 ms poll also picks up events committed by other processes.
 - **Authorization**: the platform `system` actor is limited to internal workers. Commerce payment compensation and staff notifications operate on the tenant and order that emitted the event. Future module consumers must re-check their capability before creating new commercial work. Existing-work compensation can continue through suspension or expiry.
-- **Registered consumers**: `commerce.payments` handles `OrderRejected` and `OrderCancelled`. `commerce.notifications` durably queues opted-in staff alerts for `OrderCreated` while it is awaiting acceptance. The timer uses persisted deadlines and records an ordinary `OrderRejected` event with `acceptance_timeout`.
+- **Registered consumers**: `commerce.payments` handles `OrderRejected` and `OrderCancelled`. `commerce.notifications` durably queues the older staff alerts for `OrderCreated` while it is awaiting acceptance, and `commerce.phone_notifications` queues the notices of ADR-035. The timer uses persisted deadlines and records an ordinary `OrderRejected` event with `acceptance_timeout`.
 - The acceptance timer uses an order savepoint for each rejection. A failed rejection rolls back the state, history and event together, and schedules another attempt 30 seconds later. Each batch merges new deadlines and retries in eligibility order using bounded index scans. The persisted wait is cleared when the order leaves `placed`.
 - **Retries**: exponential backoff with jitter (1 s, 5 s, 30 s, 2 min, 10 min, 1 h), up to 10 attempts, recorded in `event_consumer_failures`.
 - **Dead letter**: after the last attempt the event is marked `dead` for that consumer. Later events of the same aggregate are parked for that consumer, and other aggregates continue. Platform admins can schedule a replay in `/admin/outbox/recovery` after correcting the cause. The transaction checks the observed recovery generation, records the actor and prior error key, and makes the failure eligible for dispatch with a fresh retry budget. The dispatcher releases successors after it commits the handler and receipt. Discard is planned.
@@ -293,9 +293,11 @@ Commerce Core appends machine events in the transaction of the transition, with 
 
 ### Staff Web Push
 
-The event consumer commits one outbound record per event and opted-in staff subscription. A separate worker claims up to eight deliveries with short leases, then opens network connections outside the write transaction. It retries temporary failures within the order's acceptance window and drops invalid subscriptions. VAPID and encrypted payloads use [RFC 8292](https://www.rfc-editor.org/rfc/rfc8292) and [RFC 8291](https://www.rfc-editor.org/rfc/rfc8291). A stable message `Topic` and `tag` identify deliveries if the process exits after submitting to a push service and before recording the outcome.
+The legacy `commerce.notifications` consumer commits one outbound record per `OrderCreated` event and opted-in owner/manager subscription (`commerce_push_subscriptions`, `commerce_push_deliveries`). A separate worker claims up to eight deliveries with short leases, sends encrypted payloads (`0..=60` s TTL, no `Urgency` header) outside the write transaction, retries within the acceptance window, and drops gone subscriptions.
 
-Set `COMMERCE_VAPID_PRIVATE_KEY_FILE` to a P-256 PKCS#8 DER private key and `COMMERCE_VAPID_CONTACT` to a contact URI to run the sender. With both unset, no Web Push requests are sent. Browser permission and channel subscription endpoints belong to the channel adapter.
+General phone notifications (team roles including waiter/cashier, couriers, and storefront orders) run alongside it in the `notification_*` tables and `commerce.phone_notifications` consumer ([ADR-035](../decisions/ADR-035-notifications.md)), using bounded per-provider concurrency (16 total, 4 per provider, 3 per establishment), read-only `has_due` polling, send-time role/entitlement/subject rechecks, `Urgency: high|normal`, and `0..=86_400` s TTL.
+
+Set `COMMERCE_VAPID_PRIVATE_KEY_FILE` (generated via `qrcardapio push generate-key --output <path>`) and `COMMERCE_VAPID_CONTACT` (`mailto:` or `https:`) to enable both senders. With both unset, no push requests are sent and no UI offers activation.
 
 ## 12. Conceptual SQLite persistence model
 

@@ -28,6 +28,7 @@ pub struct RegisterMovementInput<'a> {
     pub kind: CashMovementKind,
     pub amount_centavos: i64,
     pub reason: &'a str,
+    pub password_approval: bool,
     pub approver_email: Option<&'a str>,
     pub approver_password: Option<&'a str>,
 }
@@ -89,7 +90,11 @@ pub async fn register_movement(
                 passwords,
                 input.establishment_id,
                 input.actor_account_id,
-                input.actor_role,
+                if input.password_approval {
+                    MemberRole::Cashier
+                } else {
+                    input.actor_role
+                },
                 input.approver_email,
                 input.approver_password,
                 "pos.error.withdrawal_approval_required",

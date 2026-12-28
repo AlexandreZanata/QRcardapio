@@ -6,22 +6,19 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
 use super::authorize_tenant;
+use super::settings_menu::{SettingsOverrides, build_settings_template};
 use crate::app::AppState;
-use crate::application::entitlements::authorize_with_catalog;
 use crate::application::establishments::{
     UpdateEstablishmentInput, remove_logo, update_profile, upload_logo,
 };
-use crate::domain::account::AccountRole;
-use crate::domain::billing::billing_now;
+use crate::domain::audit::Actor;
 use crate::domain::entitlements::Operation;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::assets::MAX_LOGO_UPLOAD_BYTES;
-use crate::infrastructure::database::queries::{find_media_asset_for_est, is_slug_locked};
-use crate::rendering::dashboard::SettingsTemplate;
-use crate::rendering::{PageMeta, render_html};
+use crate::rendering::render_html;
 
 #[derive(Deserialize)]
 pub struct SettingsForm {
@@ -44,17 +41,6 @@ pub struct CsrfForm {
     pub _csrf: String,
 }
 
-async fn resolve_logo_url(state: &AppState, tenant: &TenantContext) -> AppResult<Option<String>> {
-    match &tenant.establishment.logo_asset_id {
-        Some(id) => Ok(
-            find_media_asset_for_est(&state.pool, &tenant.establishment.id, id)
-                .await?
-                .map(|m| format!("/dashboard/media/{}", m.filename_thumb)),
-        ),
-        None => Ok(None),
-    }
-}
-
 pub async fn settings_page(
     State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
@@ -62,46 +48,9 @@ pub async fn settings_page(
     jar: CookieJar,
 ) -> AppResult<Response> {
     authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
-    let est = &tenant.establishment;
-    let logo_url = resolve_logo_url(&state, &tenant).await?;
-    let slug_locked = is_slug_locked(&state.pool, &est.id).await?;
-    let can_configure_domains = authorize_with_catalog(
-        &state.pool,
-        &state.commercial_catalog,
-        state.billing.enforcement(),
-        &est.id,
-        tenant.role,
-        Operation::ConfigureCustomDomain,
-        billing_now().date_naive(),
-    )
-    .await?
-    .is_ok();
     let (jar, flash) = take_flash(jar);
-
-    let tpl = SettingsTemplate {
-        google_enabled: state.google.is_some(),
-        mcp_enabled: state.config.mcp_enabled,
-        can_configure_domains,
-        page: PageMeta::new(locale, "settings.page_title", flash).with_member_role(tenant.role),
-        brand_name: est.name.clone(),
-        has_establishment: true,
-        has_theme: true,
-        is_admin: tenant.auth.account.role == AccountRole::Admin,
-        active_nav: "settings",
-        csrf_token: tenant.auth.csrf_token,
-        base_host: state.config.public_base_url.clone(),
-        name_value: est.name.clone(),
-        slug_value: est.slug.clone(),
-        slug_locked,
-        description_value: est.description.clone(),
-        description_en: est.description_en.clone(),
-        description_es: est.description_es.clone(),
-        accent_color: est.accent_color.clone(),
-        google_maps_url: est.google_maps_url.clone().unwrap_or_default(),
-        google_review_url: est.google_review_url.clone().unwrap_or_default(),
-        logo_url,
-        error_key: None,
-    };
+    let tpl = build_settings_template(&state, locale, &tenant, flash, SettingsOverrides::default())
+        .await?;
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
 
@@ -129,6 +78,7 @@ pub async fn settings_submit(
             google_maps_url: form.google_maps_url.as_deref(),
             google_review_url: form.google_review_url.as_deref(),
         },
+        Some(Actor::member(&tenant.auth.account.id)),
     )
     .await
     {
@@ -147,50 +97,25 @@ pub async fn settings_submit(
             state.config.cookie_secure,
         )),
         Err(err) => {
-            let logo_url = resolve_logo_url(&state, &tenant).await?;
-            let slug_locked = is_slug_locked(&state.pool, &tenant.establishment.id).await?;
-            let can_configure_domains = authorize_with_catalog(
-                &state.pool,
-                &state.commercial_catalog,
-                state.billing.enforcement(),
-                &tenant.establishment.id,
-                tenant.role,
-                Operation::ConfigureCustomDomain,
-                billing_now().date_naive(),
+            let tpl = build_settings_template(
+                &state,
+                locale,
+                &tenant,
+                None,
+                SettingsOverrides {
+                    name: Some(form.name),
+                    slug: Some(form.slug),
+                    description: Some(form.description),
+                    description_en: Some(form.description_en),
+                    description_es: Some(form.description_es),
+                    accent_color: Some(form.accent_color),
+                    google_maps_url: form.google_maps_url,
+                    google_review_url: form.google_review_url,
+                    error_key: Some(err.i18n_key().to_string()),
+                    ..SettingsOverrides::default()
+                },
             )
-            .await?
-            .is_ok();
-            let tpl = SettingsTemplate {
-                google_enabled: state.google.is_some(),
-                mcp_enabled: state.config.mcp_enabled,
-                can_configure_domains,
-                page: PageMeta::new(locale, "settings.page_title", None)
-                    .with_member_role(tenant.role),
-                brand_name: tenant.establishment.name.clone(),
-                has_establishment: true,
-                has_theme: true,
-                is_admin: tenant.auth.account.role == AccountRole::Admin,
-                active_nav: "settings",
-                csrf_token: tenant.auth.csrf_token,
-                base_host: state.config.public_base_url.clone(),
-                name_value: form.name,
-                slug_value: form.slug,
-                slug_locked,
-                description_value: form.description,
-                description_en: form.description_en,
-                description_es: form.description_es,
-                accent_color: form.accent_color,
-                google_maps_url: form
-                    .google_maps_url
-                    .or_else(|| tenant.establishment.google_maps_url.clone())
-                    .unwrap_or_default(),
-                google_review_url: form
-                    .google_review_url
-                    .or_else(|| tenant.establishment.google_review_url.clone())
-                    .unwrap_or_default(),
-                logo_url,
-                error_key: Some(err.i18n_key().to_string()),
-            };
+            .await?;
             render_html(&tpl, err.status_code())
         }
     }
@@ -244,7 +169,15 @@ pub async fn upload_logo_submit(
     }
 
     let bytes = logo_bytes.unwrap_or_default();
-    match upload_logo(&state.pool, &state.assets, &tenant.establishment, bytes).await {
+    match upload_logo(
+        &state.pool,
+        &state.assets,
+        &tenant.establishment,
+        bytes,
+        Some(Actor::member(&tenant.auth.account.id)),
+    )
+    .await
+    {
         Ok(_) => Ok(with_flash_redirect(
             jar,
             "/dashboard/settings",
@@ -270,7 +203,13 @@ pub async fn remove_logo_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
-    remove_logo(&state.pool, &state.assets, &tenant.establishment).await?;
+    remove_logo(
+        &state.pool,
+        &state.assets,
+        &tenant.establishment,
+        Some(Actor::member(&tenant.auth.account.id)),
+    )
+    .await?;
     Ok(with_flash_redirect(
         jar,
         "/dashboard/settings",

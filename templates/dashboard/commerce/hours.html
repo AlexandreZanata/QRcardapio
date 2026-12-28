@@ -34,6 +34,13 @@
   {% endif %}
 </div>
 
+{% if show_publish_notice %}
+<div class="alert alert-warn" role="status">
+  <span data-i18n="settings.unpublished_notice">{{ page.t("settings.unpublished_notice") }}</span>
+  <a href="/dashboard" data-i18n="nav.overview">{{ page.t("nav.overview") }}</a>
+</div>
+{% endif %}
+
 <div class="panel-split">
   <div class="panel-column">
     <section class="card panel-card" aria-labelledby="hours-settings-title">

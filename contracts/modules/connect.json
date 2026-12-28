@@ -39,7 +39,10 @@
     "connect.credential.issue",
     "connect.credential.revoke",
     "connect.webhook.configure",
-    "connect.webhook.disable"
+    "connect.webhook.disable",
+    "connect.automation.manage",
+    "connect.automation.disable",
+    "connect.mcp.read"
   ],
   "entities": [
     "IntegrationCredential",
@@ -48,7 +51,9 @@
     "WebhookDelivery",
     "ApiRequestLog",
     "IdempotencyRecord",
-    "ExternalOrder"
+    "ExternalOrder",
+    "Automation",
+    "AutomationRun"
   ],
   "state_machines": [],
   "events": {
@@ -138,6 +143,12 @@
       "status": "internal_preview"
     },
     {
+      "method": "POST",
+      "path": "/api/v1/catalog/imports",
+      "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
       "method": "PATCH",
       "path": "/api/v1/catalog/products/{id}",
       "audience": "integration_credential",
@@ -189,6 +200,36 @@
       "method": "POST",
       "path": "/api/v1/orders/{id}/transitions",
       "audience": "integration_credential",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/integrations/automations",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/automations",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/automations/{id}/enable",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/automations/{id}/disable",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/integrations/automations/{id}/delete",
+      "audience": "member",
       "status": "internal_preview"
     },
     {

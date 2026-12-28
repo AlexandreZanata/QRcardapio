@@ -121,6 +121,7 @@ pub(super) async fn render_team_page(
         active_nav: "team",
         csrf_token: tenant.auth.csrf_token.clone(),
         can_manage,
+        can_view_audit: Operation::ViewAudit.permits(tenant.role),
         can_invite_courier,
         can_manage_fleet_couriers,
         assignable_roles,

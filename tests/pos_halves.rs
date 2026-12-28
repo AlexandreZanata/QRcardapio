@@ -256,6 +256,8 @@ async fn pos_halves_pricing_v1_v2_hash_stock_split_and_search_independence() {
                 amount_centavos: 800,
                 tendered_centavos: Some(800),
             }],
+            password_approval: false,
+            offline_sold_at: None,
             complete_now: true,
         },
     )
@@ -332,6 +334,8 @@ async fn pos_halves_pricing_v1_v2_hash_stock_split_and_search_independence() {
                 amount_centavos: 4000,
                 tendered_centavos: Some(4000),
             }],
+            password_approval: false,
+            offline_sold_at: None,
             complete_now: false,
         },
     )
@@ -374,6 +378,8 @@ async fn pos_halves_pricing_v1_v2_hash_stock_split_and_search_independence() {
                 amount_centavos: 12753,
                 tendered_centavos: Some(12753),
             }],
+            password_approval: false,
+            offline_sold_at: None,
             complete_now: false,
         },
     )
@@ -417,6 +423,8 @@ async fn pos_halves_pricing_v1_v2_hash_stock_split_and_search_independence() {
                 amount_centavos: 12753,
                 tendered_centavos: Some(12753),
             }],
+            password_approval: false,
+            offline_sold_at: None,
             complete_now: false,
         },
     )

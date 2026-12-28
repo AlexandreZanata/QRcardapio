@@ -13,18 +13,19 @@ use crate::domain::pos::{
     MAX_DISCOUNT_BPS, PrinterWidth, normalize_label, normalize_operator_code,
 };
 use crate::error::{AppError, AppResult};
-use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::{
+    pos_active_operators,
     pos_operators::{self, PosOperator},
     pos_registers::{self, PosCashRegister},
     pos_sessions,
     pos_settings::{self, PosSettings},
 };
+use crate::infrastructure::database::{begin_immediate, commerce_writes};
 
 /// Settings, operators and registers belong to owners and managers. `pos.discount.approve`
 /// has no capability, so the module must also be held, unless there is a history to look
 /// after: someone who left is still deactivated after the module ended.
-async fn authorize_setup(
+pub(super) async fn authorize_setup(
     pool: &SqlitePool,
     catalog: &CommercialCatalog,
     enforcement: Enforcement,
@@ -120,9 +121,16 @@ pub async fn toggle_operator(
 ) -> AppResult<bool> {
     authorize_setup(pool, catalog, enforcement, establishment_id, actor_role).await?;
     let now = Utc::now().to_rfc3339();
-    pos_operators::toggle_active(pool, establishment_id, operator_id, &now)
+    let (_turn, mut tx) = commerce_writes::begin(pool).await?;
+    let is_active = pos_operators::toggle_active(&mut *tx, establishment_id, operator_id, &now)
         .await?
-        .ok_or(AppError::NotFound("error.not_found"))
+        .ok_or(AppError::NotFound("error.not_found"))?;
+    if !is_active {
+        pos_active_operators::lock_terminals_of_operator_in(&mut tx, establishment_id, operator_id)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(is_active)
 }
 
 pub async fn create_register(

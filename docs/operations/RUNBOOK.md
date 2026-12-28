@@ -101,6 +101,11 @@ Desabilitar a integração local interrompe o recebimento de eventos e remove a 
 
 [Sandbox Asaas](https://docs.asaas.com/docs/sandbox) · [Configurar o webhook](https://docs.asaas.com/docs/receba-eventos-do-asaas-no-seu-endpoint-de-webhook)
 
+## QR Connect: automações pausadas e rollback de escopos MCP (ADR-032)
+
+- **Automação pausada por limite de 200 execuções/hora**: o painel `/dashboard/integrations/automations` exibe o aviso destacado acima do botão **Religar**. Antes de religar, confira em **Credenciais e integrações** se algum sistema externo está criando pedidos em ciclo e revise os registros de entrega de webhook. Ao religar, eventos anteriores à reativação são ignorados.
+- **Rollback com conexões MCP que usam `orders.read` ou `reports.read`**: o binário anterior ignora `mcp_grant_module_scopes` (sem FK para `mcp_grants`), e o trigger `AFTER UPDATE OF id` limpa os escopos extras caso o proprietário reconecte. Porém, um cliente de IA que reenviar `orders.read` ou `reports.read` no refresh ou na autorização receberá `invalid_scope` do binário anterior. Saída operacional: orientar o proprietário a remover e conectar o aplicativo novamente usando apenas os escopos de menu. Conexões sem essas caixas marcadas não são afetadas.
+
 ## Integrar ChatGPT, Claude e Antigravity
 
 1. Implante a versão que inclui a migração `20261123000005_mcp_oauth.sql`. Configure `MCP_ENABLED=true`, `PUBLIC_BASE_URL` com a origem HTTPS pública e `COOKIE_SECURE=true`. O Compose encaminha a flag ao serviço `app`. Garanta que `/mcp`, `/mcp/oauth/*` e `/.well-known/oauth-*` cheguem ao Axum por HTTPS e sejam acessíveis aos clientes externos. A configuração de Caddy do repositório encaminha essas rotas pelo proxy geral.
@@ -152,7 +157,8 @@ O autodeploy de produção usa arquitetura **pull** sem chaves SSH, IPs ou segre
    - Consulta a release pública `deploy-main` usando `ETag` (`304 Not Modified` não consome limite de API).
    - Valida que `manifest.json` aponta para o HEAD atual de `refs/heads/main`, verifica SHA-256 exato e valida a assinatura offline com `gh attestation verify --bundle ... --signer-workflow ... --source-ref refs/heads/main --source-digest <sha> --deny-self-hosted-runners`.
    - Extrai o pacote com proteção contra path traversal e symlinks para `/opt/qrcardapio/releases/<sha12>`, testa `--help`, gera backup online do SQLite (`db backup` via `VACUUM INTO` em `/var/backups/qrcardapio/`), troca atomicamente o symlink `/opt/qrcardapio/current`, reinicia apenas `qrcardapio.service` (sem tocar no Caddy ou em outros projetos), valida `/healthz`, `/readyz`, páginas SEO e descoberta MCP, e executa `republish-all`.
-   - **Rollback automático**: se o reinício ou qualquer verificação falhar, o agente restaura imediatamente o symlink `/opt/qrcardapio/current` para a release anterior, reinicia `qrcardapio.service`, confirma recuperação e grava o SHA com falha para evitar loop de reinício.
+   - **Rollback automático**: se o reinício ou qualquer verificação falhar, o agente restaura imediatamente o symlink `/opt/qrcardapio/current` para a release anterior, reinicia `qrcardapio.service`, confirma recuperação e grava o SHA com falha para evitar loop de reinício. Se a falha ocorrer depois do início do `republish-all`, o binário anterior escreve as páginas de novo, pois as novas apontam para arquivos estáticos que saíram junto com a release (`rollback_pages_restored` ou `rollback_republish_failed` no log). Um comando que passa de 60 s termina com todos os processos que iniciou.
+   - **Atualização do próprio agente**: o deploy não altera `/opt/qrcardapio/agent/` nem as units. Quando `deploy/vps/` mudar, copie `qrcardapio-deploy-agent.py` e `qrcardapio-deploy.service` para o servidor e execute `systemctl daemon-reload`.
 
 ### Cardápio público de demonstração
 
@@ -165,7 +171,7 @@ O QR da arte já imprime `https://qrcardapio.com.br/#demonstracao`. A home encam
 - **Pausar autodeploy (kill-switch)**: `rm -f /etc/qrcardapio/auto-deploy.enabled`
 - **Reativar autodeploy**: `touch /etc/qrcardapio/auto-deploy.enabled`
 - **Executar imediatamente**: `systemctl start qrcardapio-deploy.service && journalctl -u qrcardapio-deploy.service -n 50 --no-pager`
-- **Rollback manual instantâneo**: `ln -sfn /opt/qrcardapio/releases/<sha-anterior> /opt/qrcardapio/current && systemctl restart qrcardapio.service`
+- **Rollback manual instantâneo**: `ln -sfn /opt/qrcardapio/releases/<sha-anterior> /opt/qrcardapio/current && systemctl restart qrcardapio.service`. Em seguida, execute `/opt/qrcardapio/current/bin/qrcardapio republish-all` com o usuário e o ambiente do serviço, para que as páginas públicas voltem a usar os arquivos estáticos dessa release. Uma release anterior à ADR-031 pula cardápios com rascunho pendente: essas páginas mudam quando o proprietário publicar.
 
 ## Commercial operations
 
@@ -190,7 +196,21 @@ sqlite3 /data/db/qrcardapio.sqlite "SELECT id, origin, cycle_code, total_centavo
 sqlite3 /data/db/qrcardapio.sqlite "SELECT seq, event_type, aggregate_id, occurred_at FROM domain_events WHERE establishment_id = '<id>' ORDER BY seq;"
 ```
 
-`republish-all` (run by the deploy agent) re-renders only menus without pending draft changes; establishments with unpublished edits keep their live snapshot until the owner publishes.
+`republish-all` (run by the deploy agent) updates clean published menus from the draft and pending-draft menus from `menu_publication_snapshots` (when `publication_version = published_version` and `schema_version` matches), using media from `published/`, `media/{establishment_id}/`, or `media/{establishment_id}/menu-published/` (hard-linked). Menus whose pending draft existed before snapshot storage was added remain skipped until the owner publishes once. Errors are isolated per establishment for both menus and Delivery storefronts: the command prints one summary line with republished, unchanged, skipped (pending draft without a usable stored copy) and failed counters. It exits non-zero, and the deploy is rolled back, only when every menu it tried to render failed, or when every store failed and no menu was rendered, unchanged or skipped. Because the deploy agent discards stdout/stderr on exit 0, inspect partial failures after a deploy with:
+
+```sql
+SELECT establishment_id, version, error_message, published_at
+FROM publications
+WHERE status = 'failed'
+  AND published_at >= strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-1 hour')
+ORDER BY published_at DESC;
+
+SELECT establishment_id, version, error_message, published_at
+FROM storefront_publications
+WHERE status = 'failed'
+  AND published_at >= strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-1 hour')
+ORDER BY published_at DESC;
+```
 
 Dashboard publication and `republish-all` share per-establishment lock files in `DATA_DIR/published/.tmp/publish-locks/`. The filesystem releases the locks when a process exits. Preserve that directory while the service or a publication command is running.
 
@@ -331,8 +351,8 @@ Use a staging HTTPS deployment with Web Push configured, two granted test establ
 
 1. Install a test storefront from Chrome on Android and from Safari on iOS. Open each from its home screen icon and verify that it launches at the assigned `/s/{slug}/`. Add items to each of the two test storefronts and confirm that reopening either storefront restores only its own cart. Test offline browsing after a connected visit and verify that order submission requires a connection.
 2. Sign in as an owner or manager with current Delivery order progression access and open `/dashboard/delivery/orders`. Install the order center from the browser menu. In Safari, use **Add to Home Screen** and enable **Open as Web App** if offered. Open the installed order center and check that it can reach the staff page with the current session. iOS 17.2 and iPadOS 17.2 introduced copying the browser login cookies during installation. [WebKit login cookie behavior](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/#web-apps)
-3. Inside the installed order center, select **Notifications on this device** and grant permission. Put the order center in the background, place a test pickup order from a separate browser and wait for its alert before the acceptance deadline. Check the alert displays the order number and omits the customer’s details. Tap it and verify that it opens the authenticated order center. WebKit supports this push flow from a Home Screen web app and requires a direct user action to request permission. [WebKit Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
-4. Disable the device’s notifications from the installed order center and submit another test order. Verify that the alert stops, reconnect a fresh order-center page after a network interruption, and confirm that it loads the current authenticated orders. On a shared device, disable the subscription before handing it to another member.
+3. Open `/dashboard/notifications` (**Alerts** in the settings), install that page in the same way as in step 2, open it from the home screen, select **Turn on alerts on this device** and grant permission. The order center itself can only turn off an older alert. Put the app in the background, place a test pickup order from a separate browser and wait for its alert before the acceptance deadline. Check the alert displays the order number and omits the customer’s details. Tap it and verify that it opens the authenticated order center. WebKit supports this push flow from a Home Screen web app and requires a direct user action to request permission. [WebKit Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+4. Turn off the alerts of the device on the installed alerts page and submit another test order. Verify that the alert stops, reconnect a fresh order-center page after a network interruption, and confirm that it loads the current authenticated orders. On a shared device, turn the alerts off before handing it to another member.
 
 ## QR Analytics operations (internal preview)
 
@@ -447,7 +467,9 @@ QR POS is in `internal_preview` (sales disabled; access only through an explicit
   The owner then creates an operator profile and a register at `/dashboard/pos` before the first sale. Receipts have no fiscal value: the establishment keeps issuing its fiscal documents elsewhere.
 - Close a pilot: close the open cash sessions first, then revoke the grant. Owners keep the closing, cancellation and refund operations that `after_expiry: allow` covers. A session left open can still be counted and closed from its page.
 
-- Rollback: migrations `20261225000032_qr_pos_foundation.sql` and `20261226000037_pos_sale_requests_and_bill_payments.sql` are expand-only and idempotent; rolling back to a previous binary is a symlink switch (`ignore_missing = true`).
+- Rollback: migrations `20261225000032_qr_pos_foundation.sql`, `20261226000037_pos_sale_requests_and_bill_payments.sql`, and `20261227000049_pos_pin_and_offline_queue.sql` are expand-only and idempotent; rolling back to a previous binary is a symlink switch (`ignore_missing = true`). After a rollback, any open tab with a bound `{csrf}.{switch_id}` token receives `403` until reloaded, and queued offline sales stay stored until the newer binary returns.
+- Shared terminal PINs & lockouts: sign shared counter devices in with a `cashier` account (leaving POS returns the panel of the signed-in account). If an operator locks their PIN after 5 wrong attempts (15 minutes across all terminals), wait 15 minutes or have an owner/manager click **Limpar PIN** in `/dashboard/pos`; the operator then sets a new PIN from their own login.
+- Offline sales recovery: the counter tab must stay open before connectivity fails. If a browser still holds waiting sales, do not close the tab or clear site data; reconnect and resolve any entries under **Vendas para resolver** before closing the drawer.
 - Reconciliation check (read-only): `SELECT cash_session_id, SUM(CASE WHEN kind IN ('opening_float','supply') THEN amount_centavos WHEN kind = 'cash_sale' THEN gross_centavos - change_centavos ELSE -amount_centavos END) AS expected_cash FROM pos_cash_movements WHERE establishment_id = '<id>' GROUP BY cash_session_id;`.
 - Incident recovery: if `TableBillClosed`, `PaymentConfirmed` or `PaymentRefunded` events fail, inspect `/admin/outbox` for consumers `pos.table_bill_closed`, `pos.payment_confirmed` and `pos.payment_refunded` and schedule replay after fixing the root cause. A drawer that is being counted when the event arrives is not a failure: the bill is stored as unattributed. Unattributed bills (`cash_session_id IS NULL` in `pos_table_bill_attributions`), late payments (the same column of `pos_table_bill_payments`, with `in_bill = 0`) and refunds (of `pos_sale_tender_refunds` and, with `in_bill = 0`, of `pos_table_bill_refunds`) appear in the next closing report automatically, except those from before the first cash session of the establishment and those from days without the module between two grants or contracts.
 - Removing a person: an account with POS history cannot be deleted (`RESTRICT`). Remove the member role and deactivate the operator at `/dashboard/pos` instead.
@@ -520,3 +542,31 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
 - **Storefront rating average refresh**: runs on publish, when toggling "Mostrar a nota na loja" in `/dashboard/delivery/settings`, and in a bounded daily batch (`refresh_storefront_ratings_batch`, limit 100, every 24 hourly maintenance ticks) without creating a new `catalog_snapshots` version or repricing open carts.
 - **Birthday bonus sweep**: runs hourly inside the commerce worker (`grant_due_birthdays`) with a 7-day catch-up window, Feb 29 → Feb 28 mapping in non-leap years, and a 30-day cooldown after `loyalty_birthdays.updated_at`.
 - **Rollback**: migration `20261227000044_ratings_coupons_loyalty_growth.sql` is expand-only (`ignore_missing = true`). Coupons with rules keep `coupons.is_active = 0`, so rolling back to an older binary fails closed instead of applying unrestricted discounts. Bonus ledger rows use existing `order_credit` with `NULL` `source_event_id` and `source_order_id`. Refunds processed by the previous binary reverse only the main order credit and leave the separate tier bonus entry intact; the owner can reverse that entry manually on the wallet page. Trigger `growth_erase_customer_data` keeps working during rollback.
+
+## Customer referral bonuses and full data export (ADR-034)
+
+- **Storage and backups**: full establishment exports are written to `DATA_DIR/data-exports` (mode `0600`) and kept for 7 days. Do not add `data-exports` to `compose.yaml` volumes or `scripts/backup.sh`; if a container is recreated or a backup is restored, download links whose files are missing prompt the owner to generate a new export.
+- **Worker and sweep**: `data_export::worker::run` polls every 10 s (one job at a time). Before each claim it queues again any job left in `running` (restart, or a result that could not be saved), up to 3 attempts, so no restart is needed; a failed or recovered job waits 30 s before its next attempt; shutdown aborts and awaits it before closing SQLite. The hourly maintenance loop runs `data_export::sweep` to expire overdue jobs, delete files for `expired`/`discarded`/`failed` jobs, and clean orphan files older than 1 hour. A file that cannot be removed is logged (`Data export file not removed`) with the job and establishment ids, and tried again in the next hour.
+- **`Data export failed` in the log**: read `cause`. `io StorageFull` means that the disk of `DATA_DIR` is full: free space, then ask the owner to generate the file again (a failed job does not count in the daily limit). `io PermissionDenied` means that `DATA_DIR/data-exports` or a folder inside it belongs to another user, usually after a restore or copy as root: give it back to the user of the service. `sqlite code …` points to the database: check its integrity and free space.
+- **Rollback**: migration `20261227000050_referrals_and_data_export.sql` is expand-only. Under an older binary, referral entries stay valid in wallet balances, count as normal points in the tier window, display raw reason `referral_bonus`, are not reversed on refunds, and leave pending invitations open (later closed as `not_first` after upgrading again). Trigger `referral_and_export_erase_customer_data` keeps working. Because an older binary does not sweep expired export files, remove `DATA_DIR/data-exports` manually if rolling back permanently so expired personal data is not kept on disk.
+
+## Phone Web Push VAPID key (ADR-035)
+
+1. Generate the private key as root, because `/etc/qrcardapio` belongs to root, and give the file to the service user. The command creates mode `0600`, which `chown` keeps, and refuses to overwrite an existing file. The last command prints nothing and exits with `0` when the service can read the key:
+
+   ```bash
+   sudo /opt/qrcardapio/current/bin/qrcardapio push generate-key --output /etc/qrcardapio/vapid.der
+   sudo chown qrcardapio:qrcardapio /etc/qrcardapio/vapid.der
+   sudo -u qrcardapio test -r /etc/qrcardapio/vapid.der
+   ```
+
+2. Record only the printed `path=` and `public_key=` in your deployment notes and keep an encrypted offline backup of `/etc/qrcardapio/vapid.der`. Generating a new key invalidates every existing browser subscription until users re-enable alerts.
+3. Configure both environment variables and restart the server:
+
+   ```bash
+   COMMERCE_VAPID_PRIVATE_KEY_FILE=/etc/qrcardapio/vapid.der
+   COMMERCE_VAPID_CONTACT=mailto:ops@qrcardapio.com.br
+   ```
+
+4. Published storefronts need one `republish-all` with the new release to receive the updated `sw.js` and tracking block. The automatic deploy runs it after each release. After a manual deploy, run `/opt/qrcardapio/current/bin/qrcardapio republish-all` as the service user with the variables of `/etc/qrcardapio/server.env`.
+5. **Rollback**: migration `20261227000051_notifications.sql` is expand-only. The previous binary ignores all `notification_*` tables while keeping `commerce_push_*` active for legacy owner/manager new-order alerts.

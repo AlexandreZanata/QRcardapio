@@ -1,0 +1,91 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/loyalty.css">
+{% endblock %}
+
+{% block content %}
+<header class="loyalty-hero">
+  <div>
+    <h1 data-i18n="loyalty.referral.list_heading">{{ page.t("loyalty.referral.list_heading") }}</h1>
+    <p data-i18n="loyalty.referral.list_subtitle">{{ page.t("loyalty.referral.list_subtitle") }}</p>
+    <div class="loyalty-badge-row">
+      <a class="btn btn-secondary btn-sm" href="/dashboard/loyalty" data-i18n="common.back">{{ page.t("common.back") }}</a>
+      {% if can_configure %}
+      <a class="btn btn-secondary btn-sm" href="/dashboard/loyalty/program" data-i18n="loyalty.program.open">{{ page.t("loyalty.program.open") }}</a>
+      {% endif %}
+    </div>
+  </div>
+  <svg class="loyalty-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use>
+  </svg>
+</header>
+
+<section class="loyalty-card" aria-labelledby="referrals-table-heading">
+  <div class="loyalty-card-head">
+    {{ icons::panel("users") }}
+    <h2 id="referrals-table-heading" data-i18n="loyalty.referral.table_heading">{{ page.t("loyalty.referral.table_heading") }}</h2>
+  </div>
+  {% if items.is_empty() %}
+  <p class="field-hint" data-i18n="loyalty.referral.list_empty">{{ page.t("loyalty.referral.list_empty") }}</p>
+  {% else %}
+  <p class="field-hint mb-4" data-i18n="loyalty.referral.totals" data-i18n-args="{{ totals_args }}">{{ totals_text }}</p>
+  <div class="table-wrap" role="region" aria-labelledby="referrals-table-heading" tabindex="0">
+    <table class="mobile-table" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" data-i18n="loyalty.referral.col_date">{{ page.t("loyalty.referral.col_date") }}</th>
+          <th scope="col" role="columnheader" data-i18n="loyalty.referral.col_referrer">{{ page.t("loyalty.referral.col_referrer") }}</th>
+          <th scope="col" role="columnheader" data-i18n="loyalty.referral.col_referred">{{ page.t("loyalty.referral.col_referred") }}</th>
+          <th scope="col" role="columnheader" data-i18n="loyalty.referral.col_state">{{ page.t("loyalty.referral.col_state") }}</th>
+          <th scope="col" role="columnheader" data-i18n="loyalty.referral.col_points_referrer">{{ page.t("loyalty.referral.col_points_referrer") }}</th>
+          <th scope="col" role="columnheader" data-i18n="loyalty.referral.col_points_referred">{{ page.t("loyalty.referral.col_points_referred") }}</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {% for item in items %}
+        <tr role="row">
+          <td role="cell">
+            {{ controls::mobile_cell_label("loyalty.referral.col_date") }}
+            <div class="mobile-table-value">{{ item.created_display }}</div>
+          </td>
+          <td role="cell">
+            {{ controls::mobile_cell_label("loyalty.referral.col_referrer") }}
+            <div class="mobile-table-value">{% if let Some(name) = item.referrer_name.as_deref() %}{{ name }}{% else %}<span class="field-hint" data-i18n="loyalty.referral.removed_customer">{{ page.t("loyalty.referral.removed_customer") }}</span>{% endif %}</div>
+          </td>
+          <td role="cell">
+            {{ controls::mobile_cell_label("loyalty.referral.col_referred") }}
+            <div class="mobile-table-value">{% if let Some(name) = item.referred_name.as_deref() %}{{ name }}{% else %}<span class="field-hint" data-i18n="loyalty.referral.removed_customer">{{ page.t("loyalty.referral.removed_customer") }}</span>{% endif %}</div>
+          </td>
+          <td role="cell">
+            {{ controls::mobile_cell_label("loyalty.referral.col_state") }}
+            <div class="mobile-table-value"><span class="loyalty-pill" data-i18n="{{ item.state_key }}">{{ page.t(item.state_key) }}</span></div>
+          </td>
+          <td role="cell">
+            {{ controls::mobile_cell_label("loyalty.referral.col_points_referrer") }}
+            <div class="mobile-table-value">{% if item.referrer_points > 0 %}+{{ item.referrer_points }} pts{% else %}0{% endif %}</div>
+          </td>
+          <td role="cell">
+            {{ controls::mobile_cell_label("loyalty.referral.col_points_referred") }}
+            <div class="mobile-table-value">{% if item.referred_points > 0 %}+{{ item.referred_points }} pts{% else %}0{% endif %}</div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if previous_page.is_some() || next_page.is_some() %}
+  <nav class="inline-actions mt-4" aria-label="{{ page.t("loyalty.referral.table_heading") }}" data-i18n-aria="loyalty.referral.table_heading">
+    {% if let Some(prev) = previous_page %}
+    <a class="btn btn-secondary btn-sm" rel="prev" href="/dashboard/loyalty/referrals?page={{ prev }}" data-i18n="commerce.action.previous">{{ page.t("commerce.action.previous") }}</a>
+    {% endif %}
+    {% if let Some(next) = next_page %}
+    <a class="btn btn-secondary btn-sm" rel="next" href="/dashboard/loyalty/referrals?page={{ next }}" data-i18n="commerce.action.next">{{ page.t("commerce.action.next") }}</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

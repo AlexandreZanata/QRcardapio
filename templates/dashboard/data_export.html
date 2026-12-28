@@ -1,0 +1,123 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/settings.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-top settings-heading">
+  <span class="settings-heading-icon">{{ icons::panel("download") }}</span>
+  <div class="settings-heading-text">
+    <h1 data-i18n="data_export.heading">{{ page.t("data_export.heading") }}</h1>
+    <p data-i18n="data_export.subtitle">{{ page.t("data_export.subtitle") }}</p>
+  </div>
+  {{ controls::link("/dashboard/settings", "common.back", "back") }}
+</div>
+
+<div class="alert alert-error mb-4" role="alert">
+  <strong data-i18n="data_export.privacy_warning">{{ page.t("data_export.privacy_warning") }}</strong>
+</div>
+
+<div class="settings-layout">
+  <div class="settings-profile">
+    <section class="card settings-card" aria-labelledby="data-export-action-title">
+      <div class="settings-card-heading">
+        <span class="settings-card-icon settings-card-icon-blue">{{ icons::panel("download") }}</span>
+        <h2 id="data-export-action-title" data-i18n="data_export.request_heading">{{ page.t("data_export.request_heading") }}</h2>
+      </div>
+      <p class="field-hint mb-4" data-i18n="data_export.limit_note">{{ page.t("data_export.limit_note") }}</p>
+      {% if let Some(state_key) = active_state_key %}
+      <div class="mb-4" role="status">
+        <strong data-i18n="{{ state_key }}">{{ page.t(state_key) }}</strong>
+        <p class="field-hint" data-i18n="data_export.active_note">{{ page.t("data_export.active_note") }}</p>
+      </div>
+      {% endif %}
+      <div class="inline-actions">
+        <form method="post" action="/dashboard/settings/data-export" data-submit-once="3000">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-primary" type="submit"{% if active_state_key.is_some() %} disabled{% endif %} data-i18n="data_export.request_button">{{ page.t("data_export.request_button") }}</button>
+        </form>
+        <a class="btn btn-secondary" href="/dashboard/settings/data-export" data-i18n="data_export.refresh">{{ page.t("data_export.refresh") }}</a>
+      </div>
+    </section>
+
+    <section class="card settings-card" aria-labelledby="data-export-jobs-title">
+      <div class="settings-card-heading">
+        <span class="settings-card-icon settings-card-icon-pink">{{ icons::panel("history") }}</span>
+        <h2 id="data-export-jobs-title" data-i18n="data_export.jobs_heading">{{ page.t("data_export.jobs_heading") }}</h2>
+      </div>
+      {% if has_ready_or_running %}
+      <p class="field-hint mb-4" data-i18n="data_export.erasure_notice">{{ page.t("data_export.erasure_notice") }}</p>
+      {% endif %}
+      {% if jobs.is_empty() %}
+      <p class="field-hint" data-i18n="data_export.jobs_empty">{{ page.t("data_export.jobs_empty") }}</p>
+      {% else %}
+      <div class="table-wrap" role="region" aria-labelledby="data-export-jobs-title" tabindex="0">
+        <table class="mobile-table" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader" data-i18n="data_export.col_requested_at">{{ page.t("data_export.col_requested_at") }}</th>
+              <th scope="col" role="columnheader" data-i18n="data_export.col_state">{{ page.t("data_export.col_state") }}</th>
+              <th scope="col" role="columnheader" data-i18n="data_export.col_action">{{ page.t("data_export.col_action") }}</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {% for job in jobs %}
+            <tr role="row">
+              <td role="cell">
+                {{ controls::mobile_cell_label("data_export.col_requested_at") }}
+                <div class="mobile-table-value">
+                  <div>{{ job.requested_at_display }}</div>
+                  {% if let Some(email) = job.requested_by.as_deref() %}
+                  <div class="field-hint settings-long-text">{{ email }}</div>
+                  {% endif %}
+                </div>
+              </td>
+              <td role="cell">
+                {{ controls::mobile_cell_label("data_export.col_state") }}
+                <div class="mobile-table-value">
+                  <div data-i18n="{{ job.state_key }}">{{ page.t(job.state_key) }}</div>
+                  {% if let Some(until) = job.ready_until %}
+                  <div class="field-hint" data-i18n="data_export.ready_until" data-i18n-args="{{ until.args }}">{{ until.text }}</div>
+                  {% endif %}
+                </div>
+              </td>
+              <td role="cell">
+                {{ controls::mobile_cell_label("data_export.col_action") }}
+                <div class="mobile-table-value">
+                  {% if job.can_download %}
+                  <a class="btn btn-primary" href="/dashboard/settings/data-export/{{ job.id }}" data-i18n="data_export.download">{{ page.t("data_export.download") }}</a>
+                  <div class="field-hint">{{ job.size_display }}</div>
+                  {% else %}
+                  <span class="field-hint">—</span>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="card settings-card" aria-labelledby="data-export-inside-title">
+    <div class="settings-card-heading">
+      <span class="settings-card-icon settings-card-icon-yellow">{{ icons::panel("history") }}</span>
+      <h2 id="data-export-inside-title" data-i18n="data_export.what_inside_heading">{{ page.t("data_export.what_inside_heading") }}</h2>
+    </div>
+    <p class="field-hint" data-i18n="data_export.what_inside_intro">{{ page.t("data_export.what_inside_intro") }}</p>
+    <ul>
+      <li data-i18n="data_export.inside_profile">{{ page.t("data_export.inside_profile") }}</li>
+      <li data-i18n="data_export.inside_catalog">{{ page.t("data_export.inside_catalog") }}</li>
+      <li data-i18n="data_export.inside_customers">{{ page.t("data_export.inside_customers") }}</li>
+      <li data-i18n="data_export.inside_operations">{{ page.t("data_export.inside_operations") }}</li>
+      <li data-i18n="data_export.inside_team">{{ page.t("data_export.inside_team") }}</li>
+    </ul>
+    <p class="field-hint mt-2" data-i18n="data_export.excluded_note">{{ page.t("data_export.excluded_note") }}</p>
+  </section>
+</div>
+{% endblock %}

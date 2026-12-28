@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::process::Command;
 
 use super::preprocess::preprocess_image_for_ocr;
-use super::{MAX_OCR_PDF_PAGES, OcrExtractionResult};
+use super::{MAX_OCR_PDF_PAGES, OCR_LIMIT_REACHED, OcrExtractionResult};
 use crate::domain::ocr::OcrSourceKind;
 use crate::error::{AppError, AppResult};
 
@@ -41,8 +41,12 @@ pub async fn extract_from_image(raw_bytes: Vec<u8>) -> AppResult<OcrExtractionRe
 
 /// Hybrid PDF menu extractor:
 /// 1. Attempts fast vector text extraction via `pdftotext -layout` (100% accurate on digital PDFs).
-/// 2. Automatically falls back to `pdftoppm` + preprocessing + `tesseract` for scanned image PDFs.
-pub async fn extract_from_pdf(raw_bytes: Vec<u8>) -> AppResult<OcrExtractionResult> {
+/// 2. Automatically falls back to `pdftoppm` + preprocessing + `tesseract` for scanned image PDFs,
+///    unless `scan_allowed` is false.
+pub async fn extract_from_pdf(
+    raw_bytes: Vec<u8>,
+    scan_allowed: bool,
+) -> AppResult<OcrExtractionResult> {
     let tmp_dir = tempfile::tempdir()?;
     let pdf_path = tmp_dir.path().join("menu.pdf");
     tokio::fs::write(&pdf_path, &raw_bytes).await?;
@@ -58,6 +62,10 @@ pub async fn extract_from_pdf(raw_bytes: Vec<u8>) -> AppResult<OcrExtractionResu
             engine_info: "pdftotext (-layout)".to_string(),
             warning_keys: Vec::new(),
         });
+    }
+
+    if !scan_allowed {
+        return Err(OCR_LIMIT_REACHED);
     }
 
     // Scanned / image-only PDF fallback: rasterize up to MAX_OCR_PDF_PAGES at 220 DPI and OCR each page.

@@ -21,6 +21,7 @@ use crate::domain::tables::split::SplitMode;
 use crate::domain::tables::validate_label;
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::categories::CsrfOnlyForm;
+use crate::http::handlers::notifications;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
@@ -77,6 +78,7 @@ pub async fn board_page(
         .collect();
     let (snapshot_version, is_outdated) =
         catalog_snapshots::channel_status(&state.pool, &est.id, TABLE_CATALOG_CHANNEL).await?;
+    let notifications_enabled = notifications::page_available(&state, &tenant).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = TablesBoardTemplate {
         page: PageMeta::new(locale, "tables.board.heading", flash).with_member_role(tenant.role),
@@ -88,6 +90,7 @@ pub async fn board_page(
         csrf_token: tenant.auth.csrf_token,
         tables: cards,
         can_manage_settings: staff_access.settings,
+        notifications_enabled,
         catalog_missing: snapshot_version.is_none(),
         catalog_outdated: snapshot_version.is_some() && is_outdated,
     };

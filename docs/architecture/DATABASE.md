@@ -99,6 +99,16 @@ A migração `20261218000023_stripe_invoice_payments.sql` (expand) cria `billing
 
 `20261124000011_pending_billing_payment_changes.sql` guarda a última reversão ou restauração recebida antes da liquidação de uma cobrança, por ambiente e ID de pagamento. O pipeline consome esse fato na transação que grava a liquidação, antes de avaliar a ativação, a cobertura e as comissões. A reserva da primeira cobrança Inter acompanha a criação do checkout e do contrato, e o estado liquidado acompanha os efeitos financeiros na mesma transação.
 
+## Perfil público do cardápio, snapshots publicados e auditoria (`migrations/20261227000047_menu_profile_snapshots_audit.sql`)
+
+Três tabelas `STRICT` aditivas (sem `ALTER TABLE`, sem backfill, [ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md)):
+
+- `public_menu_profiles`: switches opt-in (`show_hours`, `show_service_modes`, `show_address`), endereço postal validado (sem `reference`) e `cover_asset_id` (`REFERENCES media_assets(id) ON DELETE SET NULL`, FK de coluna única porque `media_assets` não tem `UNIQUE (id, establishment_id)` e `SET NULL` composto zeraria `establishment_id`; a imagem é inserida com o mesmo `establishment_id` na transação que grava `cover_asset_id`). Ausência de linha = tudo desligado e capa automática.
+- `menu_publication_snapshots`: última publicação de cada estabelecimento (`publication_version`, `schema_version`, `payload_json CHECK json_valid`). Gravada na transação de `record_publication_success`, atualizada por `record_stored_republish_success` sem tocar `has_unpublished_changes` nem `updated_at`, e removida em `record_unpublish`.
+- `establishment_audit_entries`: log append-only por estabelecimento (retenção de 180 dias, limpeza horária em lotes de 5 000 linhas). `actor_kind` em `member | assistant | integration | kitchen_screen | platform`, `actor_account_id ON DELETE SET NULL`. Trigger `BEFORE UPDATE` protege apenas as colunas de conteúdo (não lista `actor_account_id`, permitindo excluir contas). Sem trigger `DELETE` para manter cascade e retenção. Índices em `(establishment_id, created_at_ms DESC, id DESC)`, `(establishment_id, action, created_at_ms DESC, id DESC)`, `(establishment_id, actor_account_id, created_at_ms DESC, id DESC)` e `(created_at_ms)`.
+
+As cotas de armazenamento (500 MiB) e OCR mensal (60 páginas/mês em UTC−03:00) não exigem migração: reutilizam `idx_media_assets_establishment` (`byte_size` da variante grande) e `idx_ocr_imports_est_created`.
+
 ## Revisão de rascunhos do cardápio
 
 `20261124000012_menu_draft_revisions.sql` acrescenta `menu_draft_revisions` e um gatilho para avançar a revisão ao marcar o rascunho como alterado. A publicação compara a revisão que capturou com a revisão atual ao registrar o sucesso.
@@ -171,6 +181,8 @@ Migration `20261225000032_qr_pos_foundation.sql` (expand-only, idempotent, `STRI
 
 Migration `20261226000037_pos_sale_requests_and_bill_payments.sql` (expand-only, idempotent, no `ALTER TABLE`) adds `pos_sale_requests` (SHA-256 of the content each sale was registered with, so its key is refused for other content; a sale without a row is replayed as before) and `pos_table_bill_payments` (one row per confirmed payment of an attributed bill: `in_bill = 1` when the attribution counts it, `in_bill = 0` with the session that took it, or none, when it was confirmed later). The trigger `pos_table_bill_payments_in_bill` writes the `in_bill = 1` rows with the attribution itself, so bills attributed by an earlier binary after a rollback are marked too. The migration backfills the bills attributed before it.
 
+Migration `20261227000049_pos_pin_and_offline_queue.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds `pos_operator_pins` (Argon2id hash, 5-attempt lockout, no customer PII, excluded from export), `pos_pin_daily_failures` (wrong PINs per signed-in account, operator and day, excluded from export), `pos_active_operators` (per-session switch row cleared by `sessions` cascade and `session_active_units` triggers, excluded from export), `pos_pin_settings` (idle minutes 5–60, default 10), `pos_operator_events` (append-only audit of `switched`, `blocked`, `pin_created`, `pin_cleared`), `pos_discarded_sales` (append-only discarded offline sales keyed uniquely per establishment and `idempotency_key`), and `pos_offline_sales` (append-only informational `sold_at` and `received_at` timestamps for sales made offline). Delete rules follow migration 32 (`RESTRICT` on accounts, NO ACTION on operators and cash sessions, establishment-guarded append-only triggers). See [ADR-033](../decisions/ADR-033-pos-pin-switch-and-offline-sales.md).
+
 Delete rules: `pos_operators.account_id` and the approver columns of `pos_cash_movements` and `pos_sales` are `RESTRICT`, and references to operators, registers, and sessions have no delete action, except that session transitions belong to their session. The append-only triggers refuse deletes while the establishment exists, so deleting an establishment is the only way to remove POS history. See [ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md).
 
 ## QR Connect (internal preview)
@@ -230,3 +242,30 @@ Migration `20261227000044_ratings_coupons_loyalty_growth.sql` (expand-only, idem
 - `loyalty_bonus_entries`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot for separate `order_credit` bonus entries (`bonus_kind` in `'tier_bonus'|'birthday_bonus'`, `source_event_id = NULL`, `source_order_id = NULL`).
 - `loyalty_birthdays`: opt-in day/month only (`birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_by_account_id`, `updated_at`).
 - Trigger `growth_erase_customer_data`: fires on `customers.erased_at` transition from `NULL` to non-`NULL`, blanking rating comments/replies and deleting `loyalty_birthdays` in the same transaction.
+
+## QR Connect automations and MCP module scopes (`20261227000048`, ADR-032)
+
+- `connect_automations` (`STRICT`, `UNIQUE (id, establishment_id)`, partial index `(establishment_id, trigger_event) WHERE enabled = 1`, `amount_centavos` checked `1..=1000000`, no FK on `webhook_endpoint_id` so endpoints can be deleted independently).
+- `connect_automation_runs` (`STRICT`, composite FK to `connect_automations` `ON DELETE CASCADE`, `UNIQUE (automation_id, event_id)`, partial index `(next_attempt_at_ms, id) WHERE status = 'pending'`, pruned after 30 days).
+- `mcp_code_module_scopes` (FK `code_hash` → `mcp_codes` `ON DELETE CASCADE`) and `mcp_grant_module_scopes` (no FK to `mcp_grants`, cleaned by triggers `trg_mcp_grants_delete_module_scopes` and `trg_mcp_grants_update_id_module_scopes`).
+- Period filters on `orders` and `order_payments` use `o.business_date BETWEEN ? AND ?` against existing `UNIQUE (establishment_id, business_date, order_number)`.
+
+## Customer referral bonuses and full data export (ADR-034)
+
+Migration `20261227000050_referrals_and_data_export.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds four tables and one erasure trigger:
+
+- `loyalty_referral_settings`: `(establishment_id, referrer_points, referred_points, min_order_centavos, monthly_limit, updated_at)`. Defaults: `0`, `0`, `0`, `5`.
+- `loyalty_referral_codes`: `(wallet_id, establishment_id, code, created_at)`, 10-character code, `UNIQUE (establishment_id, code)`.
+- `loyalty_referrals`: `(id, establishment_id, referrer_wallet_id, referred_wallet_id, attached_order_id, state, referrer_points, referred_points, min_order_centavos, settled_order_id, settled_month, referrer_entry_id, referred_entry_id, created_at, closed_at)`, `UNIQUE (referred_wallet_id)`, partial unique `(establishment_id, settled_order_id) WHERE settled_order_id IS NOT NULL`. States: `pending`, `rewarded`, `referred_only` (only the friend was paid), `unrewarded` (nobody was paid), `below_minimum`, `not_first`, `reversed`, `cancelled`.
+- `data_export_jobs`: `(id, establishment_id, requested_by, state, attempts, requested_at, started_at, finished_at, expires_at, byte_size, sha256)`, partial unique `(establishment_id) WHERE state IN ('queued', 'running')`. In a `queued` row, `finished_at` is the moment when the last attempt failed or was found interrupted; the next one waits 30 s from it.
+- Trigger `referral_and_export_erase_customer_data`: deletes the erased customer's `loyalty_referral_codes`, marks their `pending` incoming referral `cancelled`, and marks any `running` or `ready` `data_export_jobs` row of that establishment `discarded`.
+
+## Phone Web Push notifications (QR Core, ADR-035)
+
+Migration `20261227000051_notifications.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds four tables and one erasure trigger alongside the untouched legacy `commerce_push_*` tables:
+
+- `notification_devices`: team and courier Web Push endpoints (`establishment_id`, `account_id`, `surface`, `endpoint`, `p256dh`, `auth_secret`, `provider`, coarse `browser`/`system`, `registered_at`, `last_used_at`). `endpoint`, `p256dh` and `auth_secret` are `NULL` together after the provider reported the address as gone; the row then only keeps the kinds for the next registration of that browser. Contains personal data (push endpoint and keys); no membership FK because roles span two tables. Excluded from business/customer export.
+- `notification_device_kinds`: enabled notification kind codes per device (`device_id`, `kind`), composite FK to `notification_devices`. No personal data; excluded from export.
+- `notification_order_subscriptions`: customer per-order push endpoints (`establishment_id`, `order_id`, `endpoint`, `p256dh`, `auth_secret`, `provider`, `locale`, `registered_at`), composite FK to `orders`. Contains personal data (push endpoint and keys); deleted on LGPD erasure and excluded from export.
+- `notification_queue`: durable delivery queue with partial unique indexes `(device_id, subject_key)` and `(order_subscription_id, subject_key)`, partial pending indexes for `expires_at`, `(establishment_id, available_at)`, and `(provider, available_at, expires_at)`, and lease/attempt tracking. No personal data; excluded from export.
+- Trigger `notification_erase_customer`: deletes `notification_order_subscriptions` (cascading queued rows) when `customers.erased_at` transitions from `NULL` to non-`NULL`, including under an older binary.

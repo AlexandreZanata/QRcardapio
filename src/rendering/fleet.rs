@@ -172,10 +172,19 @@ pub struct CourierPwaTemplate {
     pub page: PageMeta,
     pub establishment_id: String,
     pub establishment_name: String,
+    /// This person also works in another unit, so the page links to the list of units.
+    pub has_other_units: bool,
     pub courier_name: String,
     pub availability: String,
     pub csrf_token: String,
     pub offer_i18n_json: String,
+    pub notify_public_key: Option<String>,
+    /// Ids of the phones of this courier that receive notices, separated by spaces.
+    pub notify_device_ids: String,
+    /// The same phones and those that lost their address and may give it again.
+    pub notify_known_ids: String,
+    pub account_id: String,
+    pub notify_i18n_json: String,
     pub location_opted_in: bool,
     pub customer_location_opted_in: bool,
     /// Opted in and holding at least one assigned delivery.

@@ -159,6 +159,57 @@ pub async fn orders_page(
     Ok((items, next_cursor))
 }
 
+/// Separate SQL without `(? IS NULL OR ...)` on `business_date`, so SQLite uses
+/// `UNIQUE (establishment_id, business_date, order_number)`.
+pub async fn orders_page_in_range(
+    pool: &SqlitePool,
+    est_id: &str,
+    from_bound: &str,
+    to_bound: &str,
+    state: Option<&str>,
+    cursor: Option<&str>,
+    limit: i64,
+) -> AppResult<(Vec<ApiOrder>, Option<String>)> {
+    let fetch_limit = limit.saturating_add(1);
+    let rows: Vec<ApiOrder> = sqlx::query_as(
+        "SELECT o.id, o.order_number, o.business_date, o.channel, o.fulfillment,
+                o.state, o.version, o.catalog_channel, o.catalog_version,
+                o.items_subtotal_centavos, o.discount_centavos, o.delivery_fee_centavos,
+                o.total_centavos, o.placed_at, o.acceptance_deadline_at, o.accepted_at,
+                o.promised_at, s.scheduled_for, o.preparing_at, o.ready_at, o.completed_at,
+                o.rejected_at, o.cancelled_at, o.reason_code, o.updated_at
+         FROM orders o
+         LEFT JOIN scheduled_orders s
+           ON s.establishment_id = o.establishment_id AND s.order_id = o.id
+         WHERE o.establishment_id = ?
+           AND o.business_date BETWEEN ? AND ?
+           AND (? IS NULL OR o.state = ?)
+           AND (? IS NULL OR o.id < ?)
+         ORDER BY o.id DESC
+         LIMIT ?",
+    )
+    .bind(est_id)
+    .bind(from_bound)
+    .bind(to_bound)
+    .bind(state)
+    .bind(state)
+    .bind(cursor)
+    .bind(cursor)
+    .bind(fetch_limit)
+    .fetch_all(pool)
+    .await?;
+
+    let has_more = rows.len() as i64 > limit;
+    let mut items = rows;
+    if has_more {
+        items.truncate(limit as usize);
+    }
+    let next_cursor = has_more
+        .then(|| items.last().map(|o| o.id.clone()))
+        .flatten();
+    Ok((items, next_cursor))
+}
+
 pub async fn order_detail(
     pool: &SqlitePool,
     est_id: &str,
@@ -279,6 +330,54 @@ pub async fn payments_page(
          LIMIT ?",
     )
     .bind(est_id)
+    .bind(order_id)
+    .bind(order_id)
+    .bind(cursor)
+    .bind(cursor)
+    .bind(fetch_limit)
+    .fetch_all(pool)
+    .await?;
+
+    let has_more = rows.len() as i64 > limit;
+    let mut items = rows;
+    if has_more {
+        items.truncate(limit as usize);
+    }
+    let next_cursor = has_more
+        .then(|| items.last().map(|p| p.id.clone()))
+        .flatten();
+    Ok((items, next_cursor))
+}
+
+/// Starts from `orders` (`CROSS JOIN order_payments`) so SQLite narrows by
+/// `UNIQUE (establishment_id, business_date, order_number)` instead of scanning all payments.
+pub async fn payments_page_in_range(
+    pool: &SqlitePool,
+    est_id: &str,
+    from_bound: &str,
+    to_bound: &str,
+    order_id: Option<&str>,
+    cursor: Option<&str>,
+    limit: i64,
+) -> AppResult<(Vec<ApiPayment>, Option<String>)> {
+    let fetch_limit = limit.saturating_add(1);
+    let rows: Vec<ApiPayment> = sqlx::query_as(
+        "SELECT p.id, p.public_id, p.order_id, p.requested_method, p.method, p.state, p.version,
+                p.amount_centavos, p.refunded_centavos, p.change_for_centavos,
+                p.refund_due_centavos, p.refund_due_at, p.created_at, p.updated_at
+         FROM orders o
+         CROSS JOIN order_payments p
+           ON p.establishment_id = o.establishment_id AND p.order_id = o.id
+         WHERE o.establishment_id = ?
+           AND o.business_date BETWEEN ? AND ?
+           AND (? IS NULL OR p.order_id = ?)
+           AND (? IS NULL OR p.id < ?)
+         ORDER BY p.id DESC
+         LIMIT ?",
+    )
+    .bind(est_id)
+    .bind(from_bound)
+    .bind(to_bound)
     .bind(order_id)
     .bind(order_id)
     .bind(cursor)

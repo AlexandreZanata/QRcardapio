@@ -4,7 +4,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use serde::de::value::MapAccessDeserializer;
-use serde::de::{MapAccess, Visitor};
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use sha2::{Digest, Sha256};
 
@@ -81,6 +81,42 @@ where
 {
     let items = Vec::<ObjectOnly<T>>::deserialize(deserializer)?;
     Ok(items.into_iter().map(|object| object.0).collect())
+}
+
+/// Like [`deserialize_object_vec`], but keeps at most `max` elements in memory and skips the rest
+/// without building them: a caller that asks for one more than its limit still sees that the list
+/// is too long.
+pub fn deserialize_object_vec_up_to<'de, D, T>(
+    deserializer: D,
+    max: usize,
+) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct UpTo<T>(usize, PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for UpTo<T> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("an array of JSON objects")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+            let mut items = Vec::new();
+            while items.len() < self.0 {
+                match seq.next_element::<ObjectOnly<T>>()? {
+                    Some(object) => items.push(object.0),
+                    None => return Ok(items),
+                }
+            }
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(items)
+        }
+    }
+
+    deserializer.deserialize_seq(UpTo(max, PhantomData))
 }
 
 /// Accepts 1 to 128 visible ASCII bytes (`0x21..=0x7E`), rejecting whitespace and control chars.
@@ -298,6 +334,35 @@ mod tests {
         payment: Payment,
         #[serde(deserialize_with = "deserialize_object_vec")]
         lines: Vec<Payment>,
+    }
+
+    fn two_at_most<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Payment>, D::Error> {
+        deserialize_object_vec_up_to(deserializer, 2)
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct Short {
+        #[serde(deserialize_with = "two_at_most")]
+        lines: Vec<Payment>,
+    }
+
+    #[test]
+    fn a_bounded_list_keeps_the_first_elements_and_skips_the_rest() {
+        let kept = |raw: &str| serde_json::from_str::<Short>(raw).map(|short| short.lines.len());
+        let line = r#"{"method":"pix"}"#;
+        assert_eq!(kept(r#"{"lines":[]}"#).unwrap(), 0);
+        assert_eq!(kept(&format!(r#"{{"lines":[{line}]}}"#)).unwrap(), 1);
+        assert_eq!(
+            kept(&format!(r#"{{"lines":[{line},{line},{line},7]}}"#)).unwrap(),
+            2
+        );
+        for refused in [
+            r#"{"lines":{}}"#.to_owned(),
+            r#"{"lines":[["pix"]]}"#.to_owned(),
+            format!(r#"{{"lines":[{line},{line},{line}"#),
+        ] {
+            assert!(kept(&refused).is_err(), "{refused}");
+        }
     }
 
     #[test]

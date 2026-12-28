@@ -3,9 +3,12 @@
 pub mod access;
 pub mod closing;
 pub mod consumers;
+pub mod discarded_sales;
 pub mod export;
 pub mod late_payments;
 pub mod movements;
+pub mod pin;
+mod pin_failures;
 pub mod receipts;
 pub mod sale_cancellation;
 mod sale_pricing;

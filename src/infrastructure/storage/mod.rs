@@ -59,6 +59,37 @@ pub fn atomic_write_file(tmp_dir: &Path, target_path: &Path, bytes: &[u8]) -> Ap
     Ok(())
 }
 
+/// Files written at the same time by `atomic_write_files`.
+const PARALLEL_WRITES: usize = 16;
+
+/// Writes many files, each one as `atomic_write_file` does, a bounded number at the same time.
+/// The time of a small file is the wait for its fsync, and the file system answers parallel
+/// waits with one journal commit. Returns the first error after every write has ended.
+pub fn atomic_write_files(tmp_dir: &Path, files: &[(PathBuf, &[u8])]) -> AppResult<()> {
+    let write = |part: &[(PathBuf, &[u8])]| {
+        part.iter()
+            .try_for_each(|(target, bytes)| atomic_write_file(tmp_dir, target, bytes))
+    };
+    if files.len() < 2 {
+        return write(files);
+    }
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = files
+            .chunks(files.len().div_ceil(PARALLEL_WRITES))
+            .map(|part| scope.spawn(move || write(part)))
+            .collect();
+        let written: Vec<AppResult<()>> = workers
+            .into_iter()
+            .map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|_| Err(AppError::Internal("file writer stopped".into())))
+            })
+            .collect();
+        written.into_iter().collect()
+    })
+}
+
 /// Writes `bytes` to `target_path` atomically inside its own parent directory.
 pub fn atomic_write_in_place(target_path: &Path, bytes: &[u8]) -> AppResult<()> {
     let parent = target_path

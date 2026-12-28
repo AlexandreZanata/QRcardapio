@@ -75,6 +75,11 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
   const ratingReplyText = $id("sf-rating-reply-text");
   const historyBox = $id("sf-track-history");
   const historyList = $id("sf-track-history-list");
+  const notifyBox = $id("sf-track-notify");
+  const notifyBtn = $id("sf-track-notify-btn");
+  const notifyStatus = $id("sf-track-notify-status");
+  let notifier;
+  let notifierPromise;
   let current;
   let timer;
   let controller;
@@ -139,6 +144,7 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
       historyBox.hidden = true;
       historyList?.replaceChildren();
     }
+    notifier?.close();
   }
 
   function renderHistory() {
@@ -297,6 +303,17 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
         : "";
     }
     renderRating();
+    const notifyKey = view.notify_key;
+    if (notifyBox && notifyKey && current?.cancel_token) {
+      const order = current;
+      const version = (() => { try { return new URL(import.meta.url).search; } catch { return ""; } })();
+      notifierPromise ||= import("./storefront-notify.js" + version)
+        .then(mod => (notifier = mod.createOrderNotifier({ box: notifyBox, btn: notifyBtn, status: notifyStatus, safeT, locale, request })))
+        .catch(() => null);
+      notifierPromise.then(ctrl => { if (ctrl && current === order) ctrl.update(order, view?.notify_key); });
+    } else {
+      notifier?.update(current, "");
+    }
   }
 
   async function submitRating(event) {

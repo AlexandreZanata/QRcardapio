@@ -136,7 +136,7 @@ Never change `monthly_price_centavos` of a sold version, never reuse a version n
 - **Custom domain**: recurring 1490 per month, cycle discount applies. Domain registration and renewal are paid by the establishment to its registrar. Requires a module with a public menu or storefront. **Planned.**
 - **Assisted onboarding**: one-off quote per establishment, never part of the recurring total, never self-service. **Planned.**
 - **Exclusive native apps, exclusive integrations**: custom contracts outside the self-service checkout. **Planned** (native apps not before phase 12).
-- **External-cost resources** (SMS, maps, cloud OCR and similar): pass-through at cost plus any published handling fee, under a usage policy published before the first charge, with per-establishment quotas and metering (`usage_metering`, planned). **Planned.** Local OCR stays free under the free-tier limits.
+- **External-cost resources** (SMS, maps, cloud OCR and similar): pass-through at cost plus any published handling fee, under a usage policy published before the first charge, with per-establishment quotas and metering of external costs (planned part of `usage_metering`). **Planned.** Local OCR stays free under the free-tier limits.
 
 None of these is affiliate-eligible by default.
 

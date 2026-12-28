@@ -160,6 +160,11 @@ impl Config {
         self.data_dir.join("analytics-exports")
     }
 
+    /// Private full-establishment JSON exports, one directory per establishment.
+    pub fn data_exports_dir(&self) -> PathBuf {
+        self.data_dir.join("data-exports")
+    }
+
     pub fn storefronts_dir(&self) -> PathBuf {
         self.data_dir.join("storefronts")
     }

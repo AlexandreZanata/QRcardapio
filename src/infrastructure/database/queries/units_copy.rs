@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use sqlx::{Row, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
+use super::audit;
 use super::units_copy_guard::{claim_copy_key, ensure_copy_fits};
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 
@@ -80,6 +82,17 @@ pub async fn copy_menu_between_units(pool: &SqlitePool, copy: MenuCopy<'_>) -> A
     .bind(target_est_id)
     .execute(&mut *tx)
     .await?;
+
+    if !prod_map.is_empty() {
+        audit::append_in(
+            &mut tx,
+            AuditScope::with_actor(target_est_id, Actor::member(account_id)),
+            NewAuditEntry::new(AuditAction::ProductCreated)
+                .quantity(prod_map.len() as i64)
+                .details(serde_json::json!({ "source": "unit_copy" })),
+        )
+        .await?;
+    }
 
     tx.commit().await?;
     Ok(true)

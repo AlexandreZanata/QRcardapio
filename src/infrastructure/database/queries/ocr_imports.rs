@@ -4,6 +4,8 @@ use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
+use super::audit;
+use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::ocr::{
     ApplyOcrOptions, ApplyOcrValidatedItem, OcrImportRecord, OcrImportStatus, OcrSourceKind,
     ParsedMenuDraft,
@@ -101,6 +103,26 @@ pub async fn apply_ocr_import_tx(
     opts: ApplyOcrOptions,
     now: &str,
 ) -> AppResult<usize> {
+    apply_ocr_import_tx_with_scope(
+        pool,
+        AuditScope::system(est_id),
+        import_id,
+        items,
+        opts,
+        now,
+    )
+    .await
+}
+
+pub async fn apply_ocr_import_tx_with_scope(
+    pool: &SqlitePool,
+    scope: AuditScope<'_>,
+    import_id: &str,
+    items: &[ApplyOcrValidatedItem],
+    opts: ApplyOcrOptions,
+    now: &str,
+) -> AppResult<usize> {
+    let est_id = scope.est_id;
     let mut tx = begin_immediate(pool).await?;
 
     let status_row: Option<String> =
@@ -231,6 +253,17 @@ pub async fn apply_ocr_import_tx(
     .bind(est_id)
     .execute(&mut *tx)
     .await?;
+
+    if imported_count > 0 {
+        audit::append_in(
+            &mut tx,
+            scope,
+            NewAuditEntry::new(AuditAction::ProductCreated)
+                .quantity(imported_count as i64)
+                .details(serde_json::json!({ "source": "ocr" })),
+        )
+        .await?;
+    }
 
     tx.commit().await?;
     Ok(imported_count)

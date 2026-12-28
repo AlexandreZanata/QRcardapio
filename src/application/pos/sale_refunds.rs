@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
-use super::access::{authorize_op, member_to_actor, require_operator};
+use super::access::{authorize_op, ledger_actor_in, require_operator};
 use super::movements::ensure_cash_available_in;
 use crate::application::commerce::payments;
 use crate::application::entitlements::Enforcement;
@@ -89,7 +89,6 @@ pub async fn refund_sale(
             explicit_session_id: input.cash_session_id,
             sale_session_id: &sale.cash_session_id,
             actor_account_id: input.actor_account_id,
-            actor_role: input.actor_role,
             reason: input.reason,
             movement_reason: "counter_refund",
         },
@@ -109,7 +108,6 @@ pub(super) struct RefundCommand<'a> {
     pub explicit_session_id: Option<&'a str>,
     pub sale_session_id: &'a str,
     pub actor_account_id: &'a str,
-    pub actor_role: MemberRole,
     pub reason: RefundReason,
     pub movement_reason: &'a str,
 }
@@ -142,6 +140,8 @@ pub(super) async fn record_refund_in(
     };
 
     let total = command.parts.iter().map(|part| part.amount_centavos).sum();
+    let ledger_actor =
+        ledger_actor_in(tx, command.establishment_id, command.actor_account_id).await?;
     let (_, refund) = payments::refund_in(
         tx,
         PaymentOperation {
@@ -149,7 +149,7 @@ pub(super) async fn record_refund_in(
             order_id: &command.payment.order_id,
             payment_id: &command.payment.id,
             expected_version: command.payment.version,
-            actor: member_to_actor(command.actor_role),
+            actor: ledger_actor,
             actor_account_id: command.actor_account_id,
             event_context: OrderEventContext::default(),
         },

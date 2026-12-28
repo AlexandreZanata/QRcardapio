@@ -2,6 +2,7 @@ use askama::Template;
 
 use super::PageMeta;
 use super::journey::JourneyPlan;
+use super::usage::{OcrMeterView, StorageMeterView};
 
 #[derive(Template)]
 #[template(path = "dashboard/onboarding.html")]
@@ -58,6 +59,9 @@ pub struct SettingsTemplate {
     pub google_enabled: bool,
     pub mcp_enabled: bool,
     pub can_configure_domains: bool,
+    pub can_export_data: bool,
+    pub notifications_enabled: bool,
+    pub can_view_audit: bool,
     pub page: PageMeta,
     pub brand_name: String,
     pub has_establishment: bool,
@@ -74,7 +78,39 @@ pub struct SettingsTemplate {
     pub description_es: String,
     pub accent_color: String,
     pub logo_url: Option<String>,
+    pub cover_url: Option<String>,
     pub google_maps_url: String,
     pub google_review_url: String,
+    pub show_hours: bool,
+    pub show_service_modes: bool,
+    pub show_address: bool,
+    pub street: String,
+    pub street_number: String,
+    pub complement: String,
+    pub neighborhood: String,
+    pub city: String,
+    pub uf: String,
+    pub cep: String,
+    pub federal_units: [&'static str; 27],
+    pub has_weekly_hours: bool,
+    pub has_service_modes: bool,
+    /// Address field and message of each field to correct, in the order of the form.
+    pub address_errors: Vec<(&'static str, &'static str)>,
+    pub menu_info_error_key: Option<String>,
+    pub storage: StorageMeterView,
+    pub ocr: OcrMeterView,
     pub error_key: Option<String>,
+}
+
+impl SettingsTemplate {
+    pub fn address_error(&self, field: &str) -> Option<&'static str> {
+        let error = self.address_errors.iter().find(|(name, _)| *name == field);
+        error.map(|(_, key)| *key)
+    }
+
+    pub fn is_first_address_error(&self, field: &str) -> bool {
+        self.address_errors
+            .first()
+            .is_some_and(|(name, _)| *name == field)
+    }
 }

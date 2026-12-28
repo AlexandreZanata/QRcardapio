@@ -86,6 +86,18 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
+        name: crate::application::notifications::events::CONSUMER_NAME,
+        event_types: &[
+            EventType::OrderCreated,
+            EventType::OrderAccepted,
+            EventType::OrderRejected,
+            EventType::OrderReady,
+            EventType::OrderCancelled,
+            EventType::PaymentRefunded,
+        ],
+        handle: |tx, event| Box::pin(crate::application::notifications::events::handle(tx, event)),
+    },
+    Consumer {
         name: "commerce.fleet_completed",
         event_types: &[EventType::DeliveryCompleted],
         handle: |tx, event| {
@@ -93,14 +105,14 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
-        name: "loyalty.order_completed",
+        name: crate::application::loyalty::consumers::CREDIT_CONSUMERS.order_completed,
         event_types: &[EventType::OrderCompleted],
         handle: |tx, event| {
             Box::pin(crate::application::loyalty::consumers::handle_order_completed(tx, event))
         },
     },
     Consumer {
-        name: "loyalty.payment_confirmed",
+        name: crate::application::loyalty::consumers::CREDIT_CONSUMERS.payment_confirmed,
         event_types: &[EventType::PaymentConfirmed],
         handle: |tx, event| {
             Box::pin(crate::application::loyalty::consumers::handle_payment_confirmed(tx, event))
@@ -159,6 +171,15 @@ pub const CONSUMERS: &[Consumer] = &[
         // Replaced by `consumers` when this deployment does not bill in production.
         handle: |tx, event| connect::handler(connect::PRODUCTION)(tx, event),
     },
+    Consumer {
+        name: crate::application::connect::automations::consumer::NAME,
+        event_types: crate::application::connect::automations::consumer::EVENT_TYPES,
+        handle: |tx, event| {
+            Box::pin(crate::application::connect::automations::consumer::handle(
+                tx, event,
+            ))
+        },
+    },
 ];
 
 /// `CONSUMERS` for the way this deployment bills.
@@ -180,9 +201,11 @@ pub async fn run(
 ) {
     let consumers = consumers(enforcement);
     if let Some(sender) = sender {
+        let sender = Arc::new(sender);
         tokio::join!(
             process_events(pool, &consumers, &kitchen_revisions, enforcement),
-            deliver_push(pool, Arc::new(sender))
+            deliver_push(pool, sender.clone()),
+            crate::application::notifications::send::run(pool, sender, enforcement)
         );
     } else {
         process_events(pool, &consumers, &kitchen_revisions, enforcement).await;

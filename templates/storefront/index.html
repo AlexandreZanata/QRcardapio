@@ -83,6 +83,7 @@
       <section id="sf-catalog-view" tabindex="-1">
         <p id="sf-catalog-error" class="sf-error" hidden role="alert"></p>
         <p id="sf-coupon-banner" class="sf-loyalty-note" role="status" hidden></p>
+        <p id="sf-referral-banner" class="sf-loyalty-note" role="status" hidden></p>
         {% if categories.is_empty() %}
         <p class="empty-state" data-i18n="public_menu.empty_menu">{{ empty_menu_text }}</p>
         {% else %}
@@ -235,6 +236,7 @@
               <span data-i18n="storefront.loyalty_opt_in">{{ self.t("storefront.loyalty_opt_in") }}</span>
             </label>
             <p class="sf-payment-hint" data-i18n="storefront.loyalty_phone_note">{{ self.t("storefront.loyalty_phone_note") }}</p>
+            <p id="sf-referral-hint" class="sf-payment-hint" hidden></p>
           </div>
 
           <div class="sf-field-row">
@@ -272,6 +274,10 @@
           <button type="button" class="sf-close-btn" id="sf-track-back" data-i18n="storefront.back_to_menu">{{ self.t("storefront.back_to_menu") }}</button>
         </div>
         <div id="sf-track-body" class="sf-stack"></div>
+        <div id="sf-track-notify" class="sf-stack" hidden>
+          <button id="sf-track-notify-btn" type="button" class="sf-btn-secondary" hidden></button>
+          <p id="sf-track-notify-status" class="sf-payment-hint" role="status" hidden></p>
+        </div>
         <p id="sf-track-loyalty" class="sf-loyalty-note" role="status" hidden></p>
         <section id="sf-track-rating" class="sf-rating-box sf-stack" aria-labelledby="sf-rating-heading" hidden>
           <h3 id="sf-rating-heading" data-i18n="storefront.rating_prompt">{{ self.t("storefront.rating_prompt") }}</h3>

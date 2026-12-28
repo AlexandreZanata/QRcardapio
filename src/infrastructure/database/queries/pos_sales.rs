@@ -70,6 +70,27 @@ pub async fn get_by_order<'e>(
     .await?)
 }
 
+/// Receipt id of the sale already stored under `idempotency_key`, if any.
+pub async fn receipt_id_for_idempotency<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+    idempotency_key: &str,
+) -> AppResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT rs.id
+         FROM pos_sales ps
+         JOIN pos_receipts rs
+             ON rs.establishment_id = ps.establishment_id
+            AND rs.order_id = ps.order_id
+            AND rs.kind = 'sale'
+         WHERE ps.establishment_id = ? AND ps.idempotency_key = ?",
+    )
+    .bind(establishment_id)
+    .bind(idempotency_key)
+    .fetch_optional(executor)
+    .await?)
+}
+
 /// Order registered with this key, and the hash of its request when one was stored.
 pub async fn find_by_idempotency_in(
     tx: &mut Transaction<'_, Sqlite>,

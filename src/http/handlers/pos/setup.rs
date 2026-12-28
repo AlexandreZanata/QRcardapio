@@ -6,13 +6,12 @@ use axum::response::Response;
 use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
+use super::actor::PosContext;
 use super::redirect_outcome;
 use crate::app::AppState;
 use crate::application::pos::setup;
 use crate::domain::pos::amounts::{parse_amount, parse_percent};
 use crate::error::{AppError, AppResult};
-use crate::http::middleware::auth::{TenantContext, verify_csrf};
-use crate::http::responses::with_flash_redirect;
 
 #[derive(Deserialize)]
 pub struct SettingsForm {
@@ -44,12 +43,12 @@ pub struct CsrfForm {
 
 pub async fn save_settings_submit(
     State(state): State<AppState>,
-    tenant: TenantContext,
+    ctx: PosContext,
     jar: CookieJar,
     Form(form): Form<SettingsForm>,
 ) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
     let result = async {
+        ctx.verify(&form._csrf)?;
         let discount_threshold_bps = parse_percent(&form.discount_threshold)
             .ok_or(AppError::Validation("pos.error.invalid_threshold"))?;
         let withdrawal_threshold_centavos =
@@ -58,8 +57,8 @@ pub async fn save_settings_submit(
             &state.pool,
             &state.commercial_catalog,
             state.billing.enforcement(),
-            &tenant.establishment.id,
-            tenant.role,
+            &ctx.tenant.establishment.id,
+            ctx.actor.role,
             discount_threshold_bps,
             withdrawal_threshold_centavos,
             &form.default_printer_width,
@@ -73,20 +72,23 @@ pub async fn save_settings_submit(
 
 pub async fn upsert_operator_submit(
     State(state): State<AppState>,
-    tenant: TenantContext,
+    ctx: PosContext,
     jar: CookieJar,
     Form(form): Form<OperatorForm>,
 ) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    let result = setup::upsert_operator(
-        &state.pool,
-        &state.commercial_catalog,
-        state.billing.enforcement(),
-        &tenant.establishment.id,
-        tenant.role,
-        &form.account_id,
-        &form.display_code,
-    )
+    let result = async {
+        ctx.verify(&form._csrf)?;
+        setup::upsert_operator(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            &ctx.tenant.establishment.id,
+            ctx.actor.role,
+            &form.account_id,
+            &form.display_code,
+        )
+        .await
+    }
     .await
     .map(|_| ("/dashboard/pos".to_owned(), "pos.flash.operator_saved"));
     redirect_outcome(&state, jar, "/dashboard/pos", result)
@@ -94,45 +96,46 @@ pub async fn upsert_operator_submit(
 
 pub async fn toggle_operator_submit(
     State(state): State<AppState>,
-    tenant: TenantContext,
+    ctx: PosContext,
     Path(id): Path<String>,
     jar: CookieJar,
     Form(form): Form<CsrfForm>,
 ) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    setup::toggle_operator(
-        &state.pool,
-        &state.commercial_catalog,
-        state.billing.enforcement(),
-        &tenant.establishment.id,
-        tenant.role,
-        &id,
-    )
-    .await?;
-    Ok(with_flash_redirect(
-        jar,
-        "/dashboard/pos",
-        false,
-        "pos.flash.operator_saved",
-        state.config.cookie_secure,
-    ))
+    let result = async {
+        ctx.verify(&form._csrf)?;
+        setup::toggle_operator(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            &ctx.tenant.establishment.id,
+            ctx.actor.role,
+            &id,
+        )
+        .await
+    }
+    .await
+    .map(|_| ("/dashboard/pos".to_owned(), "pos.flash.operator_saved"));
+    redirect_outcome(&state, jar, "/dashboard/pos", result)
 }
 
 pub async fn create_register_submit(
     State(state): State<AppState>,
-    tenant: TenantContext,
+    ctx: PosContext,
     jar: CookieJar,
     Form(form): Form<RegisterForm>,
 ) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    let result = setup::create_register(
-        &state.pool,
-        &state.commercial_catalog,
-        state.billing.enforcement(),
-        &tenant.establishment.id,
-        tenant.role,
-        &form.name,
-    )
+    let result = async {
+        ctx.verify(&form._csrf)?;
+        setup::create_register(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            &ctx.tenant.establishment.id,
+            ctx.actor.role,
+            &form.name,
+        )
+        .await
+    }
     .await
     .map(|_| ("/dashboard/pos".to_owned(), "pos.flash.register_created"));
     redirect_outcome(&state, jar, "/dashboard/pos", result)
@@ -140,26 +143,24 @@ pub async fn create_register_submit(
 
 pub async fn toggle_register_submit(
     State(state): State<AppState>,
-    tenant: TenantContext,
+    ctx: PosContext,
     Path(id): Path<String>,
     jar: CookieJar,
     Form(form): Form<CsrfForm>,
 ) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    setup::toggle_register(
-        &state.pool,
-        &state.commercial_catalog,
-        state.billing.enforcement(),
-        &tenant.establishment.id,
-        tenant.role,
-        &id,
-    )
-    .await?;
-    Ok(with_flash_redirect(
-        jar,
-        "/dashboard/pos",
-        false,
-        "pos.flash.register_updated",
-        state.config.cookie_secure,
-    ))
+    let result = async {
+        ctx.verify(&form._csrf)?;
+        setup::toggle_register(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            &ctx.tenant.establishment.id,
+            ctx.actor.role,
+            &id,
+        )
+        .await
+    }
+    .await
+    .map(|_| ("/dashboard/pos".to_owned(), "pos.flash.register_updated"));
+    redirect_outcome(&state, jar, "/dashboard/pos", result)
 }

@@ -1,5 +1,6 @@
 mod billing_cli;
 mod operator_cli;
+mod push_cli;
 
 use std::path::PathBuf;
 
@@ -12,7 +13,7 @@ use qrcardapio::application::admin::bootstrap_admin;
 use qrcardapio::application::auth::{cleanup_expired_sessions, create_password_reset_token};
 use qrcardapio::application::bench_gen::generate_benchmark_dataset;
 use qrcardapio::application::demo_menu::seed_public_demo;
-use qrcardapio::application::publishing::{PublishLocks, republish_all_with_domains};
+use qrcardapio::application::publishing::{PublishLocks, republish_report};
 use qrcardapio::application::seed::seed_demo_establishment;
 use qrcardapio::config::{Config, LogFormat};
 use qrcardapio::infrastructure::database::{backup_sqlite_into, init_pool, restore_sqlite_from};
@@ -65,6 +66,11 @@ enum Commands {
     Operator {
         #[command(subcommand)]
         action: operator_cli::OperatorCommands,
+    },
+    /// Web Push VAPID key utilities
+    Push {
+        #[command(subcommand)]
+        action: push_cli::PushCommands,
     },
     /// Generate multi-tenant synthetic data for reproducible benchmarks
     BenchGen {
@@ -174,24 +180,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::RepublishAll => {
             let pool = init_pool(&config).await?;
             let locks = PublishLocks::default();
-            let count = republish_all_with_domains(
-                &pool,
-                &config,
-                &locks,
-                qrcardapio::domain::commercial::catalog(),
+            let enforcement =
                 qrcardapio::application::payments::BillingGateways::from_config(&config)?
-                    .enforcement(),
-            )
-            .await?;
-            let storefront_count = qrcardapio::application::delivery::publishing::republish_all(
+                    .enforcement();
+            let menu_report = republish_report(
                 &pool,
                 &config,
-                qrcardapio::domain::commercial::catalog(),
                 &locks,
+                qrcardapio::domain::commercial::catalog(),
+                enforcement,
             )
             .await?;
+            let storefront_report =
+                qrcardapio::application::delivery::publishing::republish_report(
+                    &pool,
+                    &config,
+                    qrcardapio::domain::commercial::catalog(),
+                    &locks,
+                )
+                .await?;
             pool.close().await;
-            println!("Republished {count} menu snapshots and {storefront_count} storefronts.");
+            println!(
+                "Republished {} menu snapshots ({} unchanged, {} skipped, {} failed) and {} storefronts ({} skipped, {} failed).",
+                menu_report.republished,
+                menu_report.unchanged,
+                menu_report.skipped,
+                menu_report.failed,
+                storefront_report.republished,
+                storefront_report.skipped,
+                storefront_report.failed
+            );
+            if qrcardapio::application::delivery::publishing::republish_failed(
+                menu_report,
+                storefront_report,
+            ) {
+                return Err("republish-all failed for every attempted snapshot".into());
+            }
         }
         Commands::Analytics { action } => match action {
             AnalyticsCommands::Rebuild => {
@@ -202,6 +226,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
         Commands::Operator { action } => operator_cli::run(&config, action).await?,
+        Commands::Push { action } => push_cli::run(action)?,
         Commands::Billing { action } => billing_cli::run(&config, action).await?,
         Commands::BenchGen {
             establishments,
@@ -252,6 +277,7 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let google_enabled = state.google.is_some();
     let maint_limiters = state.rate_limiters.clone();
     let maint_inter = state.billing.inter.clone();
+    let maint_enforcement = state.billing.enforcement();
     qrcardapio::jobs::refresh_custom_domains(&state).await;
     let minute_jobs = tokio::spawn(qrcardapio::jobs::run_every_minute(state.clone()));
     let maintenance = tokio::spawn(async move {
@@ -278,12 +304,39 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
                         tracing::warn!(%error, "Storefront average rating refresh failed");
                     }
                 }
+                match qrcardapio::application::subscription_expiry::emit_expired_subscriptions(
+                    &maint_pool,
+                    &maint_catalog,
+                    maint_enforcement,
+                    qrcardapio::domain::billing::billing_now().date_naive(),
+                )
+                .await
+                {
+                    Ok(0) => {}
+                    Ok(count) => tracing::info!(count, "Expired subscription events emitted"),
+                    Err(error) => tracing::warn!(%error, "Subscription expiry sweep failed"),
+                }
             }
             tick_count = tick_count.wrapping_add(1);
+            if let Err(error) = qrcardapio::application::audit::prune_expired(&maint_pool).await {
+                tracing::warn!(%error, "Audit log retention cleanup failed");
+            }
             if let Err(error) =
                 qrcardapio::application::team::cleanup_old_invitations(&maint_pool).await
             {
                 tracing::warn!(%error, "Member invitation cleanup failed");
+            }
+            if let Err(error) = qrcardapio::application::data_export::sweep(
+                &maint_pool,
+                &maint_config,
+                chrono::Utc::now(),
+            )
+            .await
+            {
+                tracing::warn!(
+                    cause = %qrcardapio::application::data_export::error_class(&error),
+                    "Data export sweep failed"
+                );
             }
             if mcp_enabled
                 && let Err(error) =
@@ -356,6 +409,24 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let connect_maintenance = tokio::spawn(async move {
         qrcardapio::application::connect::maintenance::run(&connect_pool, &connect_logs).await;
     });
+    let automation_pool = pool.clone();
+    let automation_ctx = qrcardapio::application::connect::automations::runner::RunnerCtx {
+        catalog: state.commercial_catalog.clone(),
+        enforcement,
+        webhook_key_present: state.connect_webhook_key.is_some(),
+    };
+    let connect_automations = tokio::spawn(async move {
+        qrcardapio::application::connect::automations::runner::run(
+            &automation_pool,
+            automation_ctx,
+        )
+        .await;
+    });
+    let export_pool = pool.clone();
+    let export_config = (*state.config).clone();
+    let data_export_worker = tokio::spawn(async move {
+        qrcardapio::application::data_export::worker::run(export_pool, export_config).await;
+    });
     tracing::info!(addr = %listener.local_addr()?, "QR Cardapio server listening");
 
     axum::serve(
@@ -369,12 +440,16 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     minute_jobs.abort();
     commerce.abort();
     connect_maintenance.abort();
+    connect_automations.abort();
+    data_export_worker.abort();
     let _ = commerce.await;
+    let _ = data_export_worker.await;
     analytics_stop.notify_one();
     if let Err(error) = analytics.await {
         tracing::warn!(%error, "Analytics job stopped unexpectedly");
     }
     let _ = connect_maintenance.await;
+    let _ = connect_automations.await;
     if let Some(sender) = connect_sender {
         sender.abort();
         let _ = sender.await;

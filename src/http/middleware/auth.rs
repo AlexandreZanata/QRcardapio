@@ -37,6 +37,16 @@ pub struct TenantContext {
     pub role: MemberRole,
 }
 
+impl TenantContext {
+    /// Returns an `AuditScope` attributing changes to the signed-in member.
+    pub fn audit_scope(&self) -> crate::domain::audit::AuditScope<'_> {
+        crate::domain::audit::AuditScope::with_actor(
+            &self.establishment.id,
+            crate::domain::audit::Actor::member(&self.auth.account.id),
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AdminContext {
     pub auth: AuthContext,

@@ -114,6 +114,8 @@ pub struct StorefrontOrderInput {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loyalty_opt_in: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referral_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled_for: Option<String>,
 }
 
@@ -184,6 +186,10 @@ pub struct StorefrontQuoteResponse {
     pub issues: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loyalty_program_active: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub referral_active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referral_min_order_centavos: Option<i64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scheduling_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -315,6 +321,8 @@ pub struct StorefrontTrackingView {
     pub can_rate: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<TrackingRatingView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_key: Option<String>,
 }
 
 #[cfg(test)]
@@ -348,19 +356,21 @@ mod tests {
             note: None,
             website: None,
             loyalty_opt_in: false,
+            referral_code: None,
             scheduled_for: None,
         };
         let without_opt_in = serde_json::to_value(&base).unwrap();
         assert!(without_opt_in.get("loyalty_opt_in").is_none());
+        assert!(without_opt_in.get("referral_code").is_none());
         assert!(without_opt_in.get("scheduled_for").is_none());
 
         let with_opt_in = StorefrontOrderInput {
             loyalty_opt_in: true,
+            referral_code: Some("ABCDEFGHJK".into()),
             ..base
         };
-        assert_eq!(
-            serde_json::to_value(&with_opt_in).unwrap()["loyalty_opt_in"],
-            serde_json::json!(true)
-        );
+        let with_json = serde_json::to_value(&with_opt_in).unwrap();
+        assert_eq!(with_json["loyalty_opt_in"], serde_json::json!(true));
+        assert_eq!(with_json["referral_code"], serde_json::json!("ABCDEFGHJK"));
     }
 }

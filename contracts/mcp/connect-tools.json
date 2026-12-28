@@ -1,0 +1,23 @@
+{
+  "list_orders": {
+    "scope": "orders.read",
+    "read_only": true,
+    "destructive": false,
+    "required": [],
+    "properties": ["cursor", "from", "limit", "state", "to"]
+  },
+  "get_order": {
+    "scope": "orders.read",
+    "read_only": true,
+    "destructive": false,
+    "required": ["id"],
+    "properties": ["id"]
+  },
+  "get_sales_report": {
+    "scope": "reports.read",
+    "read_only": true,
+    "destructive": false,
+    "required": [],
+    "properties": ["days", "from", "to"]
+  }
+}

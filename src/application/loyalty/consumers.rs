@@ -6,7 +6,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use super::earning::{OrderEarning, order_earning_in};
-use super::growth_consumers;
+use super::{growth_consumers, referral_consumers};
 use crate::domain::commercial::{CommercialCatalog, GrantPolicy, catalog};
 use crate::domain::entitlements::{
     AccessSource, Capability, CoveragePeriod, GrantKind, OperationalStatus, resolve,
@@ -20,7 +20,16 @@ use crate::error::AppResult;
 use crate::infrastructure::database::queries::domain_events::{self, StoredEvent};
 use crate::infrastructure::database::queries::entitlements as ent_queries;
 use crate::infrastructure::database::queries::loyalty_ledger::{self, NewLedgerEntry};
-use crate::infrastructure::database::queries::{loyalty_programs, loyalty_wallets};
+use crate::infrastructure::database::queries::loyalty_referral_orders::CreditConsumers;
+use crate::infrastructure::database::queries::{
+    analytics_aggregates, loyalty_programs, loyalty_wallets,
+};
+
+/// Names of the outbox consumers that credit an order.
+pub const CREDIT_CONSUMERS: CreditConsumers = CreditConsumers {
+    order_completed: "loyalty.order_completed",
+    payment_confirmed: "loyalty.payment_confirmed",
+};
 
 pub async fn handle_order_completed(
     tx: &mut Transaction<'_, Sqlite>,
@@ -138,15 +147,32 @@ pub async fn evaluate_order_credit_with_catalog(
         .map_or(event_dt, parse_event_time);
     let OrderEarning { campaign, points } =
         order_earning_in(tx, est_id, &program, eligible, completed_at).await?;
-    if points <= 0 {
-        return Ok(());
-    }
-
     let expires_on = (event_date + Duration::days(program.expiration_days))
         .format("%Y-%m-%d")
         .to_string();
-    let entry_id = Uuid::now_v7().to_string();
     let now = now_dt.to_rfc3339();
+    let business_tz = analytics_aggregates::time_zone(&mut **tx, est_id)
+        .await?
+        .unwrap_or_else(|| program.timezone.clone());
+    if points <= 0 {
+        referral_consumers::settle_referral_on_order_credit_in(
+            tx,
+            est_id,
+            &wallet.id,
+            customer_id,
+            order_id,
+            eligible,
+            program.rule_version,
+            &expires_on,
+            event_dt,
+            &business_tz,
+            &now,
+        )
+        .await?;
+        return Ok(());
+    }
+
+    let entry_id = Uuid::now_v7().to_string();
     loyalty_ledger::insert_entry_in(
         tx,
         NewLedgerEntry {
@@ -209,6 +235,20 @@ pub async fn evaluate_order_credit_with_catalog(
     }
     loyalty_wallets::update_wallet_projection_in(tx, est_id, &wallet.id, total_delta, next_seq)
         .await?;
+    referral_consumers::settle_referral_on_order_credit_in(
+        tx,
+        est_id,
+        &wallet.id,
+        customer_id,
+        order_id,
+        eligible,
+        program.rule_version,
+        &expires_on,
+        event_dt,
+        &business_tz,
+        &now,
+    )
+    .await?;
     Ok(())
 }
 
@@ -222,6 +262,9 @@ pub async fn handle_payment_refunded(
         return Ok(());
     };
     let est_id = &event.establishment_id;
+
+    let refund_now = Utc::now().to_rfc3339();
+    referral_consumers::reverse_referral_on_refund_in(tx, est_id, order_id, &refund_now).await?;
 
     let Some(credit) = loyalty_ledger::find_order_credit(&mut **tx, est_id, order_id).await? else {
         return Ok(());

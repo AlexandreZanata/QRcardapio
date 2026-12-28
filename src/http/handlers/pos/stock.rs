@@ -8,20 +8,22 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::actor::PosContext;
 use super::redirect_outcome;
 use crate::app::AppState;
 use crate::application::pos::access::staff_access;
 use crate::application::pos::stock::{self, CreateStockItemInput, RecordStockMovementInput};
 use crate::domain::account::AccountRole;
+use crate::domain::entitlements::MemberRole;
 use crate::domain::pos::StockMovementKind;
 use crate::error::{AppError, AppResult};
-use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::take_flash;
-use crate::infrastructure::database::queries::{list_products_for_est, pos_stock};
+use crate::infrastructure::database::queries::{list_products_for_est, pos_operators, pos_stock};
 use crate::rendering::pos::{
     PosProductOption, PosStockItemView, PosStockMovementView, PosStockTemplate,
 };
+use crate::rendering::pos_terminal::{PosOperatorBarView, PosPinOperatorOption};
 use crate::rendering::{PageMeta, render_html};
 
 #[derive(Deserialize)]
@@ -49,16 +51,16 @@ pub struct StockMovementForm {
 pub async fn stock_page(
     State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
-    tenant: TenantContext,
+    ctx: PosContext,
     jar: CookieJar,
 ) -> AppResult<Response> {
-    let est = &tenant.establishment;
+    let est = &ctx.tenant.establishment;
     let access = staff_access(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
         &est.id,
-        tenant.role,
+        ctx.actor.role,
     )
     .await?;
     if !access.board {
@@ -67,6 +69,18 @@ pub async fn stock_page(
     let items_db = pos_stock::list_items(&state.pool, &est.id).await?;
     let movements_db = pos_stock::list_recent_movements(&state.pool, &est.id, 40).await?;
     let products_db = list_products_for_est(&state.pool, &est.id).await?;
+    let pin_operators = pos_operators::list_pin_operators(&state.pool, &est.id)
+        .await?
+        .into_iter()
+        .map(|op| PosPinOperatorOption {
+            id: op.id,
+            display_code: op.display_code,
+        })
+        .collect();
+    let can_switch = matches!(
+        ctx.tenant.role,
+        MemberRole::Owner | MemberRole::Manager | MemberRole::Cashier
+    );
     let items: Vec<PosStockItemView> = items_db
         .into_iter()
         .map(|i| {
@@ -86,13 +100,22 @@ pub async fn stock_page(
     let low_count = items.iter().filter(|i| i.is_low).count();
     let (jar, flash) = take_flash(jar);
     let tpl = PosStockTemplate {
-        page: PageMeta::new(locale, "pos.stock.heading", flash).with_member_role(tenant.role),
+        page: PageMeta::new(locale, "pos.stock.heading", flash).with_member_role(ctx.tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
-        is_admin: tenant.auth.account.role == AccountRole::Admin,
+        is_admin: ctx.tenant.auth.account.role == AccountRole::Admin,
         active_nav: "pos",
-        csrf_token: tenant.auth.csrf_token,
+        csrf_token: ctx.tenant.auth.csrf_token,
+        pos_token: ctx.token,
+        operator_bar: PosOperatorBarView {
+            operator_id: ctx.actor.operator_id,
+            operator_code: ctx.actor.operator_code,
+            by_pin: ctx.actor.by_pin,
+            idle_minutes: ctx.idle_minutes,
+            can_switch,
+        },
+        pin_operators,
         access,
         items,
         products: products_db
@@ -125,26 +148,30 @@ pub async fn stock_page(
 
 pub async fn create_item_submit(
     State(state): State<AppState>,
-    tenant: TenantContext,
+    ctx: PosContext,
     jar: CookieJar,
     Form(form): Form<CreateStockItemForm>,
 ) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    let result = stock::create_item(
-        &state.pool,
-        &state.commercial_catalog,
-        state.billing.enforcement(),
-        CreateStockItemInput {
-            establishment_id: &tenant.establishment.id,
-            actor_role: tenant.role,
-            actor_account_id: &tenant.auth.account.id,
-            product_id: (!form.product_id.trim().is_empty()).then_some(form.product_id.as_str()),
-            name: &form.name,
-            unit: &form.unit,
-            low_stock_threshold: form.low_stock_threshold,
-            initial_units: form.initial_units,
-        },
-    )
+    let result = async {
+        ctx.verify(&form._csrf)?;
+        stock::create_item(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            CreateStockItemInput {
+                establishment_id: &ctx.tenant.establishment.id,
+                actor_role: ctx.actor.role,
+                actor_account_id: &ctx.actor.account_id,
+                product_id: (!form.product_id.trim().is_empty())
+                    .then_some(form.product_id.as_str()),
+                name: &form.name,
+                unit: &form.unit,
+                low_stock_threshold: form.low_stock_threshold,
+                initial_units: form.initial_units,
+            },
+        )
+        .await
+    }
     .await
     .map(|_| ("/dashboard/pos/stock".to_owned(), "pos.flash.stock_created"));
     redirect_outcome(&state, jar, "/dashboard/pos/stock", result)
@@ -152,35 +179,40 @@ pub async fn create_item_submit(
 
 pub async fn record_movement_submit(
     State(state): State<AppState>,
-    tenant: TenantContext,
+    ctx: PosContext,
     Path(id): Path<String>,
     jar: CookieJar,
     Form(form): Form<StockMovementForm>,
 ) -> AppResult<Response> {
-    verify_csrf(&tenant.auth, &form._csrf)?;
-    let kind = StockMovementKind::parse(&form.kind)
-        .filter(|k| {
-            matches!(
-                k,
-                StockMovementKind::Entry | StockMovementKind::Adjustment | StockMovementKind::Loss
-            )
-        })
-        .ok_or(AppError::Validation("pos.error.invalid_stock_quantity"))?;
-    let result = stock::record_movement(
-        &state.pool,
-        &state.commercial_catalog,
-        state.billing.enforcement(),
-        RecordStockMovementInput {
-            establishment_id: &tenant.establishment.id,
-            actor_role: tenant.role,
-            actor_account_id: &tenant.auth.account.id,
-            stock_item_id: &id,
-            idempotency_key: &form.idempotency_key,
-            kind,
-            quantity: form.quantity,
-            reason: &form.reason,
-        },
-    )
+    let result = async {
+        ctx.verify(&form._csrf)?;
+        let kind = StockMovementKind::parse(&form.kind)
+            .filter(|k| {
+                matches!(
+                    k,
+                    StockMovementKind::Entry
+                        | StockMovementKind::Adjustment
+                        | StockMovementKind::Loss
+                )
+            })
+            .ok_or(AppError::Validation("pos.error.invalid_stock_quantity"))?;
+        stock::record_movement(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            RecordStockMovementInput {
+                establishment_id: &ctx.tenant.establishment.id,
+                actor_role: ctx.actor.role,
+                actor_account_id: &ctx.actor.account_id,
+                stock_item_id: &id,
+                idempotency_key: &form.idempotency_key,
+                kind,
+                quantity: form.quantity,
+                reason: &form.reason,
+            },
+        )
+        .await
+    }
     .await
     .map(|(_, is_low)| {
         (

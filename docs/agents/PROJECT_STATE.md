@@ -1,6 +1,24 @@
 # Project State
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
+
+## QR Connect automations, batch import, period filters and MCP tools — Stage 6 (2026-12-28)
+
+Implemented under [ADR-032](../decisions/ADR-032-connect-automations-import-and-mcp-tools.md):
+
+- Expand-only migration `migrations/20261227000048_connect_automations_mcp_scopes.sql`: `connect_automations`, `connect_automation_runs`, `mcp_code_module_scopes`, and `mcp_grant_module_scopes` (trigger-cleaned, no FK to `mcp_grants`).
+- **Automations (`/dashboard/integrations/automations`)**: three ready recipes (`accept_up_to`, `webhook_above`, `complete_pickup_on_payment`), `connect.automations` outbox consumer (10-minute staleness, causation check, 200 runs/hour cap auto-pause, max 10 rules), async runner (500 ms read-first poll, re-checks access and runs `system` transition on `placed → accepted` / `ready → completed`), operations `connect.automation.manage`, `connect.automation.disable`, `connect.mcp.read` (+3 to `Operation::ALL`).
+- **Batch catalog import (`POST /api/v1/catalog/imports`)**: atomic, idempotent, 1–200 draft products, 1 MiB limit, strict parsing with per-line `422` errors, `MAX_MENU_ROWS_AFTER_COPY` enforced on creates only, kitchen board refresh after commit.
+- **Period filters**: inclusive `from`/`to` (`business_date`, max 366 days) on `GET /api/v1/orders` and `GET /api/v1/payments` using index-friendly `BETWEEN` queries (two existing `business_date` rules documented).
+- **MCP module tools**: optional unchecked consent checkboxes for `orders.read` (`list_orders`, `get_order`) and `reports.read` (`get_sales_report`, sharing `application::analytics::report_json` with `/api/v1/reports/sales`). Existing MCP grants, `clients.json`, and `tools.json` unchanged.
+
+## QR POS PIN Quick-Switch & Offline Sales Queue — Stage 7 (2026-12-28)
+
+Implemented under [ADR-033](../decisions/ADR-033-pos-pin-switch-and-offline-sales.md) (amends ADR-016 section 3):
+
+- **PIN quick-switch** (`migrations/20261227000049_pos_pin_and_offline_queue.sql`): personal 4–6 digit Argon2id PINs (repeats and ±1 sequences refused), `pos_pin_account` (20/min) checked before hashing, cross-terminal 5-attempt / 15-minute lockout committed before error return, 10 wrong PINs per signed-in account, operator and day (`pos_pin_daily_failures`), terminals of an operator locked when the PIN changes or the operator is deactivated, idle lock (5–60 min, default 10), `lower_pos_role` effective-role capping with `ledger_actor_in` exact DB role checks for the order/payment ledger, mandatory password approvals during PIN switches (`password_approval: true`), bound `{csrf}.{switch_id}` POS form tokens, `pos_leave_middleware` and `session_active_units` triggers ending switches on leaving POS / sign-out / unit change, and an append-only audit log in POS settings.
+- **Offline sales queue**: JSON branch of `POST /dashboard/pos/sales` (same `SaleForm` and `pos.sale.v1`/`pos.sale.v2` replay hash), `GET /dashboard/pos/sales/context` (no idle touch, probed only while sales wait or after an `offline` event), `POST /dashboard/pos/sales/discard` (append-only, idempotent), informational `pos_offline_sales` (72h window, excluded from replay hash), versioned `localStorage` queue (`qrc:pos:1:{est}:{op}:{key}`, max 200 per establishment, allow-listed fields only, unknown/corrupt records preserved), strict offline validation (`pos-money.js`, `pos-offline-validate.js`), in-memory provisional receipts ("Comprovante provisório, não fiscal"), "Vendas para resolver" workflow, and drawer close warning (`pos-session-guard.js`). No service worker for panel pages.
+- **Export (`GET /dashboard/pos/export`)**: includes `pin_settings`, `operator_events`, `discarded_sales` (without `idempotency_key`), and `offline_sales`; excludes `pos_operator_pins`, `pos_pin_daily_failures` and `pos_active_operators`.
 
 ## Complete items across kitchen, tables, POS, Connect, and table paper tickets — Stage 3 (2026-12-27)
 
@@ -21,6 +39,19 @@ Implemented under [ADR-029](../decisions/ADR-029-complete-items-in-every-channel
 - **QR Kitchen**: the note label of upcoming orders follows the language switch.
 - **Forms in reais**: `collect` and `fee_per_delivery` (Fleet), `amount` (payout entries), `min_eligible` and `multiplier` (Loyalty) take values such as `25,90` and `1,50`. The older names in centavos and basis points (`collect_centavos`, `fee_per_delivery_centavos`, `min_eligible_centavos`, `multiplier_bps`) are still accepted for pages that were open during the update. A confirmation code never goes in a URL.
 - **Pages**: add-on groups say how many to choose (`rendering/choice_rule.rs`, `templates/components/choice_rule.html`), forms that add an item stay closed once one exists, coupon messages appear beside the field, and the phone block form appears once in the delivery settings.
+
+## Public menu profile, cover, safe republication, audit log and usage limits — Stage 5 (2026-12-27)
+
+Implemented under [ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md) (QR Core and QR Menu):
+
+- Expand-only migration `migrations/20261227000047_menu_profile_snapshots_audit.sql`: `public_menu_profiles`, `menu_publication_snapshots`, and `establishment_audit_entries` (append-only content trigger excluding `actor_account_id`, 180-day retention).
+- Opt-in menu section ("O que aparece no cardápio") in `/dashboard/settings` (`POST /dashboard/settings/menu-info`): switches for hours, service modes, and postal address (all off by default; golden fixture verifies byte-identical output when off). Server renders the weekly table, `menu.js` computes live open/closed status from `#qr-menu-hours` matching `Schedule::service_at`, JSON-LD emits `PostalAddress`, `openingHoursSpecification` and `specialOpeningHoursSpecification`. Hours edits mark the draft and show publish notices only when relevant options are on and values changed.
+- Custom menu cover (`POST /dashboard/settings/cover` and `/remove`, JPEG 1600/800, 5 MiB cap) for hero, Open Graph, and JSON-LD; Delivery storefront keeps `cover_image()`. Shared `remove_files_if_unused` protects duplicate content-hash files.
+- Stored publication snapshot + hard-linked `media/{est}/menu-published` vault so `republish-all` upgrades pending-draft menus without exposing drafts or touching `has_unpublished_changes`/`updated_at`/draft revisions. Both menu and Delivery `republish_report` isolate errors per establishment, record a `failed` row and print counters. The command exits non-zero only when every menu it tried to render failed, or when every store failed and no menu was rendered, unchanged or skipped. Four menus run in parallel: 200 menus with 40 products took 6 to 39 s in a debug build, depending on the load of the disk (ADR-031). The production disk is not measured yet.
+- Owner-only audit log (`GET /dashboard/audit`, `audit.view`, 50/page keyset pagination, `type`/`person` filters, 180-day hourly prune, linked from settings and team). Covers member, assistant (MCP), integration (Connect), kitchen screen, and platform operator actions without storing operator emails or free-text reasons.
+- Fixed usage limits: 500 MiB photo storage (atomic `BEGIN IMMEDIATE` check; smaller replacements allowed even when over limit) and 60 OCR pages/month in UTC-03:00 (`image`/`pdf_ocr` only; text PDFs and pasted text free), shown in settings and OCR pages with 80% warning.
+- Daily `SubscriptionExpired` v1 producer (enforced deployments only, 7-day window, renewing contracts wait `max(payment_grace_days, 1)` days, supersession/refund safe, no suspension or consumer yet).
+- Tests: `tests/menu_profile.rs`, `tests/settings_page.rs`, `tests/menu_snapshots.rs`, `tests/audit_log.rs`, `tests/audit_history.rs`, `tests/usage_limits.rs`, `tests/ocr_import.rs`, `tests/browser_scripts/menu_hours.mjs`.
 
 ## Current Status — MVP Complete
 
@@ -62,6 +93,16 @@ Implemented under [ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalt
 - Loyalty growth & LGPD export: campaign weekday checkboxes, up to 4 rolling-period tiers (`90`/`180`/`365` days, computed from ledger excluding bonuses/reversals, non-stacking on campaigns, proportional refund reversal), day/month birthday bonus (consent, set-once/remove on `/f/{token}`, staff edit, 30-day cooldown, hourly sweep with 7-day catch-up and Feb 29→28), localized ledger/CSV labels from immutable snapshots, and `customer_privacy::export` updated with `ratings` and `loyalty`.
 - Tests: `tests/delivery_ratings.rs`, `tests/delivery_coupon_rules.rs`, `tests/loyalty_tiers.rs`, and `tests/browser_scripts/storefront_growth.mjs`.
 
+## Customer referral bonuses and full data export — Stage 8 (2026-12-28)
+
+Implemented under [ADR-034](../decisions/ADR-034-referral-bonus-and-data-export.md) (supersedes the referral deferral in ADR-028):
+
+- Expand-only migration `migrations/20261227000050_referrals_and_data_export.sql`: `loyalty_referral_settings`, `loyalty_referral_codes`, `loyalty_referrals`, `data_export_jobs`, and erasure trigger `referral_and_export_erase_customer_data`.
+- QR Loyalty referrals: settings block on `/dashboard/loyalty/program`, paginated list at `/dashboard/loyalty/referrals` (readable after expiry for owner/manager), `/f/{token}` "Indique e ganhe" card with copy/share button (`static/js/loyalty-card.js`) and rewarded count only, `#indica=CODE` fragment handling in `storefront-memory.js`/`storefront-checkout.js`, phone- and code-independent `referral_active`/`referral_min_order_centavos` on quotes and repriced responses, silent checkout attachment only with opt-in, atomic settlement inside existing consumers (even when order points are 0), full-refund reversal (even after expiry), bonus recognition restricted to `kind = 'order_credit' AND reason = 'referral_bonus'`, and `customer_privacy::export` updated with own code/invitations only.
+- Full establishment export (`data.export`, owner only, allowed after expiry): explicit column registry in `src/domain/data_export/` (128 exported, 61 excluded), constant-memory streaming JSON writer (`writer.rs`, 256 KiB buffer, single deferred read tx rolled back before chunked SHA-256 photo hashing, mode `0600`), background worker (`worker.rs`, 10 s poll, 1 active / 2 per day, 7-day retention, hourly sweep), `/dashboard/settings/data-export` and download route, owner-only settings link, and erasure warning in `customers.html` when a file is running or ready.
+- Corrections after the review of the stage: shared text written to the friend, monthly limit on the card, state `unrewarded` and limit counted only for referrals that paid the referrer, first valid order decided by date, also when its event is handled after the event of a later order, code kept when the opt-in is ticked on a resend, export jobs recovered on every tick with a 30 s pause between attempts, sweep that skips what it cannot remove, and both lists readable on a phone.
+- Tests: `tests/loyalty_referral.rs` (`pages`, `settlement`, `worker_order`), `tests/data_export.rs` (`content`, `page`, `recovery`, `sweep`), and referral cases in `tests/browser_scripts/storefront_checkout.mjs`.
+
 ## Modular Platform Foundation — Phases 0, 1 and technical part of 2 (2026-11-24)
 
 QR Cardápio is now a free **QR Core** plus independently sold modules. Only **QR Menu** is sellable. Delivery, Tables, Kitchen, Fleet, Loyalty, Analytics, POS and Connect are in `internal_preview` with explicit operator grants.
@@ -97,7 +138,7 @@ Contract drift is enforced by `tests/commercial_contracts.rs` (catalog, capabili
 
 1. **First live Stripe purchase** by the account owner — required before declaring the billing flow homologated. Asaas homologation is no longer required ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 2. **Rollback of this specific release** to a pre-existing binary requires the manual runbook procedure (older binaries reject the new migration).
-3. Menus with pending drafts no longer receive template upgrades from `republish-all`; persisted per-publication snapshots are the follow-up.
+3. Closed by [ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md): `republish-all` now upgrades pending-draft menus from `menu_publication_snapshots` and `media/{est}/menu-published` without exposing drafts. Only drafts that predated the first deploy with snapshot persistence stay skipped until the owner publishes once.
 4. Retired theme and media files now survive the 360 s HTML cache window. Expired files are pruned by subsequent publications. Explicit unpublish still removes the entire public snapshot immediately.
 5. The landing page still names the offer "Plano Essencial" (marketing copy); billing and contracts call it QR Menu.
 6. `establishment_members.member_role` and MCP `scope` CHECK constraints need expand migrations before new roles/scopes.
@@ -346,3 +387,16 @@ Implemented in QR Core behind [ADR-022](../decisions/ADR-022-team-invitations.md
 - Removed the legacy e-mail forms/routes/queries from QR Tables, QR Kitchen, and QR Fleet courier creation, replacing them with links/actions to `/dashboard/team`.
 - Every dashboard route states the operation that opens it in `tests/team/dashboard_routes.txt`; `tests/team/route_matrix.rs` sends each route as the four staff roles and fails when a declared route has no row.
 - Integration tests: `tests/team.rs` + `tests/team/{invitations,permissions,auth_and_integrations,role_gates,second_pass}.rs`, `src/http/handlers/google/tests/invite.rs`, `tests/http_tracing.rs`, and shared helper `assign_role_via_invite` in `tests/commercial/support.rs`.
+
+## Phone Web Push notifications — Stage 9 (2026-12-28)
+
+Implemented in QR Core component `notifications` (used by QR Delivery, QR Fleet, and QR Tables in `internal_preview`) behind [ADR-035](../decisions/ADR-035-notifications.md):
+
+- Migration `20261227000051_notifications.sql`: `notification_devices`, `notification_device_kinds`, `notification_order_subscriptions`, `notification_queue`, and trigger `notification_erase_customer`. Legacy `commerce_push_*` tables and `commerce.notifications` remain untouched for safe rollback.
+- Outbox consumer `commerce.phone_notifications` (after `fleet.deliveries.order_completed`) plus savepoint-isolated direct inserts for courier offers, manual assignments, trips, removals, low ratings, table calls, and courier pickups.
+- Bounded per-provider sender (`src/application/notifications/send.rs`: 16 total, 4 per provider, 3 per establishment, read-only `has_due`, send-time role/entitlement/subject rechecks, `Urgency: high|normal`, TTL `0..=86_400`; legacy sender unchanged).
+- Team UI `/dashboard/notifications` (with links from Delivery orders, Tables board, Connect orders, and Settings when a VAPID key is set), courier opt-in on `/courier` (plus fixed `/courier/manifest.webmanifest` with `crossorigin="use-credentials"`, `id`, `scope`, and icons), lazy-loaded `static/js/storefront-notify.js` on the tracking page, and `qrcardapio push generate-key --output <path>`.
+- Minute sweep in `jobs::run_once` runs with or without a VAPID key. All four `notification_*` tables are excluded from export.
+- Code map: `application/notifications/prepare.rs` with `prepare/{team,courier,customer}.rs` (live checks and text at send time), and queries in `notification_{devices,device_registration,orders,queue,claims,subjects}.rs`. `static/js/notify-device.js` holds the browser part shared by `notify-page.js` and `notify-courier.js`.
+- A browser that changed its subscription keeps its row and choices through the optional `device_id`, also after the provider reported the old address as gone (`404`/`410` erases the address and keys and keeps the row). The choices are lost when the browser lost the id or the row was deleted. Known limits (a tap opens the active unit, older Delivery alerts of another person, signing out keeps the notices) are in ADR-035 and SECURITY.
+- Tests: `tests/notifications.rs` (`tests/notifications/`) and the browser scripts `tests/browser_scripts/{notify_page,notify_courier,storefront_notify}.mjs`.

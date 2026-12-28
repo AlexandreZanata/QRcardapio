@@ -23,9 +23,9 @@
         <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/sales/{{ sale.order_id }}/ticket" data-i18n="pos.action.ticket">{{ page.t("pos.action.ticket") }}</a>
         {% if sale.can_advance %}
         <form method="post" action="/dashboard/pos/sales/{{ sale.order_id }}/advance">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="_csrf" value="{{ pos_token }}">
           <input type="hidden" name="expected_version" value="{{ sale.order_version }}">
-          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.action.advance">{{ page.t("pos.action.advance") }}</button>
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-pos-online-only data-i18n="pos.action.advance">{{ page.t("pos.action.advance") }}</button>
         </form>
         {% endif %}
       </div>

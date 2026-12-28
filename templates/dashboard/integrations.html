@@ -37,6 +37,8 @@
           <strong>{{ connection.provider }}</strong>
           {% if connection.read_write %}<p class="field-hint" data-i18n="mcp.access_edit">{{ page.t("mcp.access_edit") }}</p>
           {% else %}<p class="field-hint" data-i18n="mcp.access_read">{{ page.t("mcp.access_read") }}</p>{% endif %}
+          {% if connection.orders_read %}<p class="field-hint" data-i18n="mcp.access_orders_read">{{ page.t("mcp.access_orders_read") }}</p>{% endif %}
+          {% if connection.reports_read %}<p class="field-hint" data-i18n="mcp.access_reports_read">{{ page.t("mcp.access_reports_read") }}</p>{% endif %}
           <time class="field-hint" datetime="{{ connection.created_at }}">{{ page.timestamp(connection.created_at) }}</time>
         </div>
         <form method="post" action="/dashboard/integrations/revoke">
@@ -47,6 +49,9 @@
       </li>
       {% endfor %}
     </ul>
+    {% if let Some(hint_key) = reconnect_hint_key %}
+    <p class="field-hint" data-i18n="{{ hint_key }}">{{ page.t(hint_key) }}</p>
+    {% endif %}
     {% endif %}
   </section>
 </div>

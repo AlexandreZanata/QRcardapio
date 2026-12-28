@@ -281,6 +281,12 @@
       "path": "/dashboard/delivery/push-subscriptions/{id}/revoke",
       "audience": "member",
       "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/storefront/v1/{slug}/orders/{order_id}/notifications",
+      "audience": "consumer",
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new orders or storefront publications. Orders already placed can still be accepted or rejected; accepted orders can be completed, cancelled and refunded; history and exports stay available.",

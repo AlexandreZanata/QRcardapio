@@ -31,21 +31,6 @@ pub async fn find_product_for_est(
     Ok(row.map(|r| row_to_product(&r)))
 }
 
-pub async fn insert_product(pool: &SqlitePool, prod: &Product) -> AppResult<()> {
-    let mut tx = begin_immediate(pool).await?;
-    insert_product_in(&mut tx, prod).await?;
-    sqlx::query(
-        "UPDATE establishments SET has_unpublished_changes = 1, updated_at = ? WHERE id = ?",
-    )
-    .bind(&prod.updated_at)
-    .bind(&prod.establishment_id)
-    .execute(&mut *tx)
-    .await?;
-
-    tx.commit().await?;
-    Ok(())
-}
-
 pub(super) async fn insert_product_in(
     conn: &mut SqliteConnection,
     prod: &Product,
@@ -99,79 +84,6 @@ pub(super) async fn insert_product_in(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn update_product_for_est(
-    pool: &SqlitePool,
-    est_id: &str,
-    prod_id: &str,
-    category_id: &str,
-    name: &str,
-    name_en: &str,
-    name_es: &str,
-    description: &str,
-    description_en: &str,
-    description_es: &str,
-    price_centavos: i64,
-    image_asset_id: Option<&str>,
-    is_available: bool,
-    is_visible: bool,
-    now: &str,
-) -> AppResult<bool> {
-    let mut tx = begin_immediate(pool).await?;
-
-    let cat_exists: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM categories WHERE id = ? AND establishment_id = ? LIMIT 1",
-    )
-    .bind(category_id)
-    .bind(est_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    if cat_exists.is_none() {
-        return Err(AppError::Forbidden("error.forbidden"));
-    }
-
-    let res = sqlx::query(
-        "UPDATE products
-         SET category_id = ?, name = ?, name_en = ?, name_es = ?,
-             description = ?, description_en = ?, description_es = ?,
-             price_centavos = ?, image_asset_id = ?,
-             is_available = ?, is_visible = ?, updated_at = ?
-         WHERE id = ? AND establishment_id = ?",
-    )
-    .bind(category_id)
-    .bind(name)
-    .bind(name_en)
-    .bind(name_es)
-    .bind(description)
-    .bind(description_en)
-    .bind(description_es)
-    .bind(price_centavos)
-    .bind(image_asset_id)
-    .bind(i64::from(is_available))
-    .bind(i64::from(is_visible))
-    .bind(now)
-    .bind(prod_id)
-    .bind(est_id)
-    .execute(&mut *tx)
-    .await?;
-
-    if res.rows_affected() == 0 {
-        return Ok(false);
-    }
-
-    sqlx::query(
-        "UPDATE establishments SET has_unpublished_changes = 1, updated_at = ? WHERE id = ?",
-    )
-    .bind(now)
-    .bind(est_id)
-    .execute(&mut *tx)
-    .await?;
-
-    tx.commit().await?;
-    Ok(true)
-}
-
 /// Result of setting a product's availability in the draft.
 pub struct ProductAvailabilityOutcome {
     pub changed: bool,
@@ -180,7 +92,7 @@ pub struct ProductAvailabilityOutcome {
     pub post_draft_revision: i64,
 }
 
-async fn write_product_availability_in(
+pub(super) async fn write_product_availability_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     est_id: &str,
     prod_id: &str,
@@ -205,30 +117,6 @@ async fn write_product_availability_in(
     .execute(&mut **tx)
     .await?;
     Ok(())
-}
-
-pub async fn toggle_product_availability_for_est(
-    pool: &SqlitePool,
-    est_id: &str,
-    prod_id: &str,
-    now: &str,
-) -> AppResult<Option<bool>> {
-    let mut tx = begin_immediate(pool).await?;
-    let current: Option<i64> = sqlx::query_scalar(
-        "SELECT is_available FROM products WHERE id = ? AND establishment_id = ?",
-    )
-    .bind(prod_id)
-    .bind(est_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    let Some(curr) = current else {
-        return Ok(None);
-    };
-    let next = i64::from(curr == 0);
-    write_product_availability_in(&mut tx, est_id, prod_id, next, now).await?;
-    tx.commit().await?;
-    Ok(Some(next == 1))
 }
 
 /// Sets a product's availability idempotently inside an existing write transaction.
@@ -266,34 +154,6 @@ pub async fn set_product_availability_in(
         was_clean_published: changed && menu.is_published && !menu.has_unpublished_changes,
         post_draft_revision,
     }))
-}
-
-pub async fn delete_product_for_est(
-    pool: &SqlitePool,
-    est_id: &str,
-    prod_id: &str,
-    now: &str,
-) -> AppResult<bool> {
-    let mut tx = begin_immediate(pool).await?;
-    let res = sqlx::query("DELETE FROM products WHERE id = ? AND establishment_id = ?")
-        .bind(prod_id)
-        .bind(est_id)
-        .execute(&mut *tx)
-        .await?;
-    if res.rows_affected() == 0 {
-        return Ok(false);
-    }
-
-    sqlx::query(
-        "UPDATE establishments SET has_unpublished_changes = 1, updated_at = ? WHERE id = ?",
-    )
-    .bind(now)
-    .bind(est_id)
-    .execute(&mut *tx)
-    .await?;
-
-    tx.commit().await?;
-    Ok(true)
 }
 
 pub async fn move_product_for_est(

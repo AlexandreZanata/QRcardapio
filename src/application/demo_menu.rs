@@ -41,6 +41,8 @@ pub async fn seed_public_demo(pool: &SqlitePool, config: &Config) -> AppResult<(
     let mut snapshot = MenuSnapshot {
         establishment: demo_establishment(&logo),
         logo: Some(logo),
+        cover: None,
+        place: None,
         categories: Vec::with_capacity(CATEGORIES.len()),
     };
 

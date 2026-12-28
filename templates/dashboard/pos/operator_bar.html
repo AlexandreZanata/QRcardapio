@@ -1,0 +1,16 @@
+<div class="pos-operator-bar" data-pos-operator-bar data-pos-operator-id="{{ operator_bar.operator_id }}" data-pos-by-pin="{% if operator_bar.by_pin %}1{% else %}0{% endif %}" data-pos-idle-minutes="{{ operator_bar.idle_minutes }}">
+  <div class="pos-operator-bar-info">
+    <span data-i18n="pos.pin.operating_label">{{ page.t("pos.pin.operating_label") }}</span>
+    {% if operator_bar.operator_code.is_empty() %}
+    <span class="pos-pill pos-pill-warn" data-i18n="pos.pin.no_operator">{{ page.t("pos.pin.no_operator") }}</span>
+    {% else %}
+    <span class="pos-pill pos-pill-cobalt" data-pos-active-code>{{ operator_bar.operator_code }}</span>
+    {% endif %}
+    {% if operator_bar.by_pin %}
+    <span class="pos-pill" data-i18n="pos.pin.by_pin_badge">{{ page.t("pos.pin.by_pin_badge") }}</span>
+    {% endif %}
+  </div>
+  {% if operator_bar.can_switch && !pin_operators.is_empty() %}
+  <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-switch-open data-i18n="pos.pin.switch_button">{{ page.t("pos.pin.switch_button") }}</button>
+  {% endif %}
+</div>

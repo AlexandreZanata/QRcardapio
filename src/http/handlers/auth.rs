@@ -405,11 +405,15 @@ pub async fn reset_password_submit(
     )
     .await
     {
-        Ok(()) => Ok(with_flash_redirect(
+        Ok(notices_stopped) => Ok(with_flash_redirect(
             jar,
             "/login",
             false,
-            "flash.password_reset",
+            if notices_stopped {
+                "flash.password_reset_notices"
+            } else {
+                "flash.password_reset"
+            },
             state.config.cookie_secure,
         )),
         Err(err) => {

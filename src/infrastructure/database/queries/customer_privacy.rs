@@ -5,7 +5,7 @@ use sqlx::SqlitePool;
 
 use super::{
     customer_addresses, customers, delivery_ratings, loyalty_growth, loyalty_ledger,
-    loyalty_wallets,
+    loyalty_referral_lists, loyalty_referrals, loyalty_wallets,
 };
 use crate::domain::loyalty::growth::{format_statement_reason, resolve_tier_status};
 use crate::error::{AppError, AppResult};
@@ -38,7 +38,18 @@ struct CustomerLoyaltyExport {
     wallet: CustomerWalletExport,
     tier: Option<CustomerTierExport>,
     birthday: Option<CustomerBirthdayExport>,
+    referral_code: Option<String>,
+    referrals: Vec<CustomerReferralExport>,
     entries: Vec<CustomerLoyaltyEntryExport>,
+}
+
+#[derive(Serialize)]
+struct CustomerReferralExport {
+    role: String,
+    state: String,
+    points: i64,
+    created_at: String,
+    closed_at: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -176,6 +187,20 @@ pub async fn export(
                 month: b.birth_month,
                 consent_recorded_at: b.consent_recorded_at,
             });
+        let referral_code =
+            loyalty_referrals::get_code_for_wallet(&mut *tx, establishment, &wallet.id).await?;
+        let referrals =
+            loyalty_referral_lists::list_for_customer_export(&mut *tx, establishment, &wallet.id)
+                .await?
+                .into_iter()
+                .map(|r| CustomerReferralExport {
+                    role: r.role,
+                    state: r.state,
+                    points: r.points,
+                    created_at: r.created_at,
+                    closed_at: r.closed_at,
+                })
+                .collect();
         let raw_entries =
             loyalty_ledger::list_for_wallet(&mut *tx, establishment, &wallet.id, 10_000, 0).await?;
         let ids: Vec<String> = raw_entries.iter().map(|e| e.id.clone()).collect();
@@ -207,6 +232,8 @@ pub async fn export(
             },
             tier,
             birthday,
+            referral_code,
+            referrals,
             entries,
         })
     } else {

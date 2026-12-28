@@ -19,8 +19,11 @@
     </div>
     <div class="commerce-actions">
       <button class="btn btn-secondary" type="button" data-delivery-sound aria-pressed="false" data-i18n="delivery.alert.sound">{{ page.t("delivery.alert.sound") }}</button>
-      {% if let Some(key) = push_key %}
-      <button class="btn btn-secondary" type="button" hidden data-delivery-push data-public-key="{{ key }}" data-scope="{{ push_scope }}" data-csrf="{{ csrf_token }}" aria-pressed="false" data-i18n="delivery.alert.push">{{ page.t("delivery.alert.push") }}</button>
+      {% if push_key.is_some() %}
+      <button class="btn btn-secondary" type="button" hidden data-delivery-push data-scope="{{ push_scope }}" data-csrf="{{ csrf_token }}" data-i18n="delivery.alert.push">{{ page.t("delivery.alert.push") }}</button>
+      {% endif %}
+      {% if notifications_enabled %}
+      <a class="btn btn-secondary" href="/dashboard/notifications" data-i18n="notify.link">{{ page.t("notify.link") }}</a>
       {% endif %}
       <a class="btn btn-secondary" href="/dashboard/delivery/orders.csv?state={{ state_filter }}&date={{ date_filter }}" data-i18n="delivery.orders.export_csv">{{ page.t("delivery.orders.export_csv") }}</a>
       {% if can_moderate_ratings %}
@@ -34,7 +37,7 @@
   </header>
 
   <p class="field-hint" aria-live="polite" data-delivery-alert-status
-     data-enabled="{{ page.t("delivery.alert.enabled") }}" data-disabled="{{ page.t("delivery.alert.disabled") }}"
+     data-disabled="{{ page.t("delivery.alert.disabled") }}"
      data-error="{{ page.t("delivery.alert.error") }}"></p>
 
   <section class="commerce-card">

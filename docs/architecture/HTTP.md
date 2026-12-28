@@ -64,6 +64,9 @@ All `POST` routes verify `_csrf` against the server session's `csrf_token` in co
 | `GET`/`POST` | `/dashboard/ocr/{id}`, `/apply`, `/discard` | Staging review table, atomic bulk pre-registration into draft menu, or discard staging draft. |
 | `GET`/`POST` | `/dashboard/settings` | Update profile, brand color, EN/ES description, and optional Google Maps and review links. The slug locks after publication. |
 | `POST` | `/dashboard/settings/logo`, `/logo/remove` | Upload (max 2 MiB) or remove establishment logo. |
+| `POST` | `/dashboard/settings/menu-info` | `menu.draft.edit` + CSRF. Save opt-in public menu switches (`show_hours`, `show_service_modes`, `show_address`) and postal address; invalid address returns `422` with the typed values, a message beside each wrong field (`aria-invalid`, `aria-describedby`) and the focus on the first one. Success redirects to `/dashboard/settings`, where the message is at the top. |
+| `POST` | `/dashboard/settings/cover`, `/cover/remove` | `menu.draft.edit` + CSRF (6 MiB multipart limit, 5 MiB image cap, `upload_account` rate limit, 500 MiB storage quota). Upload/remove custom menu cover (`_cover1600.jpg`/`_cover800.jpg`); Delivery storefront keeps its own cover. Success and refusal redirect to `/dashboard/settings`, where the message is at the top. |
+| `GET` | `/dashboard/audit` | `audit.view` (owner only, allowed after expiry). Change history of the last 180 days, 50 per page, keyset pagination (`before`), filters `type` and `person`. Unknown filter/cursor values are ignored. |
 | `GET` | `/dashboard/qr`, `/qr/print`, `/qr.svg`, `/qr.png` | Preview, printable card sheet, SVG download, 1024px PNG download. |
 
 ## Operational Administration
@@ -133,7 +136,7 @@ The [Delivery route table](../modules/DELIVERY.md#16-http-contracts) describes t
 
 The staff dashboard uses `TenantContext`, CSRF and the existing entitlement engine. The center polls `?fragment=1` with the previous ETag and uses the tenant’s order and payment revisions and customer link changes to detect updates. Pages and fragments use `Cache-Control: no-store`. The compiled internal preview lifecycle requires an audited grant before publishing or accepting new orders.
 
-With Web Push configured, owners and managers with current Delivery order progression access can install the order center and register their devices for notifications. Their order center links the authenticated `/dashboard/delivery/manifest.webmanifest` with `crossorigin="use-credentials"`. The localized manifest is scoped to `/dashboard/delivery/` and starts at `/dashboard/delivery/orders`. The browser fetches it with `Cache-Control: no-store`. The existing staff worker handles notification delivery and clicks. Private order data is retrieved through the authenticated dashboard over the network.
+With Web Push configured, owners and managers with current Delivery order progression access can install the order center. They register their devices for notifications at `/dashboard/notifications`; the order center only turns off an older registration of the same browser. The order center links the authenticated `/dashboard/delivery/manifest.webmanifest` with `crossorigin="use-credentials"`. The localized manifest is scoped to `/dashboard/delivery/` and starts at `/dashboard/delivery/orders`. The browser fetches it with `Cache-Control: no-store`. The existing staff worker handles notification delivery and clicks. Private order data is retrieved through the authenticated dashboard over the network.
 
 ## QR Analytics (internal preview)
 
@@ -186,7 +189,7 @@ Matched custom-domain hosts serve only `GET`/`HEAD` requests for `/`, `/index.ht
 
 ## QR POS (internal preview)
 
-All routes under `/dashboard/pos/*` use `TenantContext`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, strict CSP, and `_csrf` verification on every `POST`, and need an `internal_preview` grant for `pos`. Route list matches [contracts/modules/pos.json](../../contracts/modules/pos.json): counter (`GET /dashboard/pos`), setup (`settings`, `operators`, `registers`), sessions (`sessions`, `sessions/{id}`, `movements`, `count`, `reopen`, `close`, `report`), sales (`sales`, `sales/{id}/advance`, `cancel`, `refund`, `ticket`), receipts (`receipts/{id}`, `reprint`), basic stock (`stock`, `stock/{id}/movements`), and owner-only export (`GET /dashboard/pos/export`). Forms carry amounts in reais (`opening_float`, `amount`, `counted_cash`, `cash_amount`...) and discounts in reais or percent; `sales` and `movements` carry an `idempotency_key`, and `sales` repeats `product_id`, `quantity`, `line_discount_kind`, `line_discount_value` and `addon` per line in document order. `refund` and `cancel` accept `cash_session_id`, the open session that gives the money back.
+All routes under `/dashboard/pos/*` use `TenantContext` + `PosTerminal`/`PosContext`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, strict CSP, and bound `_csrf` (`{csrf}.{switch_id}` during a PIN switch, plain `{csrf}` otherwise) on every `POST`, and need an `internal_preview` grant for `pos`. Route list matches [contracts/modules/pos.json](../../contracts/modules/pos.json): counter (`GET /dashboard/pos`), PIN quick-switch (`POST /dashboard/pos/pin`, `/pin/settings`, `/operator/switch`, `/operators/{id}/pin/clear`), offline queue (`GET /dashboard/pos/sales/context`, `POST /dashboard/pos/sales/discard`), setup (`settings`, `operators`, `registers`), sessions (`sessions`, `sessions/{id}`, `movements`, `count`, `reopen`, `close`, `report`), sales (`sales` — HTML 303 or JSON when `Accept: application/json`, `sales/{id}/advance`, `cancel`, `refund`, `ticket`), receipts (`receipts/{id}`, `reprint`), basic stock (`stock`, `stock/{id}/movements`), and owner-only export (`GET /dashboard/pos/export`). Forms carry amounts in reais (`opening_float`, `amount`, `counted_cash`, `cash_amount`...) and discounts in reais or percent; `sales` and `movements` carry an `idempotency_key`, and `sales` repeats `product_id`, `quantity`, `line_discount_kind`, `line_discount_value` and `addon` per line in document order. `refund` and `cancel` accept `cash_session_id`, the open session that gives the money back. See [ADR-033](../decisions/ADR-033-pos-pin-switch-and-offline-sales.md).
 
 ## QR Connect API and dashboard (internal preview)
 
@@ -262,3 +265,47 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `POST` | `/dashboard/loyalty/wallets/{id}/birthday` | `TenantContext` + CSRF | Staff set/correct/remove birthday day/month (removal allowed after expiry). |
 
 `GET /api/storefront/v1/{slug}/orders/{order_id}` adds optional `can_rate` and `rating` and hashes rating state into its ETag. `POST /api/storefront/v1/{slug}/quotes` adds optional `free_delivery`, `first_order_only`, `reason`, and `schedule` fields inside `coupon`.
+
+## QR Connect automations, batch import and period filters (ADR-032)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `GET` | `/dashboard/integrations/automations` | `TenantContext` + `connect.integrations.view` | Lists automations, 7-day counts, last 10 runs, and recipe forms (owner). |
+| `POST` | `/dashboard/integrations/automations` | `TenantContext` + `connect.automation.manage` + CSRF | Creates an automation from a fixed recipe (`422` re-renders form preserving input). |
+| `POST` | `/dashboard/integrations/automations/{id}/enable` | `TenantContext` + `connect.automation.manage` + CSRF | Re-enables a rule and resets `enabled_at_ms`. |
+| `POST` | `/dashboard/integrations/automations/{id}/disable` | `TenantContext` + `connect.automation.disable` + CSRF | Pauses a rule (allowed after expiry/suspension). |
+| `POST` | `/dashboard/integrations/automations/{id}/delete` | `TenantContext` + `connect.automation.disable` + CSRF | Removes a rule and cascades its runs. |
+| `POST` | `/api/v1/catalog/imports` | `ApiGuard` (`catalog.write`, 1 MiB body limit) | Atomic idempotent batch create/update of 1–200 draft products (`published: false`, per-line `422` errors; create requires `category_id`, `name`, `price_centavos`; update requires `id` plus at least one changed field). |
+
+`GET /api/v1/orders` and `GET /api/v1/payments` accept optional inclusive `from`/`to` (`YYYY-MM-DD`, max 366 days) over stored `business_date`.
+
+## Customer referral bonuses and full data export (ADR-034)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `POST` | `/dashboard/loyalty/referral` | `TenantContext` + `loyalty.reward.configure` + CSRF | Saves referral points, minimum first order (reais), and monthly cap. |
+| `GET` | `/dashboard/loyalty/referrals` | `TenantContext` + (`loyalty.reward.configure` or `loyalty.points.reverse`) | Paginated referral list (50/page); stays readable after expiry for owner and manager. |
+| `GET` | `/dashboard/settings/data-export` | `TenantContext` + `data.export` (`no-store`) | Owner-only full export request page and recent job status list. |
+| `POST` | `/dashboard/settings/data-export` | `TenantContext` + `data.export` + CSRF | Queues one background export (1 active, up to 2 counted per 24 h); repeated clicks return the active job. |
+| `GET` | `/dashboard/settings/data-export/{id}` | `TenantContext` + `data.export` (`no-store`, `attachment`, `nosniff`) | Streams a `ready` unexpired JSON file from disk; redirects with flash if the file is missing. |
+
+`POST /api/storefront/v1/{slug}/quotes` (and `409` repriced quotes from `POST /orders`) add phone- and code-independent optional `referral_active` and `referral_min_order_centavos`. `POST /orders` accepts optional `referral_code` (omitted when absent to preserve idempotency fingerprints).
+
+## Phone Web Push notifications (QR Core, ADR-035)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `GET` | `/dashboard/notifications` | `TenantContext` + at least one offered kind (`403`), then VAPID key (`404`) | Team devices, per-device kind switches, test trigger, removal, and blocked/iPhone help. |
+| `GET` | `/dashboard/notifications/manifest.webmanifest` | `TenantContext`, VAPID key (`404`), `no-store` | Authenticated manifest (`id` and `start_url` `/dashboard/notifications`, `scope` `/dashboard/`). |
+| `GET` | `/dashboard/notifications/sw.js` | `TenantContext`, VAPID key (`404`), `no-store` | Shared `notify-worker.js` restricted to fixed team paths, no fetch/cache. |
+| `POST` | `/dashboard/notifications/devices` | `TenantContext` + CSRF + offered kind (`403`) + VAPID key (`404`) | Registers or refreshes a team device (max 5/account/unit; replaces oldest; hands over matching endpoint+keys across units; `409` when the endpoint belongs to another account with other keys). Optional `device_id`: the id from the last registration; the same device then keeps its kinds when the endpoint changed or was reported gone by the provider, and an unknown id is ignored. |
+| `POST` | `/dashboard/notifications/devices/{id}/kinds` | `TenantContext` + CSRF + offered kind (`403`) + VAPID key (`404`) | Saves enabled kinds intersected with what the live role may receive. |
+| `POST` | `/dashboard/notifications/devices/{id}/test` | `TenantContext` + CSRF + offered kind (`403`) + VAPID key (`404`) | Queues one test notification to that device (one per 10 s; `404` for a device that is not the caller's). Redirects with a message that says whether it was queued or the queue of the establishment is full. |
+| `POST` | `/dashboard/notifications/devices/{id}/revoke` | `TenantContext` + CSRF (`*`) | Removes the caller's own device (also after role change). |
+| `GET` | `/courier/notifications/sw.js` | Courier context + VAPID key (`404`), `no-store` | Shared `notify-worker.js` restricted to `/courier`. |
+| `POST` | `/courier/notifications` | Courier context + CSRF + `fleet.offer.accept` + VAPID key (`404`) | Registers or refreshes a courier device (`surface = courier`), with the same optional `device_id` and `409`. |
+| `POST` | `/courier/notifications/others/revoke` | Courier context + CSRF | Removes the courier's other devices of this unit; the optional `device_id` names the one to keep (`204`). |
+| `POST` | `/courier/notifications/{id}/revoke` | Courier context + CSRF | Removes the courier's own device (`204`). |
+| `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/notifications` | Public (`cancel_token`), same-origin, `delivery_notify_ip` (20/min) | Enables (`200`, max 2/order, requires key and open un-erased order) or disables (`204`, skips key/state checks) order alerts. |
+
+`GET /api/storefront/v1/{slug}/orders/{order_id}` adds optional `notify_key` when a VAPID key is set and the order is still open, folding the first 8 hex characters of its SHA-256 hash into the `ETag`.

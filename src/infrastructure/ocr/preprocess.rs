@@ -2,12 +2,17 @@ use std::io::Cursor;
 
 use image::codecs::png::PngEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, GenericImageView, GrayImage, ImageEncoder, ImageFormat, Luma};
+use image::{
+    DynamicImage, GenericImageView, GrayImage, ImageEncoder, ImageError, ImageFormat, Luma,
+};
 
 use crate::error::{AppError, AppResult};
+use crate::infrastructure::assets::decode_bounded;
 
 const MIN_OCR_DIM: u32 = 48;
 const MAX_OCR_DIM: u32 = 8000;
+/// The largest accepted photo with four bytes per pixel.
+const MAX_OCR_DECODED_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Preprocesses a menu photo for higher Tesseract OCR accuracy:
 /// 1. Strict magic-byte format check (JPEG/PNG/WebP) + dimension bounds.
@@ -24,8 +29,13 @@ pub fn preprocess_image_for_ocr(raw_bytes: &[u8]) -> AppResult<Vec<u8>> {
         return Err(AppError::Validation("error.ocr_unsupported_file"));
     }
 
-    let decoded = image::load_from_memory_with_format(raw_bytes, format)
-        .map_err(|_| AppError::Validation("error.ocr_unsupported_file"))?;
+    let decoded =
+        decode_bounded(raw_bytes, format, MAX_OCR_DIM, MAX_OCR_DECODED_BYTES).map_err(|err| {
+            AppError::Validation(match err {
+                ImageError::Limits(_) => "error.ocr_invalid_dimensions",
+                _ => "error.ocr_unsupported_file",
+            })
+        })?;
 
     let (w, h) = decoded.dimensions();
     if !(MIN_OCR_DIM..=MAX_OCR_DIM).contains(&w) || !(MIN_OCR_DIM..=MAX_OCR_DIM).contains(&h) {

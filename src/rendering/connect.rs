@@ -82,6 +82,7 @@ pub struct ConnectCredentialsTemplate {
     pub can_configure_webhook: bool,
     pub can_disable_webhook: bool,
     pub can_view_orders: bool,
+    pub can_view_automations: bool,
     pub webhook_key_configured: bool,
     pub one_time_secret: Option<OneTimeSecretView>,
     pub read_scope_options: Vec<ScopeOptionView>,
@@ -146,5 +147,7 @@ pub struct ConnectExternalOrdersTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub can_view_credentials: bool,
+    pub can_view_automations: bool,
+    pub notifications_enabled: bool,
     pub orders: Vec<ExternalOrderCardView>,
 }

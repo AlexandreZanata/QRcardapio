@@ -169,7 +169,10 @@ async fn serves_and_recovers_delivery_preview_over_http() {
     let mut server = Server::start(binary, cwd, &active_data, backend, origin);
     server.wait_ready(&http).await;
     assert_eq!(http.publication(&storefront, version).await, before);
-    assert_eq!(http.tracking(&tracking).await, accepted);
+    let mut restored = http.tracking(&tracking).await;
+    // The clock of the answer is the only field that changes between the two reads.
+    restored["server_now_unix"] = accepted["server_now_unix"].clone();
+    assert_eq!(restored, accepted);
     assert_status(&http.get(&later_tracking).await, StatusCode::NOT_FOUND);
     assert_eq!(
         http.json(&orders, &input, Some(key), StatusCode::CREATED)

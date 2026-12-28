@@ -1,8 +1,12 @@
 use sqlx::{Row, SqliteConnection, SqlitePool};
 
+use super::audit;
 use super::mappers::row_to_category;
+use super::media::take_media_asset_in;
+use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::category::Category;
-use crate::error::AppResult;
+use crate::domain::publication::MediaAsset;
+use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 
 pub async fn list_categories_for_est(pool: &SqlitePool, est_id: &str) -> AppResult<Vec<Category>> {
@@ -31,6 +35,14 @@ pub async fn find_category_for_est(
 }
 
 pub async fn insert_category(pool: &SqlitePool, cat: &Category) -> AppResult<()> {
+    insert_category_with_scope(pool, AuditScope::system(&cat.establishment_id), cat).await
+}
+
+pub async fn insert_category_with_scope(
+    pool: &SqlitePool,
+    scope: AuditScope<'_>,
+    cat: &Category,
+) -> AppResult<()> {
     let mut tx = begin_immediate(pool).await?;
     insert_category_in(&mut tx, cat).await?;
     sqlx::query(
@@ -39,6 +51,12 @@ pub async fn insert_category(pool: &SqlitePool, cat: &Category) -> AppResult<()>
     .bind(&cat.updated_at)
     .bind(&cat.establishment_id)
     .execute(&mut *tx)
+    .await?;
+    audit::append_in(
+        &mut tx,
+        scope,
+        NewAuditEntry::new(AuditAction::CategoryCreated).subject("category", &cat.id),
+    )
     .await?;
 
     tx.commit().await?;
@@ -130,20 +148,40 @@ pub async fn update_category_for_est(
     Ok(true)
 }
 
-pub async fn delete_category_for_est(
+/// Deletes a category with its products and the rows of their photos, which are returned: remove
+/// their files.
+pub async fn delete_category_with_scope(
     pool: &SqlitePool,
-    est_id: &str,
+    scope: AuditScope<'_>,
     cat_id: &str,
     now: &str,
-) -> AppResult<bool> {
+) -> AppResult<Vec<MediaAsset>> {
+    let est_id = scope.est_id;
     let mut tx = begin_immediate(pool).await?;
-    let res = sqlx::query("DELETE FROM categories WHERE id = ? AND establishment_id = ?")
+    let name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM categories WHERE id = ? AND establishment_id = ?")
+            .bind(cat_id)
+            .bind(est_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(name) = name else {
+        return Err(AppError::NotFound("error.not_found"));
+    };
+    let photo_ids: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT image_asset_id FROM products WHERE establishment_id = ? AND category_id = ?",
+    )
+    .bind(est_id)
+    .bind(cat_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM categories WHERE id = ? AND establishment_id = ?")
         .bind(cat_id)
         .bind(est_id)
         .execute(&mut *tx)
         .await?;
-    if res.rows_affected() == 0 {
-        return Ok(false);
+    let mut photos = Vec::new();
+    for photo_id in &photo_ids {
+        photos.extend(take_media_asset_in(&mut tx, est_id, photo_id.as_deref()).await?);
     }
 
     sqlx::query(
@@ -153,9 +191,18 @@ pub async fn delete_category_for_est(
     .bind(est_id)
     .execute(&mut *tx)
     .await?;
+    audit::append_in(
+        &mut tx,
+        scope,
+        NewAuditEntry::new(AuditAction::CategoryRemoved)
+            .subject("category", cat_id)
+            .removed_name(&name)
+            .quantity(photo_ids.len() as i64),
+    )
+    .await?;
 
     tx.commit().await?;
-    Ok(true)
+    Ok(photos)
 }
 
 pub async fn move_category_for_est(

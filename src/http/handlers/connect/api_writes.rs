@@ -36,7 +36,7 @@ pub(super) fn finish(
     }
 }
 
-fn check_content_type(headers: &HeaderMap, required: bool) -> bool {
+pub(super) fn check_content_type(headers: &HeaderMap, required: bool) -> bool {
     let Some(raw) = headers.get(CONTENT_TYPE) else {
         return !required;
     };
