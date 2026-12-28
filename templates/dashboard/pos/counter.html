@@ -4,9 +4,12 @@
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/pos.css">
+<link rel="stylesheet" href="/static/css/pos-terminal.css">
 {% endblock %}
 
 {% block content %}
+{% include "dashboard/pos/operator_bar.html" %}
+
 <header class="pos-hero">
   <div>
     <h1 data-i18n="pos.counter.heading">{{ page.t("pos.counter.heading") }}</h1>
@@ -24,6 +27,9 @@
     <use href="/static/icons/pos-scenes.svg#pos-terminal"></use>
   </svg>
 </header>
+
+{% include "dashboard/pos/offline_queue.html" %}
+{% include "dashboard/pos/provisional_receipt.html" %}
 
 <div class="stats-grid">
   {{ metrics::metric("activity", "violet", "pos.stat.open_sessions", open_sessions.len()) }}
@@ -54,6 +60,12 @@
   {% endif %}
 </div>
 
+{% include "dashboard/pos/pin_card.html" %}
+{% include "dashboard/pos/operator_dialog.html" %}
+
 <script type="application/json" id="pos-catalog-data">{{ catalog_json|safe }}</script>
+<script type="application/json" id="pos-terminal-data">{{ terminal_data_json|safe }}</script>
 <script type="module" src="/static/js/pos.js"></script>
+<script type="module" src="/static/js/pos-operator.js"></script>
+<script type="module" src="/static/js/pos-offline.js"></script>
 {% endblock %}

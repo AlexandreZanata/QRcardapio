@@ -3,6 +3,9 @@
 use askama::Template;
 
 use super::PageMeta;
+use super::pos_terminal::{
+    PosOperatorBarView, PosOperatorEventView, PosPinOperatorOption, PosPinSummaryView,
+};
 use crate::application::pos::access::PosStaffAccess;
 use crate::application::pos::receipts::{ReceiptLineSnapshot, ReceiptTenderSnapshot};
 
@@ -48,6 +51,8 @@ pub struct PosOperatorRowView {
     pub member_role: String,
     pub display_code: String,
     pub is_active: bool,
+    pub has_pin: bool,
+    pub is_pin_locked: bool,
 }
 
 pub struct PosEligibleMemberView {
@@ -84,6 +89,8 @@ pub struct PosSaleRowView {
     pub sale_receipt_id: String,
     pub sale_receipt_number: i64,
     pub cancel_receipt_id: String,
+    /// Local clock time (`HH:MM`) when the sale was made offline, or empty otherwise.
+    pub offline_sold_clock: String,
 }
 
 pub struct PosMovementView {
@@ -169,6 +176,14 @@ pub struct PosCounterTemplate {
     pub is_admin: bool,
     pub active_nav: &'static str,
     pub csrf_token: String,
+    pub pos_token: String,
+    pub establishment_id: String,
+    pub operator_bar: PosOperatorBarView,
+    pub pin_operators: Vec<PosPinOperatorOption>,
+    pub pin_summary: PosPinSummaryView,
+    pub operator_events: Vec<PosOperatorEventView>,
+    pub discount_threshold_bps: i64,
+    pub terminal_data_json: String,
     pub access: PosStaffAccess,
     pub discount_threshold: String,
     pub withdrawal_threshold: String,
@@ -202,6 +217,10 @@ pub struct PosSessionTemplate {
     pub is_admin: bool,
     pub active_nav: &'static str,
     pub csrf_token: String,
+    pub pos_token: String,
+    pub establishment_id: String,
+    pub operator_bar: PosOperatorBarView,
+    pub pin_operators: Vec<PosPinOperatorOption>,
     pub access: PosStaffAccess,
     pub needs_manager_auth: bool,
     pub session_id: String,
@@ -255,6 +274,7 @@ pub struct PosReportTemplate {
 pub struct PosReceiptTemplate {
     pub page: PageMeta,
     pub csrf_token: String,
+    pub pos_token: String,
     pub receipt_id: String,
     pub printer_width: String,
     pub establishment_name: String,
@@ -265,6 +285,7 @@ pub struct PosReceiptTemplate {
     pub kind_key: String,
     pub non_fiscal_label: String,
     pub issued_at: String,
+    pub offline_sold_clock: String,
     pub is_reprint: bool,
     pub reprint_count: i64,
     pub items_subtotal_centavos: i64,
@@ -298,6 +319,9 @@ pub struct PosStockTemplate {
     pub is_admin: bool,
     pub active_nav: &'static str,
     pub csrf_token: String,
+    pub pos_token: String,
+    pub operator_bar: PosOperatorBarView,
+    pub pin_operators: Vec<PosPinOperatorOption>,
     pub access: PosStaffAccess,
     pub items: Vec<PosStockItemView>,
     pub products: Vec<PosProductOption>,

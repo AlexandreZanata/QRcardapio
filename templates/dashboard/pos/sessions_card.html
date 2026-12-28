@@ -5,8 +5,8 @@
   </div>
 
   {% if access.open_session && !registers.is_empty() && has_actor_operator %}
-  <form class="form-stack mb-4" method="post" action="/dashboard/pos/sessions">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <form class="form-stack mb-4" method="post" action="/dashboard/pos/sessions" data-pos-online-only>
+    <input type="hidden" name="_csrf" value="{{ pos_token }}">
     <div class="pos-form-grid">
       <div class="dashboard-field">
         <label class="dashboard-field-label" for="open-register" data-i18n="pos.sessions.register_label">{{ page.t("pos.sessions.register_label") }}</label>
@@ -21,7 +21,7 @@
         <input class="dashboard-control pos-touch" id="open-float" name="opening_float" type="text" inputmode="decimal" maxlength="14" value="0,00" required>
       </div>
     </div>
-    <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.sessions.open_submit">{{ page.t("pos.sessions.open_submit") }}</button>
+    <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-pos-online-only data-i18n="pos.sessions.open_submit">{{ page.t("pos.sessions.open_submit") }}</button>
   </form>
   {% endif %}
 

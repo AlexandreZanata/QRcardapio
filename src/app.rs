@@ -24,6 +24,7 @@ use crate::http::handlers::{
     ocr, onboarding, pos, products, public, qr, seo, settings, tables, team, units,
 };
 use crate::http::middleware::branded_errors::branded_errors;
+use crate::http::middleware::pos_leave::pos_leave_middleware;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
 use crate::http::responses::public_html::PublicHtmlCache;
 use crate::i18n::Catalog;
@@ -131,6 +132,7 @@ pub fn build_router(state: AppState) -> Router {
     let mcp_routes = mcp::routes(&state);
     let google_routes = google::routes(state.google.is_some());
     let host_middleware_state = state.clone();
+    let leave_middleware_state = state.clone();
 
     let upload_routes = Router::new()
         .route("/dashboard/products", post(products::create_product_submit))
@@ -387,6 +389,10 @@ pub fn build_router(state: AppState) -> Router {
         .merge(google_routes)
         .nest_service("/static", ServeDir::new(static_dir))
         .with_state(state)
+        .layer(middleware::from_fn_with_state(
+            leave_middleware_state,
+            pos_leave_middleware,
+        ))
         .layer(middleware::from_fn_with_state(
             host_middleware_state,
             custom_domain_host::custom_domain_host_middleware,

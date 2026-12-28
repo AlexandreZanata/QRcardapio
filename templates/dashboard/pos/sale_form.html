@@ -4,13 +4,13 @@
     <h2 id="pos-sale-heading" data-i18n="pos.sale.heading">{{ page.t("pos.sale.heading") }}</h2>
   </div>
 
-  <form class="inline-actions mb-4" method="get" action="/dashboard/pos">
+  <form class="inline-actions mb-4" method="get" action="/dashboard/pos" data-pos-search-form>
     <input class="dashboard-control pos-touch" type="search" name="q" value="{{ search_query }}" placeholder="{{ page.t("pos.sale.search_placeholder") }}" data-i18n-placeholder="pos.sale.search_placeholder" aria-label="{{ page.t("pos.sale.search_placeholder") }}" data-i18n-aria="pos.sale.search_placeholder">
     <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.sale.search_button">{{ page.t("pos.sale.search_button") }}</button>
   </form>
 
-  <form class="form-stack" method="post" action="/dashboard/pos/sales" data-pos-sale-form data-submit-once="3000">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <form class="form-stack" method="post" action="/dashboard/pos/sales" data-pos-sale-form data-submit-once="3000" data-pos-discount-bps="{{ discount_threshold_bps }}">
+    <input type="hidden" name="_csrf" value="{{ pos_token }}">
     <input type="hidden" name="idempotency_key" value="{{ idempotency_seed }}">
 
     <div class="dashboard-field">
@@ -97,6 +97,12 @@
         <option value="1" data-i18n="pos.sale.mode_complete_now">{{ page.t("pos.sale.mode_complete_now") }}</option>
         <option value="0" data-i18n="pos.sale.mode_keep_open">{{ page.t("pos.sale.mode_keep_open") }}</option>
       </select>
+    </div>
+
+    <p class="pos-inline-error" role="alert" data-pos-sale-error hidden></p>
+    <div class="pos-queue-actions" data-pos-mismatch-box hidden>
+      <a class="btn btn-secondary btn-sm pos-touch" href="#" data-pos-mismatch-receipt data-i18n="pos.action.receipt">{{ page.t("pos.action.receipt") }}</a>
+      <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-new-sale data-i18n="pos.offline.new_sale">{{ page.t("pos.offline.new_sale") }}</button>
     </div>
 
     <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.sale.submit">{{ page.t("pos.sale.submit") }}</button>

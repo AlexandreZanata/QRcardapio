@@ -1,7 +1,7 @@
 //! Access resolution, lifecycle gate, and server-side manager re-authentication for QR POS.
 
 use chrono::NaiveDate;
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{Sqlite, SqliteExecutor, SqlitePool, Transaction};
 
 use crate::application::entitlements::{
     Denial, Enforcement, authorize_existing_with_catalog, authorize_with_catalog,
@@ -201,6 +201,21 @@ pub const fn member_to_actor(role: MemberRole) -> Actor {
         MemberRole::KitchenOperator => Actor::KitchenOperator,
         MemberRole::Courier => Actor::Courier,
     }
+}
+
+/// Exact current role of `account_id` inside the establishment for the order/payment ledger,
+/// which validates `has_member_role(est, account, actor)`. Permission stays gated by the
+/// effective (lower) role via `authorize_op`.
+pub(super) async fn ledger_actor_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    account_id: &str,
+) -> AppResult<Actor> {
+    let role = pos_operators::current_role(&mut **tx, establishment_id, account_id)
+        .await?
+        .and_then(|raw| MemberRole::parse(&raw))
+        .ok_or(AppError::Forbidden("error.forbidden"))?;
+    Ok(member_to_actor(role))
 }
 
 /// Resolves manager/owner approval for restricted actions (discount above threshold,

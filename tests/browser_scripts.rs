@@ -87,3 +87,13 @@ fn storefront_coupon_schedules_and_order_ratings_work_safely() {
 fn fleet_board_numbers_the_chosen_stops_and_refreshes_while_offers_can_appear() {
     run("fleet_board_trips.mjs");
 }
+
+#[test]
+fn pos_operator_keypad_updates_pos_tokens_and_blocks_offline_switch() {
+    run("pos_operator.mjs");
+}
+
+#[test]
+fn pos_offline_queue_validates_sanitizes_orders_and_handles_answers() {
+    run("pos_offline.mjs");
+}

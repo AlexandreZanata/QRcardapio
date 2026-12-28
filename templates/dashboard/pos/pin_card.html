@@ -1,0 +1,34 @@
+{% import "components/icons.html" as icons %}
+
+<section class="pos-card mb-4" aria-labelledby="pos-pin-card-heading">
+  <div class="pos-card-head">
+    {{ icons::panel("settings") }}
+    <h2 id="pos-pin-card-heading" data-i18n="pos.pin.card_heading">{{ page.t("pos.pin.card_heading") }}</h2>
+  </div>
+  <p class="field-hint" data-i18n="pos.pin.security_note">{{ page.t("pos.pin.security_note") }}</p>
+  <p class="field-hint" data-i18n="pos.pin.leave_note">{{ page.t("pos.pin.leave_note") }}</p>
+  <p class="field-hint" data-i18n="pos.pin.google_note">{{ page.t("pos.pin.google_note") }}</p>
+
+  {% if pin_summary.by_pin %}
+  <p class="field-hint" data-i18n="pos.error.pin_own_login">{{ page.t("pos.error.pin_own_login") }}</p>
+  {% else if pin_summary.signed_in_has_operator %}
+  <details class="pos-pin-details"{% if !pin_summary.signed_in_has_pin %} open{% endif %}>
+    <summary data-i18n="{% if pin_summary.signed_in_has_pin %}pos.pin.change_own{% else %}pos.pin.create_own{% endif %}">{% if pin_summary.signed_in_has_pin %}{{ page.t("pos.pin.change_own") }}{% else %}{{ page.t("pos.pin.create_own") }}{% endif %}</summary>
+    <form class="form-stack mt-4" method="post" action="/dashboard/pos/pin">
+      <input type="hidden" name="_csrf" value="{{ pos_token }}">
+      <p class="field-hint" data-i18n="pos.pin.rules_hint">{{ page.t("pos.pin.rules_hint") }}</p>
+      <div class="pos-form-grid">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="own-pin" data-i18n="pos.pin.new_label">{{ page.t("pos.pin.new_label") }}</label>
+          <input class="dashboard-control pos-touch pos-pin-input" id="own-pin" name="pin" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="6" pattern="[0-9]{4,6}" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="own-pin-confirm" data-i18n="pos.pin.confirm_label">{{ page.t("pos.pin.confirm_label") }}</label>
+          <input class="dashboard-control pos-touch pos-pin-input" id="own-pin-confirm" name="pin_confirm" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="6" pattern="[0-9]{4,6}" required>
+        </div>
+      </div>
+      <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.pin.save_own">{{ page.t("pos.pin.save_own") }}</button>
+    </form>
+  </details>
+  {% endif %}
+</section>

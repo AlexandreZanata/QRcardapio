@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
-use super::access::{authorize_op, member_to_actor};
+use super::access::{authorize_op, ledger_actor_in};
 use crate::application::commerce::order_transitions;
 use crate::application::entitlements::{Enforcement, resolve_capability_with_catalog};
 use crate::domain::billing::billing_now;
@@ -46,7 +46,7 @@ pub async fn advance_sale(
         .await?
         .filter(|order| order.version == expected_version)
         .ok_or(AppError::Conflict("commerce.order_state_conflict"))?;
-    let changed = step_in(&mut tx, &order, actor_account_id, actor_role, now).await?;
+    let changed = step_in(&mut tx, &order, actor_account_id, now).await?;
     tx.commit().await?;
     notify_committed();
     Ok(changed.state)
@@ -57,13 +57,12 @@ pub(super) async fn start_in(
     tx: &mut Transaction<'_, Sqlite>,
     order: &Order,
     actor_account_id: &str,
-    actor_role: MemberRole,
     complete: bool,
     now: DateTime<Utc>,
 ) -> AppResult<()> {
-    let mut current = step_in(tx, order, actor_account_id, actor_role, now).await?;
+    let mut current = step_in(tx, order, actor_account_id, now).await?;
     while complete && current.state != OrderState::Completed {
-        current = step_in(tx, &current, actor_account_id, actor_role, now).await?;
+        current = step_in(tx, &current, actor_account_id, now).await?;
     }
     Ok(())
 }
@@ -72,7 +71,6 @@ async fn step_in(
     tx: &mut Transaction<'_, Sqlite>,
     order: &Order,
     actor_account_id: &str,
-    actor_role: MemberRole,
     now: DateTime<Utc>,
 ) -> AppResult<Order> {
     let action = match order.state {
@@ -81,6 +79,7 @@ async fn step_in(
         OrderState::Ready => OrderAction::Complete,
         _ => return Err(AppError::Conflict("commerce.order_state_conflict")),
     };
+    let actor = ledger_actor_in(tx, &order.establishment_id, actor_account_id).await?;
     order_transitions::transition_in(
         tx,
         &order.establishment_id,
@@ -89,7 +88,7 @@ async fn step_in(
             expected_state: order.state,
             expected_version: order.version,
             action,
-            actor: member_to_actor(actor_role),
+            actor,
             actor_account_id: Some(actor_account_id),
             event_context: OrderEventContext::default(),
         },

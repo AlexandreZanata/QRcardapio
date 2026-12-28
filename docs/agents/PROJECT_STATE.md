@@ -1,6 +1,14 @@
 # Project State
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
+
+## QR POS PIN Quick-Switch & Offline Sales Queue — Stage 7 (2026-12-28)
+
+Implemented under [ADR-033](../decisions/ADR-033-pos-pin-switch-and-offline-sales.md) (amends ADR-016 section 3):
+
+- **PIN quick-switch** (`migrations/20261227000049_pos_pin_and_offline_queue.sql`): personal 4–6 digit Argon2id PINs (repeats and ±1 sequences refused), `pos_pin_account` (20/min) checked before hashing, cross-terminal 5-attempt / 15-minute lockout committed before error return, idle lock (5–60 min, default 10), `lower_pos_role` effective-role capping with `ledger_actor_in` exact DB role checks for the order/payment ledger, mandatory password approvals during PIN switches (`password_approval: true`), bound `{csrf}.{switch_id}` POS form tokens, `pos_leave_middleware` and `session_active_units` triggers ending switches on leaving POS / sign-out / unit change, and an append-only audit log in POS settings.
+- **Offline sales queue**: JSON branch of `POST /dashboard/pos/sales` (same `SaleForm` and `pos.sale.v1`/`pos.sale.v2` replay hash), `GET /dashboard/pos/sales/context` (no idle touch, probed only while sales wait or after an `offline` event), `POST /dashboard/pos/sales/discard` (append-only, idempotent), informational `pos_offline_sales` (72h window, excluded from replay hash), versioned `localStorage` queue (`qrc:pos:1:{est}:{op}:{key}`, max 200 per establishment, allow-listed fields only, unknown/corrupt records preserved), strict offline validation (`pos-money.js`, `pos-offline-validate.js`), in-memory provisional receipts ("Comprovante provisório, não fiscal"), "Vendas para resolver" workflow, and drawer close warning (`pos-session-guard.js`). No service worker for panel pages.
+- **Export (`GET /dashboard/pos/export`)**: includes `pin_settings`, `operator_events`, `discarded_sales` (without `idempotency_key`), and `offline_sales`; excludes `pos_operator_pins` and `pos_active_operators`.
 
 ## Complete items across kitchen, tables, POS, Connect, and table paper tickets — Stage 3 (2026-12-27)
 

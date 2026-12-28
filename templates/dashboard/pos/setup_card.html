@@ -7,7 +7,7 @@
   </div>
 
   <form class="form-stack mb-4" method="post" action="/dashboard/pos/operators">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="_csrf" value="{{ pos_token }}">
     <div class="pos-form-grid">
       <div class="dashboard-field">
         <label class="dashboard-field-label" for="op-account" data-i18n="pos.operators.member_label">{{ page.t("pos.operators.member_label") }}</label>
@@ -29,18 +29,26 @@
   <div class="pos-list mb-4">
     {% for o in operators %}
     <div class="pos-list-item">
-      <span><strong>{{ o.display_code }}</strong> — {{ o.email }} ({{ o.member_role }})</span>
-      <form method="post" action="/dashboard/pos/operators/{{ o.id }}/toggle">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="{% if o.is_active %}pos.status.active{% else %}pos.status.inactive{% endif %}">{% if o.is_active %}{{ page.t("pos.status.active") }}{% else %}{{ page.t("pos.status.inactive") }}{% endif %}</button>
-      </form>
+      <span><strong>{{ o.display_code }}</strong> — {{ o.email }} ({{ o.member_role }}){% if o.is_pin_locked %} · <span class="pos-pill pos-pill-warn" data-i18n="pos.pin.locked_badge">{{ page.t("pos.pin.locked_badge") }}</span>{% else if o.has_pin %} · <span class="pos-pill" data-i18n="pos.pin.set_badge">{{ page.t("pos.pin.set_badge") }}</span>{% endif %}</span>
+      <div class="inline-actions">
+        {% if o.has_pin %}
+        <form method="post" action="/dashboard/pos/operators/{{ o.id }}/pin/clear">
+          <input type="hidden" name="_csrf" value="{{ pos_token }}">
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.pin.clear_button">{{ page.t("pos.pin.clear_button") }}</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/dashboard/pos/operators/{{ o.id }}/toggle">
+          <input type="hidden" name="_csrf" value="{{ pos_token }}">
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="{% if o.is_active %}pos.status.active{% else %}pos.status.inactive{% endif %}">{% if o.is_active %}{{ page.t("pos.status.active") }}{% else %}{{ page.t("pos.status.inactive") }}{% endif %}</button>
+        </form>
+      </div>
     </div>
     {% endfor %}
   </div>
   {% endif %}
 
   <form class="form-stack" method="post" action="/dashboard/pos/settings">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="_csrf" value="{{ pos_token }}">
     <div class="pos-form-grid">
       <div class="dashboard-field">
         <label class="dashboard-field-label" for="set-disc-bps" data-i18n="pos.settings.discount_threshold">{{ page.t("pos.settings.discount_threshold") }}</label>
@@ -60,4 +68,16 @@
     </div>
     <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.settings.save">{{ page.t("pos.settings.save") }}</button>
   </form>
+
+  <form class="form-stack mt-4" method="post" action="/dashboard/pos/pin/settings">
+    <input type="hidden" name="_csrf" value="{{ pos_token }}">
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="set-idle-minutes" data-i18n="pos.pin.idle_minutes_label">{{ page.t("pos.pin.idle_minutes_label") }}</label>
+      <input class="dashboard-control pos-touch" id="set-idle-minutes" name="idle_minutes" type="number" min="5" max="60" value="{{ pin_summary.idle_minutes }}" required>
+      <p class="field-hint" data-i18n="pos.pin.idle_minutes_hint">{{ page.t("pos.pin.idle_minutes_hint") }}</p>
+    </div>
+    <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.pin.save_settings">{{ page.t("pos.pin.save_settings") }}</button>
+  </form>
+
+  {% include "dashboard/pos/operator_events.html" %}
 </section>

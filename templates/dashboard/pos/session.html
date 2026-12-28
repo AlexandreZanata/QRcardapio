@@ -4,9 +4,14 @@
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/pos.css">
+<link rel="stylesheet" href="/static/css/pos-terminal.css">
 {% endblock %}
 
 {% block content %}
+{% include "dashboard/pos/operator_bar.html" %}
+<div class="pos-offline-banner pos-offline-banner-warn" data-pos-session-warning data-pos-est="{{ establishment_id }}" data-pos-session-id="{{ session_id }}" hidden role="alert">
+  <span data-pos-session-warning-text></span>
+</div>
 <header class="pos-hero">
   <div>
     <h1 data-i18n="pos.session.heading">{{ page.t("pos.session.heading") }}</h1>
@@ -38,7 +43,7 @@
       <h2 id="pos-movement-heading" data-i18n="pos.movement.heading">{{ page.t("pos.movement.heading") }}</h2>
     </div>
     <form class="form-stack" method="post" action="/dashboard/pos/sessions/{{ session_id }}/movements">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="_csrf" value="{{ pos_token }}">
       <input type="hidden" name="idempotency_key" value="{{ movement_key }}">
       <div class="pos-form-grid">
         <div class="dashboard-field">
@@ -72,7 +77,7 @@
         </div>
       </fieldset>
       {% endif %}
-      <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.movement.submit">{{ page.t("pos.movement.submit") }}</button>
+      <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-pos-online-only data-i18n="pos.movement.submit">{{ page.t("pos.movement.submit") }}</button>
     </form>
   </section>
   {% endif %}
@@ -83,10 +88,10 @@
       {{ icons::panel("check") }}
       <h2 id="pos-count-heading" data-i18n="pos.session.close_heading">{{ page.t("pos.session.close_heading") }}</h2>
     </div>
-    <form method="post" action="/dashboard/pos/sessions/{{ session_id }}/count">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <form method="post" action="/dashboard/pos/sessions/{{ session_id }}/count" data-pos-session-close-form>
+      <input type="hidden" name="_csrf" value="{{ pos_token }}">
       <input type="hidden" name="expected_version" value="{{ version }}">
-      <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.session.start_counting">{{ page.t("pos.session.start_counting") }}</button>
+      <button class="btn btn-secondary pos-touch" type="submit" data-pos-online-only data-i18n="pos.session.start_counting">{{ page.t("pos.session.start_counting") }}</button>
     </form>
   </section>
   {% endif %}
@@ -98,8 +103,8 @@
       <h2 id="pos-close-heading" data-i18n="pos.session.close_heading">{{ page.t("pos.session.close_heading") }}</h2>
     </div>
     {% if access.close_session %}
-    <form class="form-stack mb-4" method="post" action="/dashboard/pos/sessions/{{ session_id }}/close">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <form class="form-stack mb-4" method="post" action="/dashboard/pos/sessions/{{ session_id }}/close" data-pos-session-close-form>
+      <input type="hidden" name="_csrf" value="{{ pos_token }}">
       <input type="hidden" name="expected_version" value="{{ version }}">
       <p class="field-hint" data-i18n="pos.session.count_hint">{{ page.t("pos.session.count_hint") }}</p>
       <div class="pos-form-grid">
@@ -120,15 +125,15 @@
         <label class="dashboard-field-label" for="close-notes" data-i18n="pos.session.close_notes">{{ page.t("pos.session.close_notes") }}</label>
         <input class="dashboard-control pos-touch" id="close-notes" name="close_notes" type="text" maxlength="300">
       </div>
-      <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.session.close_submit">{{ page.t("pos.session.close_submit") }}</button>
+      <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-pos-online-only data-i18n="pos.session.close_submit">{{ page.t("pos.session.close_submit") }}</button>
     </form>
     {% endif %}
     {% if access.reopen_session %}
     <form class="inline-actions" method="post" action="/dashboard/pos/sessions/{{ session_id }}/reopen">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="_csrf" value="{{ pos_token }}">
       <input type="hidden" name="expected_version" value="{{ version }}">
       <input class="dashboard-control pos-touch" name="reason" type="text" maxlength="200" placeholder="{{ page.t("pos.movement.reason_label") }}" data-i18n-placeholder="pos.movement.reason_label" aria-label="{{ page.t("pos.movement.reason_label") }}" data-i18n-aria="pos.movement.reason_label">
-      <button class="btn btn-secondary pos-touch" type="submit" data-i18n="pos.session.reopen_submit">{{ page.t("pos.session.reopen_submit") }}</button>
+      <button class="btn btn-secondary pos-touch" type="submit" data-pos-online-only data-i18n="pos.session.reopen_submit">{{ page.t("pos.session.reopen_submit") }}</button>
     </form>
     {% endif %}
   </section>
@@ -194,4 +199,7 @@
 {% include "dashboard/pos/session_sales.html" %}
 
 {% include "dashboard/pos/session_table_bills.html" %}
+{% include "dashboard/pos/operator_dialog.html" %}
+<script type="module" src="/static/js/pos-operator.js"></script>
+<script type="module" src="/static/js/pos-session-guard.js"></script>
 {% endblock %}

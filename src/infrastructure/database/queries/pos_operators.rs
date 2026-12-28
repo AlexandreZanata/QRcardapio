@@ -62,6 +62,59 @@ pub async fn get_by_account<'e>(
     .await?)
 }
 
+pub async fn current_role<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+    account_id: &str,
+) -> AppResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(
+             (SELECT m.member_role FROM establishment_members m
+              WHERE m.establishment_id = ?1 AND m.account_id = ?2 LIMIT 1),
+             (SELECT r.member_role FROM establishment_member_roles r
+              WHERE r.establishment_id = ?1 AND r.account_id = ?2 LIMIT 1)
+         )",
+    )
+    .bind(establishment_id)
+    .bind(account_id)
+    .fetch_optional(executor)
+    .await?
+    .flatten())
+}
+
+/// Active operators of this establishment who have a PIN and a POS role.
+/// Exposes only id and display code (never e-mail).
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct PinOperatorChoice {
+    pub id: String,
+    pub display_code: String,
+}
+
+pub async fn list_pin_operators<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+) -> AppResult<Vec<PinOperatorChoice>> {
+    Ok(sqlx::query_as(
+        "SELECT o.id, o.display_code
+         FROM pos_operators o
+         JOIN pos_operator_pins p
+             ON p.establishment_id = o.establishment_id AND p.operator_id = o.id
+         WHERE o.establishment_id = ?1
+           AND o.is_active = 1
+           AND COALESCE(
+               (SELECT m.member_role FROM establishment_members m
+                WHERE m.establishment_id = o.establishment_id AND m.account_id = o.account_id LIMIT 1),
+               (SELECT r.member_role FROM establishment_member_roles r
+                WHERE r.establishment_id = o.establishment_id AND r.account_id = o.account_id LIMIT 1),
+               ''
+           ) IN ('owner', 'manager', 'cashier')
+         ORDER BY o.display_code ASC",
+    )
+    .bind(establishment_id)
+    .fetch_all(executor)
+    .await?)
+}
+
 pub async fn list<'e>(
     executor: impl SqliteExecutor<'e>,
     establishment_id: &str,
