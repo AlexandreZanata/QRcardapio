@@ -98,6 +98,8 @@ fn proxy_config(
     upstream: SocketAddr,
     static_dir: &Path,
 ) -> String {
+    // Snippets in front of the site, which imports them.
+    let mut snippets = String::new();
     let body = match mode {
         "native" => NATIVE_CADDYFILE
             .split_once("\nqrcardapio.com.br {")
@@ -110,26 +112,29 @@ fn proxy_config(
             .expect("native TLS import")
             .replace("127.0.0.1:8090", &upstream.to_string())
             .replace("/opt/qrcardapio/current/static", &caddy_path(static_dir)),
-        "compose" => COMPOSE_CADDYFILE
-            .strip_prefix("{$DOMAIN::80} {")
-            .expect("Compose site")
-            .replace("app:8080", &upstream.to_string())
-            .replace("/srv/static", &caddy_path(static_dir))
-            .replace(
-                "/srv/published/.tmp",
-                &caddy_path(&root.join("published/.tmp")),
-            )
-            .replace("/srv/published", &caddy_path(&root.join("published")))
-            .replace(
-                "/srv/storefronts/.tmp",
-                &caddy_path(&root.join("storefronts/.tmp")),
-            )
-            .replace("/srv/storefronts", &caddy_path(&root.join("storefronts"))),
+        "compose" => {
+            let (before, site) = COMPOSE_CADDYFILE
+                .split_once("{$DOMAIN::80} {")
+                .expect("Compose site");
+            snippets = before.replace("/srv/static", &caddy_path(static_dir));
+            site.replace("app:8080", &upstream.to_string())
+                .replace("/srv/static", &caddy_path(static_dir))
+                .replace(
+                    "/srv/published/.tmp",
+                    &caddy_path(&root.join("published/.tmp")),
+                )
+                .replace("/srv/published", &caddy_path(&root.join("published")))
+                .replace(
+                    "/srv/storefronts/.tmp",
+                    &caddy_path(&root.join("storefronts/.tmp")),
+                )
+                .replace("/srv/storefronts", &caddy_path(&root.join("storefronts")))
+        }
         _ => panic!("QR_DELIVERY_SMOKE_PROXY_MODE must be native or compose"),
     };
 
     let body = body.trim_end().strip_suffix('}').expect("Caddy site end");
     format!(
-        "{{\n\tadmin off\n\tauto_https off\n}}\n{origin} {{\n\tbind 127.0.0.1\n\thandle {READY_PATH} {{\n\t\trespond \"{READY_BODY}\" 200\n\t}}\n{body}}}\n"
+        "{{\n\tadmin off\n\tauto_https off\n}}\n{snippets}{origin} {{\n\tbind 127.0.0.1\n\thandle {READY_PATH} {{\n\t\trespond \"{READY_BODY}\" 200\n\t}}\n{body}}}\n"
     )
 }
