@@ -8,6 +8,7 @@ pub mod jobs;
 pub mod menu_views;
 pub mod operations;
 pub mod operations_reports;
+pub mod report_json;
 pub mod reports;
 
 use chrono::{DateTime, NaiveDate, Utc};

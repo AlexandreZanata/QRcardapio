@@ -89,6 +89,11 @@ POST /dashboard/hours/exceptions/delete commerce.hours.manage date=2026-12-26
 POST /dashboard/hours/pause commerce.hours.manage duration=1
 POST /dashboard/hours/week commerce.hours.manage mon=1&tue=1&wed=1&thu=1&fri=1&sat=1&sun=1
 GET /dashboard/integrations connect.integrations.view -
+GET /dashboard/integrations/automations connect.integrations.view -
+POST /dashboard/integrations/automations connect.automation.manage -
+POST /dashboard/integrations/automations/{id}/delete connect.automation.disable -
+POST /dashboard/integrations/automations/{id}/disable connect.automation.disable -
+POST /dashboard/integrations/automations/{id}/enable connect.automation.manage -
 GET /dashboard/integrations/credentials connect.integrations.view -
 POST /dashboard/integrations/credentials connect.credential.issue -
 POST /dashboard/integrations/credentials/{id}/revoke connect.credential.revoke -

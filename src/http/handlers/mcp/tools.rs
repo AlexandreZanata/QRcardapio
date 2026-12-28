@@ -145,28 +145,28 @@ fn parse<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, ToolFailure> 
     })
 }
 
-pub fn catalog() -> Value {
+pub fn catalog(granted_scope: &str) -> Value {
     let read = json!([{"type": "oauth2", "scopes": [READ]}]);
     let write = json!([{"type": "oauth2", "scopes": [WRITE]}]);
     let empty_schema = json!({"type": "object", "additionalProperties": false, "properties": {}});
-    json!({"tools": [
-        {
+    let mut tools = vec![
+        json!({
             "name": GET_ACCOUNT,
             "title": "Consultar configurações da conta e do estabelecimento",
             "description": "Retorna os dados da conta, perfil do estabelecimento (nome, slug, se o slug está travado, descrições PT/EN/ES, cor da marca, links do Google Maps e avaliações), resumo do cardápio e estado de publicação/assinatura. Consulte antes de usar update_account_settings ou publish_menu.",
             "inputSchema": empty_schema,
             "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
             "securitySchemes": read, "_meta": {"securitySchemes": read}
-        },
-        {
+        }),
+        json!({
             "name": UPDATE_ACCOUNT,
             "title": "Editar configurações da conta e do estabelecimento",
             "description": "Atualiza nome, slug (apenas antes da primeira publicação), descrições em português/inglês/espanhol, cor da marca (#RRGGBB), links do Google Maps e avaliações (envie null ou string vazia para limpar) e idioma preferido da conta (pt-BR, en ou es). Informe updated_at retornado por get_account_settings e uma operation_key única.",
             "inputSchema": account_schema(),
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
             "securitySchemes": write, "_meta": {"securitySchemes": write}
-        },
-        {
+        }),
+        json!({
             "name": GET_MENU,
             "title": "Consultar rascunho do cardápio",
             "description": "Lista categorias do estabelecimento autorizado com posição, quantidade de itens e IDs. Para listar produtos, informe category_id. Continue pela página next_offset. Preserve updated_at para edições e exclusões.",
@@ -181,32 +181,34 @@ pub fn catalog() -> Value {
             },
             "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
             "securitySchemes": read, "_meta": {"securitySchemes": read}
-        },
-        {
+        }),
+        json!({
             "name": APPLY_MENU,
             "title": "Salvar alterações no rascunho do cardápio",
             "description": "Cria, edita, move entre categorias, reordena ou exclui categorias e produtos no rascunho em um lote atômico (até 80 operações). Use preço em centavos inteiros e confirme preços ou exclusões com o proprietário. Consulte get_menu_draft antes de alterar ou excluir. Reutilize operation_key somente ao repetir o mesmo lote. Após salvar, use publish_menu apenas se o proprietário pedir para publicar.",
             "inputSchema": write_schema(),
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
             "securitySchemes": write, "_meta": {"securitySchemes": write}
-        },
-        {
+        }),
+        json!({
             "name": PUBLISH_MENU,
             "title": "Publicar cardápio ao vivo",
             "description": "Gera e publica atomicamente o cardápio estático público (/c/{slug}) a partir do rascunho atual, respeitando as regras de assinatura. Confirme com o proprietário antes de publicar.",
             "inputSchema": empty_schema,
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
             "securitySchemes": write, "_meta": {"securitySchemes": write}
-        },
-        {
+        }),
+        json!({
             "name": UNPUBLISH_MENU,
             "title": "Retirar cardápio do ar",
             "description": "Retira temporariamente o cardápio público do ar mantendo o rascunho e o QR Code preservados para futura republicação. Confirme explicitamente com o proprietário antes de executar.",
             "inputSchema": empty_schema,
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
             "securitySchemes": write, "_meta": {"securitySchemes": write}
-        }
-    ]})
+        }),
+    ];
+    tools.extend(super::connect_tools::catalog_entries(granted_scope));
+    json!({"tools": tools})
 }
 
 fn account_schema() -> Value {

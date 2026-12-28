@@ -28,6 +28,8 @@ pub mod commerce_notifications;
 pub mod commercial_catalog;
 pub mod commercial_changes;
 pub mod commercial_contracts;
+pub mod connect_automations;
+pub mod connect_catalog_imports;
 pub mod connect_catalog_option_writes;
 pub mod connect_catalog_writes;
 pub mod connect_commerce_reads;

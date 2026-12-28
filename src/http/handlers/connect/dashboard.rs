@@ -311,6 +311,7 @@ pub(super) async fn render_credentials_page(
         can_configure_webhook: access.configure_webhook,
         can_disable_webhook: access.disable_webhook,
         can_view_orders: access.orders_linked,
+        can_view_automations: access.automations_linked,
         webhook_key_configured: state.connect_webhook_key.is_some(),
         one_time_secret,
         read_scope_options,

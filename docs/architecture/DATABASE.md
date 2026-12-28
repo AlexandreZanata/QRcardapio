@@ -230,3 +230,10 @@ Migration `20261227000044_ratings_coupons_loyalty_growth.sql` (expand-only, idem
 - `loyalty_bonus_entries`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot for separate `order_credit` bonus entries (`bonus_kind` in `'tier_bonus'|'birthday_bonus'`, `source_event_id = NULL`, `source_order_id = NULL`).
 - `loyalty_birthdays`: opt-in day/month only (`birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_by_account_id`, `updated_at`).
 - Trigger `growth_erase_customer_data`: fires on `customers.erased_at` transition from `NULL` to non-`NULL`, blanking rating comments/replies and deleting `loyalty_birthdays` in the same transaction.
+
+## QR Connect automations and MCP module scopes (`20261227000048`, ADR-032)
+
+- `connect_automations` (`STRICT`, `UNIQUE (id, establishment_id)`, partial index `(establishment_id, trigger_event) WHERE enabled = 1`, `amount_centavos` checked `1..=1000000`, no FK on `webhook_endpoint_id` so endpoints can be deleted independently).
+- `connect_automation_runs` (`STRICT`, composite FK to `connect_automations` `ON DELETE CASCADE`, `UNIQUE (automation_id, event_id)`, partial index `(next_attempt_at_ms, id) WHERE status = 'pending'`, pruned after 30 days).
+- `mcp_code_module_scopes` (FK `code_hash` → `mcp_codes` `ON DELETE CASCADE`) and `mcp_grant_module_scopes` (no FK to `mcp_grants`, cleaned by triggers `trg_mcp_grants_delete_module_scopes` and `trg_mcp_grants_update_id_module_scopes`).
+- Period filters on `orders` and `order_payments` use `o.business_date BETWEEN ? AND ?` against existing `UNIQUE (establishment_id, business_date, order_number)`.

@@ -1,6 +1,16 @@
 # Project State
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
+
+## QR Connect automations, batch import, period filters and MCP tools — Stage 6 (2026-12-28)
+
+Implemented under [ADR-032](../decisions/ADR-032-connect-automations-import-and-mcp-tools.md):
+
+- Expand-only migration `migrations/20261227000048_connect_automations_mcp_scopes.sql`: `connect_automations`, `connect_automation_runs`, `mcp_code_module_scopes`, and `mcp_grant_module_scopes` (trigger-cleaned, no FK to `mcp_grants`).
+- **Automations (`/dashboard/integrations/automations`)**: three ready recipes (`accept_up_to`, `webhook_above`, `complete_pickup_on_payment`), `connect.automations` outbox consumer (10-minute staleness, causation check, 200 runs/hour cap auto-pause, max 10 rules), async runner (500 ms read-first poll, re-checks access and runs `system` transition on `placed → accepted` / `ready → completed`), operations `connect.automation.manage`, `connect.automation.disable`, `connect.mcp.read` (+3 to `Operation::ALL`).
+- **Batch catalog import (`POST /api/v1/catalog/imports`)**: atomic, idempotent, 1–200 draft products, 1 MiB limit, strict parsing with per-line `422` errors, `MAX_MENU_ROWS_AFTER_COPY` enforced on creates only, kitchen board refresh after commit.
+- **Period filters**: inclusive `from`/`to` (`business_date`, max 366 days) on `GET /api/v1/orders` and `GET /api/v1/payments` using index-friendly `BETWEEN` queries (two existing `business_date` rules documented).
+- **MCP module tools**: optional unchecked consent checkboxes for `orders.read` (`list_orders`, `get_order`) and `reports.read` (`get_sales_report`, sharing `application::analytics::report_json` with `/api/v1/reports/sales`). Existing MCP grants, `clients.json`, and `tools.json` unchanged.
 
 ## Complete items across kitchen, tables, POS, Connect, and table paper tickets — Stage 3 (2026-12-27)
 

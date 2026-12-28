@@ -11,6 +11,8 @@ pub struct ConsentTemplate<'a> {
     pub establishment: Option<&'a str>,
     pub callback_host: &'a str,
     pub read_write: bool,
+    pub offer_orders_read: bool,
+    pub offer_reports_read: bool,
     pub csrf: &'a str,
     pub google_enabled: bool,
     pub email: &'a str,
@@ -21,6 +23,8 @@ pub struct Connection {
     pub id: String,
     pub provider: &'static str,
     pub read_write: bool,
+    pub orders_read: bool,
+    pub reports_read: bool,
     pub created_at: String,
 }
 

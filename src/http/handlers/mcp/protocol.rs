@@ -127,15 +127,32 @@ pub async fn call(
             json!({"supportedVersions":[MODERN], "capabilities":{"tools":{}}, "instructions":INSTRUCTIONS})
         }
         "ping" => json!({}),
-        "tools/list" => tools::catalog(),
+        "tools/list" => tools::catalog(&grant.scope),
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return rpc_error(StatusCode::OK, id, -32602, "Missing tool name");
             };
-            let Some(scope) = tools::scope(name) else {
+            let module_scope = super::connect_tools::scope(name);
+            let Some(scope) = module_scope.or_else(|| tools::scope(name)) else {
                 return rpc_error(StatusCode::OK, id, -32602, "Unknown tool");
             };
+            let locale = Locale::parse(&grant.preferred_locale).unwrap_or(Locale::PtBr);
             if !has_scope(&grant.scope, scope) {
+                if module_scope.is_some() {
+                    let code = "connect.error.scope_denied";
+                    let text = state.catalog.t(locale, code);
+                    let mut result = json!({
+                        "isError": true,
+                        "content": [{"type": "text", "text": text}],
+                        "structuredContent": {"code": code}
+                    });
+                    if modern {
+                        result["resultType"] = json!("complete");
+                        result["_meta"] = json!({META_SERVER_INFO: identity()});
+                    }
+                    return Json(json!({"jsonrpc":"2.0", "id":id, "result":result}))
+                        .into_response();
+                }
                 return challenge(
                     &state,
                     StatusCode::FORBIDDEN,
@@ -160,8 +177,12 @@ pub async fn call(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let locale = Locale::parse(&grant.preferred_locale).unwrap_or(Locale::PtBr);
-            let mut result = match tools::execute(&state, &grant, name, args).await {
+            let tool_result = if module_scope.is_some() {
+                super::connect_tools::execute(&state, &grant, name, args).await
+            } else {
+                tools::execute(&state, &grant, name, args).await
+            };
+            let mut result = match tool_result {
                 Ok(data) => {
                     json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data})
                 }

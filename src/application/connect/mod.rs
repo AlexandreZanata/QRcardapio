@@ -1,5 +1,8 @@
 pub mod access;
+pub mod automations;
 mod catalog_categories;
+mod catalog_import_validation;
+pub mod catalog_imports;
 mod catalog_publish;
 mod catalog_types;
 pub mod catalog_writes;

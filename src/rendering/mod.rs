@@ -6,6 +6,7 @@ pub mod auth;
 pub mod billing;
 pub mod choice_rule;
 pub mod connect;
+pub mod connect_automations;
 pub mod custom_domains;
 pub mod dashboard;
 pub mod delivery;

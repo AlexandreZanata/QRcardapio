@@ -63,6 +63,22 @@ pub(crate) async fn event_type<'e>(
     )
 }
 
+pub async fn get_by_id<'e>(
+    executor: impl SqliteExecutor<'e>,
+    establishment_id: &str,
+    event_id: &str,
+) -> AppResult<Option<StoredEvent>> {
+    Ok(sqlx::query_as(
+        "SELECT seq, event_id, event_type, event_version, establishment_id, aggregate_type,
+                aggregate_id, correlation_id, causation_id, occurred_at, payload
+         FROM domain_events WHERE establishment_id = ? AND event_id = ?",
+    )
+    .bind(establishment_id)
+    .bind(event_id)
+    .fetch_optional(executor)
+    .await?)
+}
+
 /// Events of one establishment in outbox order (audit and future consumers).
 pub async fn list_for_establishment<'e>(
     executor: impl SqliteExecutor<'e>,

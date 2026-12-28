@@ -164,6 +164,9 @@ pub enum Operation {
     ConnectCredentialRevoke,
     ConnectWebhookConfigure,
     ConnectWebhookDisable,
+    ConnectAutomationManage,
+    ConnectAutomationDisable,
+    ConnectMcpRead,
     MembersView,
     MembersManage,
 }
@@ -235,7 +238,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 65] = [
+    pub const ALL: [Self; 68] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -299,6 +302,9 @@ impl Operation {
         Self::ConnectCredentialRevoke,
         Self::ConnectWebhookConfigure,
         Self::ConnectWebhookDisable,
+        Self::ConnectAutomationManage,
+        Self::ConnectAutomationDisable,
+        Self::ConnectMcpRead,
         Self::MembersView,
         Self::MembersManage,
     ];
@@ -368,6 +374,9 @@ impl Operation {
             Self::ConnectCredentialRevoke => "connect.credential.revoke",
             Self::ConnectWebhookConfigure => "connect.webhook.configure",
             Self::ConnectWebhookDisable => "connect.webhook.disable",
+            Self::ConnectAutomationManage => "connect.automation.manage",
+            Self::ConnectAutomationDisable => "connect.automation.disable",
+            Self::ConnectMcpRead => "connect.mcp.read",
             Self::MembersView => "members.view",
             Self::MembersManage => "members.manage",
         }
@@ -382,7 +391,10 @@ impl Operation {
             | Self::ConnectCredentialIssue
             | Self::ConnectCredentialRevoke
             | Self::ConnectWebhookConfigure
-            | Self::ConnectWebhookDisable => OWNER_ONLY,
+            | Self::ConnectWebhookDisable
+            | Self::ConnectAutomationManage
+            | Self::ConnectAutomationDisable
+            | Self::ConnectMcpRead => OWNER_ONLY,
             Self::PublishMenu
             | Self::UnpublishMenu
             | Self::EditMenuDraft
@@ -485,7 +497,9 @@ impl Operation {
             | Self::ConnectCatalogWrite
             | Self::ConnectOrderPlace
             | Self::ConnectOrderProgress
-            | Self::ConnectCredentialIssue => Some(Capability::ConnectApiUse),
+            | Self::ConnectCredentialIssue
+            | Self::ConnectAutomationManage
+            | Self::ConnectMcpRead => Some(Capability::ConnectApiUse),
             Self::ConnectWebhookConfigure => Some(Capability::ConnectWebhookManage),
             _ => None,
         }

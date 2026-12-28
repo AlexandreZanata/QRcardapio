@@ -1,18 +1,21 @@
 //! Read-only `/api/v1/*` handlers. `ApiGuard` admits the request before each one runs.
 
-use axum::extract::{Path, Query, State, rejection::QueryRejection};
+use axum::extract::{DefaultBodyLimit, Path, Query, State, rejection::QueryRejection};
 use axum::response::Response;
 use axum::routing::{MethodRouter, delete, get, patch, post};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::api_imports;
 use super::api_order_writes;
 use super::api_reports;
 use super::api_support::ApiGuard;
 use super::api_writes;
 use crate::app::AppState;
+use crate::application::connect::catalog_imports::IMPORT_MAX_BODY_BYTES;
 use crate::application::connect::openapi::{ApiOperation, generate_openapi};
 use crate::domain::commerce::state_machine::OrderState;
+use crate::domain::connect::filters::parse_business_date_range;
 use crate::domain::connect::normalize_page_limit;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::{connect_commerce_reads, connect_reads};
@@ -30,6 +33,8 @@ struct OrdersQuery {
     limit: Option<i64>,
     cursor: Option<String>,
     state: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +42,8 @@ struct PaymentsQuery {
     limit: Option<i64>,
     cursor: Option<String>,
     order_id: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
 }
 
 pub(super) fn handler(operation: ApiOperation) -> MethodRouter<AppState> {
@@ -49,6 +56,9 @@ pub(super) fn handler(operation: ApiOperation) -> MethodRouter<AppState> {
         ApiOperation::ListPayments => get(list_payments),
         ApiOperation::GetPayment => get(get_payment),
         ApiOperation::CreateProduct => post(api_writes::create_product),
+        ApiOperation::ImportCatalog => {
+            post(api_imports::import_catalog).layer(DefaultBodyLimit::max(IMPORT_MAX_BODY_BYTES))
+        }
         ApiOperation::PatchProduct => patch(api_writes::patch_product),
         ApiOperation::DeleteProduct => delete(api_writes::delete_product),
         ApiOperation::CreateCategory => post(api_writes::create_category),
@@ -104,14 +114,31 @@ async fn list_orders(
             .transpose()
             .map_err(invalid_query)?
             .map(OrderState::as_str);
-        connect_commerce_reads::orders_page(
-            &state.pool,
-            guard.establishment_id(),
-            order_state,
-            cursor,
-            limit,
-        )
-        .await
+        match parse_business_date_range(query.from.as_deref(), query.to.as_deref())? {
+            Some(range) => {
+                let (from_b, to_b) = range.sql_bounds();
+                connect_commerce_reads::orders_page_in_range(
+                    &state.pool,
+                    guard.establishment_id(),
+                    &from_b,
+                    &to_b,
+                    order_state,
+                    cursor,
+                    limit,
+                )
+                .await
+            }
+            None => {
+                connect_commerce_reads::orders_page(
+                    &state.pool,
+                    guard.establishment_id(),
+                    order_state,
+                    cursor,
+                    limit,
+                )
+                .await
+            }
+        }
     }
     .await;
     guard.respond(
@@ -143,14 +170,31 @@ async fn list_payments(
         let limit = normalize_page_limit(query.limit)?;
         let cursor = optional_token(query.cursor.as_deref())?;
         let order_id = optional_token(query.order_id.as_deref())?;
-        connect_commerce_reads::payments_page(
-            &state.pool,
-            guard.establishment_id(),
-            order_id,
-            cursor,
-            limit,
-        )
-        .await
+        match parse_business_date_range(query.from.as_deref(), query.to.as_deref())? {
+            Some(range) => {
+                let (from_b, to_b) = range.sql_bounds();
+                connect_commerce_reads::payments_page_in_range(
+                    &state.pool,
+                    guard.establishment_id(),
+                    &from_b,
+                    &to_b,
+                    order_id,
+                    cursor,
+                    limit,
+                )
+                .await
+            }
+            None => {
+                connect_commerce_reads::payments_page(
+                    &state.pool,
+                    guard.establishment_id(),
+                    order_id,
+                    cursor,
+                    limit,
+                )
+                .await
+            }
+        }
     }
     .await;
     guard.respond(

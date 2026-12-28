@@ -56,6 +56,9 @@ To read past days, `EstablishmentCoverage::load_history` also counts a revoked g
 | `members.view`, `members.manage` | owner, manager | — | allow | dashboard |
 | `analytics.report.advanced` | owner, manager | `analytics.reports.advanced` | deny | dashboard (`internal_preview`) |
 | `analytics.import.run` | owner, manager | `analytics.import` | deny | dashboard (`internal_preview`) |
+| `connect.automation.manage` | owner | `connect.api.use` | deny | dashboard (`internal_preview`) |
+| `connect.automation.disable` | owner | — | allow | dashboard (`internal_preview`) |
+| `connect.mcp.read` | owner | `connect.api.use` | deny | mcp (`internal_preview`) |
 
 All other operations belong to planned modules and are listed in `contracts/entitlements/authorization-rules.json`.
 

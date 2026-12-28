@@ -1,9 +1,12 @@
 mod api;
+mod api_imports;
 mod api_order_writes;
 mod api_reports;
 mod api_support;
 mod api_writes;
 mod dashboard;
+mod dashboard_automations;
+mod dashboard_automations_view;
 mod dashboard_orders;
 mod dashboard_webhooks;
 
@@ -24,6 +27,23 @@ use crate::http::middleware::security_headers::no_store;
 
 pub fn dashboard_router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/dashboard/integrations/automations",
+            get(dashboard_automations::automations_page)
+                .post(dashboard_automations::create_automation_submit),
+        )
+        .route(
+            "/dashboard/integrations/automations/{id}/enable",
+            post(dashboard_automations::enable_automation_submit),
+        )
+        .route(
+            "/dashboard/integrations/automations/{id}/disable",
+            post(dashboard_automations::disable_automation_submit),
+        )
+        .route(
+            "/dashboard/integrations/automations/{id}/delete",
+            post(dashboard_automations::delete_automation_submit),
+        )
         .route(
             "/dashboard/integrations/credentials",
             get(dashboard::credentials_page).post(dashboard::issue_credential_submit),

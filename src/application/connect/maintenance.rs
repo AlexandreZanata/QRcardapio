@@ -10,7 +10,8 @@ use super::log_buffer::ConnectLogBuffer;
 use crate::domain::connect::LOG_RETENTION_DAYS;
 use crate::error::AppResult;
 use crate::infrastructure::database::queries::{
-    connect_deliveries, connect_delivery_claims, connect_idempotency, connect_logs,
+    connect_automations, connect_deliveries, connect_delivery_claims, connect_idempotency,
+    connect_logs,
 };
 
 const BATCH: i64 = 1000;
@@ -58,6 +59,7 @@ pub async fn clean_up(pool: &SqlitePool, now: DateTime<Utc>) -> AppResult<()> {
             connect_deliveries::prune_older_than(pool, cutoff_ms, BATCH).await?,
             connect_logs::prune_older_than(pool, cutoff_ms, BATCH).await?,
             connect_idempotency::prune_expired(pool, now_ms, BATCH).await?,
+            connect_automations::prune_runs_older_than(pool, cutoff_ms, BATCH).await?,
         ];
         if changed.iter().all(|rows| *rows < BATCH as u64) {
             return Ok(());

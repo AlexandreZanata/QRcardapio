@@ -262,3 +262,16 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `POST` | `/dashboard/loyalty/wallets/{id}/birthday` | `TenantContext` + CSRF | Staff set/correct/remove birthday day/month (removal allowed after expiry). |
 
 `GET /api/storefront/v1/{slug}/orders/{order_id}` adds optional `can_rate` and `rating` and hashes rating state into its ETag. `POST /api/storefront/v1/{slug}/quotes` adds optional `free_delivery`, `first_order_only`, `reason`, and `schedule` fields inside `coupon`.
+
+## QR Connect automations, batch import and period filters (ADR-032)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `GET` | `/dashboard/integrations/automations` | `TenantContext` + `connect.integrations.view` | Lists automations, 7-day counts, last 10 runs, and recipe forms (owner). |
+| `POST` | `/dashboard/integrations/automations` | `TenantContext` + `connect.automation.manage` + CSRF | Creates an automation from a fixed recipe (`422` re-renders form preserving input). |
+| `POST` | `/dashboard/integrations/automations/{id}/enable` | `TenantContext` + `connect.automation.manage` + CSRF | Re-enables a rule and resets `enabled_at_ms`. |
+| `POST` | `/dashboard/integrations/automations/{id}/disable` | `TenantContext` + `connect.automation.disable` + CSRF | Pauses a rule (allowed after expiry/suspension). |
+| `POST` | `/dashboard/integrations/automations/{id}/delete` | `TenantContext` + `connect.automation.disable` + CSRF | Removes a rule and cascades its runs. |
+| `POST` | `/api/v1/catalog/imports` | `ApiGuard` (`catalog.write`, 1 MiB body limit) | Atomic idempotent batch create/update of 1–200 draft products (`published: false`, per-line `422` errors). |
+
+`GET /api/v1/orders` and `GET /api/v1/payments` accept optional inclusive `from`/`to` (`YYYY-MM-DD`, max 366 days) over stored `business_date`.

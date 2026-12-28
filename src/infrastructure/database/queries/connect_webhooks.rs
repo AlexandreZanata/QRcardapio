@@ -127,6 +127,15 @@ pub async fn find_for_est(
     est_id: &str,
     endpoint_id: &str,
 ) -> AppResult<Option<WebhookEndpointRow>> {
+    let mut conn = pool.acquire().await?;
+    find_for_est_in(&mut conn, est_id, endpoint_id).await
+}
+
+pub async fn find_for_est_in(
+    conn: &mut sqlx::SqliteConnection,
+    est_id: &str,
+    endpoint_id: &str,
+) -> AppResult<Option<WebhookEndpointRow>> {
     Ok(sqlx::query_as(
         "SELECT id, establishment_id, label, url, event_types_json,
                 secret_version, previous_secret_version, previous_secret_expires_at_ms,
@@ -137,7 +146,7 @@ pub async fn find_for_est(
     )
     .bind(endpoint_id)
     .bind(est_id)
-    .fetch_optional(pool)
+    .fetch_optional(conn)
     .await?)
 }
 

@@ -31,4 +31,13 @@ Quando o Google estiver ativo, o consentimento também oferece **Continuar com o
 
 A homologação externa usa uma implantação HTTPS com `MCP_ENABLED=true` e `https://qrcardapio.com.br/mcp`. Em cada aplicativo, autorize o conector, consulte a conta e o rascunho, ajuste um campo do estabelecimento ou produto, publique se desejar e valide `/c/{slug}`. Revogue o conector em **Configurações → Integrações de IA** e confirme que a próxima chamada exige nova autenticação.
 
+## Escopos opcionais do QR Connect (ADR-032)
+
+Quando o estabelecimento possui `connect.api.use` ativo, a tela de consentimento exibe duas caixas opcionais e desmarcadas: `orders.read` (pedidos sem dados pessoais, observações, etiquetas, referência externa ou `public_id`) e `reports.read` (totais, canais e produtos mais vendidos — exibida somente quando `analytics.reports.advanced` também está ativo).
+
+- `contracts/mcp/clients.json`, `contracts/mcp/tools.json`, `scopes_supported` e os desafios `WWW-Authenticate` permanecem inalterados; conexões existentes não mudam.
+- As ferramentas `list_orders`, `get_order` e `get_sales_report` vivem em `contracts/mcp/connect-tools.json` e aparecem em `tools/list` apenas para vínculos com o escopo correspondente.
+- Chamadas sem escopo ou após expiração do plano retornam HTTP `200` com `isError: true` e código estruturado (nunca desafio `403` de menu). `get_sales_report` valida `connect.mcp.read` e `analytics.report.advanced` como `Owner` e compartilha o cálculo com `/api/v1/reports/sales`.
+- Os escopos extras ficam em `mcp_code_module_scopes` e `mcp_grant_module_scopes` (sem FK para `mcp_grants`, limpos por triggers `AFTER DELETE` e `AFTER UPDATE OF id`). Em um rollback para o binário anterior, clientes que reenviarem `orders.read` ou `reports.read` receberão `invalid_scope` até reconectar apenas com escopos de menu.
+
 [ChatGPT Plugins](https://developers.openai.com/plugins/build/auth) · [Autenticação de conectores Claude](https://claude.com/docs/connectors/building/authentication) · [MCP no Google Antigravity](https://antigravity.google/docs/mcp)

@@ -16,6 +16,7 @@ pub enum ApiOperation {
     ListPayments,
     GetPayment,
     CreateProduct,
+    ImportCatalog,
     PatchProduct,
     DeleteProduct,
     CreateCategory,
@@ -42,6 +43,7 @@ impl ApiOperation {
             Self::ListPayments => "listPayments",
             Self::GetPayment => "getPayment",
             Self::CreateProduct => "createProduct",
+            Self::ImportCatalog => "importCatalog",
             Self::PatchProduct => "patchProduct",
             Self::DeleteProduct => "deleteProduct",
             Self::CreateCategory => "createCategory",
@@ -97,6 +99,13 @@ pub const API_ROUTES: &[ApiRouteSpec] = &[
         path: "/api/v1/catalog/products",
         operation: ApiOperation::CreateProduct,
         summary: "Create a draft product and mark unpublished changes.",
+        required_scope: Some(ConnectScope::CatalogWrite),
+    },
+    ApiRouteSpec {
+        method: "POST",
+        path: "/api/v1/catalog/imports",
+        operation: ApiOperation::ImportCatalog,
+        summary: "Atomically create or update up to 200 draft products in one call (1 MiB limit, published=false). Do not put personal data in client_ref.",
         required_scope: Some(ConnectScope::CatalogWrite),
     },
     ApiRouteSpec {
@@ -286,6 +295,20 @@ pub fn generate_openapi(base_url: &str) -> Value {
                 "required": false,
                 "schema": { "type": "string" }
             }));
+            params.push(json!({
+                "name": "from",
+                "in": "query",
+                "required": false,
+                "description": "Inclusive start business_date (YYYY-MM-DD, at most 366 days when paired with to). Storefront orders use the establishment time zone with a 04:00 cutoff; external, table, counter and manual orders use the Sao Paulo calendar date; /api/v1/reports/* uses the establishment local calendar day.",
+                "schema": { "type": "string", "format": "date" }
+            }));
+            params.push(json!({
+                "name": "to",
+                "in": "query",
+                "required": false,
+                "description": "Inclusive end business_date (YYYY-MM-DD, at most 366 days when paired with from).",
+                "schema": { "type": "string", "format": "date" }
+            }));
         }
         if spec.path == "/api/v1/payments" && spec.method == "GET" {
             params.push(json!({
@@ -293,6 +316,20 @@ pub fn generate_openapi(base_url: &str) -> Value {
                 "in": "query",
                 "required": false,
                 "schema": { "type": "string" }
+            }));
+            params.push(json!({
+                "name": "from",
+                "in": "query",
+                "required": false,
+                "description": "Inclusive start order business_date (YYYY-MM-DD, at most 366 days when paired with to). Uses the same business_date rule as GET /api/v1/orders.",
+                "schema": { "type": "string", "format": "date" }
+            }));
+            params.push(json!({
+                "name": "to",
+                "in": "query",
+                "required": false,
+                "description": "Inclusive end order business_date (YYYY-MM-DD, at most 366 days when paired with from).",
+                "schema": { "type": "string", "format": "date" }
             }));
         }
         if spec.path.starts_with("/api/v1/reports/") && spec.method == "GET" {

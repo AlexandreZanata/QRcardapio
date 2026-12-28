@@ -30,9 +30,11 @@
             "manager",
             "cashier",
             "waiter",
-            "integration"
+            "integration",
+            "system"
           ],
-          "event": "OrderAccepted"
+          "event": "OrderAccepted",
+          "notes": "System transition only for an owner-configured QR Connect automation."
         },
         {
           "from": "placed",

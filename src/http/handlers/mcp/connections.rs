@@ -10,7 +10,7 @@ use crate::app::AppState;
 use crate::application::mcp::oauth::resource;
 use crate::domain::{
     account::AccountRole,
-    mcp::{READ_WRITE, provider_name},
+    mcp::{ORDERS_READ, REPORTS_READ, WRITE, has_scope, provider_name},
 };
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
@@ -60,7 +60,9 @@ pub async fn page(
         Some(Connection {
             id: grant.id,
             provider: provider_name(&grant.client_id)?,
-            read_write: grant.scope == READ_WRITE,
+            read_write: has_scope(&grant.scope, WRITE),
+            orders_read: has_scope(&grant.scope, ORDERS_READ),
+            reports_read: has_scope(&grant.scope, REPORTS_READ),
             created_at: grant.created_at,
         })
     })

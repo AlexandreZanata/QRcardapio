@@ -94,7 +94,7 @@ Actors: `owner`, `manager`, `cashier`, `waiter`, `kitchen_operator`, `courier` a
 
 | From → To | Actors | Event | Preconditions and side effects |
 |---|---|---|---|
-| `placed` → `accepted` | owner, manager, cashier, waiter, integration | `OrderAccepted` | Within acceptance window; sets `accepted_at`, `promised_at` |
+| `placed` → `accepted` | owner, manager, cashier, waiter, integration, system | `OrderAccepted` | Within acceptance window; sets `accepted_at`, `promised_at`; `system` only for owner-configured QR Connect automations (ADR-032) |
 | `placed` → `rejected` | owner, manager, cashier, system | `OrderRejected` | `reason_code` required; system only when the acceptance window expires |
 | `placed` → `cancelled` | consumer, integration | `OrderCancelled` | Only while `placed` (`delivery.order.cancel` or `external` order via Connect API); `cancelled_by = consumer` or `integration` |
 | `accepted` → `preparing` | owner, manager, kitchen_operator, system, integration | `OrderPreparing` | System on `KitchenTicketStarted` |

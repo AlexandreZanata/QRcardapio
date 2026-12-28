@@ -1,5 +1,7 @@
 //! Pure domain rules for QR Connect credentials, scopes, webhooks, and retry schedules.
 
+pub mod automations;
+pub mod filters;
 pub mod writes;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};

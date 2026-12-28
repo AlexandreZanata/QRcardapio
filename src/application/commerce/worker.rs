@@ -159,6 +159,15 @@ pub const CONSUMERS: &[Consumer] = &[
         // Replaced by `consumers` when this deployment does not bill in production.
         handle: |tx, event| connect::handler(connect::PRODUCTION)(tx, event),
     },
+    Consumer {
+        name: crate::application::connect::automations::consumer::NAME,
+        event_types: crate::application::connect::automations::consumer::EVENT_TYPES,
+        handle: |tx, event| {
+            Box::pin(crate::application::connect::automations::consumer::handle(
+                tx, event,
+            ))
+        },
+    },
 ];
 
 /// `CONSUMERS` for the way this deployment bills.

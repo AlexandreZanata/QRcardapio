@@ -82,22 +82,7 @@ pub async fn enqueue_event_with_catalog(
         return Ok(());
     }
 
-    let payload: Value = serde_json::from_str(&event.payload)
-        .map_err(|e| AppError::Internal(format!("invalid event payload json: {e}")))?;
-    let envelope = json!({
-        "event_id": event.event_id,
-        "event_type": event.event_type,
-        "event_version": event.event_version,
-        "establishment_id": event.establishment_id,
-        "aggregate_type": event.aggregate_type,
-        "aggregate_id": event.aggregate_id,
-        "correlation_id": event.correlation_id,
-        "causation_id": event.causation_id,
-        "occurred_at": event.occurred_at,
-        "payload": payload,
-    });
-    let envelope_json = serde_json::to_string(&envelope)
-        .map_err(|e| AppError::Internal(format!("serialize webhook envelope: {e}")))?;
+    let envelope_json = envelope_json(event)?;
 
     let now = Utc::now();
     let now_ms = now.timestamp_millis();
@@ -132,4 +117,24 @@ pub async fn enqueue_event_with_catalog(
         .await?;
     }
     Ok(())
+}
+
+/// Builds the contracted webhook event envelope JSON shared by webhooks and automations.
+pub fn envelope_json(event: &StoredEvent) -> AppResult<String> {
+    let payload: Value = serde_json::from_str(&event.payload)
+        .map_err(|e| AppError::Internal(format!("invalid event payload json: {e}")))?;
+    let envelope = json!({
+        "event_id": event.event_id,
+        "event_type": event.event_type,
+        "event_version": event.event_version,
+        "establishment_id": event.establishment_id,
+        "aggregate_type": event.aggregate_type,
+        "aggregate_id": event.aggregate_id,
+        "correlation_id": event.correlation_id,
+        "causation_id": event.causation_id,
+        "occurred_at": event.occurred_at,
+        "payload": payload,
+    });
+    serde_json::to_string(&envelope)
+        .map_err(|e| AppError::Internal(format!("serialize webhook envelope: {e}")))
 }

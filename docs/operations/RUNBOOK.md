@@ -99,6 +99,11 @@ Se o retorno do checkout ocorrer antes da confirmação, o painel exibe o estado
 
 Desabilitar a integração local interrompe o recebimento de eventos e remove a exigência de cobrança no painel. Assinaturas vigentes devem ser encerradas no Asaas se a operação comercial for interrompida. Antes de um rollback ou troca de ambiente, preserve o banco e os eventos recebidos.
 
+## QR Connect: automações pausadas e rollback de escopos MCP (ADR-032)
+
+- **Automação pausada por limite de 200 execuções/hora**: o painel `/dashboard/integrations/automations` exibe o aviso destacado acima do botão **Religar**. Antes de religar, confira em **Credenciais e integrações** se algum sistema externo está criando pedidos em ciclo e revise os registros de entrega de webhook. Ao religar, eventos anteriores à reativação são ignorados.
+- **Rollback com conexões MCP que usam `orders.read` ou `reports.read`**: o binário anterior ignora `mcp_grant_module_scopes` (sem FK para `mcp_grants`), e o trigger `AFTER UPDATE OF id` limpa os escopos extras caso o proprietário reconecte. Porém, um cliente de IA que reenviar `orders.read` ou `reports.read` no refresh ou na autorização receberá `invalid_scope` do binário anterior. Saída operacional: orientar o proprietário a remover e conectar o aplicativo novamente usando apenas os escopos de menu. Conexões sem essas caixas marcadas não são afetadas.
+
 [Sandbox Asaas](https://docs.asaas.com/docs/sandbox) · [Configurar o webhook](https://docs.asaas.com/docs/receba-eventos-do-asaas-no-seu-endpoint-de-webhook)
 
 ## Integrar ChatGPT, Claude e Antigravity

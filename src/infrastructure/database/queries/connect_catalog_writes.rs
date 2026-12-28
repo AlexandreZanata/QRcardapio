@@ -57,13 +57,16 @@ pub async fn create_product_in(
         .ok_or_else(|| AppError::Internal("inserted product missing".into()))
 }
 
-pub async fn patch_product_in(
+/// Updates specified product fields without marking the draft or re-reading details.
+/// Returns `Ok(None)` when the product does not exist in `est_id`, and `Err(NotFound)` when
+/// a new `category_id` does not exist in `est_id`.
+pub(super) async fn update_product_fields_in(
     conn: &mut SqliteConnection,
     est_id: &str,
     prod_id: &str,
     patch: ProductPatchData<'_>,
     now: &str,
-) -> AppResult<Option<ApiProduct>> {
+) -> AppResult<Option<()>> {
     let existing = sqlx::query("SELECT * FROM products WHERE id = ? AND establishment_id = ?")
         .bind(prod_id)
         .bind(est_id)
@@ -111,6 +114,22 @@ pub async fn patch_product_in(
     .bind(est_id)
     .execute(&mut *conn)
     .await?;
+    Ok(Some(()))
+}
+
+pub async fn patch_product_in(
+    conn: &mut SqliteConnection,
+    est_id: &str,
+    prod_id: &str,
+    patch: ProductPatchData<'_>,
+    now: &str,
+) -> AppResult<Option<ApiProduct>> {
+    if update_product_fields_in(&mut *conn, est_id, prod_id, patch, now)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    }
 
     mark_menu_draft_changed(&mut *conn, est_id, now).await?;
     product_detail_in(conn, est_id, prod_id).await

@@ -356,6 +356,19 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let connect_maintenance = tokio::spawn(async move {
         qrcardapio::application::connect::maintenance::run(&connect_pool, &connect_logs).await;
     });
+    let automation_pool = pool.clone();
+    let automation_ctx = qrcardapio::application::connect::automations::runner::RunnerCtx {
+        catalog: state.commercial_catalog.clone(),
+        enforcement,
+        webhook_key_present: state.connect_webhook_key.is_some(),
+    };
+    let connect_automations = tokio::spawn(async move {
+        qrcardapio::application::connect::automations::runner::run(
+            &automation_pool,
+            automation_ctx,
+        )
+        .await;
+    });
     tracing::info!(addr = %listener.local_addr()?, "QR Cardapio server listening");
 
     axum::serve(
@@ -369,12 +382,14 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     minute_jobs.abort();
     commerce.abort();
     connect_maintenance.abort();
+    connect_automations.abort();
     let _ = commerce.await;
     analytics_stop.notify_one();
     if let Err(error) = analytics.await {
         tracing::warn!(%error, "Analytics job stopped unexpectedly");
     }
     let _ = connect_maintenance.await;
+    let _ = connect_automations.await;
     if let Some(sender) = connect_sender {
         sender.abort();
         let _ = sender.await;
