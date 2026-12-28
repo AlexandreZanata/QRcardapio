@@ -1,6 +1,8 @@
 use sqlx::{Row, SqliteConnection, SqlitePool};
 
+use super::audit;
 use super::establishments::mark_menu_draft_changed;
+use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::commerce::catalog_options::AddonOption;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
@@ -60,7 +62,27 @@ pub async fn save(
     option: &AddonOption,
     now: &str,
 ) -> AppResult<()> {
+    save_with_scope(pool, AuditScope::system(est_id), group_id, option, now).await
+}
+
+pub async fn save_with_scope(
+    pool: &SqlitePool,
+    scope: AuditScope<'_>,
+    group_id: &str,
+    option: &AddonOption,
+    now: &str,
+) -> AppResult<()> {
+    let est_id = scope.est_id;
     let mut tx = begin_immediate(pool).await?;
+    let old_price: Option<i64> = sqlx::query_scalar(
+        "SELECT price_centavos FROM addon_options
+         WHERE id = ? AND establishment_id = ? AND group_id = ?",
+    )
+    .bind(&option.id)
+    .bind(est_id)
+    .bind(group_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let saved = sqlx::query(
         "INSERT INTO addon_options (id, establishment_id, group_id, name, name_en, name_es,
                                     price_centavos, position, max_quantity, is_available)
@@ -89,6 +111,18 @@ pub async fn save(
         return Err(AppError::NotFound("error.not_found"));
     }
     mark_menu_draft_changed(&mut tx, est_id, now).await?;
+    if let Some(old_centavos) = old_price
+        && old_centavos != option.price_centavos
+    {
+        audit::append_in(
+            &mut tx,
+            scope,
+            NewAuditEntry::new(AuditAction::ProductPrice)
+                .subject("addon_option", &option.id)
+                .prices(old_centavos, option.price_centavos),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

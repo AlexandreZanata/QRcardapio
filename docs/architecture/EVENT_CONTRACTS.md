@@ -26,6 +26,7 @@ Rules: append in the **same transaction** as the state change (`queries::domain_
 | `SubscriptionActivated` v1 | `commercial_contracts::activate_for_subscription` | First confirmed payment at the exact contracted amount covers a contract (webhook or manual reconciliation). Once per contract. Legacy contracts backfilled by the migration emit nothing. |
 | `EntitlementGranted` v1 / `EntitlementRevoked` v1 | `application::operator` | Explicit grant created / revoked by a platform admin. |
 | `EstablishmentSuspended` v1 / `EstablishmentReinstated` v1 | `application::operator` | Operational status changed. Free-text reasons stay in the table, not in the event. |
+| `SubscriptionExpired` v1 | `application::subscription_expiry` (daily) | A commercial contract's effective coverage (plus grace days for renewing contracts) ended within `(today - 7 days, today]` with no replacement period ending on the same day or later. Dedupe key `SubscriptionExpired:{contract_id}:{ended_on}`. No consumer or behavior change yet. |
 | `CatalogPublished` v1 | `queries::publications::record_publication_success` | A static menu snapshot became live (`channel: "menu"`). |
 | `OrderCreated` v1 | `commerce::order_creation` | An order and its items were persisted from the current channel snapshot. |
 | `OrderAccepted` v1 / `OrderRejected` v1 | `commerce::order_transitions` | A placed order was accepted or rejected. |
@@ -45,7 +46,7 @@ Order creation and every applied order transition append exactly one order event
 
 ## Planned events
 
-`SubscriptionChanged` v1 is implemented (`contracts/events/schemas/SubscriptionChanged.v1.json`) and emitted atomically when a modular subscription change is scheduled or initiated. Later subscription expiry (`SubscriptionExpired`) remains planned in the registry.
+`SubscriptionChanged` v1 (`contracts/events/schemas/SubscriptionChanged.v1.json`) and `SubscriptionExpired` v1 (`contracts/events/schemas/SubscriptionExpired.v1.json`) are both implemented.
 
 ## Dispatcher
 
@@ -57,7 +58,7 @@ See [Commerce Core §11](COMMERCE_CORE.md#11-dispatcher) for worker and notifica
 4. The Commerce Core `system` consumers scope their work to the recorded tenant. Future module consumers must re-check their own capability before creating protected work. The `analytics` consumer (`src/application/analytics/consumer.rs`) and `analytics.operations` consumer (`src/application/analytics/operations.rs`) are the documented exceptions ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md), [ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)): they keep derived non-personal counters continuous without checking the Analytics entitlement. `analytics` consumes `CatalogPublished`, `OrderCreated`, `OrderRejected`, `OrderCompleted`, `OrderCancelled`, `PaymentConfirmed`, `PaymentRefunded`, `LoyaltyPointsGranted` and `LoyaltyPointsReversed` (`PosSaleRegistered` is not consumed, because the order and payment events already carry the counter sale). `analytics.operations` consumes `KitchenTicketReady`, `OrderReady`, `OrderCompleted`, `DeliveryCompleted` and `CashRegisterClosed` through read ports (`order_facts::timing_in`, `kitchen::ticket_facts`, `fleet::delivery_facts`, `pos::session_facts`). Missing referenced rows return a retryable error instead of guessing. QR POS has one consumer per event, `pos.table_bill_closed` (`TableBillClosed`), `pos.payment_confirmed` (`PaymentConfirmed`) and `pos.payment_refunded` (`PaymentRefunded`), which keep the cash sessions in step with QR Tables and give the same totals in any order ([ADR-016](../decisions/ADR-016-qr-pos-counter-sales-and-split-tenders.md)).
 5. `event_dispatch_publications.published_at` and the partial pending index track publication independently of the source event. Acknowledgement requires a receipt from each subscribed consumer.
 6. A platform admin can schedule a dead-letter replay from `/admin/outbox/recovery`. The audit row and the reset to `parked` commit together. The latest replay ID is the generation the admin observed, so an older submission cannot schedule a later dead-letter cycle. The dispatcher executes the existing event and records its receipt through the usual transaction.
-7. A daily `SubscriptionExpired` producer and event archival are planned. Financial and audit events follow the legal retention policy.
+7. Event archival remains planned. Financial and audit events follow the legal retention policy. `SubscriptionExpired` runs daily in the hourly loop (tick 0, every 24 ticks) when billing is enforced.
 
 ## QR Connect webhook consumer (`connect.webhooks`)
 

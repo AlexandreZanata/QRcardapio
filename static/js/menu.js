@@ -250,6 +250,232 @@
     }
   }
 
+  function initMenuHours() {
+    const el = document.getElementById("qr-menu-hours");
+    if (!el) return;
+    let data;
+    try {
+      data = JSON.parse(el.textContent || "");
+    } catch {
+      return;
+    }
+    if (!data || !data.timeZone || !Array.isArray(data.weekly) || data.weekly.length !== 7) {
+      return;
+    }
+    const statusEl = document.querySelector("[data-menu-hours-status]");
+    const specialBox = document.querySelector("[data-menu-hours-special]");
+    const specialList = document.querySelector("[data-menu-hours-special-list]");
+    const exceptions = data.exceptions || {};
+
+    function localDateMinute(now) {
+      const fmt = new Intl.DateTimeFormat("en-CA", {
+        timeZone: data.timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
+      const parts = Object.create(null);
+      for (const p of fmt.formatToParts(now)) parts[p.type] = p.value;
+      const hour = Number(parts.hour) % 24;
+      const minute = Number(parts.minute);
+      return {
+        date: parts.year + "-" + parts.month + "-" + parts.day,
+        minute: hour * 60 + minute,
+      };
+    }
+
+    function addDays(dateStr, delta) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + delta));
+      return (
+        String(dt.getUTCFullYear()).padStart(4, "0") +
+        "-" +
+        String(dt.getUTCMonth() + 1).padStart(2, "0") +
+        "-" +
+        String(dt.getUTCDate()).padStart(2, "0")
+      );
+    }
+
+    function weekdayMon0(dateStr) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+    }
+
+    function hasException(dateStr) {
+      return Object.prototype.hasOwnProperty.call(exceptions, dateStr);
+    }
+
+    function windowsFor(dateStr) {
+      if (hasException(dateStr)) return exceptions[dateStr] || [];
+      return data.weekly[weekdayMon0(dateStr)] || [];
+    }
+
+    function formatTime(minute, locale) {
+      const norm = minute === 1440 ? 1440 : minute % 1440;
+      const h = Math.floor(norm / 60);
+      const m = norm % 60;
+      if (locale === "pt-BR") {
+        return m === 0 ? h + "h" : h + "h" + String(m).padStart(2, "0");
+      }
+      return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+    }
+
+    function formatDateShort(dateStr, locale) {
+      const [y, m, d] = dateStr.split("-");
+      if (locale === "en") return y + "-" + m + "-" + d;
+      return d + "/" + m;
+    }
+
+    function fillTemplate(tpl, vars) {
+      return String(tpl || "").replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) =>
+        Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : ""
+      );
+    }
+
+    function findOpenMatch(date, minute) {
+      if (hasException(date)) {
+        const list = exceptions[date] || [];
+        for (const [start, end] of list) {
+          if (minute >= start && (end < start || minute < end)) {
+            return { end, fromYesterday: false };
+          }
+        }
+        return null;
+      }
+      const prev = windowsFor(addDays(date, -1));
+      for (const [start, end] of prev) {
+        if (end < start && minute < end) {
+          return { end, fromYesterday: true };
+        }
+      }
+      const today = windowsFor(date);
+      for (const [start, end] of today) {
+        if (minute >= start && (end < start || minute < end)) {
+          return { end, fromYesterday: false };
+        }
+      }
+      return null;
+    }
+
+    function resolveClose(date, match) {
+      if (match.fromYesterday || match.end < 1440) {
+        return { is24h: false, minute: match.end };
+      }
+      let cursor = date;
+      for (let step = 1; step <= 7; step++) {
+        cursor = addDays(cursor, 1);
+        const list = windowsFor(cursor);
+        const midnight = list.find(([start]) => start === 0);
+        if (!midnight) {
+          return { is24h: false, minute: 1440 };
+        }
+        if (midnight[1] < 1440) {
+          return { is24h: false, minute: midnight[1] };
+        }
+      }
+      return { is24h: true, minute: 1440 };
+    }
+
+    function findNextOpening(date, minute) {
+      const today = windowsFor(date);
+      for (const [start] of today) {
+        if (start > minute) return { offset: 0, start };
+      }
+      for (let offset = 1; offset <= 7; offset++) {
+        const day = addDays(date, offset);
+        const list = windowsFor(day);
+        if (list.length > 0) {
+          return { offset, start: list[0][0], weekday: weekdayMon0(day) };
+        }
+      }
+      return null;
+    }
+
+    function render(localeRaw) {
+      const locale = normalizeLocale(localeRaw);
+      const labels = (data.labels && (data.labels[locale] || data.labels["pt-BR"])) || {};
+      const nowParts = localDateMinute(new Date());
+      const match = findOpenMatch(nowParts.date, nowParts.minute);
+
+      if (statusEl) {
+        statusEl.classList.remove("is-open", "is-closed");
+        if (match) {
+          const closing = resolveClose(nowParts.date, match);
+          statusEl.textContent = closing.is24h
+            ? labels.open_24h || ""
+            : fillTemplate(labels.open_until, { time: formatTime(closing.minute, locale) });
+          statusEl.classList.add("is-open");
+        } else {
+          const next = findNextOpening(nowParts.date, nowParts.minute);
+          if (!next) {
+            statusEl.textContent = labels.closed || "";
+          } else if (next.offset === 0) {
+            statusEl.textContent = fillTemplate(labels.closed_opens_today, {
+              time: formatTime(next.start, locale),
+            });
+          } else if (next.offset === 1) {
+            statusEl.textContent = fillTemplate(labels.closed_opens_tomorrow, {
+              time: formatTime(next.start, locale),
+            });
+          } else {
+            const dayName = (labels.weekdays && labels.weekdays[next.weekday]) || "";
+            statusEl.textContent = fillTemplate(labels.closed_opens_day, {
+              day: dayName,
+              time: formatTime(next.start, locale),
+            });
+          }
+          statusEl.classList.add("is-closed");
+        }
+        statusEl.hidden = !statusEl.textContent;
+      }
+
+      if (specialBox && specialList) {
+        const upcoming = Object.keys(exceptions)
+          .filter((d) => d >= nowParts.date)
+          .sort()
+          .slice(0, 5);
+        while (specialList.firstChild) specialList.removeChild(specialList.firstChild);
+        if (upcoming.length === 0) {
+          specialBox.hidden = true;
+        } else {
+          for (const d of upcoming) {
+            const li = document.createElement("li");
+            const list = exceptions[d] || [];
+            const desc =
+              list.length === 0
+                ? labels.closed || ""
+                : list
+                    .map(([s, e]) => {
+                      const h1 = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+                      const h2 = String(Math.floor(e / 60)).padStart(2, "0") + ":" + String(e % 60).padStart(2, "0");
+                      return h1 + "–" + h2;
+                    })
+                    .join(", ");
+            li.textContent = formatDateShort(d, locale) + ": " + desc;
+            specialList.appendChild(li);
+          }
+          specialBox.hidden = false;
+        }
+      }
+    }
+
+    let activeLocale = document.documentElement.lang || "pt-BR";
+    window.addEventListener("qr:langchange", (ev) => {
+      activeLocale = (ev.detail && ev.detail.locale) || document.documentElement.lang || "pt-BR";
+      render(activeLocale);
+    });
+    render(activeLocale);
+    setInterval(() => render(activeLocale), 60000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) render(activeLocale);
+    });
+  }
+
+  initMenuHours();
+
   // Initialize from saved preference on static pages without reloading
   const paramLang = new URLSearchParams(window.location.search).get("lang");
   let savedLocale;

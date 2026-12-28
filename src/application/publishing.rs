@@ -6,14 +6,15 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 
 use crate::config::Config;
-use crate::domain::establishment::{Establishment, Slug};
+use crate::domain::audit::{Actor, AuditScope};
+use crate::domain::establishment::{Establishment, PUBLIC_DEMO_SLUG, Slug};
 use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
 use crate::infrastructure::database::queries::{
     capture_menu_publication, custom_domain_canonicals::set_published_origin,
     find_establishment_by_id, record_publication_failure, record_publication_success,
-    record_unpublish,
+    record_unpublish_with_actor,
 };
 use crate::infrastructure::storage::{atomic_write_file, resolve_safe_subpath};
 use crate::rendering::public_menu::{
@@ -22,9 +23,14 @@ use crate::rendering::public_menu::{
 
 mod canonical;
 mod locks;
+mod media_vault;
 mod product_pages;
 pub(in crate::application) mod retired_assets;
-pub use canonical::{reconcile_canonical_origins, republish_all, republish_all_with_domains};
+mod stored_copy;
+pub use canonical::{
+    RepublishReport, reconcile_canonical_origins, republish_all, republish_all_with_domains,
+    republish_report,
+};
 pub use locks::PublishLocks;
 use product_pages::ProductPages;
 use retired_assets::RetiredAssets;
@@ -40,27 +46,47 @@ pub struct PublishOutcome {
 /// Publishes an establishment's visible menu into a self-contained static directory:
 /// `published/{slug}/index.html`, product pages, a theme, and content-addressed media.
 /// Preserves any previous live snapshot if an error happens before the atomic `index.html` rename.
-pub async fn publish_establishment(
+pub async fn publish_establishment<'a>(
     pool: &SqlitePool,
     config: &Config,
     locks: &PublishLocks,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
 ) -> AppResult<PublishOutcome> {
-    publish_menu(pool, config, locks, est_id, false, None, None)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))
+    let scope = est_id.into();
+    publish_menu(
+        pool,
+        config,
+        locks,
+        scope.est_id,
+        false,
+        None,
+        None,
+        scope.actor,
+    )
+    .await?
+    .ok_or(AppError::NotFound("error.not_found"))
 }
 
-pub async fn publish_establishment_with_canonical(
+pub async fn publish_establishment_with_canonical<'a>(
     pool: &SqlitePool,
     config: &Config,
     locks: &PublishLocks,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
     canonical_origin: Option<&str>,
 ) -> AppResult<PublishOutcome> {
-    publish_menu(pool, config, locks, est_id, false, canonical_origin, None)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))
+    let scope = est_id.into();
+    publish_menu(
+        pool,
+        config,
+        locks,
+        scope.est_id,
+        false,
+        canonical_origin,
+        None,
+        scope.actor,
+    )
+    .await?
+    .ok_or(AppError::NotFound("error.not_found"))
 }
 
 /// Publishes an establishment menu while the caller already holds the publication lock,
@@ -79,10 +105,12 @@ pub(crate) async fn publish_menu_if_revision_matches(
         false,
         canonical_origin,
         Some(expected_revision),
+        None,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn publish_menu(
     pool: &SqlitePool,
     config: &Config,
@@ -91,6 +119,7 @@ async fn publish_menu(
     republishing: bool,
     canonical_origin: Option<&str>,
     expected_draft_revision: Option<i64>,
+    actor: Option<Actor<'_>>,
 ) -> AppResult<Option<PublishOutcome>> {
     let _guard = locks
         .lock_for_publication(&config.published_tmp_dir(), est_id)
@@ -102,6 +131,7 @@ async fn publish_menu(
         republishing,
         canonical_origin,
         expected_draft_revision,
+        actor,
     )
     .await
 }
@@ -113,12 +143,14 @@ async fn publish_menu_locked(
     republishing: bool,
     canonical_origin: Option<&str>,
     expected_draft_revision: Option<i64>,
+    actor: Option<Actor<'_>>,
 ) -> AppResult<Option<PublishOutcome>> {
     let started = Instant::now();
 
     let Some(source) = capture_menu_publication(pool, est_id).await? else {
         return Ok(None);
     };
+    let source = source.with_actor(actor);
     let snapshot = &source.snapshot;
 
     if let Some(expected) = expected_draft_revision
@@ -255,7 +287,7 @@ pub(crate) fn write_static_snapshot_with_media_and_canonical<'a>(
     if let Some(logo) = &snapshot.logo {
         keep_media.insert(logo.filename_thumb.clone());
     }
-    if let Some(cover) = snapshot.cover_image() {
+    if let Some(cover) = snapshot.menu_cover() {
         keep_media.insert(cover.filename_large.clone());
     }
     for sc in &snapshot.categories {
@@ -293,6 +325,16 @@ pub(crate) fn write_static_snapshot_with_media_and_canonical<'a>(
 
     // Cached HTML still references assets from the preceding publication.
     let now = SystemTime::now();
+    if slug_str != PUBLIC_DEMO_SLUG {
+        media_vault::preserve_published_media(
+            config,
+            &snapshot.establishment.id,
+            slug_str,
+            &keep_media,
+            &retired,
+            now,
+        );
+    }
     let asset_count = keep_media.len();
     let mut keep_themes = HashSet::from([theme_filename]);
     match product_pages.prune_and_retain_assets(
@@ -323,6 +365,7 @@ pub async fn unpublish_establishment(
     config: &Config,
     locks: &PublishLocks,
     est: &Establishment,
+    actor: Option<Actor<'_>>,
 ) -> AppResult<()> {
     let _guard = locks
         .lock_for_publication(&config.published_tmp_dir(), &est.id)
@@ -337,8 +380,9 @@ pub async fn unpublish_establishment(
         std::fs::remove_dir_all(&pub_dir)?;
     }
     RetiredAssets::new(&config.published_tmp_dir(), slug.as_str()).clear();
+    media_vault::remove_vault(config, &est.id);
 
     let now = Utc::now().to_rfc3339();
-    record_unpublish(pool, &est.id, est.published_version, &now).await?;
+    record_unpublish_with_actor(pool, &est.id, est.published_version, actor, &now).await?;
     Ok(())
 }

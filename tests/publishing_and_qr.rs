@@ -206,7 +206,7 @@ async fn atomic_publish_xss_escaping_zero_db_delivery_and_recovery() {
     .await
     .unwrap();
 
-    let logo = upload_logo(&pool, &assets, &est, png_bytes(180, 180))
+    let logo = upload_logo(&pool, &assets, &est, png_bytes(180, 180), None)
         .await
         .unwrap();
 
@@ -508,7 +508,7 @@ async fn atomic_publish_xss_escaping_zero_db_delivery_and_recovery() {
         .await
         .unwrap()
         .unwrap();
-    unpublish_establishment(&pool, &cfg, &locks, &est_latest)
+    unpublish_establishment(&pool, &cfg, &locks, &est_latest, None)
         .await
         .unwrap();
     let after_unpub = app

@@ -44,6 +44,7 @@ pub struct TeamTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub can_manage: bool,
+    pub can_view_audit: bool,
     pub can_invite_courier: bool,
     pub can_manage_fleet_couriers: bool,
     pub assignable_roles: Vec<String>,

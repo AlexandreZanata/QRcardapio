@@ -63,6 +63,40 @@ impl AssetProcessor {
             .await
             .map_err(|e| AppError::Internal(format!("image worker join error: {e}")))??;
 
+        self.persist_processed(est_id, kind, processed)
+    }
+
+    /// Processes and persists an owner-uploaded public menu cover (JPEG, 1600 px and 800 px).
+    /// Stored with `MediaKind::ProductImage` so `media_assets.kind` needs no table rebuild.
+    pub async fn process_and_store_cover(
+        &self,
+        establishment_id: &str,
+        raw_bytes: Vec<u8>,
+    ) -> AppResult<(MediaAsset, Vec<u8>, Vec<u8>)> {
+        if raw_bytes.is_empty() {
+            return Err(AppError::Validation("error.invalid_image"));
+        }
+        if raw_bytes.len() > MAX_PRODUCT_UPLOAD_BYTES {
+            return Err(AppError::Validation("error.image_too_large"));
+        }
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| AppError::Internal("asset semaphore closed".into()))?;
+        let est_id = establishment_id.to_string();
+        let processed = tokio::task::spawn_blocking(move || encode_cover_variants(&raw_bytes))
+            .await
+            .map_err(|e| AppError::Internal(format!("image worker join error: {e}")))??;
+        self.persist_processed(est_id, MediaKind::ProductImage, processed)
+    }
+
+    fn persist_processed(
+        &self,
+        est_id: String,
+        kind: MediaKind,
+        processed: EncodedVariants,
+    ) -> AppResult<(MediaAsset, Vec<u8>, Vec<u8>)> {
         let est_dir = resolve_safe_subpath(&self.media_root, &est_id)?;
         let tmp_dir = est_dir.join(".tmp");
 
@@ -182,6 +216,41 @@ fn encode_variants(kind: MediaKind, raw_bytes: &[u8]) -> AppResult<EncodedVarian
             })
         }
     }
+}
+
+fn encode_cover_variants(raw_bytes: &[u8]) -> AppResult<EncodedVariants> {
+    let format =
+        image::guess_format(raw_bytes).map_err(|_| AppError::Validation("error.invalid_image"))?;
+    if !matches!(
+        format,
+        ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
+    ) {
+        return Err(AppError::Validation("error.invalid_image"));
+    }
+    let decoded = image::load_from_memory_with_format(raw_bytes, format)
+        .map_err(|_| AppError::Validation("error.invalid_image"))?;
+    let (w, h) = decoded.dimensions();
+    if !(MIN_DIMENSION..=MAX_DIMENSION).contains(&w)
+        || !(MIN_DIMENSION..=MAX_DIMENSION).contains(&h)
+    {
+        return Err(AppError::Validation("error.invalid_image"));
+    }
+    let large_img = resize_bound(&decoded, 1600);
+    let thumb_img = resize_bound(&decoded, 800);
+    let (lw, lh) = large_img.dimensions();
+    let large_bytes = encode_jpeg_on_cream(&large_img, 84)?;
+    let thumb_bytes = encode_jpeg_on_cream(&thumb_img, 80)?;
+    let hash16 = short_sha256(&large_bytes);
+    Ok(EncodedVariants {
+        filename_large: format!("{hash16}_cover1600.jpg"),
+        filename_thumb: format!("{hash16}_cover800.jpg"),
+        content_hash: hash16,
+        mime_type: "image/jpeg",
+        width: lw,
+        height: lh,
+        large_bytes,
+        thumb_bytes,
+    })
 }
 
 fn resize_bound(img: &DynamicImage, max_edge: u32) -> DynamicImage {

@@ -40,7 +40,9 @@ data/published/
 9. Record retirement of obsolete assets and prune any whose HTML cache window has elapsed.
 10. Set `is_published`, update `published_version` and `last_published_at`, and append a `'published'` row in `publications`. Clear the dirty flag only if the captured draft revision still matches. Each mutation that marks a draft dirty advances `menu_draft_revisions` even when the flag was already set. Edits committed during rendering stay pending for the next owner publication. Because `/sitemap.xml` queries `is_published = 1`, newly published menus enter the sitemap immediately and leave it upon unpublishing.
 
-Already-published menus keep serving their saved snapshot until they are republished. The deployment republish command updates menus with a matching live draft. Menus with pending edits get the new vitrine and product pages when an owner publishes.
+Already-published menus keep serving their saved snapshot until they are republished. The deployment `republish-all` command updates clean menus from the live draft and pending-draft menus from `menu_publication_snapshots` (when `publication_version = published_version` and `schema_version` matches), preserving `has_unpublished_changes`, `updated_at` and draft revisions. Menus whose pending draft existed before snapshot storage was deployed remain skipped until the owner publishes once.
+
+A private copy of the published menu's media lives in `DATA_DIR/media/{establishment_id}/menu-published/` (hard-linked when possible, copied as fallback; included in `scripts/backup.sh`). On publication, obsolete vault files use the `RetiredAssets` `menu-vault` cache window; on unpublish, both the stored snapshot and vault are removed. `republish-all` loads media from `published/{slug}/media/`, then `media/{establishment_id}/`, then `menu-published/`.
 
 An optional Google review invitation is rendered into the static HTML on publication. The direct review link takes precedence over the general Google Maps profile link. Removing both links and publishing removes the invitation. Public scans do not fetch any Google data or open the Google link until the visitor chooses it.
 
@@ -55,6 +57,7 @@ Owner profile updates use the same per-establishment async mutex within the HTTP
 ## Failure Recovery & Rollback
 
 - If any error occurs before step 8's atomic rename (e.g., missing source media file or full disk), temporary files remain isolated in `.tmp/` or unused, a `'failed'` audit row is logged, and **the previous live `index.html` and its assets remain completely intact and serving**.
+- `republish-all` (menus and Delivery storefronts) isolates errors per establishment: a broken menu records a `'failed'` row in `publications` (including on the stored-snapshot path) and the loop continues. The command prints republished, unchanged/skipped and failed counters and exits non-zero only when nothing succeeded or stayed unchanged.
 - Re-running `publish_establishment` is idempotent: content-addressed media files already on disk are skipped cleanly, and the next successful snapshot bumps `published_version`.
 
 ## Caching & CDN Propagation Bounds

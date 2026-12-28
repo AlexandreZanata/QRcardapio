@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qrcardapio:event:SubscriptionExpired:1",
+  "title": "SubscriptionExpired v1 payload",
+  "description": "A commercial contract reached the end of its paid coverage (and any grace window) without a replacement or later period.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_id", "ended_on"],
+  "properties": {
+    "contract_id": { "type": "string" },
+    "ended_on": { "type": "string", "format": "date" }
+  }
+}

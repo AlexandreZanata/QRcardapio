@@ -87,3 +87,8 @@ fn storefront_coupon_schedules_and_order_ratings_work_safely() {
 fn fleet_board_numbers_the_chosen_stops_and_refreshes_while_offers_can_appear() {
     run("fleet_board_trips.mjs");
 }
+
+#[test]
+fn menu_hours_matches_schedule_rules_and_switches_language() {
+    run("menu_hours.mjs");
+}

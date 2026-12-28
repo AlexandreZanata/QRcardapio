@@ -406,6 +406,7 @@ pub async fn screen_availability_submit(
             establishment_id: est_id,
             product_id: &product_id,
             desired,
+            actor: Some(crate::domain::audit::Actor::kitchen_screen()),
         },
     )
     .await

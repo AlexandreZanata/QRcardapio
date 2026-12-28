@@ -166,6 +166,7 @@ pub enum Operation {
     ConnectWebhookDisable,
     MembersView,
     MembersManage,
+    ViewAudit,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -235,7 +236,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 65] = [
+    pub const ALL: [Self; 66] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -301,6 +302,7 @@ impl Operation {
         Self::ConnectWebhookDisable,
         Self::MembersView,
         Self::MembersManage,
+        Self::ViewAudit,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -370,6 +372,7 @@ impl Operation {
             Self::ConnectWebhookDisable => "connect.webhook.disable",
             Self::MembersView => "members.view",
             Self::MembersManage => "members.manage",
+            Self::ViewAudit => "audit.view",
         }
     }
 
@@ -382,7 +385,8 @@ impl Operation {
             | Self::ConnectCredentialIssue
             | Self::ConnectCredentialRevoke
             | Self::ConnectWebhookConfigure
-            | Self::ConnectWebhookDisable => OWNER_ONLY,
+            | Self::ConnectWebhookDisable
+            | Self::ViewAudit => OWNER_ONLY,
             Self::PublishMenu
             | Self::UnpublishMenu
             | Self::EditMenuDraft

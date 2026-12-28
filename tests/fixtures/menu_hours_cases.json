@@ -1,0 +1,95 @@
+[
+  {
+    "name": "sao_paulo_open_evening",
+    "timeZone": "America/Sao_Paulo",
+    "weekly": [[[660, 840], [1080, 1380]], [[660, 840], [1080, 1380]], [[660, 840], [1080, 1380]], [[660, 840], [1080, 1380]], [[660, 840], [1080, 1380]], [[660, 840], [1080, 1380]], []],
+    "exceptions": {},
+    "instant": "2026-12-07T22:00:00Z",
+    "expectedOpen": true,
+    "expectedClosePt": "23h"
+  },
+  {
+    "name": "sao_paulo_closed_opens_tomorrow",
+    "timeZone": "America/Sao_Paulo",
+    "weekly": [[[1080, 1380]], [[1080, 1380]], [[1080, 1380]], [[1080, 1380]], [[1080, 1380]], [[1080, 1380]], [[1080, 1380]]],
+    "exceptions": {},
+    "instant": "2026-12-08T02:30:00Z",
+    "expectedOpen": false,
+    "expectedTextPt": "Fechado · abre amanhã às 18h"
+  },
+  {
+    "name": "sao_paulo_after_close_opens_tomorrow",
+    "timeZone": "America/Sao_Paulo",
+    "weekly": [[[1080, 1380]], [[1080, 1380]], [[1080, 1380]], [[1080, 1380]], [[1080, 1380]], [[1080, 1380]], [[1080, 1380]]],
+    "exceptions": {},
+    "instant": "2026-12-08T02:30:00Z",
+    "expectedOpen": false
+  },
+  {
+    "name": "overnight_tail_after_midnight_cuiaba_or_manaus",
+    "timeZone": "America/Manaus",
+    "weekly": [[[1080, 180]], [], [], [], [], [], []],
+    "exceptions": {},
+    "instant": "2026-12-08T05:30:00Z",
+    "expectedOpen": true,
+    "expectedClosePt": "3h"
+  },
+  {
+    "name": "exception_today_overrides_yesterday_overnight_tail",
+    "timeZone": "America/Sao_Paulo",
+    "weekly": [[[1080, 240]], [], [], [], [], [], []],
+    "exceptions": {
+      "2026-12-08": []
+    },
+    "instant": "2026-12-08T04:30:00Z",
+    "expectedOpen": false
+  },
+  {
+    "name": "exception_today_custom_window_replaces_weekly",
+    "timeZone": "America/Sao_Paulo",
+    "weekly": [[[600, 1200]], [[600, 1200]], [[600, 1200]], [[600, 1200]], [[600, 1200]], [[600, 1200]], [[600, 1200]]],
+    "exceptions": {
+      "2026-12-07": [[720, 900]]
+    },
+    "instant": "2026-12-07T14:00:00Z",
+    "expectedOpen": false,
+    "expectedTextPt": "Fechado · abre hoje às 12h"
+  },
+  {
+    "name": "midnight_24_to_00_joined_across_days",
+    "timeZone": "America/Sao_Paulo",
+    "weekly": [[[1080, 1440]], [[0, 120]], [], [], [], [], []],
+    "exceptions": {},
+    "instant": "2026-12-08T01:00:00Z",
+    "expectedOpen": true,
+    "expectedClosePt": "2h"
+  },
+  {
+    "name": "noronha_utc_minus_2_open_at_midnight_boundary",
+    "timeZone": "America/Noronha",
+    "weekly": [[[1080, 1380]], [], [], [], [], [], []],
+    "exceptions": {},
+    "instant": "2026-12-08T00:59:00Z",
+    "expectedOpen": true,
+    "expectedClosePt": "23h"
+  },
+  {
+    "name": "noronha_closed_one_minute_later",
+    "timeZone": "America/Noronha",
+    "weekly": [[[1080, 1380]], [], [], [], [], [], []],
+    "exceptions": {},
+    "instant": "2026-12-08T01:00:00Z",
+    "expectedOpen": false
+  },
+  {
+    "name": "exception_yesterday_overnight_tail_applies_today",
+    "timeZone": "America/Sao_Paulo",
+    "weekly": [[], [], [], [], [], [], []],
+    "exceptions": {
+      "2026-12-07": [[1200, 150]]
+    },
+    "instant": "2026-12-08T04:00:00Z",
+    "expectedOpen": true,
+    "expectedClosePt": "2h30"
+  }
+]

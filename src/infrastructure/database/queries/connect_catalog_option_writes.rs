@@ -2,8 +2,10 @@
 
 use sqlx::SqliteConnection;
 
+use super::audit;
 use super::connect_reads::{ApiAddonOption, ApiVariation};
 use super::establishments::mark_menu_draft_changed;
+use crate::domain::audit::{Actor, AuditScope};
 use crate::error::AppResult;
 
 #[derive(Debug, Default)]
@@ -48,6 +50,19 @@ pub async fn patch_variation_in(
     .await?;
 
     mark_menu_draft_changed(&mut *conn, est_id, now).await?;
+    audit::append_product_diff_in(
+        conn,
+        AuditScope::with_actor(est_id, Actor::integration()),
+        audit::ProductDiff {
+            subject_kind: "variation",
+            subject_id: var_id,
+            old_price: existing.price_centavos,
+            new_price: price_centavos,
+            old_available: existing.is_available,
+            new_available: is_available,
+        },
+    )
+    .await?;
     Ok(Some(ApiVariation {
         price_centavos,
         is_available,
@@ -91,6 +106,19 @@ pub async fn patch_option_in(
     .await?;
 
     mark_menu_draft_changed(&mut *conn, est_id, now).await?;
+    audit::append_product_diff_in(
+        conn,
+        AuditScope::with_actor(est_id, Actor::integration()),
+        audit::ProductDiff {
+            subject_kind: "addon_option",
+            subject_id: opt_id,
+            old_price: existing.price_centavos,
+            new_price: price_centavos,
+            old_available: existing.is_available,
+            new_available: is_available,
+        },
+    )
+    .await?;
     Ok(Some(ApiAddonOption {
         price_centavos,
         is_available,

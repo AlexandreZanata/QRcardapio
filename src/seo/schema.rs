@@ -488,6 +488,9 @@ pub fn public_menu_json_ld_at(
     {
         establishment["sameAs"] = json!([maps]);
     }
+    if let Some(place) = &snapshot.place {
+        super::place::attach_place_json_ld(&mut establishment, place);
+    }
 
     let menu = json!({
         "@type": "Menu",

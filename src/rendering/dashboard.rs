@@ -52,12 +52,31 @@ pub struct OverviewTemplate {
     pub connect: crate::application::connect::access::ConnectStaffAccess,
 }
 
+pub struct UsageView {
+    pub storage_used_label: String,
+    pub storage_limit_label: String,
+    pub storage_percent: i64,
+    pub storage_progress: i64,
+    pub storage_max: i64,
+    pub storage_warning: bool,
+    pub storage_at_limit: bool,
+    pub ocr_used: i64,
+    pub ocr_limit: i64,
+    pub ocr_percent: i64,
+    pub ocr_progress: i64,
+    pub ocr_warning: bool,
+    pub ocr_at_limit: bool,
+    pub ocr_reset_iso: String,
+    pub ocr_reset_label: String,
+}
+
 #[derive(Template)]
 #[template(path = "dashboard/settings.html")]
 pub struct SettingsTemplate {
     pub google_enabled: bool,
     pub mcp_enabled: bool,
     pub can_configure_domains: bool,
+    pub can_view_audit: bool,
     pub page: PageMeta,
     pub brand_name: String,
     pub has_establishment: bool,
@@ -74,7 +93,23 @@ pub struct SettingsTemplate {
     pub description_es: String,
     pub accent_color: String,
     pub logo_url: Option<String>,
+    pub cover_url: Option<String>,
     pub google_maps_url: String,
     pub google_review_url: String,
+    pub show_hours: bool,
+    pub show_service_modes: bool,
+    pub show_address: bool,
+    pub street: String,
+    pub street_number: String,
+    pub complement: String,
+    pub neighborhood: String,
+    pub city: String,
+    pub uf: String,
+    pub cep: String,
+    pub federal_units: [&'static str; 27],
+    pub has_weekly_hours: bool,
+    pub has_service_modes: bool,
+    pub menu_info_error_key: Option<String>,
+    pub usage: UsageView,
     pub error_key: Option<String>,
 }

@@ -1,0 +1,93 @@
+<section class="card settings-card settings-menu-info" id="menu-info" aria-labelledby="settings-menu-info-title">
+  <div class="settings-card-heading">
+    <span class="settings-card-icon settings-card-icon-blue">{{ icons::panel("history") }}</span>
+    <h2 id="settings-menu-info-title" data-i18n="settings.menu_info_heading">{{ page.t("settings.menu_info_heading") }}</h2>
+  </div>
+  <p class="field-hint" data-i18n="settings.menu_info_hint">{{ page.t("settings.menu_info_hint") }}</p>
+
+  {% if let Some(err) = menu_info_error_key %}
+  <div class="alert alert-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</div>
+  {% endif %}
+
+  <form class="form-stack" method="post" action="/dashboard/settings/menu-info">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+
+    <label class="settings-switch">
+      <input type="checkbox" name="show_hours" value="1"{% if show_hours %} checked{% endif %}>
+      <span data-i18n="settings.show_hours_label">{{ page.t("settings.show_hours_label") }}</span>
+    </label>
+    <p class="field-hint settings-inline-link">
+      {% if show_hours && !has_weekly_hours %}
+      <span data-i18n="settings.hours_missing_hint">{{ page.t("settings.hours_missing_hint") }}</span>
+      {% else %}
+      <span data-i18n="settings.show_hours_hint">{{ page.t("settings.show_hours_hint") }}</span>
+      {% endif %}
+      <a href="/dashboard/hours" data-i18n="settings.manage_hours_link">{{ page.t("settings.manage_hours_link") }}</a>
+    </p>
+
+    <label class="settings-switch">
+      <input type="checkbox" name="show_service_modes" value="1"{% if show_service_modes %} checked{% endif %}>
+      <span data-i18n="settings.show_modes_label">{{ page.t("settings.show_modes_label") }}</span>
+    </label>
+    {% if show_service_modes && !has_service_modes %}
+    <p class="field-hint settings-inline-link">
+      <span data-i18n="settings.modes_missing_hint">{{ page.t("settings.modes_missing_hint") }}</span>
+      <a href="/dashboard/hours" data-i18n="settings.manage_hours_link">{{ page.t("settings.manage_hours_link") }}</a>
+    </p>
+    {% endif %}
+
+    <label class="settings-switch">
+      <input type="checkbox" name="show_address" value="1"{% if show_address %} checked{% endif %}>
+      <span data-i18n="settings.show_address_label">{{ page.t("settings.show_address_label") }}</span>
+    </label>
+
+    <div class="dashboard-field-pair">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="addr-street" data-i18n="settings.address_street">{{ page.t("settings.address_street") }}</label>
+        <input class="dashboard-control" id="addr-street" name="street" type="text" maxlength="120" value="{{ street }}">
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="addr-number" data-i18n="settings.address_number">{{ page.t("settings.address_number") }}</label>
+        <input class="dashboard-control" id="addr-number" name="street_number" type="text" maxlength="20" value="{{ street_number }}">
+      </div>
+    </div>
+
+    <div class="dashboard-field-pair">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="addr-complement" data-i18n="settings.address_complement">{{ page.t("settings.address_complement") }}</label>
+        <input class="dashboard-control" id="addr-complement" name="complement" type="text" maxlength="80" value="{{ complement }}">
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="addr-neighborhood" data-i18n="settings.address_neighborhood">{{ page.t("settings.address_neighborhood") }}</label>
+        <input class="dashboard-control" id="addr-neighborhood" name="neighborhood" type="text" maxlength="80" value="{{ neighborhood }}">
+      </div>
+    </div>
+
+    <div class="settings-address-row">
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="addr-city" data-i18n="settings.address_city">{{ page.t("settings.address_city") }}</label>
+        <input class="dashboard-control" id="addr-city" name="city" type="text" maxlength="80" value="{{ city }}">
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="addr-uf" data-i18n="settings.address_uf">{{ page.t("settings.address_uf") }}</label>
+        <select class="dashboard-control" id="addr-uf" name="uf">
+          <option value="">--</option>
+          {% for code in federal_units %}
+          <option value="{{ code }}"{% if *code == uf %} selected{% endif %}>{{ code }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="addr-cep" data-i18n="settings.address_cep">{{ page.t("settings.address_cep") }}</label>
+        <input class="dashboard-control" id="addr-cep" name="cep" type="text" inputmode="numeric" maxlength="9" placeholder="00000-000" value="{{ cep }}">
+      </div>
+    </div>
+
+    <div class="settings-save">
+      <p data-i18n="settings.publish_hint">{{ page.t("settings.publish_hint") }}</p>
+      <button class="btn btn-primary" type="submit">
+        {{ icons::panel("check") }} <span data-i18n="settings.save_menu_info">{{ page.t("settings.save_menu_info") }}</span>
+      </button>
+    </div>
+  </form>
+</section>

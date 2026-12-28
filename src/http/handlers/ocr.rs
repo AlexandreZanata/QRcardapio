@@ -45,18 +45,7 @@ pub async fn ocr_index_page(
 ) -> AppResult<Response> {
     authorize_tenant(&state, &tenant, Operation::EditMenuDraft).await?;
     let (jar, flash) = take_flash(jar);
-    let imports = build_summary_rows(&state, &tenant.establishment.id).await?;
-    let tpl = OcrIndexTemplate {
-        page: PageMeta::new(locale, "ocr.page_title", flash).with_member_role(tenant.role),
-        brand_name: tenant.establishment.name.clone(),
-        has_establishment: true,
-        has_theme: true,
-        is_admin: tenant.auth.account.role == AccountRole::Admin,
-        active_nav: "ocr",
-        csrf_token: tenant.auth.csrf_token,
-        imports,
-        error_key: None,
-    };
+    let tpl = build_index_template(&state, locale, &tenant, flash, None).await?;
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
 
@@ -241,7 +230,7 @@ pub async fn ocr_apply_submit(
 
     match apply_import(
         &state.pool,
-        &tenant.establishment.id,
+        tenant.audit_scope(),
         &import_id,
         &selected,
         opts,
@@ -293,16 +282,22 @@ pub async fn ocr_discard_submit(
     ))
 }
 
-async fn render_index_error(
+async fn build_index_template(
     state: &AppState,
     locale: crate::i18n::Locale,
     tenant: &TenantContext,
-    err_key: &str,
-    status: StatusCode,
-) -> AppResult<Response> {
+    flash: Option<crate::rendering::FlashMessage>,
+    err_key: Option<String>,
+) -> AppResult<OcrIndexTemplate> {
     let imports = build_summary_rows(state, &tenant.establishment.id).await?;
-    let tpl = OcrIndexTemplate {
-        page: PageMeta::new(locale, "ocr.page_title", None).with_member_role(tenant.role),
+    let (meter, reset_on) = crate::application::usage::load_ocr_usage(
+        &state.pool,
+        &tenant.establishment.id,
+        chrono::Utc::now(),
+    )
+    .await?;
+    Ok(OcrIndexTemplate {
+        page: PageMeta::new(locale, "ocr.page_title", flash).with_member_role(tenant.role),
         brand_name: tenant.establishment.name.clone(),
         has_establishment: true,
         has_theme: true,
@@ -310,8 +305,26 @@ async fn render_index_error(
         active_nav: "ocr",
         csrf_token: tenant.auth.csrf_token.clone(),
         imports,
-        error_key: Some(err_key.to_string()),
-    };
+        ocr_used: meter.used,
+        ocr_limit: meter.limit,
+        ocr_percent: meter.percent(),
+        ocr_progress: meter.progress_value(),
+        ocr_warning: meter.is_warning(),
+        ocr_at_limit: meter.is_at_limit(),
+        ocr_reset_iso: reset_on.to_string(),
+        ocr_reset_label: crate::rendering::analytics::format_date(reset_on, locale),
+        error_key: err_key,
+    })
+}
+
+async fn render_index_error(
+    state: &AppState,
+    locale: crate::i18n::Locale,
+    tenant: &TenantContext,
+    err_key: &str,
+    status: StatusCode,
+) -> AppResult<Response> {
+    let tpl = build_index_template(state, locale, tenant, None, Some(err_key.to_string())).await?;
     render_html(&tpl, status)
 }
 

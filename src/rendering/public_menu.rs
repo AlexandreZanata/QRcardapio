@@ -10,7 +10,9 @@ use crate::seo::schema::public_menu_json_ld_at;
 use crate::seo::{absolute_url, normalized_base_url, og_image_url};
 
 mod catalog_options;
+mod place;
 mod product_page;
+pub use place::PublicPlaceView;
 pub use product_page::render_product_detail_html;
 
 pub struct PublicProductView {
@@ -56,6 +58,7 @@ pub struct PublicMenuTemplate {
     pub cover_url: Option<String>,
     pub cover_width: i64,
     pub cover_height: i64,
+    pub place: Option<PublicPlaceView>,
     pub google_review_target: Option<String>,
     pub google_review_heading: String,
     pub google_review_body: String,
@@ -141,10 +144,14 @@ pub fn render_public_menu_html_with_canonical(
         .logo
         .as_ref()
         .map(|l| format!("{media_base_url}/{}", l.filename_thumb));
-    let cover_asset = snapshot.cover_image();
+    let cover_asset = snapshot.menu_cover();
     let cover_url = cover_asset.map(|cover| format!("{media_base_url}/{}", cover.filename_large));
     let cover_width = cover_asset.map_or(0, |cover| cover.width);
     let cover_height = cover_asset.map_or(0, |cover| cover.height);
+    let place = snapshot
+        .place
+        .as_ref()
+        .map(|p| PublicPlaceView::from_place(p, est.google_maps_url.as_deref(), locale));
 
     let base = normalized_base_url(public_base_url);
     let canonical_url = if is_preview {
@@ -249,6 +256,7 @@ pub fn render_public_menu_html_with_canonical(
         cover_url,
         cover_width,
         cover_height,
+        place,
         google_review_target: est
             .google_review_url
             .clone()

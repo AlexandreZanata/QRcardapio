@@ -17,6 +17,7 @@ POST /dashboard/analytics/imports/{id}/apply analytics.import.run -
 POST /dashboard/analytics/imports/{id}/revert analytics.import.run -
 GET /dashboard/analytics/operations analytics.report.advanced -
 GET /dashboard/analytics/operations.csv data.export -
+GET /dashboard/audit audit.view -
 GET /dashboard/billing billing.view -
 GET /dashboard/billing/boleto.pdf billing.view -
 POST /dashboard/billing/cancel billing.manage subscription=1
@@ -208,8 +209,11 @@ GET /dashboard/qr.svg menu.draft.edit -
 GET /dashboard/qr/print menu.draft.edit -
 GET /dashboard/settings menu.draft.edit -
 POST /dashboard/settings menu.draft.edit name=1&slug=1&accent_color=1
+POST /dashboard/settings/cover menu.draft.edit multipart
+POST /dashboard/settings/cover/remove menu.draft.edit -
 POST /dashboard/settings/logo menu.draft.edit multipart
 POST /dashboard/settings/logo/remove menu.draft.edit -
+POST /dashboard/settings/menu-info menu.draft.edit -
 GET /dashboard/tables tables.session.open,tables.bill.close -
 POST /dashboard/tables tables.settings.manage label=1
 POST /dashboard/tables/catalog/publish tables.settings.manage -

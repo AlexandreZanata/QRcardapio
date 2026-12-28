@@ -1,8 +1,10 @@
 use sqlx::SqlitePool;
 
+use super::audit;
 use super::mcp_menu::Operation;
 use super::mcp_oauth::Grant;
 use crate::application::auth::is_unique_violation;
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::mcp_account::{AccountPatchOutcome, ValidatedAccountPatch};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
@@ -154,6 +156,37 @@ pub async fn apply_settings(
             Ok(res) if res.rows_affected() == 1 => {
                 final_slug = next_slug.to_string();
                 final_updated_at = operation.timestamp.to_string();
+                let mut fields = Vec::new();
+                if patch.name.is_some() {
+                    fields.push("name");
+                }
+                if patch.slug.is_some() {
+                    fields.push("slug");
+                }
+                if patch.description.is_some()
+                    || patch.description_en.is_some()
+                    || patch.description_es.is_some()
+                {
+                    fields.push("description");
+                }
+                if patch.accent_color.is_some() {
+                    fields.push("accent_color");
+                }
+                if patch.google_maps_url.is_some() {
+                    fields.push("google_maps_url");
+                }
+                if patch.google_review_url.is_some() {
+                    fields.push("google_review_url");
+                }
+                if !fields.is_empty() {
+                    audit::append_in(
+                        &mut tx,
+                        AuditScope::with_actor(est, Actor::assistant(&grant.account_id)),
+                        NewAuditEntry::new(AuditAction::SettingsChanged)
+                            .details(serde_json::json!({ "fields": fields })),
+                    )
+                    .await?;
+                }
             }
             Ok(_) => return Err(AppError::Conflict("mcp.account_changed")),
             Err(err) if is_unique_violation(&err) => {

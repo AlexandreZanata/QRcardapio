@@ -86,7 +86,7 @@ async fn category_product_ordering_images_and_logo_lifecycle() {
     .unwrap();
 
     // Upload and replace logo.
-    let logo1 = upload_logo(&pool, &assets, &est, png_bytes(256, 256))
+    let logo1 = upload_logo(&pool, &assets, &est, png_bytes(256, 256), None)
         .await
         .unwrap();
     assert!(
@@ -104,7 +104,9 @@ async fn category_product_ordering_images_and_logo_lifecycle() {
         Some(logo1.id.as_str())
     );
 
-    remove_logo(&pool, &assets, &est_with_logo).await.unwrap();
+    remove_logo(&pool, &assets, &est_with_logo, None)
+        .await
+        .unwrap();
     assert!(
         !assets
             .asset_file_path(&est.id, &logo1.filename_large)

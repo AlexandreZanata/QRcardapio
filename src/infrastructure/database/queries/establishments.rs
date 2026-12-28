@@ -1,6 +1,8 @@
 use sqlx::{Row, SqliteConnection, SqliteExecutor, SqlitePool};
 
+use super::audit;
 use super::mappers::row_to_establishment;
+use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::establishment::Establishment;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
@@ -243,6 +245,43 @@ pub async fn update_establishment_profile(
     google_review_url: Option<Option<&str>>,
     now: &str,
 ) -> AppResult<Option<Establishment>> {
+    update_establishment_profile_with_scope(
+        pool,
+        AuditScope::system(est_id),
+        slug,
+        name,
+        description,
+        description_en,
+        description_es,
+        accent_color,
+        google_maps_url,
+        google_review_url,
+        now,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn update_establishment_profile_with_scope(
+    pool: &SqlitePool,
+    scope: AuditScope<'_>,
+    slug: &str,
+    name: &str,
+    description: &str,
+    description_en: &str,
+    description_es: &str,
+    accent_color: &str,
+    google_maps_url: Option<Option<&str>>,
+    google_review_url: Option<Option<&str>>,
+    now: &str,
+) -> AppResult<Option<Establishment>> {
+    let est_id = scope.est_id;
+    let mut tx = begin_immediate(pool).await?;
+    let old_row = sqlx::query("SELECT * FROM establishments WHERE id = ?")
+        .bind(est_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(|r| row_to_establishment(&r));
     let row = sqlx::query(
         "UPDATE establishments
          SET slug = ?, name = ?, description = ?, description_en = ?, description_es = ?,
@@ -271,9 +310,47 @@ pub async fn update_establishment_profile(
     .bind(now)
     .bind(est_id)
     .bind(slug)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
-    Ok(row.map(|row| row_to_establishment(&row)))
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let updated = row_to_establishment(&row);
+    if let Some(old) = old_row {
+        let mut fields = Vec::new();
+        if old.name != updated.name {
+            fields.push("name");
+        }
+        if old.slug != updated.slug {
+            fields.push("slug");
+        }
+        if old.description != updated.description
+            || old.description_en != updated.description_en
+            || old.description_es != updated.description_es
+        {
+            fields.push("description");
+        }
+        if old.accent_color != updated.accent_color {
+            fields.push("accent_color");
+        }
+        if old.google_maps_url != updated.google_maps_url {
+            fields.push("google_maps_url");
+        }
+        if old.google_review_url != updated.google_review_url {
+            fields.push("google_review_url");
+        }
+        if !fields.is_empty() {
+            audit::append_in(
+                &mut tx,
+                scope,
+                NewAuditEntry::new(AuditAction::SettingsChanged)
+                    .details(serde_json::json!({ "fields": fields })),
+            )
+            .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(Some(updated))
 }
 
 pub async fn set_establishment_logo(
@@ -282,6 +359,34 @@ pub async fn set_establishment_logo(
     asset_id: Option<&str>,
     now: &str,
 ) -> AppResult<()> {
+    set_establishment_logo_with_scope(pool, AuditScope::system(est_id), asset_id, now).await
+}
+
+pub async fn set_establishment_logo_with_scope(
+    pool: &SqlitePool,
+    scope: AuditScope<'_>,
+    asset_id: Option<&str>,
+    now: &str,
+) -> AppResult<()> {
+    let mut tx = begin_immediate(pool).await?;
+    set_establishment_logo_in(&mut tx, scope, asset_id, now).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(crate) async fn set_establishment_logo_in(
+    conn: &mut SqliteConnection,
+    scope: AuditScope<'_>,
+    asset_id: Option<&str>,
+    now: &str,
+) -> AppResult<()> {
+    let est_id = scope.est_id;
+    let old: Option<String> =
+        sqlx::query_scalar("SELECT logo_asset_id FROM establishments WHERE id = ?")
+            .bind(est_id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten();
     sqlx::query(
         "UPDATE establishments
          SET logo_asset_id = ?, has_unpublished_changes = 1, updated_at = ?
@@ -290,8 +395,17 @@ pub async fn set_establishment_logo(
     .bind(asset_id)
     .bind(now)
     .bind(est_id)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?;
+    if old.as_deref() != asset_id {
+        audit::append_in(
+            &mut *conn,
+            scope,
+            NewAuditEntry::new(AuditAction::SettingsChanged)
+                .details(serde_json::json!({ "fields": ["logo"] })),
+        )
+        .await?;
+    }
     Ok(())
 }
 

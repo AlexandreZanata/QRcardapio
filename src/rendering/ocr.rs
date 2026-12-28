@@ -95,6 +95,14 @@ pub struct OcrIndexTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub imports: Vec<OcrImportSummaryRow>,
+    pub ocr_used: i64,
+    pub ocr_limit: i64,
+    pub ocr_percent: i64,
+    pub ocr_progress: i64,
+    pub ocr_warning: bool,
+    pub ocr_at_limit: bool,
+    pub ocr_reset_iso: String,
+    pub ocr_reset_label: String,
     pub error_key: Option<String>,
 }
 

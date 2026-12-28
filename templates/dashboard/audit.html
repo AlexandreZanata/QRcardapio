@@ -1,0 +1,81 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/icons.html" as icons %}
+{% import "components/panel_controls.html" as controls %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/panel-pages.css">
+<link rel="stylesheet" href="/static/css/audit.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-top panel-page-top panel-heading">
+  <span class="panel-heading-icon">{{ icons::panel("history") }}</span>
+  <div class="panel-heading-copy">
+    <h1 data-i18n="audit.heading">{{ page.t("audit.heading") }}</h1>
+    <p data-i18n="audit.subtitle">{{ page.t("audit.subtitle") }}</p>
+  </div>
+  {{ controls::link("/dashboard/settings", "common.back", "back") }}
+</div>
+
+<section class="card panel-card audit-filters" aria-label="{{ page.t("audit.filters_label") }}" data-i18n-aria="audit.filters_label">
+  <form class="audit-filter-form" method="get" action="/dashboard/audit">
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="audit-type" data-i18n="audit.filter_type">{{ page.t("audit.filter_type") }}</label>
+      <select class="dashboard-control" id="audit-type" name="type">
+        <option value=""{% if selected_action.is_empty() %} selected{% endif %} data-i18n="audit.filter_all_types">{{ page.t("audit.filter_all_types") }}</option>
+        {% for opt in action_options %}
+        <option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}{% if let Some(key) = opt.i18n_key %} data-i18n="{{ key }}"{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="audit-person" data-i18n="audit.filter_person">{{ page.t("audit.filter_person") }}</label>
+      <select class="dashboard-control" id="audit-person" name="person">
+        <option value=""{% if selected_person.is_empty() %} selected{% endif %} data-i18n="audit.filter_all_people">{{ page.t("audit.filter_all_people") }}</option>
+        {% for opt in actor_options %}
+        <option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="audit-filter-actions">
+      <button class="btn btn-primary" type="submit" data-i18n="audit.filter_apply">{{ page.t("audit.filter_apply") }}</button>
+      {% if has_filters %}
+      <a class="btn btn-secondary" href="/dashboard/audit" data-i18n="audit.filter_clear">{{ page.t("audit.filter_clear") }}</a>
+      {% endif %}
+    </div>
+  </form>
+</section>
+
+{% if days.is_empty() %}
+<section class="card panel-card audit-empty">
+  <p data-i18n="audit.empty">{{ page.t("audit.empty") }}</p>
+</section>
+{% else %}
+<div class="audit-timeline">
+  {% for day in days %}
+  <section class="card panel-card audit-day">
+    <h2 class="audit-day-heading" data-local-date="{{ day.date_iso }}">{{ day.date_label }}</h2>
+    <ul class="audit-list" role="list">
+      {% for entry in day.entries %}
+      <li class="audit-row">
+        <time class="audit-time">{{ entry.time_label }}</time>
+        <p class="audit-text">
+          <span data-i18n="{{ entry.prefix_key }}" data-i18n-args="{{ entry.prefix_args }}">{{ entry.prefix_text }}</span>
+          {%- if let Some(price) = entry.price_change %} <span class="audit-price" data-price-centavos="{{ price.old_centavos }}">{{ price.old_display }}</span> <span data-i18n="{{ price.between_key }}">{{ price.between_text }}</span> <span class="audit-price" data-price-centavos="{{ price.new_centavos }}">{{ price.new_display }}</span>{%- endif %}.
+        </p>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if let Some(next_url) = older_url %}
+<div class="audit-pagination">
+  <a class="btn btn-secondary" href="{{ next_url }}" data-i18n="audit.older_link">{{ page.t("audit.older_link") }}</a>
+</div>
+{% endif %}
+{% endblock %}

@@ -99,6 +99,16 @@ A migração `20261218000023_stripe_invoice_payments.sql` (expand) cria `billing
 
 `20261124000011_pending_billing_payment_changes.sql` guarda a última reversão ou restauração recebida antes da liquidação de uma cobrança, por ambiente e ID de pagamento. O pipeline consome esse fato na transação que grava a liquidação, antes de avaliar a ativação, a cobertura e as comissões. A reserva da primeira cobrança Inter acompanha a criação do checkout e do contrato, e o estado liquidado acompanha os efeitos financeiros na mesma transação.
 
+## Perfil público do cardápio, snapshots publicados e auditoria (`migrations/20261227000047_menu_profile_snapshots_audit.sql`)
+
+Três tabelas `STRICT` aditivas (sem `ALTER TABLE`, sem backfill, [ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md)):
+
+- `public_menu_profiles`: switches opt-in (`show_hours`, `show_service_modes`, `show_address`), endereço postal validado (sem `reference`) e `cover_asset_id` (`REFERENCES media_assets(id) ON DELETE SET NULL`, FK de coluna única porque `media_assets` não tem `UNIQUE (id, establishment_id)` e `SET NULL` composto zeraria `establishment_id`; a posse é verificada dentro da transação). Ausência de linha = tudo desligado e capa automática.
+- `menu_publication_snapshots`: última publicação de cada estabelecimento (`publication_version`, `schema_version`, `payload_json CHECK json_valid`). Gravada na transação de `record_publication_success`, atualizada por `record_stored_republish_success` sem tocar `has_unpublished_changes` nem `updated_at`, e removida em `record_unpublish`.
+- `establishment_audit_entries`: log append-only por estabelecimento (retenção de 180 dias, limpeza horária em lotes de 5 000 linhas). `actor_kind` em `member | assistant | integration | kitchen_screen | platform`, `actor_account_id ON DELETE SET NULL`. Trigger `BEFORE UPDATE` protege apenas as colunas de conteúdo (não lista `actor_account_id`, permitindo excluir contas). Sem trigger `DELETE` para manter cascade e retenção. Índices em `(establishment_id, created_at_ms DESC, id DESC)`, `(establishment_id, action, created_at_ms DESC, id DESC)`, `(establishment_id, actor_account_id, created_at_ms DESC, id DESC)` e `(created_at_ms)`.
+
+As cotas de armazenamento (500 MiB) e OCR mensal (60 páginas/mês em UTC−03:00) não exigem migração: reutilizam `idx_media_assets_establishment` (`byte_size` da variante grande) e `idx_ocr_imports_est_created`.
+
 ## Revisão de rascunhos do cardápio
 
 `20261124000012_menu_draft_revisions.sql` acrescenta `menu_draft_revisions` e um gatilho para avançar a revisão ao marcar o rascunho como alterado. A publicação compara a revisão que capturou com a revisão atual ao registrar o sucesso.

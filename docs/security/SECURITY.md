@@ -25,6 +25,13 @@ Redeeming the token at `/reset-password` updates the password hash and revokes a
 
 Only the owner's email, hashed password, preferred locale, and public business menu data are collected. Customers scanning public QR Codes never create accounts, submit personal data, or trigger tracking cookies or database writes.
 
+### Menu profile, cover, quotas, and audit log (ADR-031)
+
+- **Establishment address**: stored in `public_menu_profiles` as public business data (not customer data), so `customer_privacy.rs` is intentionally unchanged. `reference` is never published. Values are escaped by Askama and `safe_json_ld`.
+- **Shared media cleanup**: `remove_files_if_unused` checks remaining `media_assets` references for the same establishment before unlinking content-hash filenames. Cover uploads keep `media_assets.kind = 'product_image'` with distinct `_cover1600.jpg`/`_cover800.jpg` names, verified against `establishment_id` inside `BEGIN IMMEDIATE`.
+- **Quotas**: 500 MiB photo storage (counting `media_assets.byte_size`, the large variant only) and 60 OCR pages/month (UTC-03:00, `image`/`pdf_ocr` only; last scanned PDF may exceed by up to 7 pages because page count is known after reading). Exceeding blocks only new uploads/scans; existing menus, edits, deletions, smaller replacements, text PDFs, and pasted text stay allowed.
+- **Audit log**: owner-only (`audit.view`), never stores customer names, phones, notes, order details, free-text reasons, or operator emails. Member emails and item names are resolved at read time via tenant-scoped joins; `subject_name` is snapshotted only on deletion (max 100 chars). Content columns are protected by a `BEFORE UPDATE` trigger that excludes `actor_account_id` so account deletion (`SET NULL`) still works. 180-day retention.
+
 ## Pagamentos e publicação estática
 
 O checkout do plano mensal fica no domínio Asaas. As ações do painel exigem `TenantContext`, papel de proprietário, `_csrf` e limite de seis ações por minuto por estabelecimento. Apenas o webhook autenticado ou uma conciliação feita no servidor associa a assinatura ao checkout. O webhook verifica um segredo separado em tempo constante, limita o corpo a 64 KiB e deduplica por identificador de evento e ambiente. Os dados de cartão e de cadastro do pagador ficam no Asaas. O Caddy bloqueia `/c/.tmp` e seus descendentes para preservar a visibilidade atômica dos arquivos de publicação.

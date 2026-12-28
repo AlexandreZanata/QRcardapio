@@ -216,7 +216,10 @@ pub async fn publish(
         pool,
         config,
         locks,
-        &grant.establishment_id,
+        crate::domain::audit::AuditScope::with_actor(
+            &grant.establishment_id,
+            crate::domain::audit::Actor::assistant(&grant.account_id),
+        ),
         canonical.as_deref(),
     )
     .await?;
@@ -252,7 +255,14 @@ pub async fn unpublish(
     let est = find_establishment_by_id(pool, &grant.establishment_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
-    unpublish_establishment(pool, config, locks, &est).await?;
+    unpublish_establishment(
+        pool,
+        config,
+        locks,
+        &est,
+        Some(crate::domain::audit::Actor::assistant(&grant.account_id)),
+    )
+    .await?;
     let updated = find_establishment_by_id(pool, &grant.establishment_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;

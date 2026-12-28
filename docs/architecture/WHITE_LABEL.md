@@ -64,7 +64,7 @@ Because the brand is part of the snapshot, a brand change never reaches consumer
    It names the file `theme-{hash8}.css` after the first 8 hex characters of the SHA-256 of its content.
 4. Publication stages that file into `published/{slug}/` with `Cache-Control: public, max-age=31536000, immutable`. A color change produces a new file name.
 5. The owner dashboard and the draft preview load `/dashboard/theme.css`. It is generated per request from `TenantContext` and sent with `no-store`.
-6. Shared stylesheets in `static/css/` only consume these variables. Snapshots reference them as `/static/*?v={ASSET_VERSION}` (`src/rendering/assets.rs`), and the version is written into the HTML when it is rendered. A shared visual refresh therefore reaches existing snapshots only when they are re-rendered, which `republish-all` does after each deploy. `republish-all` re-renders from the current draft, so it skips every establishment with unpublished draft changes; those snapshots keep the previous markup and asset version until the owner republishes. Re-rendering from a persisted per-publication snapshot, so they also receive template upgrades, is the planned follow-up ([QR Menu](../modules/MENU.md), section 24).
+6. Shared stylesheets in `static/css/` only consume these variables. Snapshots reference them as `/static/*?v={ASSET_VERSION}` (`src/rendering/assets.rs`), and the version is written into the HTML when it is rendered. A shared visual refresh therefore reaches existing snapshots when `republish-all` runs after each deploy: clean menus render from the draft, and pending-draft menus render from `menu_publication_snapshots` (when matching `published_version` and `schema_version`) without exposing drafts ([ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md)). Menus whose draft predated snapshot persistence stay skipped until the owner publishes once.
 
 This pattern is the template for every future brand attribute: validated value → generated, content-hashed stylesheet or JSON → referenced by the snapshot.
 
@@ -240,7 +240,7 @@ The certificate check reads SQLite only at issuance or renewal, never per reques
 | A tampered client price, availability or `catalog_version` is rejected or re-quoted by the backend | Planned contract tests for Delivery and Tables |
 | A failure before the HTML rename leaves the previous snapshot serving | `tests/publishing_and_qr.rs` (implemented for QR Menu) |
 | Previous immutable artifacts remain fetchable for at least 360 s after republication | Planned (current cleanup deletes them immediately) |
-| `republish-all` leaves snapshots with pending draft changes untouched | Implemented in `republish_all`; regression test required |
+| `republish-all` leaves pending draft edits private (using stored snapshot when matching) | `tests/menu_draft_publication.rs`, `tests/menu_snapshots.rs` (implemented) |
 | `branding.custom_domain.configure` is refused for managers, after expiry and during suspension | `tests/custom_domains.rs` (implemented) |
 
 ## 15. Open decisions

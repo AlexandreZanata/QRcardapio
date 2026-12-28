@@ -3,8 +3,10 @@ use std::collections::HashMap;
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
+use super::audit;
 use super::mappers::{row_to_category, row_to_establishment, row_to_media, row_to_product};
-use super::menu_options;
+use super::{menu_options, menu_profiles, menu_snapshots};
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry, OwnedActor};
 use crate::domain::events::{EventType, NewEvent};
 use crate::domain::publication::{MediaAsset, MenuSnapshot, SnapshotCategory, SnapshotProduct};
 use crate::error::AppResult;
@@ -34,10 +36,11 @@ async fn load_menu_display_snapshot_in(
     include_hidden: bool,
 ) -> AppResult<Option<MenuSnapshot>> {
     let mut snapshot = load_menu_snapshot_in(conn, est_id, include_hidden).await?;
-    if let Some(snapshot) = &mut snapshot
-        && menu_options::enabled_in(&mut *conn, est_id).await?
-    {
-        menu_options::attach_catalog_options(conn, snapshot).await?;
+    if let Some(snapshot) = &mut snapshot {
+        if menu_options::enabled_in(&mut *conn, est_id).await? {
+            menu_options::attach_catalog_options(conn, snapshot).await?;
+        }
+        menu_profiles::attach_place_and_cover_in(conn, snapshot).await?;
     }
     Ok(snapshot)
 }
@@ -136,6 +139,8 @@ pub(super) async fn load_menu_snapshot_in(
     Ok(Some(MenuSnapshot {
         establishment,
         logo,
+        cover: None,
+        place: None,
         categories,
     }))
 }
@@ -143,11 +148,17 @@ pub(super) async fn load_menu_snapshot_in(
 pub struct MenuPublicationSource {
     pub snapshot: MenuSnapshot,
     draft_revision: i64,
+    actor: Option<OwnedActor>,
 }
 
 impl MenuPublicationSource {
     pub(crate) fn draft_revision(&self) -> i64 {
         self.draft_revision
+    }
+
+    pub fn with_actor(mut self, actor: Option<Actor<'_>>) -> Self {
+        self.actor = actor.map(Actor::to_owned);
+        self
     }
 }
 
@@ -167,6 +178,7 @@ pub async fn capture_menu_publication(
     Ok(snapshot.map(|snapshot| MenuPublicationSource {
         snapshot,
         draft_revision,
+        actor: None,
     }))
 }
 
@@ -180,6 +192,7 @@ pub async fn record_publication_success(
     now: &str,
 ) -> AppResult<()> {
     let est_id = &source.snapshot.establishment.id;
+    let payload_json = menu_snapshots::encode_snapshot(&source.snapshot)?;
     let mut tx = begin_immediate(pool).await?;
     sqlx::query(
         "UPDATE establishments
@@ -212,6 +225,8 @@ pub async fn record_publication_success(
     .execute(&mut *tx)
     .await?;
 
+    menu_snapshots::upsert_in(&mut tx, est_id, new_version, &payload_json, now).await?;
+
     let event = NewEvent::new(
         EventType::CatalogPublished,
         est_id,
@@ -225,6 +240,19 @@ pub async fn record_publication_success(
     )
     .deduplicated(format!("CatalogPublished:menu:{est_id}:{new_version}"));
     super::domain_events::append(&mut tx, &event).await?;
+
+    let scope = match source.actor.as_ref() {
+        Some(actor) => AuditScope::with_actor(est_id, actor.as_actor()),
+        None => AuditScope::system(est_id),
+    };
+    audit::append_in(
+        &mut tx,
+        scope,
+        NewAuditEntry::new(AuditAction::MenuPublished)
+            .subject("menu", est_id)
+            .details(serde_json::json!({ "version": new_version })),
+    )
+    .await?;
 
     tx.commit().await?;
     Ok(())
@@ -259,6 +287,16 @@ pub async fn record_unpublish(
     current_version: i64,
     now: &str,
 ) -> AppResult<()> {
+    record_unpublish_with_actor(pool, est_id, current_version, None, now).await
+}
+
+pub async fn record_unpublish_with_actor(
+    pool: &SqlitePool,
+    est_id: &str,
+    current_version: i64,
+    actor: Option<Actor<'_>>,
+    now: &str,
+) -> AppResult<()> {
     let mut tx = begin_immediate(pool).await?;
     sqlx::query(
         "UPDATE establishments
@@ -279,6 +317,20 @@ pub async fn record_unpublish(
     .bind(current_version)
     .bind(now)
     .execute(&mut *tx)
+    .await?;
+
+    menu_snapshots::delete_in(&mut tx, est_id).await?;
+    let scope = match actor {
+        Some(a) => AuditScope::with_actor(est_id, a),
+        None => AuditScope::system(est_id),
+    };
+    audit::append_in(
+        &mut tx,
+        scope,
+        NewAuditEntry::new(AuditAction::MenuUnpublished)
+            .subject("menu", est_id)
+            .details(serde_json::json!({ "version": current_version })),
+    )
     .await?;
 
     tx.commit().await?;

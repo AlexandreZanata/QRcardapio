@@ -62,7 +62,7 @@ pub fn normalize_phone(raw: &str) -> AppResult<String> {
     Ok(format!("+{digits}"))
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PostalAddress {
     pub street: String,
     pub street_number: String,

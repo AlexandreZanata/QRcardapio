@@ -1003,6 +1003,18 @@
       "surfaces": [
         "dashboard"
       ]
+    },
+    {
+      "operation": "audit.view",
+      "status": "implemented",
+      "roles": [
+        "owner"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ]
     }
   ],
   "suspension": "Administrative and security suspension block operations whose after_expiry is deny. Operations marked allow or complete_existing (unpublishing, regularizing billing, closing cash sessions, revoking credentials, exports) stay available."

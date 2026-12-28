@@ -298,7 +298,7 @@ pub async fn publish_submit(
         &state.pool,
         &state.config,
         &state.publish_locks,
-        &tenant.establishment.id,
+        tenant.audit_scope(),
         canonical_origin.as_deref(),
     )
     .await
@@ -335,6 +335,7 @@ pub async fn unpublish_submit(
         &state.config,
         &state.publish_locks,
         &tenant.establishment,
+        Some(crate::domain::audit::Actor::member(&tenant.auth.account.id)),
     )
     .await?;
 

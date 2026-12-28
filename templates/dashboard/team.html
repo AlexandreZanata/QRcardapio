@@ -13,7 +13,12 @@
     <h1 data-i18n="team.heading">{{ page.t("team.heading") }}</h1>
     <p data-i18n="team.intro">{{ page.t("team.intro") }}</p>
   </div>
-  {{ controls::link("/dashboard", "nav.overview", "home") }}
+  <div class="team-hero-actions">
+    {% if can_view_audit %}
+    {{ controls::link("/dashboard/audit", "audit.link", "history") }}
+    {% endif %}
+    {{ controls::link("/dashboard", "nav.overview", "home") }}
+  </div>
 </header>
 
 {% if let Some(inv) = created_invite %}

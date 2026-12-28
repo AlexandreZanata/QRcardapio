@@ -1,0 +1,34 @@
+<section class="card settings-card settings-cover" id="menu-cover" aria-labelledby="settings-cover-title">
+  <div class="settings-card-heading">
+    <span class="settings-card-icon settings-card-icon-yellow">{{ icons::panel("image") }}</span>
+    <h2 id="settings-cover-title" data-i18n="settings.cover_label">{{ page.t("settings.cover_label") }}</h2>
+  </div>
+
+  <div class="settings-cover-stage">
+    {% if let Some(cover) = cover_url %}
+    <img class="settings-cover-image" src="{{ cover }}" alt="{{ name_value }}" width="800" height="300">
+    {% else %}
+    <div class="settings-logo-placeholder">
+      {{ icons::panel("image") }}
+      <span data-i18n="settings.cover_empty">{{ page.t("settings.cover_empty") }}</span>
+    </div>
+    {% endif %}
+  </div>
+
+  <form class="form-stack" method="post" action="/dashboard/settings/cover" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    {{ fields::file("cover", "settings.cover_file_label", "settings.cover_hint", "guide.logo", required=true, max_image_mb=5) }}
+    <button class="btn btn-secondary" type="submit">
+      {{ icons::panel("image") }} <span data-i18n="settings.upload_cover">{{ page.t("settings.upload_cover") }}</span>
+    </button>
+  </form>
+
+  {% if cover_url.is_some() %}
+  <form method="post" action="/dashboard/settings/cover/remove">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <button class="btn btn-danger btn-sm" type="submit">
+      {{ icons::panel("delete") }} <span data-i18n="settings.remove_cover">{{ page.t("settings.remove_cover") }}</span>
+    </button>
+  </form>
+  {% endif %}
+</section>

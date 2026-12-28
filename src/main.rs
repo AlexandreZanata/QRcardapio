@@ -12,7 +12,7 @@ use qrcardapio::application::admin::bootstrap_admin;
 use qrcardapio::application::auth::{cleanup_expired_sessions, create_password_reset_token};
 use qrcardapio::application::bench_gen::generate_benchmark_dataset;
 use qrcardapio::application::demo_menu::seed_public_demo;
-use qrcardapio::application::publishing::{PublishLocks, republish_all_with_domains};
+use qrcardapio::application::publishing::{PublishLocks, republish_report};
 use qrcardapio::application::seed::seed_demo_establishment;
 use qrcardapio::config::{Config, LogFormat};
 use qrcardapio::infrastructure::database::{backup_sqlite_into, init_pool, restore_sqlite_from};
@@ -174,24 +174,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::RepublishAll => {
             let pool = init_pool(&config).await?;
             let locks = PublishLocks::default();
-            let count = republish_all_with_domains(
-                &pool,
-                &config,
-                &locks,
-                qrcardapio::domain::commercial::catalog(),
+            let enforcement =
                 qrcardapio::application::payments::BillingGateways::from_config(&config)?
-                    .enforcement(),
-            )
-            .await?;
-            let storefront_count = qrcardapio::application::delivery::publishing::republish_all(
+                    .enforcement();
+            let menu_report = republish_report(
                 &pool,
                 &config,
-                qrcardapio::domain::commercial::catalog(),
                 &locks,
+                qrcardapio::domain::commercial::catalog(),
+                enforcement,
             )
             .await?;
+            let storefront_report =
+                qrcardapio::application::delivery::publishing::republish_report(
+                    &pool,
+                    &config,
+                    qrcardapio::domain::commercial::catalog(),
+                    &locks,
+                )
+                .await?;
             pool.close().await;
-            println!("Republished {count} menu snapshots and {storefront_count} storefronts.");
+            println!(
+                "Republished {} menu snapshots ({} unchanged, {} failed) and {} storefronts ({} skipped, {} failed).",
+                menu_report.republished,
+                menu_report.unchanged,
+                menu_report.failed,
+                storefront_report.republished,
+                storefront_report.skipped,
+                storefront_report.failed
+            );
+            if menu_report.is_fatal() || storefront_report.is_fatal() {
+                return Err("republish-all failed for every attempted snapshot".into());
+            }
         }
         Commands::Analytics { action } => match action {
             AnalyticsCommands::Rebuild => {
@@ -252,6 +266,7 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let google_enabled = state.google.is_some();
     let maint_limiters = state.rate_limiters.clone();
     let maint_inter = state.billing.inter.clone();
+    let maint_enforcement = state.billing.enforcement();
     qrcardapio::jobs::refresh_custom_domains(&state).await;
     let minute_jobs = tokio::spawn(qrcardapio::jobs::run_every_minute(state.clone()));
     let maintenance = tokio::spawn(async move {
@@ -278,8 +293,23 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
                         tracing::warn!(%error, "Storefront average rating refresh failed");
                     }
                 }
+                match qrcardapio::application::subscription_expiry::emit_expired_subscriptions(
+                    &maint_pool,
+                    &maint_catalog,
+                    maint_enforcement,
+                    qrcardapio::domain::billing::billing_now().date_naive(),
+                )
+                .await
+                {
+                    Ok(0) => {}
+                    Ok(count) => tracing::info!(count, "Expired subscription events emitted"),
+                    Err(error) => tracing::warn!(%error, "Subscription expiry sweep failed"),
+                }
             }
             tick_count = tick_count.wrapping_add(1);
+            if let Err(error) = qrcardapio::application::audit::prune_expired(&maint_pool).await {
+                tracing::warn!(%error, "Audit log retention cleanup failed");
+            }
             if let Err(error) =
                 qrcardapio::application::team::cleanup_old_invitations(&maint_pool).await
             {

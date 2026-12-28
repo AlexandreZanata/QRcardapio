@@ -1,0 +1,53 @@
+<div class="menu-place">
+  {%- if place.has_hours %}
+  <details class="menu-place-hours">
+    <summary class="menu-place-hours-summary">
+      <span class="menu-place-hours-title" data-pt="{{ place.pt("menu_place.hours_heading") }}" data-en="{{ place.en("menu_place.hours_heading") }}" data-es="{{ place.es("menu_place.hours_heading") }}">{{ place.t("menu_place.hours_heading") }}</span>
+      <span class="menu-place-hours-status" data-menu-hours-status hidden></span>
+      <span class="menu-place-hours-chevron" aria-hidden="true">{{ icons::panel("down") }}</span>
+    </summary>
+    <div class="menu-place-hours-body">
+      <table class="menu-place-hours-table">
+        <tbody>
+          {%- for row in place.weekdays %}
+          <tr>
+            <th scope="row" data-pt="{{ row.label_pt }}" data-en="{{ row.label_en }}" data-es="{{ row.label_es }}">{{ row.label_display }}</th>
+            {%- if let Some(text) = row.windows_text %}
+            <td>{{ text }}</td>
+            {%- else %}
+            <td data-pt="{{ place.pt("menu_place.closed") }}" data-en="{{ place.en("menu_place.closed") }}" data-es="{{ place.es("menu_place.closed") }}">{{ place.t("menu_place.closed") }}</td>
+            {%- endif %}
+          </tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+      <div class="menu-place-special" data-menu-hours-special hidden>
+        <p class="menu-place-special-title" data-pt="{{ place.pt("menu_place.special_days") }}" data-en="{{ place.en("menu_place.special_days") }}" data-es="{{ place.es("menu_place.special_days") }}">{{ place.t("menu_place.special_days") }}</p>
+        <ul class="menu-place-special-list" data-menu-hours-special-list></ul>
+      </div>
+    </div>
+  </details>
+  <script type="application/json" id="qr-menu-hours">{{ place.hours_json|safe }}</script>
+  {%- endif %}
+  {%- if let Some((delivery, pickup)) = place.service_modes %}
+  <ul class="menu-place-modes" role="list">
+    {%- if delivery %}
+    <li class="menu-place-mode" data-pt="{{ place.pt("menu_place.delivery") }}" data-en="{{ place.en("menu_place.delivery") }}" data-es="{{ place.es("menu_place.delivery") }}">{{ place.t("menu_place.delivery") }}</li>
+    {%- endif %}
+    {%- if pickup %}
+    <li class="menu-place-mode" data-pt="{{ place.pt("menu_place.pickup") }}" data-en="{{ place.en("menu_place.pickup") }}" data-es="{{ place.es("menu_place.pickup") }}">{{ place.t("menu_place.pickup") }}</li>
+    {%- endif %}
+  </ul>
+  {%- endif %}
+  {%- if let Some(address_line) = place.address_line %}
+  <div class="menu-place-address">
+    <p>{{ address_line }}</p>
+    {%- if let Some(maps_url) = place.maps_url %}
+    <a class="menu-place-map-link" href="{{ maps_url }}" target="_blank" rel="noopener noreferrer">
+      {{ icons::panel("map") }}
+      <span data-pt="{{ place.pt("menu_place.open_map") }}" data-en="{{ place.en("menu_place.open_map") }}" data-es="{{ place.es("menu_place.open_map") }}">{{ place.t("menu_place.open_map") }}</span>
+    </a>
+    {%- endif %}
+  </div>
+  {%- endif %}
+</div>

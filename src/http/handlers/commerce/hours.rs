@@ -2,7 +2,8 @@ use askama::Template;
 use axum::Form;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::{IntoResponse, Response};
+use axum_extra::extract::CookieJar;
 use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 
@@ -18,8 +19,9 @@ use crate::domain::product::parse_price_centavos;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
+use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::Locale;
-use crate::infrastructure::database::queries::business_hours;
+use crate::infrastructure::database::queries::{business_hours, menu_profiles};
 use crate::rendering::{PageMeta, render_html};
 
 const PATH: &str = "/dashboard/hours";
@@ -41,6 +43,7 @@ struct HoursPage {
     exceptions: Vec<ExceptionRow>,
     paused: bool,
     open: bool,
+    show_publish_notice: bool,
 }
 
 struct DayInput {
@@ -67,9 +70,13 @@ pub async fn page(
     State(state): State<AppState>,
     tenant: TenantContext,
     RequestLocale(locale): RequestLocale,
+    jar: CookieJar,
 ) -> AppResult<Response> {
     allowed(&state, &tenant, Operation::ManageBusinessHours).await?;
+    let (jar, flash) = take_flash(jar);
     let schedule = business_hours::load(&state.pool, &tenant.establishment.id).await?;
+    let show_publish_notice =
+        menu_profiles::needs_hours_publish(&state.pool, &tenant.establishment.id).await?;
     let time = Utc::now();
     let paused = schedule.settings.paused_at(time);
     let open = schedule.service_at(time, ServiceMode::Delivery).is_some()
@@ -91,32 +98,38 @@ pub async fn page(
         windows: windows.to_string(),
     })
     .collect();
-    render_html(
-        &HoursPage {
-            page: PageMeta::new(locale, "commerce.hours.title", None).with_member_role(tenant.role),
-            brand_name: tenant.establishment.name,
-            csrf_token: tenant.auth.csrf_token,
-            is_admin: tenant.auth.account.role == AccountRole::Admin,
-            has_establishment: true,
-            has_theme: true,
-            active_nav: "hours",
-            zones: SUPPORTED_ZONES,
-            settings: schedule.settings,
-            days,
-            exceptions: schedule
-                .exceptions
-                .into_iter()
-                .map(|(date, windows)| ExceptionRow {
-                    date: date.to_string(),
-                    label: date_label(date, locale),
-                    windows: windows.to_string(),
-                })
-                .collect(),
-            paused,
-            open,
-        },
-        StatusCode::OK,
+    Ok((
+        jar,
+        render_html(
+            &HoursPage {
+                page: PageMeta::new(locale, "commerce.hours.title", flash)
+                    .with_member_role(tenant.role),
+                brand_name: tenant.establishment.name,
+                csrf_token: tenant.auth.csrf_token,
+                is_admin: tenant.auth.account.role == AccountRole::Admin,
+                has_establishment: true,
+                has_theme: true,
+                active_nav: "hours",
+                zones: SUPPORTED_ZONES,
+                settings: schedule.settings,
+                days,
+                exceptions: schedule
+                    .exceptions
+                    .into_iter()
+                    .map(|(date, windows)| ExceptionRow {
+                        date: date.to_string(),
+                        label: date_label(date, locale),
+                        windows: windows.to_string(),
+                    })
+                    .collect(),
+                paused,
+                open,
+                show_publish_notice,
+            },
+            StatusCode::OK,
+        )?,
     )
+        .into_response())
 }
 
 #[derive(Deserialize)]
@@ -137,6 +150,7 @@ async fn write(state: &AppState, tenant: &TenantContext, csrf: &str) -> AppResul
 pub async fn settings(
     State(state): State<AppState>,
     tenant: TenantContext,
+    jar: CookieJar,
     Form(form): Form<SettingsForm>,
 ) -> AppResult<Response> {
     write(&state, &tenant, &form._csrf).await?;
@@ -147,9 +161,9 @@ pub async fn settings(
     {
         return Err(INVALID);
     }
-    business_hours::save_settings(
+    let marked = business_hours::save_settings_with_scope(
         &state.pool,
-        &tenant.establishment.id,
+        tenant.audit_scope(),
         &CommercialSettings {
             time_zone: form.time_zone,
             delivery: form.delivery.is_some(),
@@ -158,9 +172,10 @@ pub async fn settings(
             acceptance_minutes: form.acceptance_minutes,
             ..Default::default()
         },
+        &Utc::now().to_rfc3339(),
     )
     .await?;
-    Ok(Redirect::to(PATH).into_response())
+    Ok(hours_redirect(jar, marked, state.config.cookie_secure))
 }
 
 #[derive(Deserialize)]
@@ -178,6 +193,7 @@ pub struct WeeklyForm {
 pub async fn weekly(
     State(state): State<AppState>,
     tenant: TenantContext,
+    jar: CookieJar,
     Form(form): Form<WeeklyForm>,
 ) -> AppResult<Response> {
     write(&state, &tenant, &form._csrf).await?;
@@ -190,8 +206,14 @@ pub async fn weekly(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| INVALID)?;
     let week: [Windows; 7] = week.try_into().map_err(|_| INVALID)?;
-    business_hours::save_weekly(&state.pool, &tenant.establishment.id, &week).await?;
-    Ok(Redirect::to(PATH).into_response())
+    let marked = business_hours::save_weekly_with_scope(
+        &state.pool,
+        tenant.audit_scope(),
+        &week,
+        &Utc::now().to_rfc3339(),
+    )
+    .await?;
+    Ok(hours_redirect(jar, marked, state.config.cookie_secure))
 }
 
 #[derive(Deserialize)]
@@ -205,6 +227,7 @@ pub struct ExceptionForm {
 pub async fn exception(
     State(state): State<AppState>,
     tenant: TenantContext,
+    jar: CookieJar,
     Form(form): Form<ExceptionForm>,
 ) -> AppResult<Response> {
     write(&state, &tenant, &form._csrf).await?;
@@ -212,19 +235,32 @@ pub async fn exception(
         return Err(INVALID);
     }
     let windows = form.windows.parse().map_err(|_| INVALID)?;
-    business_hours::save_exception(&state.pool, &tenant.establishment.id, form.date, &windows)
-        .await?;
-    Ok(Redirect::to(PATH).into_response())
+    let marked = business_hours::save_exception_with_scope(
+        &state.pool,
+        tenant.audit_scope(),
+        form.date,
+        &windows,
+        &Utc::now().to_rfc3339(),
+    )
+    .await?;
+    Ok(hours_redirect(jar, marked, state.config.cookie_secure))
 }
 
 pub async fn remove_exception(
     State(state): State<AppState>,
     tenant: TenantContext,
+    jar: CookieJar,
     Form(form): Form<ExceptionForm>,
 ) -> AppResult<Response> {
     write(&state, &tenant, &form._csrf).await?;
-    business_hours::delete_exception(&state.pool, &tenant.establishment.id, form.date).await?;
-    Ok(Redirect::to(PATH).into_response())
+    let marked = business_hours::delete_exception_with_scope(
+        &state.pool,
+        tenant.audit_scope(),
+        form.date,
+        &Utc::now().to_rfc3339(),
+    )
+    .await?;
+    Ok(hours_redirect(jar, marked, state.config.cookie_secure))
 }
 
 #[derive(Deserialize)]
@@ -236,6 +272,7 @@ pub struct PauseForm {
 pub async fn pause(
     State(state): State<AppState>,
     tenant: TenantContext,
+    jar: CookieJar,
     Form(form): Form<PauseForm>,
 ) -> AppResult<Response> {
     write(&state, &tenant, &form._csrf).await?;
@@ -249,5 +286,14 @@ pub async fn pause(
         _ => return Err(INVALID),
     };
     business_hours::set_pause(&state.pool, &tenant.establishment.id, paused, until).await?;
-    Ok(Redirect::to(PATH).into_response())
+    Ok(hours_redirect(jar, false, state.config.cookie_secure))
+}
+
+fn hours_redirect(jar: CookieJar, marked_draft: bool, secure: bool) -> Response {
+    let key = if marked_draft {
+        "settings.hours_publish_notice"
+    } else {
+        "settings.hours_saved"
+    };
+    with_flash_redirect(jar, PATH, false, key, secure)
 }

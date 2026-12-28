@@ -1,6 +1,8 @@
 use sqlx::{Row, SqliteConnection, SqlitePool};
 
+use super::audit;
 use super::establishments::mark_menu_draft_changed;
+use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::commerce::catalog_options::ProductVariation;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
@@ -59,7 +61,27 @@ pub async fn save(
     variation: &ProductVariation,
     now: &str,
 ) -> AppResult<()> {
+    save_with_scope(pool, AuditScope::system(est_id), product_id, variation, now).await
+}
+
+pub async fn save_with_scope(
+    pool: &SqlitePool,
+    scope: AuditScope<'_>,
+    product_id: &str,
+    variation: &ProductVariation,
+    now: &str,
+) -> AppResult<()> {
+    let est_id = scope.est_id;
     let mut tx = begin_immediate(pool).await?;
+    let old_price: Option<i64> = sqlx::query_scalar(
+        "SELECT price_centavos FROM product_variations
+         WHERE id = ? AND establishment_id = ? AND product_id = ?",
+    )
+    .bind(&variation.id)
+    .bind(est_id)
+    .bind(product_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let saved = sqlx::query(
         "INSERT INTO product_variations (id, establishment_id, product_id, name, name_en, name_es,
                                          price_centavos, position, is_available)
@@ -86,6 +108,18 @@ pub async fn save(
         return Err(AppError::NotFound("error.not_found"));
     }
     mark_menu_draft_changed(&mut tx, est_id, now).await?;
+    if let Some(old_centavos) = old_price
+        && old_centavos != variation.price_centavos
+    {
+        audit::append_in(
+            &mut tx,
+            scope,
+            NewAuditEntry::new(AuditAction::ProductPrice)
+                .subject("variation", &variation.id)
+                .prices(old_centavos, variation.price_centavos),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

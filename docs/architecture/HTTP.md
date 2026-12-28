@@ -64,6 +64,9 @@ All `POST` routes verify `_csrf` against the server session's `csrf_token` in co
 | `GET`/`POST` | `/dashboard/ocr/{id}`, `/apply`, `/discard` | Staging review table, atomic bulk pre-registration into draft menu, or discard staging draft. |
 | `GET`/`POST` | `/dashboard/settings` | Update profile, brand color, EN/ES description, and optional Google Maps and review links. The slug locks after publication. |
 | `POST` | `/dashboard/settings/logo`, `/logo/remove` | Upload (max 2 MiB) or remove establishment logo. |
+| `POST` | `/dashboard/settings/menu-info` | `menu.draft.edit` + CSRF. Save opt-in public menu switches (`show_hours`, `show_service_modes`, `show_address`) and postal address; invalid address returns `422` preserving typed values. |
+| `POST` | `/dashboard/settings/cover`, `/cover/remove` | `menu.draft.edit` + CSRF (6 MiB multipart limit, 5 MiB image cap, `upload_account` rate limit, 500 MiB storage quota). Upload/remove custom menu cover (`_cover1600.jpg`/`_cover800.jpg`); Delivery storefront keeps its own cover. |
+| `GET` | `/dashboard/audit` | `audit.view` (owner only, allowed after expiry). Change history of the last 180 days, 50 per page, keyset pagination (`before`), filters `type` and `person`. Unknown filter/cursor values are ignored. |
 | `GET` | `/dashboard/qr`, `/qr/print`, `/qr.svg`, `/qr.png` | Preview, printable card sheet, SVG download, 1024px PNG download. |
 
 ## Operational Administration

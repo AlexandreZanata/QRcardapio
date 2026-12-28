@@ -2,11 +2,13 @@
 
 use sqlx::SqliteConnection;
 
+use super::audit;
 use super::categories::insert_category_in;
 use super::connect_reads::{ApiCategory, ApiProduct, ApiVariation};
 use super::establishments::mark_menu_draft_changed;
 use super::mappers::{row_to_category, row_to_media, row_to_product};
 use super::products::insert_product_in;
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::category::Category;
 use crate::domain::product::Product;
 use crate::domain::publication::MediaAsset;
@@ -52,6 +54,12 @@ pub async fn create_product_in(
     }
     insert_product_in(&mut *conn, prod).await?;
     mark_menu_draft_changed(&mut *conn, &prod.establishment_id, &prod.updated_at).await?;
+    audit::append_in(
+        conn,
+        AuditScope::with_actor(&prod.establishment_id, Actor::integration()),
+        NewAuditEntry::new(AuditAction::ProductCreated).subject("product", &prod.id),
+    )
+    .await?;
     product_detail_in(conn, &prod.establishment_id, &prod.id)
         .await?
         .ok_or_else(|| AppError::Internal("inserted product missing".into()))
@@ -88,6 +96,8 @@ pub async fn patch_product_in(
         }
     }
 
+    let new_price = patch.price_centavos.unwrap_or(existing.price_centavos);
+    let new_available = patch.is_available.unwrap_or(existing.is_available);
     sqlx::query(
         "UPDATE products
          SET category_id = ?, name = ?, name_en = ?, name_es = ?,
@@ -102,10 +112,8 @@ pub async fn patch_product_in(
     .bind(patch.description.unwrap_or(&existing.description))
     .bind(patch.description_en.unwrap_or(&existing.description_en))
     .bind(patch.description_es.unwrap_or(&existing.description_es))
-    .bind(patch.price_centavos.unwrap_or(existing.price_centavos))
-    .bind(i64::from(
-        patch.is_available.unwrap_or(existing.is_available),
-    ))
+    .bind(new_price)
+    .bind(i64::from(new_available))
     .bind(now)
     .bind(prod_id)
     .bind(est_id)
@@ -113,6 +121,19 @@ pub async fn patch_product_in(
     .await?;
 
     mark_menu_draft_changed(&mut *conn, est_id, now).await?;
+    audit::append_product_diff_in(
+        conn,
+        AuditScope::with_actor(est_id, Actor::integration()),
+        audit::ProductDiff {
+            subject_kind: "product",
+            subject_id: prod_id,
+            old_price: existing.price_centavos,
+            new_price,
+            old_available: existing.is_available,
+            new_available,
+        },
+    )
+    .await?;
     product_detail_in(conn, est_id, prod_id).await
 }
 
@@ -163,6 +184,14 @@ pub async fn delete_product_in(
             .await?;
     }
     mark_menu_draft_changed(&mut *conn, est_id, now).await?;
+    audit::append_in(
+        conn,
+        AuditScope::with_actor(est_id, Actor::integration()),
+        NewAuditEntry::new(AuditAction::ProductRemoved)
+            .subject("product", prod_id)
+            .removed_name(&existing.name),
+    )
+    .await?;
     Ok(Some(orphaned))
 }
 
@@ -172,6 +201,12 @@ pub async fn create_category_in(
 ) -> AppResult<ApiCategory> {
     insert_category_in(&mut *conn, cat).await?;
     mark_menu_draft_changed(&mut *conn, &cat.establishment_id, &cat.updated_at).await?;
+    audit::append_in(
+        conn,
+        AuditScope::with_actor(&cat.establishment_id, Actor::integration()),
+        NewAuditEntry::new(AuditAction::CategoryCreated).subject("category", &cat.id),
+    )
+    .await?;
     category_detail_in(conn, &cat.establishment_id, &cat.id)
         .await?
         .ok_or_else(|| AppError::Internal("inserted category missing".into()))

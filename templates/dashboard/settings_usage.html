@@ -1,0 +1,43 @@
+<section class="card settings-card settings-usage" id="usage-limits" aria-labelledby="settings-usage-title">
+  <div class="settings-card-heading">
+    <span class="settings-card-icon settings-card-icon-blue">{{ icons::panel("activity") }}</span>
+    <h2 id="settings-usage-title" data-i18n="settings.usage_heading">{{ page.t("settings.usage_heading") }}</h2>
+  </div>
+
+  <div class="settings-meter">
+    <div class="settings-meter-head">
+      <strong data-i18n="settings.storage_label">{{ page.t("settings.storage_label") }}</strong>
+      <span>{{ usage.storage_used_label }} / {{ usage.storage_limit_label }} ({{ usage.storage_percent }}%)</span>
+    </div>
+    <progress class="settings-progress{% if usage.storage_at_limit %} is-limit{% else if usage.storage_warning %} is-warning{% endif %}" value="{{ usage.storage_progress }}" max="{{ usage.storage_max }}"></progress>
+    {% if usage.storage_at_limit %}
+    <p class="settings-meter-note is-limit" role="status" data-i18n="settings.storage_limit_note">{{ page.t("settings.storage_limit_note") }}</p>
+    {% else if usage.storage_warning %}
+    <p class="settings-meter-note is-warning" role="status" data-i18n="settings.storage_warning_note">{{ page.t("settings.storage_warning_note") }}</p>
+    {% endif %}
+  </div>
+
+  <div class="settings-meter">
+    <div class="settings-meter-head">
+      <strong data-i18n="settings.ocr_label">{{ page.t("settings.ocr_label") }}</strong>
+      <span>{{ usage.ocr_used }} / {{ usage.ocr_limit }} ({{ usage.ocr_percent }}%)</span>
+    </div>
+    <progress class="settings-progress{% if usage.ocr_at_limit %} is-limit{% else if usage.ocr_warning %} is-warning{% endif %}" value="{{ usage.ocr_progress }}" max="{{ usage.ocr_limit }}"></progress>
+    {% if usage.ocr_at_limit %}
+    <p class="settings-meter-note is-limit" role="status">
+      <span data-i18n="settings.ocr_limit_note">{{ page.t("settings.ocr_limit_note") }}</span>
+      <span data-local-date="{{ usage.ocr_reset_iso }}">{{ usage.ocr_reset_label }}</span>.
+    </p>
+    {% else if usage.ocr_warning %}
+    <p class="settings-meter-note is-warning" role="status">
+      <span data-i18n="settings.ocr_warning_note">{{ page.t("settings.ocr_warning_note") }}</span>
+      <span data-local-date="{{ usage.ocr_reset_iso }}">{{ usage.ocr_reset_label }}</span>.
+    </p>
+    {% else %}
+    <p class="field-hint">
+      <span data-i18n="settings.ocr_reset_hint">{{ page.t("settings.ocr_reset_hint") }}</span>
+      <span data-local-date="{{ usage.ocr_reset_iso }}">{{ usage.ocr_reset_label }}</span>.
+    </p>
+    {% endif %}
+  </div>
+</section>

@@ -2,6 +2,7 @@ pub mod admin;
 pub mod affiliates;
 pub mod analytics;
 pub mod assets;
+pub mod audit;
 pub mod auth;
 pub mod billing;
 pub mod choice_rule;

@@ -22,6 +22,19 @@ Implemented under [ADR-029](../decisions/ADR-029-complete-items-in-every-channel
 - **Forms in reais**: `collect` and `fee_per_delivery` (Fleet), `amount` (payout entries), `min_eligible` and `multiplier` (Loyalty) take values such as `25,90` and `1,50`. The older names in centavos and basis points (`collect_centavos`, `fee_per_delivery_centavos`, `min_eligible_centavos`, `multiplier_bps`) are still accepted for pages that were open during the update. A confirmation code never goes in a URL.
 - **Pages**: add-on groups say how many to choose (`rendering/choice_rule.rs`, `templates/components/choice_rule.html`), forms that add an item stay closed once one exists, coupon messages appear beside the field, and the phone block form appears once in the delivery settings.
 
+## Public menu profile, cover, safe republication, audit log and usage limits — Stage 5 (2026-12-27)
+
+Implemented under [ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md) (QR Core and QR Menu):
+
+- Expand-only migration `migrations/20261227000047_menu_profile_snapshots_audit.sql`: `public_menu_profiles`, `menu_publication_snapshots`, and `establishment_audit_entries` (append-only content trigger excluding `actor_account_id`, 180-day retention).
+- Opt-in menu section ("O que aparece no cardápio") in `/dashboard/settings` (`POST /dashboard/settings/menu-info`): switches for hours, service modes, and postal address (all off by default; golden fixture verifies byte-identical output when off). Server renders the weekly table, `menu.js` computes live open/closed status from `#qr-menu-hours` matching `Schedule::service_at`, JSON-LD emits `PostalAddress`, `openingHoursSpecification` and `specialOpeningHoursSpecification`. Hours edits mark the draft and show publish notices only when relevant options are on and values changed.
+- Custom menu cover (`POST /dashboard/settings/cover` and `/remove`, JPEG 1600/800, 5 MiB cap) for hero, Open Graph, and JSON-LD; Delivery storefront keeps `cover_image()`. Shared `remove_files_if_unused` protects duplicate content-hash files.
+- Stored publication snapshot + hard-linked `media/{est}/menu-published` vault so `republish-all` upgrades pending-draft menus without exposing drafts or touching `has_unpublished_changes`/`updated_at`/draft revisions. Both menu and Delivery `republish_report` isolate errors per establishment, print counters, and exit non-zero only when nothing succeeded or stayed unchanged.
+- Owner-only audit log (`GET /dashboard/audit`, `audit.view`, 50/page keyset pagination, `type`/`person` filters, 180-day hourly prune, linked from settings and team). Covers member, assistant (MCP), integration (Connect), kitchen screen, and platform operator actions without storing operator emails or free-text reasons.
+- Fixed usage limits: 500 MiB photo storage (atomic `BEGIN IMMEDIATE` check; smaller replacements allowed even when over limit) and 60 OCR pages/month in UTC-03:00 (`image`/`pdf_ocr` only; text PDFs and pasted text free), shown in settings and OCR pages with 80% warning.
+- Daily `SubscriptionExpired` v1 producer (enforced deployments only, 7-day window, grace-aware, supersession/refund safe, no suspension or consumer yet).
+- Tests: `tests/menu_profile.rs`, `tests/menu_snapshots.rs`, `tests/audit_log.rs`, `tests/usage_limits.rs`, `tests/browser_scripts/menu_hours.mjs`.
+
 ## Current Status — MVP Complete
 
 All 5 implementation phases of the **QR Cardápio MVP** (including full native zero-reload `pt-BR` / `en` / `es` i18n across both owner panels and static published menus) are implemented, tested, benchmarked, and documented:
@@ -97,7 +110,7 @@ Contract drift is enforced by `tests/commercial_contracts.rs` (catalog, capabili
 
 1. **First live Stripe purchase** by the account owner — required before declaring the billing flow homologated. Asaas homologation is no longer required ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
 2. **Rollback of this specific release** to a pre-existing binary requires the manual runbook procedure (older binaries reject the new migration).
-3. Menus with pending drafts no longer receive template upgrades from `republish-all`; persisted per-publication snapshots are the follow-up.
+3. Closed by [ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md): `republish-all` now upgrades pending-draft menus from `menu_publication_snapshots` and `media/{est}/menu-published` without exposing drafts. Only drafts that predated the first deploy with snapshot persistence stay skipped until the owner publishes once.
 4. Retired theme and media files now survive the 360 s HTML cache window. Expired files are pruned by subsequent publications. Explicit unpublish still removes the entire public snapshot immediately.
 5. The landing page still names the offer "Plano Essencial" (marketing copy); billing and contracts call it QR Menu.
 6. `establishment_members.member_role` and MCP `scope` CHECK constraints need expand migrations before new roles/scopes.

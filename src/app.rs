@@ -18,10 +18,10 @@ use crate::application::publishing::PublishLocks;
 use crate::config::Config;
 use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
-    admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_changes,
+    admin, admin_affiliates, admin_outbox, affiliates, audit, auth, billing, billing_changes,
     billing_links, billing_payer, billing_webhooks, categories, connect, custom_domain_host,
     custom_domains, dashboard, delivery, fleet, google, health, kitchen, loyalty, mcp, menu_editor,
-    ocr, onboarding, pos, products, public, qr, seo, settings, tables, team, units,
+    ocr, onboarding, pos, products, public, qr, seo, settings, settings_menu, tables, team, units,
 };
 use crate::http::middleware::branded_errors::branded_errors;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
@@ -141,6 +141,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/dashboard/settings/logo",
             post(settings::upload_logo_submit),
+        )
+        .route(
+            "/dashboard/settings/cover",
+            post(settings_menu::upload_cover_submit),
         )
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024));
 
@@ -362,6 +366,15 @@ pub fn build_router(state: AppState) -> Router {
             "/dashboard/settings/logo/remove",
             post(settings::remove_logo_submit),
         )
+        .route(
+            "/dashboard/settings/menu-info",
+            post(settings_menu::menu_info_submit),
+        )
+        .route(
+            "/dashboard/settings/cover/remove",
+            post(settings_menu::remove_cover_submit),
+        )
+        .route("/dashboard/audit", get(audit::audit_page))
         .route("/dashboard/qr", get(qr::qr_page))
         .route("/dashboard/qr/print", get(qr::qr_print_page))
         .route("/dashboard/qr.svg", get(qr::download_qr_svg))

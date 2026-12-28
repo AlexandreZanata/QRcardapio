@@ -2,12 +2,14 @@ use std::collections::HashSet;
 
 use sqlx::{Row, SqliteConnection, SqlitePool};
 
+use super::audit;
 use super::mcp_oauth::Grant;
 use super::{
     categories::insert_category_in,
     mappers::{row_to_category, row_to_media, row_to_product},
     products::insert_product_in,
 };
+use crate::domain::audit::{Actor, AuditScope};
 use crate::domain::{
     category::Category,
     mcp_menu::{
@@ -123,26 +125,29 @@ pub async fn apply(
         return Ok((cached, Vec::new()));
     }
 
+    let scope = AuditScope::with_actor(est, Actor::assistant(&grant.account_id));
     let mut orphaned_assets = Vec::new();
     for category in &changes.categories {
         insert_category_in(&mut tx, category).await?;
+        audit::append_created_in(&mut tx, scope, "category", &category.id).await?;
     }
     for product in &changes.products {
         insert_product_in(&mut tx, product).await?;
+        audit::append_created_in(&mut tx, scope, "product", &product.id).await?;
     }
     for update in &changes.category_updates {
         update_category(&mut tx, est, update, operation.timestamp).await?;
     }
     for update in &changes.product_updates {
-        update_product(&mut tx, est, update, operation.timestamp).await?;
+        update_product(&mut tx, scope, update, operation.timestamp).await?;
     }
     for del in &changes.delete_products {
-        if let Some(asset) = delete_product(&mut tx, est, del).await? {
+        if let Some(asset) = delete_product(&mut tx, scope, del).await? {
             orphaned_assets.push(asset);
         }
     }
     for del in &changes.delete_categories {
-        orphaned_assets.extend(delete_category(&mut tx, est, del).await?);
+        orphaned_assets.extend(delete_category(&mut tx, scope, del).await?);
     }
     let categories_reordered = if let Some(order) = &changes.category_order {
         reorder_categories(&mut tx, est, order, operation.timestamp).await?;
@@ -225,7 +230,7 @@ async fn update_category(
     .bind(&patch.id)
     .bind(est)
     .bind(&patch.updated_at)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
     if result.rows_affected() != 1 {
         return Err(AppError::Conflict("mcp.menu_changed"));
@@ -235,10 +240,22 @@ async fn update_category(
 
 async fn update_product(
     conn: &mut SqliteConnection,
-    est: &str,
+    scope: AuditScope<'_>,
     patch: &ProductPatch,
     now: &str,
 ) -> AppResult<()> {
+    let est = scope.est_id;
+    let previous: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT price_centavos, is_available FROM products WHERE id = ? AND establishment_id = ? AND updated_at = ?",
+    )
+    .bind(&patch.id)
+    .bind(est)
+    .bind(&patch.updated_at)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((old_price, old_available)) = previous else {
+        return Err(AppError::Conflict("mcp.menu_changed"));
+    };
     let mut new_position: Option<i64> = None;
     if let Some(target_cat) = patch.category_id.as_deref() {
         let cat_exists: Option<i64> = sqlx::query_scalar(
@@ -297,21 +314,35 @@ async fn update_product(
     .bind(&patch.id)
     .bind(est)
     .bind(&patch.updated_at)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
     if result.rows_affected() != 1 {
         return Err(AppError::Conflict("mcp.menu_changed"));
     }
+    audit::append_product_diff_in(
+        conn,
+        scope,
+        audit::ProductDiff {
+            subject_kind: "product",
+            subject_id: &patch.id,
+            old_price,
+            new_price: patch.price_centavos.unwrap_or(old_price),
+            old_available: old_available != 0,
+            new_available: patch.available.unwrap_or(old_available != 0),
+        },
+    )
+    .await?;
     Ok(())
 }
 
 async fn delete_product(
     conn: &mut SqliteConnection,
-    est: &str,
+    scope: AuditScope<'_>,
     del: &DeleteRef,
 ) -> AppResult<Option<MediaAsset>> {
+    let est = scope.est_id;
     let row = sqlx::query(
-        "SELECT image_asset_id FROM products WHERE id = ? AND establishment_id = ? AND updated_at = ?",
+        "SELECT name, image_asset_id FROM products WHERE id = ? AND establishment_id = ? AND updated_at = ?",
     )
     .bind(&del.id)
     .bind(est)
@@ -321,6 +352,7 @@ async fn delete_product(
     let Some(row) = row else {
         return Err(AppError::Conflict("mcp.menu_changed"));
     };
+    let name: String = row.get("name");
     let image_asset_id: Option<String> = row.get("image_asset_id");
     let asset = if let Some(asset_id) = image_asset_id.as_deref() {
         sqlx::query("SELECT * FROM media_assets WHERE id = ? AND establishment_id = ?")
@@ -351,25 +383,34 @@ async fn delete_product(
             .execute(&mut *conn)
             .await?;
     }
+    audit::append_removed_in(conn, scope, "product", &del.id, &name, None).await?;
     Ok(asset)
 }
 
 async fn delete_category(
     conn: &mut SqliteConnection,
-    est: &str,
+    scope: AuditScope<'_>,
     del: &DeleteRef,
 ) -> AppResult<Vec<MediaAsset>> {
-    let exists: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM categories WHERE id = ? AND establishment_id = ? AND updated_at = ? LIMIT 1",
+    let est = scope.est_id;
+    let name: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM categories WHERE id = ? AND establishment_id = ? AND updated_at = ? LIMIT 1",
     )
     .bind(&del.id)
     .bind(est)
     .bind(&del.updated_at)
     .fetch_optional(&mut *conn)
     .await?;
-    if exists.is_none() {
+    let Some(name) = name else {
         return Err(AppError::Conflict("mcp.menu_changed"));
-    }
+    };
+    let product_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM products WHERE establishment_id = ? AND category_id = ?",
+    )
+    .bind(est)
+    .bind(&del.id)
+    .fetch_one(&mut *conn)
+    .await?;
 
     let media_rows = sqlx::query(
         "SELECT m.* FROM media_assets m
@@ -401,6 +442,7 @@ async fn delete_category(
             .execute(&mut *conn)
             .await?;
     }
+    audit::append_removed_in(conn, scope, "category", &del.id, &name, Some(product_count)).await?;
     Ok(assets)
 }
 

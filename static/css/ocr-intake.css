@@ -47,3 +47,38 @@
 @media (max-width: 32rem) {
   .ocr-entry-actions .panel-action { width: 100%; }
 }
+
+.ocr-usage-card {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+  border-color: #d9ddec;
+  box-shadow: 0 3px 0 #e9ebf3;
+}
+
+.ocr-usage-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.3rem 0.75rem;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ocr-usage-progress {
+  width: 100%;
+  height: 0.7rem;
+  accent-color: #263be8;
+}
+
+.ocr-usage-progress.is-warning { accent-color: #c27803; }
+.ocr-usage-progress.is-limit { accent-color: #c81e1e; }
+
+.ocr-usage-note {
+  margin: 0;
+  font-size: 0.87rem;
+  font-weight: 650;
+}
+
+.ocr-usage-note.is-warning { color: #8a5200; }
+.ocr-usage-note.is-limit { color: #9b1c1c; }

@@ -1,6 +1,8 @@
 use sqlx::{Row, SqliteConnection, SqlitePool};
 
+use super::audit;
 use super::mappers::row_to_category;
+use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::category::Category;
 use crate::error::AppResult;
 use crate::infrastructure::database::begin_immediate;
@@ -31,6 +33,14 @@ pub async fn find_category_for_est(
 }
 
 pub async fn insert_category(pool: &SqlitePool, cat: &Category) -> AppResult<()> {
+    insert_category_with_scope(pool, AuditScope::system(&cat.establishment_id), cat).await
+}
+
+pub async fn insert_category_with_scope(
+    pool: &SqlitePool,
+    scope: AuditScope<'_>,
+    cat: &Category,
+) -> AppResult<()> {
     let mut tx = begin_immediate(pool).await?;
     insert_category_in(&mut tx, cat).await?;
     sqlx::query(
@@ -39,6 +49,12 @@ pub async fn insert_category(pool: &SqlitePool, cat: &Category) -> AppResult<()>
     .bind(&cat.updated_at)
     .bind(&cat.establishment_id)
     .execute(&mut *tx)
+    .await?;
+    audit::append_in(
+        &mut tx,
+        scope,
+        NewAuditEntry::new(AuditAction::CategoryCreated).subject("category", &cat.id),
+    )
     .await?;
 
     tx.commit().await?;
@@ -136,7 +152,33 @@ pub async fn delete_category_for_est(
     cat_id: &str,
     now: &str,
 ) -> AppResult<bool> {
+    delete_category_with_scope(pool, AuditScope::system(est_id), cat_id, now).await
+}
+
+pub async fn delete_category_with_scope(
+    pool: &SqlitePool,
+    scope: AuditScope<'_>,
+    cat_id: &str,
+    now: &str,
+) -> AppResult<bool> {
+    let est_id = scope.est_id;
     let mut tx = begin_immediate(pool).await?;
+    let name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM categories WHERE id = ? AND establishment_id = ?")
+            .bind(cat_id)
+            .bind(est_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(name) = name else {
+        return Ok(false);
+    };
+    let product_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM products WHERE establishment_id = ? AND category_id = ?",
+    )
+    .bind(est_id)
+    .bind(cat_id)
+    .fetch_one(&mut *tx)
+    .await?;
     let res = sqlx::query("DELETE FROM categories WHERE id = ? AND establishment_id = ?")
         .bind(cat_id)
         .bind(est_id)
@@ -152,6 +194,15 @@ pub async fn delete_category_for_est(
     .bind(now)
     .bind(est_id)
     .execute(&mut *tx)
+    .await?;
+    audit::append_in(
+        &mut tx,
+        scope,
+        NewAuditEntry::new(AuditAction::CategoryRemoved)
+            .subject("category", cat_id)
+            .removed_name(&name)
+            .quantity(product_count),
+    )
     .await?;
 
     tx.commit().await?;
