@@ -47,6 +47,7 @@ pub struct BonusLabelInfo {
     pub tier_name_en: String,
     pub tier_name_es: String,
     pub is_reversal: bool,
+    pub is_expiration: bool,
 }
 
 pub fn validate_tier_period_days(days: i64) -> Result<i64, &'static str> {
@@ -201,7 +202,16 @@ pub fn compute_period_points(
     as_of: DateTime<Utc>,
     period_days: i64,
 ) -> i64 {
-    let cutoff = as_of - Duration::days(period_days);
+    compute_period_points_between(entries, as_of - Duration::days(period_days), as_of)
+}
+
+/// Sums non-bonus credits minus their reversals with `occurred_at` in `[window_start, upper_bound]`.
+/// Separating the bounds lets late-processed outbox credits see earlier credits stamped at processing time.
+pub fn compute_period_points_between(
+    entries: &[PeriodLedgerSample<'_>],
+    window_start: DateTime<Utc>,
+    upper_bound: DateTime<Utc>,
+) -> i64 {
     let mut total: i64 = 0;
     for entry in entries {
         if entry.is_bonus {
@@ -212,19 +222,19 @@ pub fn compute_period_points(
         };
         let dt_utc = dt.with_timezone(&Utc);
         if matches!(entry.kind, "manual_credit" | "order_credit") && entry.points > 0 {
-            if dt_utc >= cutoff && dt_utc <= as_of {
+            if dt_utc >= window_start && dt_utc <= upper_bound {
                 total = total.saturating_add(entry.points);
             }
         } else if entry.kind == "reversal"
             && entry.points < 0
             && !entry.reversed_is_bonus
             && matches!(entry.reversed_kind, Some("manual_credit" | "order_credit"))
-            && dt_utc <= as_of
+            && dt_utc <= upper_bound
             && let Some(orig_raw) = entry.reversed_occurred_at
             && let Ok(orig_dt) = DateTime::parse_from_rfc3339(orig_raw)
         {
             let orig_utc = orig_dt.with_timezone(&Utc);
-            if orig_utc >= cutoff && orig_utc <= as_of {
+            if orig_utc >= window_start && orig_utc <= upper_bound {
                 total = total.saturating_add(entry.points);
             }
         }
@@ -314,22 +324,36 @@ pub fn format_statement_reason(
             &info.tier_name_en,
             &info.tier_name_es,
         );
-        return match (info.bonus_kind.as_str(), info.is_reversal) {
-            ("tier_bonus", false) => cat
+        return match (
+            info.bonus_kind.as_str(),
+            info.is_reversal,
+            info.is_expiration,
+        ) {
+            ("tier_bonus", false, false) => cat
                 .t(locale, "loyalty.statement.tier_bonus")
                 .replace("{tier}", tier_name),
-            ("tier_bonus", true) => cat
+            ("tier_bonus", true, false) => cat
                 .t(locale, "loyalty.statement.tier_bonus_reversal")
                 .replace("{tier}", tier_name),
-            ("birthday_bonus", false) => {
+            ("tier_bonus", false, true) => cat
+                .t(locale, "loyalty.statement.tier_bonus_expired")
+                .replace("{tier}", tier_name),
+            ("birthday_bonus", false, false) => {
                 cat.t(locale, "loyalty.statement.birthday_bonus").to_owned()
             }
-            ("birthday_bonus", true) => cat
+            ("birthday_bonus", true, false) => cat
                 .t(locale, "loyalty.statement.birthday_bonus_reversal")
                 .to_owned(),
-            _ => raw_reason.to_owned(),
+            ("birthday_bonus", false, true) => cat
+                .t(locale, "loyalty.statement.birthday_bonus_expired")
+                .to_owned(),
+            _ => format_plain_statement_reason(cat, locale, raw_reason),
         };
     }
+    format_plain_statement_reason(cat, locale, raw_reason)
+}
+
+fn format_plain_statement_reason(cat: &Catalog, locale: Locale, raw_reason: &str) -> String {
     match raw_reason {
         "order_completed" => cat
             .t(locale, "loyalty.statement.order_completed")
@@ -340,6 +364,7 @@ pub fn format_statement_reason(
         "redemption_void" => cat
             .t(locale, "loyalty.statement.redemption_void")
             .to_owned(),
+        "expiration" => cat.t(locale, "loyalty.kind.expiration").to_owned(),
         "lgpd_erasure" => cat.t(locale, "loyalty.statement.lgpd_erasure").to_owned(),
         "manual_reversal" => cat
             .t(locale, "loyalty.statement.manual_reversal")
@@ -443,5 +468,56 @@ mod tests {
             },
         ];
         assert_eq!(compute_period_points(&samples, as_of, 90), 70);
+    }
+
+    #[test]
+    fn statement_reasons_map_every_literal_code_and_distinguish_expiry_from_reversal() {
+        for (raw, expected_pt) in [
+            ("order_completed", "Pedido concluído"),
+            ("payment_refunded", "Estorno de pagamento"),
+            ("redemption_void", "Resgate cancelado"),
+            ("expiration", "Expiração"),
+            ("lgpd_erasure", "Encerramento por exclusão de dados"),
+            ("manual_reversal", "Estorno manual"),
+            ("birthday_bonus", "Bônus de aniversário"),
+        ] {
+            assert_eq!(
+                format_statement_reason(Locale::PtBr, raw, None),
+                expected_pt
+            );
+        }
+        let tier_exp = BonusLabelInfo {
+            bonus_kind: "tier_bonus".into(),
+            tier_name_pt: "Ouro".into(),
+            tier_name_en: "Gold".into(),
+            tier_name_es: "Oro".into(),
+            is_reversal: false,
+            is_expiration: true,
+        };
+        assert_eq!(
+            format_statement_reason(Locale::PtBr, "expiration", Some(&tier_exp)),
+            "Expiração do bônus de nível Ouro"
+        );
+        let bday_exp = BonusLabelInfo {
+            bonus_kind: "birthday_bonus".into(),
+            tier_name_pt: String::new(),
+            tier_name_en: String::new(),
+            tier_name_es: String::new(),
+            is_reversal: false,
+            is_expiration: true,
+        };
+        assert_eq!(
+            format_statement_reason(Locale::PtBr, "expiration", Some(&bday_exp)),
+            "Expiração do bônus de aniversário"
+        );
+        let bday_rev = BonusLabelInfo {
+            is_reversal: true,
+            is_expiration: false,
+            ..bday_exp
+        };
+        assert_eq!(
+            format_statement_reason(Locale::PtBr, "manual_reversal", Some(&bday_rev)),
+            "Estorno do bônus de aniversário"
+        );
     }
 }

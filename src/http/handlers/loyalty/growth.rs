@@ -41,8 +41,6 @@ pub struct TierForm {
     min_points: String,
     #[serde(default)]
     multiplier: String,
-    #[serde(default)]
-    multiplier_bps: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -56,9 +54,9 @@ pub struct StaffBirthdayForm {
     #[serde(default)]
     action: String,
     #[serde(default)]
-    birth_day: Option<i64>,
+    birth_day: String,
     #[serde(default)]
-    birth_month: Option<i64>,
+    birth_month: String,
     #[serde(default)]
     consent: String,
 }
@@ -68,9 +66,9 @@ pub struct CardBirthdayForm {
     #[serde(default)]
     action: String,
     #[serde(default)]
-    birth_day: Option<i64>,
+    birth_day: String,
     #[serde(default)]
-    birth_month: Option<i64>,
+    birth_month: String,
     #[serde(default)]
     consent: String,
 }
@@ -177,29 +175,17 @@ async fn save_tier_inner(
     .await?
     .map_err(|d| d.into_error())?;
 
-    let bps = if !form.multiplier.trim().is_empty() {
-        match parse_multiplier_bps(&form.multiplier) {
-            Ok(v) => v,
-            Err(key) => {
-                return Ok(with_flash_redirect(
-                    jar,
-                    "/dashboard/loyalty/program",
-                    true,
-                    key,
-                    state.config.cookie_secure,
-                ));
-            }
+    let bps = match parse_multiplier_bps(&form.multiplier) {
+        Ok(v) => v,
+        Err(key) => {
+            return Ok(with_flash_redirect(
+                jar,
+                "/dashboard/loyalty/program",
+                true,
+                key,
+                state.config.cookie_secure,
+            ));
         }
-    } else if let Some(v) = form.multiplier_bps {
-        v
-    } else {
-        return Ok(with_flash_redirect(
-            jar,
-            "/dashboard/loyalty/program",
-            true,
-            "loyalty.error.invalid_tier",
-            state.config.cookie_secure,
-        ));
     };
 
     let Ok(min_points) = form.min_points.trim().parse::<i64>() else {
@@ -327,7 +313,10 @@ pub async fn wallet_birthday_submit(
             .await
             .map(|()| "loyalty.flash.birthday_removed")
     } else {
-        let (Some(day), Some(month)) = (form.birth_day, form.birth_month) else {
+        let (Ok(day), Ok(month)) = (
+            form.birth_day.trim().parse::<i64>(),
+            form.birth_month.trim().parse::<i64>(),
+        ) else {
             return Ok(with_flash_redirect(
                 jar,
                 &back,
@@ -388,6 +377,7 @@ pub async fn card_birthday_submit(
     RequestLocale(locale): RequestLocale,
     ClientIp(ip): ClientIp,
     Path(token): Path<String>,
+    Query(query): Query<CardLangQuery>,
     headers: HeaderMap,
     Form(form): Form<CardBirthdayForm>,
 ) -> AppResult<Response> {
@@ -403,9 +393,12 @@ pub async fn card_birthday_submit(
     let res = if form.action.trim() == "remove" {
         growth_app::delete_birthday_by_card(&state.pool, &token)
             .await
-            .map(|()| "loyalty.flash.birthday_removed")
+            .map(|()| "birthday_removed")
     } else {
-        let (Some(day), Some(month)) = (form.birth_day, form.birth_month) else {
+        let (Ok(day), Ok(month)) = (
+            form.birth_day.trim().parse::<i64>(),
+            form.birth_month.trim().parse::<i64>(),
+        ) else {
             return render_card(
                 &state,
                 locale,
@@ -418,25 +411,33 @@ pub async fn card_birthday_submit(
             .await;
         };
         let consent = matches!(form.consent.as_str(), "1" | "on" | "true" | "yes");
-        growth_app::save_birthday_by_card(&state.pool, &token, day, month, consent, Utc::now())
-            .await
-            .map(|()| "loyalty.flash.birthday_saved")
+        growth_app::save_birthday_by_card(
+            &state.pool,
+            &state.commercial_catalog,
+            state.billing.enforcement(),
+            &token,
+            day,
+            month,
+            consent,
+            Utc::now(),
+        )
+        .await
+        .map(|()| "birthday_saved")
     };
     match res {
-        Ok(key) => {
-            render_card(
-                &state,
-                locale,
-                &token,
-                Some(key),
-                false,
-                None,
-                StatusCode::OK,
-            )
-            .await
+        Ok(notice) => {
+            let target = match query.lang.as_deref() {
+                Some(lang @ ("pt-BR" | "en" | "es")) => {
+                    format!("/f/{token}?lang={lang}&notice={notice}")
+                }
+                _ => format!("/f/{token}?notice={notice}"),
+            };
+            Ok(Redirect::to(&target).into_response())
         }
         Err(AppError::NotFound(_)) => Err(AppError::NotFound("loyalty_card.error.not_found")),
-        Err(err @ AppError::Validation(_)) | Err(err @ AppError::Conflict(_)) => {
+        Err(err @ AppError::Validation(_))
+        | Err(err @ AppError::Conflict(_))
+        | Err(err @ AppError::Forbidden(_)) => {
             render_card(
                 &state,
                 locale,

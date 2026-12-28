@@ -104,24 +104,10 @@
   background: #fff9ee;
 }
 
-.coupon-rules-box {
-  margin: 0;
-  padding: 0.85rem;
-  border: 2px solid #161721;
-  border-radius: 10px;
-}
-
-.coupon-rules-box legend {
-  padding: 0 0.35rem;
-  font-weight: 700;
-}
-
-.weekday-checks {
+.rating-pagination {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem 0.85rem;
-}
-
-.weekday-checks .commerce-check {
-  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }

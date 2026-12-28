@@ -9,15 +9,59 @@ use crate::domain::delivery::schedule::DeliveryScheduleSettings;
 use crate::domain::delivery::storefront::StorefrontSettings;
 use crate::domain::delivery::zone::DeliveryZone;
 
+#[derive(Debug, Clone)]
+pub struct CouponFormDraft {
+    pub code: String,
+    pub kind: String,
+    pub value: String,
+    pub min_subtotal: String,
+    pub valid_from: String,
+    pub valid_until: String,
+    pub max_redemptions: String,
+    pub max_per_customer: String,
+    pub allow_delivery: bool,
+    pub allow_pickup: bool,
+    pub is_active: bool,
+    pub first_order_only: bool,
+    pub free_delivery: bool,
+    pub start_time: String,
+    pub end_time: String,
+    pub weekday_checked: [bool; 7],
+}
+
+impl Default for CouponFormDraft {
+    fn default() -> Self {
+        Self {
+            code: String::new(),
+            kind: "percent_bps".to_owned(),
+            value: String::new(),
+            min_subtotal: "0,00".to_owned(),
+            valid_from: String::new(),
+            valid_until: String::new(),
+            max_redemptions: String::new(),
+            max_per_customer: String::new(),
+            allow_delivery: true,
+            allow_pickup: true,
+            is_active: true,
+            first_order_only: false,
+            free_delivery: false,
+            start_time: String::new(),
+            end_time: String::new(),
+            weekday_checked: [true; 7],
+        }
+    }
+}
+
 pub struct CouponView {
     pub coupon: Coupon,
     pub rules: CouponRules,
     pub real_is_active: bool,
-    pub value_input: String,
-    pub start_time_input: String,
-    pub end_time_input: String,
-    pub weekday_checked: [bool; 7],
-    pub rule_summaries: Vec<String>,
+    pub is_open: bool,
+    pub draft: CouponFormDraft,
+    pub schedule_label: String,
+    pub schedule_pt: String,
+    pub schedule_en: String,
+    pub schedule_es: String,
 }
 
 #[derive(Template)]
@@ -40,6 +84,7 @@ pub struct DeliverySettingsTemplate {
     pub commercial: CommercialSettings,
     pub zones: Vec<DeliveryZone>,
     pub coupons: Vec<CouponView>,
+    pub new_coupon: CouponFormDraft,
     pub can_edit: bool,
 }
 

@@ -211,10 +211,10 @@ Operations from [`authorization-rules.json`](../../contracts/entitlements/author
 | `delivery.order.place` | consumer | `delivery.order.create` | deny | Quotes and checkout |
 | `delivery.order.progress` | owner, manager, cashier, waiter | `delivery.order.manage` | complete_existing | Accept, reject, progress, complete, staff cancel, pay-on-delivery payment confirmation |
 | `delivery.order.refund` | owner, manager | none | allow | Recording refunds |
-| `delivery.settings.update` | owner, manager | `delivery.settings.manage` | deny | Hours, modes, minimum, zones, fees, coupons, payment methods |
+| `delivery.settings.update` | owner, manager | `delivery.settings.manage` | deny | Hours, modes, minimum, zones, fees, coupons, payment methods, toggling storefront average display |
 | `delivery.order.cancel` | consumer | none | allow | Consumer cancellation while the order is still `placed` |
-| `delivery.order.rate` | consumer | none | allow | Submitting a single 1–5 star rating + optional comment within 30 days of `completed` (explicitly checks `delivery` lifecycle grants != `Never`) |
-| `delivery.rating.moderate` | owner, manager | none | allow | Viewing `/dashboard/delivery/ratings`, replying/editing replies, hiding/unhiding ratings, and toggling storefront average display (explicitly checks `delivery` lifecycle grants != `Never`) |
+| `delivery.order.rate` | consumer | none | allow | Submitting a single 1–5 star rating + optional comment within 30 days of `completed` (explicitly checks `delivery` lifecycle grants != `Never`; refused with `409 delivery.rating.unavailable` after customer erasure) |
+| `delivery.rating.moderate` | owner, manager | none | allow | Viewing `/dashboard/delivery/ratings` (paginated, `low`/`unanswered` include hidden ratings marked as hidden), replying/editing replies (refused after customer erasure), hiding/unhiding ratings (explicitly checks `delivery` lifecycle grants != `Never`) |
 
 - A transition requires both the operation role and membership in the transition's contract actors (section 10); staff cancellation therefore stays owner/manager only.
 - Automatic transitions (acceptance timeout, `KitchenTicketStarted`, all tickets ready, `DeliveryCompleted`, payment cancellation on rejection or cancellation) run as the `system` role: the acceptance timer and idempotent outbox consumers that run only when the triggering event was produced under a valid operation and re-check `delivery.order.manage` (existing orders pass under `complete_existing`).
@@ -537,7 +537,7 @@ Suspension follows the top-level `suspension` rule of `authorization-rules.json`
 | T37 | Slug change attempt after storefront-only publication | `error.slug_locked` |
 | T38 | Storefront published twice with the same version (retry) | One `CatalogPublished` (dedupe channel + establishment id + version) |
 | T39 | i18n parity test and CSP scan of storefront templates | Pass |
-| T40 | Rating submitted after `completed` with valid/invalid cancel token, duplicate, or after 30 days | `200`/`403`/`409`/`422`; ETag changes on submit, reply, and erasure |
+| T40 | Rating submitted after `completed` with valid/invalid cancel token, duplicate, erased customer, or after 30 days | `201` (first), `200` (replay), `403`, `409`, `422`; ETag changes on submit, reply, and erasure |
 | T41 | Opt-in public average with <5 vs ≥5 ratings including hidden 1–2★ ratings | Hidden below 5; shown at ≥5 including hidden ratings; no comments; no new catalog version on refresh |
 | T42 | Coupon rules: first order (reuse after reject/cancel, generic error), overnight schedule evaluated at `now`, free delivery (no item discount, no pickup), fail-closed `coupons.is_active = 0` | Enforced; schedule reason shown on day/hour failure |
 

@@ -269,6 +269,7 @@ pub async fn list_for_dashboard(
     est_id: &str,
     filter: RatingFilter,
     limit: i64,
+    offset: i64,
 ) -> AppResult<Vec<DashboardRatingRow>> {
     let sql = match filter {
         RatingFilter::All => {
@@ -279,7 +280,7 @@ pub async fn list_for_dashboard(
              JOIN orders o ON o.establishment_id = r.establishment_id AND o.id = r.order_id
              WHERE r.establishment_id = ? AND r.hidden_at IS NULL
              ORDER BY r.created_at DESC, r.order_id DESC
-             LIMIT ?"
+             LIMIT ? OFFSET ?"
         }
         RatingFilter::Low => {
             "SELECT r.order_id, o.order_number, o.business_date,
@@ -287,9 +288,9 @@ pub async fn list_for_dashboard(
                     r.created_at, r.updated_at
              FROM order_ratings r
              JOIN orders o ON o.establishment_id = r.establishment_id AND o.id = r.order_id
-             WHERE r.establishment_id = ? AND r.hidden_at IS NULL AND r.stars <= 2
+             WHERE r.establishment_id = ? AND r.stars <= 2
              ORDER BY r.created_at DESC, r.order_id DESC
-             LIMIT ?"
+             LIMIT ? OFFSET ?"
         }
         RatingFilter::Unanswered => {
             "SELECT r.order_id, o.order_number, o.business_date,
@@ -297,9 +298,9 @@ pub async fn list_for_dashboard(
                     r.created_at, r.updated_at
              FROM order_ratings r
              JOIN orders o ON o.establishment_id = r.establishment_id AND o.id = r.order_id
-             WHERE r.establishment_id = ? AND r.hidden_at IS NULL AND r.replied_at IS NULL
+             WHERE r.establishment_id = ? AND r.replied_at IS NULL
              ORDER BY r.created_at DESC, r.order_id DESC
-             LIMIT ?"
+             LIMIT ? OFFSET ?"
         }
         RatingFilter::Hidden => {
             "SELECT r.order_id, o.order_number, o.business_date,
@@ -309,12 +310,13 @@ pub async fn list_for_dashboard(
              JOIN orders o ON o.establishment_id = r.establishment_id AND o.id = r.order_id
              WHERE r.establishment_id = ? AND r.hidden_at IS NOT NULL
              ORDER BY r.created_at DESC, r.order_id DESC
-             LIMIT ?"
+             LIMIT ? OFFSET ?"
         }
     };
     Ok(sqlx::query_as(sql)
         .bind(est_id)
         .bind(limit)
+        .bind(offset)
         .fetch_all(pool)
         .await?)
 }

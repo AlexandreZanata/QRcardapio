@@ -12,9 +12,9 @@ use crate::application::delivery::{publishing, settings as delivery_settings};
 use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::domain::account::AccountRole;
 use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
-use crate::domain::delivery::coupon::{CouponInput, CouponKind};
+use crate::domain::delivery::coupon::{CouponInput, CouponKind, validate_coupon_code};
 use crate::domain::delivery::coupon_rules::{
-    CouponRules, format_coupon_rules_summary, format_minute_hm, parse_time_minute,
+    CouponRules, format_minute_hm, format_schedule_condition, parse_time_minute,
 };
 use crate::domain::delivery::schedule::{
     DEFAULT_DAYS_AHEAD, DEFAULT_MIN_NOTICE_MINUTES, DEFAULT_SLOT_INTERVAL_MINUTES,
@@ -28,8 +28,8 @@ use crate::http::handlers::categories::CsrfOnlyForm;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
-use crate::rendering::delivery::{CouponView, DeliverySettingsTemplate};
-use crate::rendering::{PageMeta, render_html};
+use crate::rendering::delivery::{CouponFormDraft, CouponView, DeliverySettingsTemplate};
+use crate::rendering::{FlashMessage, PageMeta, render_html};
 
 const SETTINGS_PATH: &str = "/dashboard/delivery/settings";
 
@@ -154,6 +154,19 @@ pub async fn settings_page(
     tenant: TenantContext,
     jar: CookieJar,
 ) -> AppResult<Response> {
+    let (jar, flash) = take_flash(jar);
+    render_settings_page(&state, locale, tenant, flash, None, jar, StatusCode::OK).await
+}
+
+async fn render_settings_page(
+    state: &AppState,
+    locale: crate::i18n::Locale,
+    tenant: TenantContext,
+    flash: Option<FlashMessage>,
+    failed_draft: Option<(Option<String>, CouponFormDraft)>,
+    jar: CookieJar,
+    status: StatusCode,
+) -> AppResult<Response> {
     let est = &tenant.establishment;
     let access = staff_access(
         &state.pool,
@@ -167,7 +180,16 @@ pub async fn settings_page(
         return Err(AppError::Forbidden("error.module_unavailable"));
     }
     let view = delivery_settings::load_settings_view(&state.pool, &est.id).await?;
-    let (jar, flash) = take_flash(jar);
+    let (failed_id, failed_form) = match failed_draft {
+        Some((id, draft)) => (id, Some(draft)),
+        None => (None, None),
+    };
+    let mut new_coupon = CouponFormDraft::default();
+    if failed_id.is_none()
+        && let Some(draft) = failed_form.clone()
+    {
+        new_coupon = draft;
+    }
     let coupons = view
         .coupons
         .into_iter()
@@ -177,26 +199,75 @@ pub async fn settings_page(
                 is_active: real_is_active,
                 ..CouponRules::default()
             });
-            let value_input = if rules.free_delivery {
-                String::new()
+            let is_open = failed_id.as_deref() == Some(coupon.id.as_str());
+            let draft = if is_open && let Some(ref submitted) = failed_form {
+                submitted.clone()
             } else {
-                match coupon.percent_bps.or(coupon.amount_centavos) {
-                    Some(v) => format!("{},{:02}", v / 100, v % 100),
-                    None => String::new(),
+                let value = if rules.free_delivery {
+                    String::new()
+                } else {
+                    match coupon.percent_bps.or(coupon.amount_centavos) {
+                        Some(v) => format!("{},{:02}", v / 100, v % 100),
+                        None => String::new(),
+                    }
+                };
+                let min_subtotal = format!(
+                    "{},{:02}",
+                    coupon.min_subtotal_centavos / 100,
+                    coupon.min_subtotal_centavos % 100
+                );
+                let weekday_checked =
+                    [0, 1, 2, 3, 4, 5, 6].map(|d| (rules.weekdays_mask & (1 << d)) != 0);
+                CouponFormDraft {
+                    code: coupon.code.clone(),
+                    kind: coupon.kind.as_str().to_owned(),
+                    value,
+                    min_subtotal,
+                    valid_from: coupon
+                        .valid_from
+                        .map(|v| v.format("%Y-%m-%dT%H:%M:%S").to_string())
+                        .unwrap_or_default(),
+                    valid_until: coupon
+                        .valid_until
+                        .map(|v| v.format("%Y-%m-%dT%H:%M:%S").to_string())
+                        .unwrap_or_default(),
+                    max_redemptions: coupon
+                        .max_redemptions
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                    max_per_customer: coupon
+                        .max_per_customer
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                    allow_delivery: coupon.allow_delivery,
+                    allow_pickup: coupon.allow_pickup,
+                    is_active: real_is_active,
+                    first_order_only: rules.first_order_only,
+                    free_delivery: rules.free_delivery,
+                    start_time: rules.start_minute.map(format_minute_hm).unwrap_or_default(),
+                    end_time: rules.end_minute.map(format_minute_hm).unwrap_or_default(),
+                    weekday_checked,
                 }
             };
-            let weekday_checked =
-                [0, 1, 2, 3, 4, 5, 6].map(|d| (rules.weekdays_mask & (1 << d)) != 0);
-            let rule_summaries = format_coupon_rules_summary(&rules, locale);
+            let cond = rules.schedule_condition();
+            let schedule_pt = format_schedule_condition(cond, crate::i18n::Locale::PtBr);
+            let schedule_en = format_schedule_condition(cond, crate::i18n::Locale::En);
+            let schedule_es = format_schedule_condition(cond, crate::i18n::Locale::Es);
+            let schedule_label = match locale {
+                crate::i18n::Locale::PtBr => schedule_pt.clone(),
+                crate::i18n::Locale::En => schedule_en.clone(),
+                crate::i18n::Locale::Es => schedule_es.clone(),
+            };
             CouponView {
                 coupon,
                 rules,
                 real_is_active,
-                value_input,
-                start_time_input: rules.start_minute.map(format_minute_hm).unwrap_or_default(),
-                end_time_input: rules.end_minute.map(format_minute_hm).unwrap_or_default(),
-                weekday_checked,
-                rule_summaries,
+                is_open,
+                draft,
+                schedule_label,
+                schedule_pt,
+                schedule_en,
+                schedule_es,
             }
         })
         .collect();
@@ -219,9 +290,10 @@ pub async fn settings_page(
         commercial: view.commercial,
         zones: view.zones,
         coupons,
+        new_coupon,
         can_edit: access.settings,
     };
-    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
+    Ok((jar, render_html(&tpl, status)?).into_response())
 }
 
 pub async fn save_settings_submit(
@@ -377,26 +449,63 @@ pub async fn delete_zone_submit(
 
 pub async fn create_coupon_submit(
     State(state): State<AppState>,
+    RequestLocale(locale): RequestLocale,
     tenant: TenantContext,
     jar: CookieJar,
     Form(form): Form<CouponForm>,
 ) -> AppResult<Response> {
-    save_coupon_inner(&state, &tenant, jar, None, form).await
+    save_coupon_inner(&state, locale, tenant, jar, None, form).await
 }
 
 pub async fn update_coupon_submit(
     State(state): State<AppState>,
+    RequestLocale(locale): RequestLocale,
     tenant: TenantContext,
     Path(id): Path<String>,
     jar: CookieJar,
     Form(form): Form<CouponForm>,
 ) -> AppResult<Response> {
-    save_coupon_inner(&state, &tenant, jar, Some(&id), form).await
+    save_coupon_inner(&state, locale, tenant, jar, Some(&id), form).await
+}
+
+fn draft_from_coupon_form(form: &CouponForm) -> CouponFormDraft {
+    let weekday_checked = if form.has_rule_fields.is_some() {
+        [
+            form.weekday_0.is_some(),
+            form.weekday_1.is_some(),
+            form.weekday_2.is_some(),
+            form.weekday_3.is_some(),
+            form.weekday_4.is_some(),
+            form.weekday_5.is_some(),
+            form.weekday_6.is_some(),
+        ]
+    } else {
+        [true; 7]
+    };
+    CouponFormDraft {
+        code: form.code.clone(),
+        kind: form.kind.clone(),
+        value: form.value.clone(),
+        min_subtotal: form.min_subtotal.clone(),
+        valid_from: form.valid_from.clone(),
+        valid_until: form.valid_until.clone(),
+        max_redemptions: form.max_redemptions.clone(),
+        max_per_customer: form.max_per_customer.clone(),
+        allow_delivery: form.allow_delivery.is_some(),
+        allow_pickup: form.allow_pickup.is_some(),
+        is_active: form.is_active.is_some(),
+        first_order_only: form.first_order_only.is_some(),
+        free_delivery: form.free_delivery.is_some(),
+        start_time: form.start_time.clone(),
+        end_time: form.end_time.clone(),
+        weekday_checked,
+    }
 }
 
 async fn save_coupon_inner(
     state: &AppState,
-    tenant: &TenantContext,
+    locale: crate::i18n::Locale,
+    tenant: TenantContext,
     jar: CookieJar,
     coupon_id: Option<&str>,
     form: CouponForm,
@@ -411,46 +520,149 @@ async fn save_coupon_inner(
         tenant.role,
     )
     .await?;
-    let free_delivery = form.free_delivery.is_some();
-    let kind = CouponKind::parse(form.kind.trim())
-        .ok_or(AppError::Validation("delivery.invalid_coupon"))?;
-    let value = if free_delivery && form.value.trim().is_empty() {
-        1
-    } else {
-        parse_price_centavos(&form.value)
-            .map_err(|_| AppError::Validation("delivery.invalid_coupon"))?
+    let draft = draft_from_coupon_form(&form);
+    let render_err = |key: &'static str, status: StatusCode| {
+        render_settings_page(
+            state,
+            locale,
+            tenant.clone(),
+            Some(FlashMessage {
+                is_error: true,
+                key: key.to_owned(),
+            }),
+            Some((coupon_id.map(str::to_owned), draft.clone())),
+            jar.clone(),
+            status,
+        )
     };
-    let min_subtotal_centavos = parse_optional_price(&form.min_subtotal)?.unwrap_or(0);
-    let valid_from = parse_optional_datetime(&form.valid_from)?;
-    let valid_until = parse_optional_datetime(&form.valid_until)?;
-    let max_redemptions = parse_optional_i64(&form.max_redemptions)?;
-    let max_per_customer = parse_optional_i64(&form.max_per_customer)?;
-    let weekdays_mask = if form.has_rule_fields.is_some() {
-        [
-            form.weekday_0.is_some(),
-            form.weekday_1.is_some(),
-            form.weekday_2.is_some(),
-            form.weekday_3.is_some(),
-            form.weekday_4.is_some(),
-            form.weekday_5.is_some(),
-            form.weekday_6.is_some(),
-        ]
+    let Some(kind) = CouponKind::parse(form.kind.trim()) else {
+        return render_err("delivery.invalid_coupon", StatusCode::UNPROCESSABLE_ENTITY).await;
+    };
+    if validate_coupon_code(&form.code).is_err() {
+        return render_err(
+            "delivery.coupons.error_code",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    }
+    let free_delivery = form.free_delivery.is_some();
+    let value = if free_delivery {
+        1
+    } else if form.value.trim().is_empty() {
+        return render_err(
+            "delivery.coupons.error_value_required",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    } else {
+        let Ok(parsed) = parse_price_centavos(&form.value) else {
+            return render_err(
+                "delivery.coupons.error_value_range",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await;
+        };
+        let valid_range = match kind {
+            CouponKind::PercentBps => (1..=10_000).contains(&parsed),
+            CouponKind::AmountCentavos => {
+                (1..=crate::domain::commerce::pricing::MAX_ORDER_TOTAL_CENTAVOS).contains(&parsed)
+            }
+        };
+        if !valid_range {
+            return render_err(
+                "delivery.coupons.error_value_range",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await;
+        }
+        parsed
+    };
+    let min_subtotal_centavos = match parse_optional_price(&form.min_subtotal) {
+        Ok(Some(v))
+            if (0..=crate::domain::commerce::pricing::MAX_ORDER_TOTAL_CENTAVOS).contains(&v) =>
+        {
+            v
+        }
+        Ok(None) => 0,
+        _ => {
+            return render_err(
+                "delivery.coupons.error_min_subtotal",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await;
+        }
+    };
+    let (Ok(valid_from), Ok(valid_until)) = (
+        parse_optional_datetime(&form.valid_from),
+        parse_optional_datetime(&form.valid_until),
+    ) else {
+        return render_err(
+            "delivery.coupons.error_dates",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    };
+    if let (Some(start), Some(end)) = (valid_from, valid_until)
+        && end < start
+    {
+        return render_err(
+            "delivery.coupons.error_dates",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    }
+    let (Ok(max_redemptions), Ok(max_per_customer)) = (
+        parse_optional_i64(&form.max_redemptions),
+        parse_optional_i64(&form.max_per_customer),
+    ) else {
+        return render_err(
+            "delivery.coupons.error_limits",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    };
+    if max_redemptions.is_some_and(|v| v < 1) || max_per_customer.is_some_and(|v| v < 1) {
+        return render_err(
+            "delivery.coupons.error_limits",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    }
+    let (Ok(start_minute), Ok(end_minute)) = (
+        parse_time_minute(&form.start_time),
+        parse_time_minute(&form.end_time),
+    ) else {
+        return render_err(
+            "delivery.coupons.error_time_pair",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    };
+    let weekdays_mask = draft
+        .weekday_checked
         .iter()
         .enumerate()
-        .fold(0i64, |acc, (i, on)| if *on { acc | (1 << i) } else { acc })
-    } else {
-        127
-    };
+        .fold(0i64, |acc, (i, on)| if *on { acc | (1 << i) } else { acc });
     let rules = CouponRules {
-        first_order_only: form.first_order_only.is_some(),
+        first_order_only: draft.first_order_only,
         weekdays_mask,
-        start_minute: parse_time_minute(&form.start_time)?,
-        end_minute: parse_time_minute(&form.end_time)?,
+        start_minute,
+        end_minute,
         free_delivery,
-        is_active: form.is_active.is_some(),
+        is_active: draft.is_active,
     };
+    if let Err(AppError::Validation(key)) = rules.validate(draft.allow_delivery) {
+        return render_err(key, StatusCode::UNPROCESSABLE_ENTITY).await;
+    }
+    if !draft.allow_delivery && !draft.allow_pickup {
+        return render_err(
+            "delivery.coupons.error_mode_required",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    }
 
-    delivery_settings::save_coupon_with_rules(
+    match delivery_settings::save_coupon_with_rules(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
@@ -466,20 +678,25 @@ async fn save_coupon_inner(
             valid_until,
             max_redemptions,
             max_per_customer,
-            allow_delivery: form.allow_delivery.is_some(),
-            allow_pickup: form.allow_pickup.is_some(),
-            is_active: form.is_active.is_some(),
+            allow_delivery: draft.allow_delivery,
+            allow_pickup: draft.allow_pickup,
+            is_active: draft.is_active,
         },
         rules,
     )
-    .await?;
-    Ok(with_flash_redirect(
-        jar,
-        SETTINGS_PATH,
-        false,
-        "delivery.flash.coupon_saved",
-        state.config.cookie_secure,
-    ))
+    .await
+    {
+        Ok(_) => Ok(with_flash_redirect(
+            jar,
+            SETTINGS_PATH,
+            false,
+            "delivery.flash.coupon_saved",
+            state.config.cookie_secure,
+        )),
+        Err(AppError::Validation(key)) => render_err(key, StatusCode::UNPROCESSABLE_ENTITY).await,
+        Err(AppError::Conflict(key)) => render_err(key, StatusCode::CONFLICT).await,
+        Err(err) => Err(err),
+    }
 }
 
 pub async fn delete_coupon_submit(

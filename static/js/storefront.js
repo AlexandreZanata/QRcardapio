@@ -167,11 +167,11 @@ if (dataEl && i18nEl) {
     const storeRating = $id("sf-store-rating");
     if (storeRating && data.rating && Number.isSafeInteger(data.rating.average_tenths) && Number.isSafeInteger(data.rating.count)) {
       const avg = (data.rating.average_tenths / 10).toFixed(1).replace(".", locale === "en" ? "." : ",");
-      storeRating.textContent = "★ " + avg + " · " + data.rating.count;
-      const summary = textOr("storefront.rating_summary", "");
-      if (summary) {
-        storeRating.setAttribute("aria-label", summary.replace("{average}", avg).replace("{count}", String(data.rating.count)));
-      }
+      const pill = textOr("storefront.rating_pill", "");
+      storeRating.textContent = pill
+        ? pill.replace("{average}", avg).replace("{count}", String(data.rating.count))
+        : "★ " + avg + " (" + data.rating.count + ")";
+      storeRating.removeAttribute("aria-label");
     }
     window.dispatchEvent(new CustomEvent("qr:langchange", { detail: { locale, dict: bundle[locale] } }));
     refreshCartUi();
@@ -193,7 +193,7 @@ if (dataEl && i18nEl) {
     online: () => navigator.onLine,
     cartChanged: refreshCartUi,
     complete(order) {
-      const historyItem = { order_id: order.order_id, cancel_token: order.cancel_token };
+      const historyItem = { order_id: order.order_id, cancel_token: order.cancel_token, placed_at: new Date().toISOString() };
       writeLocal(orderKey, [historyItem, ...orders().filter(item => item.order_id !== order.order_id)].slice(0, 20));
       refreshCartUi();
       tracking.open(order);

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::domain::loyalty::growth::{
     BonusLabelInfo, DEFAULT_TIER_PERIOD_DAYS, PeriodLedgerSample, TierDefinition,
-    compute_period_points,
+    compute_period_points_between,
 };
 use crate::error::{AppError, AppResult};
 
@@ -318,6 +318,23 @@ pub async fn period_points_in<'e>(
     as_of: DateTime<Utc>,
     period_days: i64,
 ) -> AppResult<i64> {
+    period_points_between_in(
+        executor,
+        est_id,
+        wallet_id,
+        as_of - chrono::Duration::days(period_days),
+        as_of,
+    )
+    .await
+}
+
+pub async fn period_points_between_in<'e>(
+    executor: impl SqliteExecutor<'e>,
+    est_id: &str,
+    wallet_id: &str,
+    window_start: DateTime<Utc>,
+    upper_bound: DateTime<Utc>,
+) -> AppResult<i64> {
     let rows: Vec<PeriodRow> = sqlx::query_as(
         "SELECT e.kind, e.points, e.occurred_at,
                 rev.occurred_at AS reversed_occurred_at,
@@ -352,7 +369,11 @@ pub async fn period_points_in<'e>(
             reversed_is_bonus: r.reversed_is_bonus != 0,
         })
         .collect();
-    Ok(compute_period_points(&samples, as_of, period_days))
+    Ok(compute_period_points_between(
+        &samples,
+        window_start,
+        upper_bound,
+    ))
 }
 
 #[derive(sqlx::FromRow)]
@@ -363,9 +384,10 @@ struct BonusLabelDbRow {
     tier_name_en: String,
     tier_name_es: String,
     is_reversal: i64,
+    is_expiration: i64,
 }
 
-/// Resolves localized bonus labels in one batched query for entries and reversals of bonus entries.
+/// Resolves localized bonus labels in one batched query for bonus entries, reversals and expirations.
 pub async fn bonus_labels_for_entries<'e>(
     executor: impl SqliteExecutor<'e>,
     est_id: &str,
@@ -376,11 +398,12 @@ pub async fn bonus_labels_for_entries<'e>(
     }
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
         "SELECT e.id AS entry_id,
-                COALESCE(b.bonus_kind, br.bonus_kind) AS bonus_kind,
-                COALESCE(b.tier_name_pt, br.tier_name_pt) AS tier_name_pt,
-                COALESCE(b.tier_name_en, br.tier_name_en) AS tier_name_en,
-                COALESCE(b.tier_name_es, br.tier_name_es) AS tier_name_es,
-                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL THEN 1 ELSE 0 END AS is_reversal
+                CASE WHEN b.entry_id IS NOT NULL THEN b.bonus_kind ELSE br.bonus_kind END AS bonus_kind,
+                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_pt ELSE br.tier_name_pt END AS tier_name_pt,
+                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_en ELSE br.tier_name_en END AS tier_name_en,
+                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_es ELSE br.tier_name_es END AS tier_name_es,
+                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL AND e.kind = 'reversal' THEN 1 ELSE 0 END AS is_reversal,
+                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL AND e.kind = 'expiration' THEN 1 ELSE 0 END AS is_expiration
          FROM loyalty_ledger_entries e
          LEFT JOIN loyalty_bonus_entries b
            ON b.establishment_id = e.establishment_id AND b.entry_id = e.id
@@ -389,7 +412,7 @@ pub async fn bonus_labels_for_entries<'e>(
          WHERE e.establishment_id = ",
     );
     qb.push_bind(est_id);
-    qb.push(" AND (b.entry_id IS NOT NULL OR br.entry_id IS NOT NULL) AND e.id IN (");
+    qb.push(" AND (b.entry_id IS NOT NULL OR (br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration'))) AND e.id IN (");
     let mut sep = qb.separated(", ");
     for id in entry_ids {
         sep.push_bind(id);
@@ -407,6 +430,7 @@ pub async fn bonus_labels_for_entries<'e>(
                     tier_name_en: r.tier_name_en,
                     tier_name_es: r.tier_name_es,
                     is_reversal: r.is_reversal != 0,
+                    is_expiration: r.is_expiration != 0,
                 },
             )
         })
@@ -451,7 +475,12 @@ pub async fn upsert_birthday_in(
             consent_recorded_at = excluded.consent_recorded_at,
             updated_by_source = excluded.updated_by_source,
             updated_by_account_id = excluded.updated_by_account_id,
-            updated_at = excluded.updated_at
+            updated_at = CASE
+                WHEN loyalty_birthdays.birth_day = excluded.birth_day
+                 AND loyalty_birthdays.birth_month = excluded.birth_month
+                THEN loyalty_birthdays.updated_at
+                ELSE excluded.updated_at
+            END
          WHERE loyalty_birthdays.establishment_id = excluded.establishment_id",
     )
     .bind(wallet_id)
@@ -515,7 +544,7 @@ pub async fn list_due_birthday_candidates<'e>(
     Ok(sqlx::query_as(
         "SELECT b.establishment_id, b.wallet_id, b.birth_day, b.birth_month, b.updated_at,
                 g.birthday_bonus_points AS bonus_points,
-                p.expiration_days, p.timezone, p.rule_version
+                p.expiration_days, COALESCE(cs.time_zone, p.timezone) AS timezone, p.rule_version
          FROM loyalty_birthdays b
          JOIN loyalty_wallets w
            ON w.id = b.wallet_id AND w.establishment_id = b.establishment_id
@@ -523,6 +552,8 @@ pub async fn list_due_birthday_candidates<'e>(
            ON p.establishment_id = b.establishment_id
          JOIN loyalty_growth_settings g
            ON g.establishment_id = b.establishment_id
+         LEFT JOIN commercial_settings cs
+           ON cs.establishment_id = b.establishment_id
          WHERE w.closed_at IS NULL
            AND p.status = 'active'
            AND g.birthday_bonus_points > 0
@@ -536,6 +567,36 @@ pub async fn list_due_birthday_candidates<'e>(
     .bind(after_wal)
     .bind(limit)
     .fetch_all(executor)
+    .await?)
+}
+
+pub async fn get_birthday_candidate_in<'e>(
+    executor: impl SqliteExecutor<'e>,
+    est_id: &str,
+    wallet_id: &str,
+) -> AppResult<Option<DueBirthdayCandidate>> {
+    Ok(sqlx::query_as(
+        "SELECT b.establishment_id, b.wallet_id, b.birth_day, b.birth_month, b.updated_at,
+                g.birthday_bonus_points AS bonus_points,
+                p.expiration_days, COALESCE(cs.time_zone, p.timezone) AS timezone, p.rule_version
+         FROM loyalty_birthdays b
+         JOIN loyalty_wallets w
+           ON w.id = b.wallet_id AND w.establishment_id = b.establishment_id
+         JOIN loyalty_programs p
+           ON p.establishment_id = b.establishment_id
+         JOIN loyalty_growth_settings g
+           ON g.establishment_id = b.establishment_id
+         LEFT JOIN commercial_settings cs
+           ON cs.establishment_id = b.establishment_id
+         WHERE b.establishment_id = ?
+           AND b.wallet_id = ?
+           AND w.closed_at IS NULL
+           AND p.status = 'active'
+           AND g.birthday_bonus_points > 0",
+    )
+    .bind(est_id)
+    .bind(wallet_id)
+    .fetch_optional(executor)
     .await?)
 }
 
@@ -553,6 +614,7 @@ pub struct ExportLedgerWithBonusRow {
     pub tier_name_en: Option<String>,
     pub tier_name_es: Option<String>,
     pub is_reversal: i64,
+    pub is_expiration: i64,
 }
 
 pub async fn export_rows_with_bonus<'e>(
@@ -562,11 +624,20 @@ pub async fn export_rows_with_bonus<'e>(
     Ok(sqlx::query_as(
         "SELECT w.id AS wallet_id, w.customer_id, w.balance_points,
                 e.kind, e.points, e.reason, e.occurred_at,
-                COALESCE(b.bonus_kind, br.bonus_kind) AS bonus_kind,
-                COALESCE(b.tier_name_pt, br.tier_name_pt) AS tier_name_pt,
-                COALESCE(b.tier_name_en, br.tier_name_en) AS tier_name_en,
-                COALESCE(b.tier_name_es, br.tier_name_es) AS tier_name_es,
-                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL THEN 1 ELSE 0 END AS is_reversal
+                CASE WHEN b.entry_id IS NOT NULL THEN b.bonus_kind
+                     WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.bonus_kind
+                     ELSE NULL END AS bonus_kind,
+                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_pt
+                     WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_pt
+                     ELSE NULL END AS tier_name_pt,
+                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_en
+                     WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_en
+                     ELSE NULL END AS tier_name_en,
+                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_es
+                     WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_es
+                     ELSE NULL END AS tier_name_es,
+                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL AND e.kind = 'reversal' THEN 1 ELSE 0 END AS is_reversal,
+                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL AND e.kind = 'expiration' THEN 1 ELSE 0 END AS is_expiration
          FROM loyalty_wallets w
          JOIN loyalty_ledger_entries e
            ON e.establishment_id = w.establishment_id AND e.wallet_id = w.id

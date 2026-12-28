@@ -32,6 +32,8 @@ pub struct RatingSubmitOutcome {
     pub created: bool,
 }
 
+pub const RATINGS_PAGE_SIZE: i64 = 100;
+
 pub struct DashboardRatingsData {
     pub stats_30: RatingPeriodStats,
     pub stats_90: RatingPeriodStats,
@@ -42,6 +44,9 @@ pub struct DashboardRatingsData {
     pub can_edit_settings: bool,
     pub time_zone: String,
     pub filter: RatingFilter,
+    pub page: i64,
+    pub has_prev: bool,
+    pub has_next: bool,
     pub rows: Vec<DashboardRatingRow>,
 }
 
@@ -104,6 +109,12 @@ pub async fn submit_rating(
     if order.state != OrderState::Completed {
         return Err(AppError::Conflict("delivery.rating.unavailable"));
     }
+    if delivery_orders::get_customer_id_for_order(&mut *tx, &est.id, &order.id)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::Conflict("delivery.rating.unavailable"));
+    }
     if !is_within_rating_window(order.completed_at, now) {
         return Err(AppError::Conflict("delivery.rating.window_closed"));
     }
@@ -163,6 +174,7 @@ pub async fn authorize_moderation(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn load_dashboard_ratings(
     pool: &SqlitePool,
     catalog: &CommercialCatalog,
@@ -170,6 +182,7 @@ pub async fn load_dashboard_ratings(
     est_id: &str,
     role: MemberRole,
     filter: RatingFilter,
+    page: i64,
     now: DateTime<Utc>,
 ) -> AppResult<DashboardRatingsData> {
     authorize_moderation(pool, catalog, enforcement, est_id, role).await?;
@@ -203,7 +216,13 @@ pub async fn load_dashboard_ratings(
     let low_unanswered_count = delivery_ratings::count_low_unanswered(pool, est_id).await?;
     let show_average = delivery_ratings::show_average_setting(pool, est_id).await?;
     let time_zone = business_hours::load(pool, est_id).await?.settings.time_zone;
-    let rows = delivery_ratings::list_for_dashboard(pool, est_id, filter, 100).await?;
+    let page = page.max(1);
+    let offset = (page - 1).saturating_mul(RATINGS_PAGE_SIZE);
+    let mut rows =
+        delivery_ratings::list_for_dashboard(pool, est_id, filter, RATINGS_PAGE_SIZE + 1, offset)
+            .await?;
+    let has_next = rows.len() > RATINGS_PAGE_SIZE as usize;
+    rows.truncate(RATINGS_PAGE_SIZE as usize);
     Ok(DashboardRatingsData {
         stats_30,
         stats_90,
@@ -214,6 +233,9 @@ pub async fn load_dashboard_ratings(
         can_edit_settings: access.settings,
         time_zone,
         filter,
+        page,
+        has_prev: page > 1,
+        has_next,
         rows,
     })
 }
@@ -233,6 +255,18 @@ pub async fn reply_to_rating(
     authorize_moderation(pool, catalog, enforcement, est_id, role).await?;
     let reply = validate_reply(raw_reply)?;
     let mut tx = begin_immediate(pool).await?;
+    if delivery_ratings::get_for_order(&mut *tx, est_id, order_id)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::NotFound("error.not_found"));
+    }
+    if delivery_orders::get_customer_id_for_order(&mut *tx, est_id, order_id)
+        .await?
+        .is_none()
+    {
+        return Err(AppError::Conflict("delivery.rating.unavailable"));
+    }
     let updated = delivery_ratings::save_reply_in(
         &mut tx,
         est_id,

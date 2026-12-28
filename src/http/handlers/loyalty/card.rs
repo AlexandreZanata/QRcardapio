@@ -9,15 +9,14 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::application::loyalty::card as card_app;
-use crate::domain::loyalty::growth::{
-    format_day_month, format_multiplier_bps, format_statement_reason,
-};
+use crate::domain::loyalty::growth::format_statement_reason;
 use crate::domain::loyalty::{EntryKind, RewardKind, is_valid_card_token};
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::delivery::api::enforce_same_origin;
 use crate::http::middleware::auth::ClientIp;
 use crate::http::middleware::locale::RequestLocale;
 use crate::i18n::pick_localized_text;
+use crate::rendering::loyalty::build_tier_summary_view;
 use crate::rendering::loyalty_card::{
     CardCouponView, CardEntryView, CardRewardView, IssuedCouponView, LoyaltyCardTemplate,
     format_card_date, format_card_timestamp, format_coupon_label,
@@ -48,6 +47,8 @@ pub struct CardRedeemForm {
 pub struct CardLangQuery {
     #[serde(default)]
     pub(super) lang: Option<String>,
+    #[serde(default)]
+    pub(super) notice: Option<String>,
 }
 
 /// Redirects accidental GET requests on `/f/{token}/redeem` back to the card page.
@@ -101,11 +102,26 @@ pub async fn card_page(
     RequestLocale(locale): RequestLocale,
     ClientIp(ip): ClientIp,
     Path(token): Path<String>,
+    Query(query): Query<CardLangQuery>,
 ) -> AppResult<Response> {
     if state.rate_limiters.loyalty_card_ip.check_key(&ip).is_err() {
         return Err(AppError::RateLimited);
     }
-    render_card(&state, locale, &token, None, false, None, StatusCode::OK).await
+    let notice_key = match query.notice.as_deref() {
+        Some("birthday_saved") => Some("loyalty.flash.birthday_saved"),
+        Some("birthday_removed") => Some("loyalty.flash.birthday_removed"),
+        _ => None,
+    };
+    render_card(
+        &state,
+        locale,
+        &token,
+        notice_key,
+        false,
+        None,
+        StatusCode::OK,
+    )
+    .await
 }
 
 pub async fn card_theme_css(
@@ -309,35 +325,9 @@ pub(super) async fn render_card(
         })
         .collect();
 
-    let tier_summary = data.tier_status.map(|s| {
-        let current_name = s
-            .current
-            .as_ref()
-            .map(|t| t.localized_name(locale).to_owned());
-        let current_multiplier = s
-            .current
-            .as_ref()
-            .map(|t| format_multiplier_bps(t.multiplier_bps, locale));
-        let next_name = s.next.as_ref().map(|t| t.localized_name(locale).to_owned());
-        let next_multiplier = s
-            .next
-            .as_ref()
-            .map(|t| format_multiplier_bps(t.multiplier_bps, locale));
-        let is_top_tier = s.current.is_some() && s.next.is_none();
-        crate::rendering::loyalty::WalletTierSummaryView {
-            current_name,
-            current_multiplier,
-            period_points: s.period_points,
-            period_days: s.period_days,
-            next_name,
-            next_multiplier,
-            missing_for_next: s.missing_for_next,
-            is_top_tier,
-        }
-    });
-    let birthday_display = data
-        .birthday
-        .map(|(day, month)| format_day_month(day, month, locale));
+    let tier_summary = data.tier_status.map(|s| build_tier_summary_view(s, locale));
+    let can_save_birthday =
+        data.program_active && data.module_redeem_allowed && data.birthday_bonus_points > 0;
 
     let tpl = LoyaltyCardTemplate {
         page: PageMeta::new(locale, "loyalty_card.title", None),
@@ -353,7 +343,8 @@ pub(super) async fn render_card(
         next_expiry_date,
         next_expiry_points,
         tier_summary,
-        birthday_display,
+        has_birthday: data.has_birthday,
+        can_save_birthday,
         birthday_bonus_points: data.birthday_bonus_points,
         can_redeem: data.can_redeem,
         program_active: data.program_active,

@@ -34,6 +34,8 @@ export function setupTracking({ $id, t, locale = () => "pt-BR", localized, money
   const ratingText = $id("sf-rating-text");
   const ratingReplyWrap = $id("sf-rating-reply-wrap");
   const ratingReplyText = $id("sf-rating-reply-text");
+  const historyBox = $id("sf-track-history");
+  const historyList = $id("sf-track-history-list");
   let current;
   let timer;
   let controller;
@@ -79,6 +81,38 @@ export function setupTracking({ $id, t, locale = () => "pt-BR", localized, money
       if (ratingReplyText) ratingReplyText.textContent = "";
       if (ratingReplyWrap) ratingReplyWrap.hidden = true;
       syncStarHighlight();
+    }
+    if (historyBox) {
+      historyBox.hidden = true;
+      historyList?.replaceChildren();
+    }
+  }
+
+  function renderHistory() {
+    if (!historyBox || !historyList) return;
+    const saved = orders().filter(item => trackedId.test(item?.order_id || "") && item.order_id !== current?.order_id);
+    historyList.replaceChildren();
+    historyBox.hidden = saved.length === 0;
+    const currentLocale = typeof locale === "function" ? locale() : "pt-BR";
+    for (const item of saved) {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sf-btn-secondary";
+      const code = item.order_id.slice(-6).toUpperCase();
+      let label = t("storefront.previous_order_item").replace("{code}", code);
+      if (typeof item.placed_at === "string") {
+        const dt = new Date(item.placed_at);
+        if (!Number.isNaN(dt.getTime())) {
+          label += " · " + new Intl.DateTimeFormat(currentLocale, {
+            day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+          }).format(dt);
+        }
+      }
+      btn.textContent = label;
+      btn.addEventListener("click", () => open(item));
+      li.append(btn);
+      historyList.append(li);
     }
   }
 
@@ -141,6 +175,7 @@ export function setupTracking({ $id, t, locale = () => "pt-BR", localized, money
     }
     cancel.hidden = !canCancel;
     cancel.setAttribute("aria-disabled", String(cancelling));
+    renderHistory();
     if (!view) return;
     content.replaceChildren();
     const details = document.createElement("p");

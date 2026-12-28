@@ -51,6 +51,8 @@ struct RatingResponseBody {
 pub struct RatingsFilterQuery {
     #[serde(default)]
     pub filter: Option<String>,
+    #[serde(default)]
+    pub page: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +61,8 @@ pub struct ReplyForm {
     pub reply: String,
     #[serde(default)]
     pub filter: String,
+    #[serde(default)]
+    pub page: String,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +71,8 @@ pub struct HideForm {
     pub hidden: String,
     #[serde(default)]
     pub filter: String,
+    #[serde(default)]
+    pub page: String,
 }
 
 pub async fn post_rating(
@@ -145,6 +151,12 @@ pub async fn ratings_page(
 ) -> AppResult<Response> {
     let est = &tenant.establishment;
     let filter = RatingFilter::parse(query.filter.as_deref());
+    let page = query
+        .page
+        .as_deref()
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
+        .filter(|p| *p >= 1)
+        .unwrap_or(1);
     let data = rating_app::load_dashboard_ratings(
         &state.pool,
         &state.commercial_catalog,
@@ -152,6 +164,7 @@ pub async fn ratings_page(
         &est.id,
         tenant.role,
         filter,
+        page,
         Utc::now(),
     )
     .await?;
@@ -194,6 +207,25 @@ pub async fn ratings_page(
             created_at_label: format_card_timestamp(&r.created_at, &data.time_zone, locale),
         })
         .collect();
+    let cat = Catalog::global();
+    let count_parts = |count: i64| {
+        let key = if count == 1 {
+            "delivery.ratings.count_one"
+        } else {
+            "delivery.ratings.count_other"
+        };
+        let args = serde_json::json!({ "count": count }).to_string();
+        let text = cat.t(locale, key).replace("{count}", &count.to_string());
+        (key, args, text)
+    };
+    let (count_30_key, count_30_args, count_30_text) = count_parts(data.stats_30.count);
+    let (count_90_key, count_90_args, count_90_text) = count_parts(data.stats_90.count);
+    let prev_url = data.has_prev.then(|| page_url(data.filter, data.page - 1));
+    let next_url = data.has_next.then(|| page_url(data.filter, data.page + 1));
+    let page_args = serde_json::json!({ "page": data.page }).to_string();
+    let page_text = cat
+        .t(locale, "delivery.ratings.page_indicator")
+        .replace("{page}", &data.page.to_string());
     let tpl = DeliveryRatingsTemplate {
         page: PageMeta::new(locale, "delivery.ratings.page_title", flash)
             .with_member_role(tenant.role),
@@ -204,14 +236,23 @@ pub async fn ratings_page(
         has_theme: true,
         active_nav: "delivery_orders",
         filter: data.filter.as_str(),
+        page_number: data.page,
+        prev_url,
+        next_url,
+        page_args,
+        page_text,
         avg_30_display: data
             .avg_30
             .map_or_else(|| "—".to_owned(), |a| a.format_average(locale)),
-        count_30: data.stats_30.count,
+        count_30_key,
+        count_30_args,
+        count_30_text,
         avg_90_display: data
             .avg_90
             .map_or_else(|| "—".to_owned(), |a| a.format_average(locale)),
-        count_90: data.stats_90.count,
+        count_90_key,
+        count_90_args,
+        count_90_text,
         low_unanswered_count: data.low_unanswered_count,
         show_average: data.show_average,
         can_edit_settings: data.can_edit_settings,
@@ -241,7 +282,7 @@ pub async fn reply_submit(
         Utc::now(),
     )
     .await?;
-    let target = return_url(&form.filter);
+    let target = return_url(&form.filter, &form.page);
     Ok(with_flash_redirect(
         jar,
         &target,
@@ -272,7 +313,7 @@ pub async fn hide_submit(
         Utc::now(),
     )
     .await?;
-    let target = return_url(&form.filter);
+    let target = return_url(&form.filter, &form.page);
     let flash_key = if hidden {
         "delivery.ratings.flash_hidden"
     } else {
@@ -287,13 +328,24 @@ pub async fn hide_submit(
     ))
 }
 
-fn return_url(filter: &str) -> String {
-    let f = RatingFilter::parse(Some(filter));
-    if f == RatingFilter::All {
-        RATINGS_PATH.to_owned()
-    } else {
-        format!("{RATINGS_PATH}?filter={}", f.as_str())
+fn page_url(filter: RatingFilter, page: i64) -> String {
+    match (filter == RatingFilter::All, page <= 1) {
+        (true, true) => RATINGS_PATH.to_owned(),
+        (false, true) => format!("{RATINGS_PATH}?filter={}", filter.as_str()),
+        (true, false) => format!("{RATINGS_PATH}?page={page}"),
+        (false, false) => format!("{RATINGS_PATH}?filter={}&page={page}", filter.as_str()),
     }
+}
+
+fn return_url(filter: &str, page_raw: &str) -> String {
+    let f = RatingFilter::parse(Some(filter));
+    let page = page_raw
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|p| *p >= 1)
+        .unwrap_or(1);
+    page_url(f, page)
 }
 
 fn json_err(locale: Locale, err: &AppError) -> Response {

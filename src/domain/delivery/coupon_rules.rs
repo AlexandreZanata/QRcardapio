@@ -58,17 +58,18 @@ impl CouponRules {
     }
 
     pub fn validate(&self, allow_delivery: bool) -> AppResult<()> {
-        const INVALID: AppError = AppError::Validation("delivery.invalid_coupon");
         if !(1..=ALL_WEEKDAYS_MASK).contains(&self.weekdays_mask) {
-            return Err(INVALID);
+            return Err(AppError::Validation("delivery.coupons.error_weekdays"));
         }
         match (self.start_minute, self.end_minute) {
             (None, None) => {}
             (Some(s), Some(e)) if (0..1440).contains(&s) && (0..1440).contains(&e) && s != e => {}
-            _ => return Err(INVALID),
+            _ => return Err(AppError::Validation("delivery.coupons.error_time_pair")),
         }
         if self.free_delivery && !allow_delivery {
-            return Err(INVALID);
+            return Err(AppError::Validation(
+                "delivery.coupons.error_free_delivery_mode",
+            ));
         }
         Ok(())
     }
@@ -137,16 +138,16 @@ pub fn parse_time_minute(raw: &str) -> AppResult<Option<i64>> {
         return Ok(None);
     }
     let Some((hh, mm)) = trimmed.split_once(':') else {
-        return Err(AppError::Validation("delivery.invalid_coupon"));
+        return Err(AppError::Validation("delivery.coupons.error_time_pair"));
     };
     let h: i64 = hh
         .parse()
-        .map_err(|_| AppError::Validation("delivery.invalid_coupon"))?;
+        .map_err(|_| AppError::Validation("delivery.coupons.error_time_pair"))?;
     let m: i64 = mm
         .parse()
-        .map_err(|_| AppError::Validation("delivery.invalid_coupon"))?;
+        .map_err(|_| AppError::Validation("delivery.coupons.error_time_pair"))?;
     if !(0..24).contains(&h) || !(0..60).contains(&m) {
-        return Err(AppError::Validation("delivery.invalid_coupon"));
+        return Err(AppError::Validation("delivery.coupons.error_time_pair"));
     }
     Ok(Some(h * 60 + m))
 }

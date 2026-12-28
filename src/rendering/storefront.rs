@@ -221,9 +221,7 @@ pub struct StorefrontTemplate {
     pub from_label: String,
     pub cart_open_text: String,
     pub privacy_notice_text: String,
-    pub rating_display: Option<String>,
-    pub rating_count: i64,
-    pub rating_aria_label: String,
+    pub rating_pill_text: Option<String>,
     pub categories: Vec<StorefrontCategoryView>,
     pub storefront_data_json: String,
     pub storefront_i18n_json: String,
@@ -381,17 +379,12 @@ pub fn render_storefront_html(
         .t(locale, "storefront.privacy_notice")
         .replace("{establishment}", &payload.name);
 
-    let (rating_display, rating_count, rating_aria_label) = match payload.rating {
-        Some(avg) => {
-            let formatted = avg.format_average(locale);
-            let label = cat
-                .t(locale, "storefront.rating_summary")
-                .replace("{average}", &formatted)
-                .replace("{count}", &avg.count.to_string());
-            (Some(formatted), avg.count, label)
-        }
-        None => (None, 0, String::new()),
-    };
+    let rating_pill_text = payload.rating.map(|avg| {
+        let formatted = avg.format_average(locale);
+        cat.t(locale, "storefront.rating_pill")
+            .replace("{average}", &formatted)
+            .replace("{count}", &avg.count.to_string())
+    });
 
     let tpl = StorefrontTemplate {
         locale_code: locale.code(),
@@ -421,9 +414,7 @@ pub fn render_storefront_html(
         from_label: cat.t(locale, "storefront.from_price").to_owned(),
         cart_open_text: cat.t(locale, "storefront.view_cart").to_owned(),
         privacy_notice_text,
-        rating_display,
-        rating_count,
-        rating_aria_label,
+        rating_pill_text,
         categories,
         storefront_data_json,
         storefront_i18n_json: cat.storefront_embedded_json().to_owned(),

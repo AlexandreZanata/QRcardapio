@@ -212,10 +212,10 @@ Implemented `internal_preview` endpoints in `contracts/modules/loyalty.json`:
 | `POST` | `/dashboard/loyalty/rewards`, `/dashboard/loyalty/campaigns` | member | Create rewards (including coupon value) and campaigns (with optional `weekdays_mask`) |
 | `POST` | `/dashboard/loyalty/redemptions`, `/{id}/fulfill`, `/{id}/void` | member | Staff redemption, manual fulfillment, void (refused when used in an online order) |
 | `GET` | `/dashboard/loyalty/export` | member | Owner CSV export (`data.export`) with localized entry labels |
-| `GET` | `/f/{token}` | consumer | Private card view (balance, next expiry, active tier, birthday day/month form, last 20 entries, rewards, valid coupons; zero PII, `no-store`, `noindex`, `no-referrer`) |
+| `GET` | `/f/{token}` | consumer | Private card view (balance, next expiry, active tier, birthday saved notice + remove button or save form when active and bonus > 0, last 20 entries, rewards, valid coupons; zero name, phone, email, or birth date displayed, `no-store`, `noindex`, `no-referrer`) |
 | `GET` | `/f/{token}/theme.css` | consumer | Establishment brand accent variables for strict CSP |
 | `POST` | `/f/{token}/redeem` | consumer | Exchange coupon reward (`confirm`, one-time `form_key`, same-origin `Origin` check, max 5/wallet/day, one-time code with `/s/{slug}/#cupom=...`) |
-| `POST` | `/f/{token}/birthday` | consumer | Save birthday day/month once with explicit consent, or remove (`action=remove`); returns `birthday_already_set` if already set |
+| `POST` | `/f/{token}/birthday` | consumer | Save birthday day/month once with explicit consent (only when module is allowed, program active, and bonus > 0; repeated identical save succeeds), or remove (`action=remove`); redirects (`303`) with `?notice=`, returns `birthday_already_set` for a different date |
 
 `POST /dashboard/loyalty/entries` maps `kind` to `loyalty.points.credit`, `loyalty.points.debit` or `loyalty.points.reverse`.
 

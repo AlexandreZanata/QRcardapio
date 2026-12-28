@@ -115,8 +115,15 @@ pub async fn evaluate_order_credit_with_catalog(
     let eligible = (view.items_subtotal_centavos - view.discount_centavos)
         .max(0)
         .min(net_confirmed);
-    let current_tier =
-        growth_consumers::current_tier_before_credit_in(tx, est_id, &wallet.id, event_dt).await?;
+    let now_dt = Utc::now();
+    let current_tier = growth_consumers::current_tier_before_credit_in(
+        tx,
+        est_id,
+        &wallet.id,
+        event_dt,
+        event_dt.max(now_dt),
+    )
+    .await?;
     let base_points = compute_earned_points(
         eligible,
         program.points_per_real,
@@ -139,7 +146,7 @@ pub async fn evaluate_order_credit_with_catalog(
         .format("%Y-%m-%d")
         .to_string();
     let entry_id = Uuid::now_v7().to_string();
-    let now = Utc::now().to_rfc3339();
+    let now = now_dt.to_rfc3339();
     loyalty_ledger::insert_entry_in(
         tx,
         NewLedgerEntry {

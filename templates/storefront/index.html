@@ -53,8 +53,8 @@
            data-i18n-text-pt="{{ establishment_description }}"
            data-i18n-text-en="{{ establishment_description_en }}"
            data-i18n-text-es="{{ establishment_description_es }}">{{ establishment_display_description }}</p>
-        {% if let Some(avg) = rating_display.as_deref() %}
-        <p class="sf-rating-pill" id="sf-store-rating" aria-label="{{ rating_aria_label }}">★ {{ avg }} · {{ rating_count }}</p>
+        {% if let Some(pill) = rating_pill_text.as_deref() %}
+        <p class="sf-rating-pill" id="sf-store-rating">{{ pill }}</p>
         {% endif %}
         </div>
         <p id="sf-status-banner" class="sf-status-banner" data-i18n="storefront.offline" role="status" hidden>{{ self.t("storefront.offline") }}</p>
@@ -313,6 +313,10 @@
           <p id="sf-pix-copy-status" role="status" hidden></p>
         </section>
         <p id="sf-track-error" class="sf-error" role="status" hidden></p>
+        <section id="sf-track-history" class="sf-stack" aria-labelledby="sf-track-history-heading" hidden>
+          <h3 id="sf-track-history-heading" data-i18n="storefront.previous_orders">{{ self.t("storefront.previous_orders") }}</h3>
+          <ul id="sf-track-history-list" class="sf-history-list"></ul>
+        </section>
       </section>
     </main>
 

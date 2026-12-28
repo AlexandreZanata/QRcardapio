@@ -108,14 +108,7 @@ impl Coupon {
         {
             return CouponEvaluation::Rejected;
         }
-        if let Some(max_customer) = self.max_per_customer
-            && customer_redemptions >= max_customer
-        {
-            return CouponEvaluation::Rejected;
-        }
-        if rules.is_some_and(|r| r.first_order_only) && has_prior_order {
-            return CouponEvaluation::Rejected;
-        }
+        // Check time and schedule before phone-scoped rules so out-of-hours answers never reveal phone history.
         let needs_local_time = self.valid_from.is_some()
             || self.valid_until.is_some()
             || rules.is_some_and(|r| r.weekdays_mask != 127 || r.start_minute.is_some());
@@ -133,6 +126,14 @@ impl Coupon {
             {
                 return CouponEvaluation::RejectedSchedule(r.schedule_condition());
             }
+        }
+        if let Some(max_customer) = self.max_per_customer
+            && customer_redemptions >= max_customer
+        {
+            return CouponEvaluation::Rejected;
+        }
+        if rules.is_some_and(|r| r.first_order_only) && has_prior_order {
+            return CouponEvaluation::Rejected;
         }
         if free_delivery {
             return CouponEvaluation::AppliedFreeDelivery;

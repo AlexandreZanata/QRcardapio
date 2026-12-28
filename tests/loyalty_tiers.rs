@@ -21,6 +21,7 @@ use qrcardapio::application::loyalty::growth as growth_app;
 use qrcardapio::application::loyalty::ledger::{self, ManualEntryInput, ManualEntryKind};
 use qrcardapio::application::loyalty::programs::{self, SaveProgramInput};
 use qrcardapio::domain::commercial::catalog;
+use qrcardapio::domain::delivery::coupon_rules::local_naive_for_tz;
 use qrcardapio::domain::entitlements::MemberRole;
 use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::database::queries::domain_events::StoredEvent;
@@ -82,7 +83,7 @@ async fn grant_loyalty(pool: &sqlx::SqlitePool, est_id: &str, grantor_id: &str) 
             id, establishment_id, offer_kind, offer_code, grant_kind,
             starts_on, ends_on, reason, granted_by_account_id, created_at
          ) VALUES (?, ?, 'module', 'loyalty', 'internal_preview',
-                   date('now', '-1 day'), date('now', '+30 day'), 'loyalty growth test', ?, datetime('now'))",
+                   date('now', '-2 day'), date('now', '+30 day'), 'loyalty growth test', ?, datetime('now'))",
     )
     .bind(Uuid::now_v7().to_string())
     .bind(est_id)
@@ -120,13 +121,15 @@ async fn insert_completed_paid_order(
             channel, fulfillment, catalog_channel, catalog_version, state, version,
             items_subtotal_centavos, discount_centavos, delivery_fee_centavos, total_centavos,
             acceptance_deadline_at, placed_at, completed_at, updated_at
-         ) VALUES (?, ?, ?, date('now'), 1,
+         ) VALUES (?, ?, ?, date('now'),
+                   (SELECT COALESCE(MAX(order_number), 0) + 1 FROM orders WHERE establishment_id = ?),
                    'delivery', 'delivery', 'storefront', 1, 'completed', 2,
                    ?, 0, 0, ?, ?, ?, ?, ?)",
     )
     .bind(&order_id)
     .bind(est_id)
     .bind(Uuid::new_v4().simple().to_string())
+    .bind(est_id)
     .bind(subtotal_centavos)
     .bind(subtotal_centavos)
     .bind(&now)
@@ -195,6 +198,14 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
         "cashier",
     )
     .await;
+    let waiter = invite_member(
+        &h.pool,
+        &est_id,
+        &est_owner,
+        "waiter-loyalty@example.test",
+        "waiter",
+    )
+    .await;
 
     programs::save_program(
         &h.pool,
@@ -224,7 +235,8 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
         StatusCode::FORBIDDEN
     );
 
-    // Cashier denied on growth/tiers even with invalid values.
+    // Denied roles get 403, not 422, even with malformed values: the cashier cannot configure growth or
+    // tiers, and the waiter (no loyalty.points.credit) cannot save a birthday.
     assert_eq!(
         submit(
             &app,
@@ -247,14 +259,48 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
         .status(),
         StatusCode::FORBIDDEN
     );
+    assert_eq!(
+        submit(
+            &app,
+            &waiter,
+            "/dashboard/loyalty/wallets/any/birthday",
+            "action=save&birth_day=abc&birth_month=",
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    // Owner sending malformed birthday gets flash redirect instead of 422.
+    assert_eq!(
+        submit(
+            &app,
+            &est_owner,
+            "/dashboard/loyalty/wallets/any/birthday",
+            "action=save&birth_day=abc&birth_month=5&consent=1",
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
 
-    // Campaign weekdays: Tuesday only (weekday_1=1).
+    // Campaign weekdays derived from the test clock in America/Sao_Paulo (never hardcoded).
+    let base_now = Utc::now();
+    let base_local_date = local_naive_for_tz(base_now, "America/Sao_Paulo")
+        .unwrap()
+        .date();
+    // Yesterday is on too: the late orders below happened up to 3 hours ago, maybe before midnight.
+    let wd_idx = base_local_date.weekday().num_days_from_monday();
+    let wd_prev = (wd_idx + 6) % 7;
+    let camp_start = (base_local_date - Duration::days(1)).format("%Y-%m-%d");
+    let camp_end = (base_local_date + Duration::days(30)).format("%Y-%m-%d");
     assert_eq!(
         submit(
             &app,
             &est_owner,
             "/dashboard/loyalty/campaigns",
-            "name=Terca+Dobro&kind=multiplier&multiplier_bps=20000&starts_on=2026-01-01&ends_on=2027-12-31&has_weekdays=1&weekday_1=1",
+            &format!(
+                "name=Dia+Dobro&kind=multiplier&multiplier_bps=20000&starts_on={camp_start}&ends_on={camp_end}&has_weekdays=1&weekday_{wd_idx}=1&weekday_{wd_prev}=1"
+            ),
         )
         .await
         .status(),
@@ -264,7 +310,10 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
         .await
         .unwrap();
     assert_eq!(campaigns.len(), 1);
-    assert_eq!(campaigns[0].weekdays_mask, 2);
+    assert_eq!(
+        campaigns[0].weekdays_mask,
+        (1i64 << wd_idx) | (1i64 << wd_prev)
+    );
 
     // Configure 90-day period and 50-point birthday bonus.
     assert_eq!(
@@ -302,6 +351,25 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
     }
     let tiers = loyalty_growth::list_tiers(&h.pool, &est_id).await.unwrap();
     assert_eq!(tiers.len(), 4);
+    // Double-submit of an identical tier returns the existing id instead of tier_limit/duplicate.
+    let dup_id = growth_app::save_tier(
+        &h.pool,
+        growth_app::SaveTierInput {
+            establishment_id: &est_id,
+            tier_id: None,
+            name_pt: "Diamante",
+            name_en: "Diamond",
+            name_es: "Diamante",
+            min_points: 500,
+            multiplier_bps: 20_000,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        dup_id,
+        tiers.iter().find(|t| t.name_pt == "Diamante").unwrap().id
+    );
     assert!(
         growth_app::save_tier(
             &h.pool,
@@ -361,9 +429,10 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
     .await
     .unwrap();
 
-    // Order R$ 100,00 on a Tuesday (2026-12-29T15:00Z = Tue 12:00 BRT):
+    // Order R$ 100,00 using the current clock after the seed credit (aligned with the campaign):
     // Campaign (2x) applies to main order_credit -> 200 pts.
     // Tier Ouro (1.50x) bonus applies to BASE points (100), NOT campaign -> 50 pts!
+    let event_at = Utc::now();
     let order_id = insert_completed_paid_order(&h.pool, &est_id, &cust_id, 10_000, 0).await;
     let event = StoredEvent {
         seq: 1,
@@ -375,7 +444,7 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
         aggregate_id: order_id.clone(),
         correlation_id: Uuid::now_v7().to_string(),
         causation_id: None,
-        occurred_at: "2026-12-29T15:00:00Z".into(),
+        occurred_at: event_at.to_rfc3339(),
         payload: json!({ "order_id": order_id }).to_string(),
     };
     let mut tx = h.pool.begin().await.unwrap();
@@ -437,6 +506,11 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
     )
     .unwrap();
     assert!(wallet_html.contains("Bônus de nível Ouro"));
+    assert!(wallet_html.contains("nos últimos 90 dias"));
+    assert!(!wallet_html.contains("90 dias de validade"));
+    assert!(wallet_html.contains("Multiplicador 1,50x"));
+    assert!(wallet_html.contains("O cliente autorizou salvar o dia e o mês do aniversário"));
+    assert!(wallet_html.contains("Se faltarem menos de 30 dias para o aniversário"));
     assert!(!wallet_html.contains(">tier_bonus<"));
 
     let csv_resp = get(&app, &est_owner, "/dashboard/loyalty/export").await;
@@ -525,6 +599,104 @@ async fn campaign_weekdays_tiers_bonus_refund_labels_and_export() {
     assert_eq!(exported_json["loyalty"]["tier"]["name_pt"], "Platina");
     let entries = exported_json["loyalty"]["entries"].as_array().unwrap();
     assert!(entries.iter().any(|e| e["label"] == "Bônus de nível Ouro"));
+
+    // Late-processed outbox credits: order A (T-3h) and order B (T-2h) both processed at T.
+    // Order B must still see A's credit (stamped at T) and earn the tier bonus!
+    let late_cust = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO customers (id, establishment_id, name, phone_e164, created_at, updated_at)
+         VALUES (?, ?, 'Lia Atraso', '+5511966663333', datetime('now'), datetime('now'))",
+    )
+    .bind(&late_cust)
+    .bind(&est_id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    let late_wallet = ledger::enroll_wallet(&h.pool, &est_id, &late_cust, true)
+        .await
+        .unwrap();
+    let ord_a = insert_completed_paid_order(&h.pool, &est_id, &late_cust, 10_000, 0).await;
+    let ord_b = insert_completed_paid_order(&h.pool, &est_id, &late_cust, 10_000, 0).await;
+    let ev_a = StoredEvent {
+        seq: 10,
+        event_id: Uuid::now_v7().to_string(),
+        event_type: "OrderCompleted".into(),
+        event_version: 1,
+        establishment_id: est_id.clone(),
+        aggregate_type: "order".into(),
+        aggregate_id: ord_a.clone(),
+        correlation_id: Uuid::now_v7().to_string(),
+        causation_id: None,
+        occurred_at: (Utc::now() - Duration::hours(3)).to_rfc3339(),
+        payload: json!({ "order_id": ord_a }).to_string(),
+    };
+    let ev_b = StoredEvent {
+        seq: 11,
+        event_id: Uuid::now_v7().to_string(),
+        event_type: "OrderCompleted".into(),
+        event_version: 1,
+        establishment_id: est_id.clone(),
+        aggregate_type: "order".into(),
+        aggregate_id: ord_b.clone(),
+        correlation_id: Uuid::now_v7().to_string(),
+        causation_id: None,
+        occurred_at: (Utc::now() - Duration::hours(2)).to_rfc3339(),
+        payload: json!({ "order_id": ord_b }).to_string(),
+    };
+    let mut tx = h.pool.begin().await.unwrap();
+    evaluate_order_credit_with_catalog(&mut tx, &ev_a, &cat, Some("production"))
+        .await
+        .unwrap();
+    evaluate_order_credit_with_catalog(&mut tx, &ev_b, &cat, Some("production"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let late_after = loyalty_wallets::get_wallet(&h.pool, &est_id, &late_wallet.id)
+        .await
+        .unwrap()
+        .unwrap();
+    // A: 200 pts (no prior points, campaign 2x). B: sees A (200 pts -> Platina 1.50x) -> 200 + 50 bonus!
+    assert_eq!(late_after.balance_points, 200 + 200 + 50);
+
+    // Expiring a tier bonus lot shows "Expiração do bônus de nível Platina", never "Estorno".
+    let bonus_row = loyalty_growth::find_tier_bonus_for_order(&h.pool, &est_id, &ord_b)
+        .await
+        .unwrap()
+        .unwrap();
+    let exp_entry_id = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO loyalty_ledger_entries (
+            id, establishment_id, wallet_id, seq, kind, points, idempotency_key,
+            reverses_entry_id, reason, occurred_at
+         ) VALUES (?, ?, ?, ?, 'expiration', ?, ?, ?, 'expiration', ?)",
+    )
+    .bind(&exp_entry_id)
+    .bind(&est_id)
+    .bind(&late_wallet.id)
+    .bind(late_after.next_seq)
+    .bind(-bonus_row.credited_points)
+    .bind(format!("expiration:{}", bonus_row.entry_id))
+    .bind(&bonus_row.entry_id)
+    .bind(Utc::now().to_rfc3339())
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    let exp_entries = loyalty_ledger::list_for_wallet(&h.pool, &est_id, &late_wallet.id, 10, 0)
+        .await
+        .unwrap();
+    let exp_labels = growth_app::resolve_entry_labels(&h.pool, &est_id, &exp_entries, Locale::PtBr)
+        .await
+        .unwrap();
+    assert!(
+        exp_labels
+            .iter()
+            .any(|l| l == "Expiração do bônus de nível Platina")
+    );
+    assert!(
+        !exp_labels
+            .iter()
+            .any(|l| l == "Estorno do bônus de nível Platina")
+    );
 }
 
 #[tokio::test]
@@ -573,22 +745,87 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
         .await
         .unwrap();
 
-    let now: DateTime<Utc> = "2026-12-27T15:00:00Z".parse().unwrap();
-    let today_local = now.date_naive();
+    let now = Utc::now();
+    let today_local = local_naive_for_tz(now, "America/Sao_Paulo").unwrap().date();
 
     // Saving on card without consent fails.
     assert!(
-        growth_app::save_birthday_by_card(&h.pool, &issued.raw_token, 27, 12, false, now)
-            .await
-            .is_err()
+        growth_app::save_birthday_by_card(
+            &h.pool,
+            &cat,
+            qrcardapio::application::entitlements::Enforcement::NotEnforced,
+            &issued.raw_token,
+            today_local.day().into(),
+            today_local.month().into(),
+            false,
+            now
+        )
+        .await
+        .is_err()
     );
     // Invalid date fails.
     assert!(
-        growth_app::save_birthday_by_card(&h.pool, &issued.raw_token, 30, 2, true, now)
-            .await
-            .is_err()
+        growth_app::save_birthday_by_card(
+            &h.pool,
+            &cat,
+            qrcardapio::application::entitlements::Enforcement::NotEnforced,
+            &issued.raw_token,
+            30,
+            2,
+            true,
+            now
+        )
+        .await
+        .is_err()
     );
-    // Valid save via card HTTP route works.
+    // When bonus is 0, card hides the save form and refuses saving on the server.
+    growth_app::save_growth_settings(&h.pool, &est_id, 365, 0)
+        .await
+        .unwrap();
+    let off_card_html = String::from_utf8(
+        axum::body::to_bytes(
+            tower::ServiceExt::oneshot(
+                app.clone(),
+                axum::http::Request::builder()
+                    .uri(format!("/f/{}", issued.raw_token))
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .into_body(),
+            usize::MAX,
+        )
+        .await
+        .unwrap()
+        .to_vec(),
+    )
+    .unwrap();
+    assert!(!off_card_html.contains("lcard-birthday-heading"));
+    assert!(
+        growth_app::save_birthday_by_card(
+            &h.pool,
+            &cat,
+            qrcardapio::application::entitlements::Enforcement::NotEnforced,
+            &issued.raw_token,
+            today_local.day().into(),
+            today_local.month().into(),
+            true,
+            now
+        )
+        .await
+        .is_err()
+    );
+    growth_app::save_growth_settings(&h.pool, &est_id, 365, 75)
+        .await
+        .unwrap();
+
+    // Valid save via card HTTP route redirects (PRG 303); double-click also succeeds (303).
+    let save_body = format!(
+        "action=save&birth_day={}&birth_month={}&consent=1",
+        today_local.day(),
+        today_local.month()
+    );
     let res = tower::ServiceExt::oneshot(
         app.clone(),
         axum::http::Request::builder()
@@ -596,16 +833,25 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
             .uri(format!("/f/{}/birthday", issued.raw_token))
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
             .header(header::ORIGIN, "https://menu.example.test")
-            .body(axum::body::Body::from(format!(
-                "action=save&birth_day={}&birth_month={}&consent=1",
-                today_local.day(),
-                today_local.month()
-            )))
+            .body(axum::body::Body::from(save_body.clone()))
             .unwrap(),
     )
     .await
     .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let replay_res = tower::ServiceExt::oneshot(
+        app.clone(),
+        axum::http::Request::builder()
+            .method("POST")
+            .uri(format!("/f/{}/birthday", issued.raw_token))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::ORIGIN, "https://menu.example.test")
+            .body(axum::body::Body::from(save_body))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(replay_res.status(), StatusCode::SEE_OTHER);
 
     // Cooldown (<30 days): sweep grants 0.
     assert_eq!(
@@ -615,7 +861,7 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
         0
     );
 
-    // Board shows upcoming birthday (today is in next 7 days).
+    // Board shows upcoming birthday inside the birthdays section specifically (today is in next 7 days).
     let board_html = String::from_utf8(
         axum::body::to_bytes(
             get(&app, &est_owner, "/dashboard/loyalty")
@@ -628,9 +874,12 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
         .to_vec(),
     )
     .unwrap();
-    assert!(board_html.contains("Bia Festa"));
+    let bday_start = board_html.find("id=\"loyalty-birthdays-heading\"").unwrap();
+    let bday_end = board_html[bday_start..].find("</section>").unwrap();
+    let bday_section = &board_html[bday_start..bday_start + bday_end];
+    assert!(bday_section.contains("Bia Festa"));
 
-    // Age updated_at by 31 days -> two concurrent sweeps grant strictly ONCE (75 pts)!
+    // Age updated_at by 31 days; re-saving the same date as staff MUST NOT restart cooldown!
     let aged = (now - Duration::days(31)).to_rfc3339();
     sqlx::query("UPDATE loyalty_birthdays SET updated_at = ? WHERE wallet_id = ?")
         .bind(&aged)
@@ -638,6 +887,26 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
         .execute(&h.pool)
         .await
         .unwrap();
+    growth_app::save_birthday_by_staff(
+        &h.pool,
+        &est_id,
+        &wallet.id,
+        today_local.day().into(),
+        today_local.month().into(),
+        true,
+        &est_owner.account.id,
+        now,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        loyalty_growth::get_birthday(&h.pool, &est_id, &wallet.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .updated_at,
+        aged
+    );
 
     let barrier = std::sync::Arc::new(Barrier::new(2));
     let mut set = JoinSet::new();
@@ -664,13 +933,13 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
         .unwrap();
     assert_eq!(w_after.balance_points, 75);
 
-    // Card page shows "Bônus de aniversário" label and saved date.
+    // Card page shows "Bônus de aniversário" label and saved confirmation, NEVER the date itself.
     let card_html = String::from_utf8(
         axum::body::to_bytes(
             tower::ServiceExt::oneshot(
                 app.clone(),
                 axum::http::Request::builder()
-                    .uri(format!("/f/{}", issued.raw_token))
+                    .uri(format!("/f/{}?notice=birthday_saved", issued.raw_token))
                     .body(axum::body::Body::empty())
                     .unwrap(),
             )
@@ -685,9 +954,15 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
     )
     .unwrap();
     assert!(card_html.contains("Bônus de aniversário"));
+    assert!(card_html.contains("Sua data de aniversário está salva."));
+    assert!(!card_html.contains(&format!(
+        "lcard-pill-yellow\">{:02}/{:02}",
+        today_local.day(),
+        today_local.month()
+    )));
     assert!(!card_html.contains("birthday_bonus"));
 
-    // Customer removes date on card -> deleted cleanly.
+    // Customer removes date on card -> redirects (303) and deletes cleanly.
     assert_eq!(
         tower::ServiceExt::oneshot(
             app.clone(),
@@ -702,7 +977,7 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
         .await
         .unwrap()
         .status(),
-        StatusCode::OK
+        StatusCode::SEE_OTHER
     );
     assert!(
         loyalty_growth::get_birthday(&h.pool, &est_id, &wallet.id)
@@ -749,4 +1024,154 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
             .iter()
             .any(|e| e.kind == "forfeiture")
     );
+}
+
+#[tokio::test]
+async fn birthday_sweep_and_board_use_establishment_timezone_near_midnight() {
+    let h = harness(false).await;
+    let cat = catalog().clone();
+    commercial_catalog::sync_registry(&h.pool, &cat)
+        .await
+        .unwrap();
+    let (est_owner, est_id) = owner(&h.pool, "loyalty-tz-rb").await;
+    // Grant covers fixed test date 2026-12-28 regardless of real wall clock.
+    sqlx::query(
+        "INSERT INTO entitlement_grants (
+            id, establishment_id, offer_kind, offer_code, grant_kind,
+            starts_on, ends_on, reason, granted_by_account_id, created_at
+         ) VALUES (?, ?, 'module', 'loyalty', 'internal_preview',
+                   '2026-12-01', '2027-01-31', 'tz test', ?, datetime('now'))",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(&est_id)
+    .bind(&est_owner.account.id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO commercial_settings (establishment_id, time_zone) VALUES (?, 'America/Rio_Branco')",
+    )
+    .bind(&est_id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    programs::save_program(
+        &h.pool,
+        SaveProgramInput {
+            establishment_id: &est_id,
+            points_per_real: 1,
+            min_eligible_centavos: 0,
+            expiration_days: 180,
+            daily_manual_cap_points: 100_000,
+            status: "active",
+            actor_account_id: Some(&est_owner.account.id),
+        },
+    )
+    .await
+    .unwrap();
+    growth_app::save_growth_settings(&h.pool, &est_id, 365, 50)
+        .await
+        .unwrap();
+
+    let cust_28 = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO customers (id, establishment_id, name, phone_e164, created_at, updated_at)
+         VALUES (?, ?, 'Acre 28', '+5568999991111', datetime('now'), datetime('now'))",
+    )
+    .bind(&cust_28)
+    .bind(&est_id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    let w28 = ledger::enroll_wallet(&h.pool, &est_id, &cust_28, true)
+        .await
+        .unwrap();
+    let saved_at: DateTime<Utc> = "2026-11-01T12:00:00Z".parse().unwrap();
+    growth_app::save_birthday_by_staff(
+        &h.pool,
+        &est_id,
+        &w28.id,
+        28,
+        12,
+        true,
+        &est_owner.account.id,
+        saved_at,
+    )
+    .await
+    .unwrap();
+
+    let cust_27 = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO customers (id, establishment_id, name, phone_e164, created_at, updated_at)
+         VALUES (?, ?, 'Acre 27', '+5568999992222', datetime('now'), datetime('now'))",
+    )
+    .bind(&cust_27)
+    .bind(&est_id)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    let w27 = ledger::enroll_wallet(&h.pool, &est_id, &cust_27, true)
+        .await
+        .unwrap();
+    growth_app::save_birthday_by_staff(
+        &h.pool,
+        &est_id,
+        &w27.id,
+        27,
+        12,
+        true,
+        &est_owner.account.id,
+        saved_at,
+    )
+    .await
+    .unwrap();
+
+    // 2026-12-28T03:00:00Z = 2026-12-27 22:00 in America/Rio_Branco (UTC-5),
+    // already 2026-12-28 00:00 in America/Sao_Paulo and 03:00 in UTC.
+    // Only the Dec 27 customer is due: a clock in UTC or São Paulo would grant Dec 28 instead.
+    let before_midnight_rb: DateTime<Utc> = "2026-12-28T03:00:00Z".parse().unwrap();
+    assert_eq!(
+        growth_app::grant_due_birthdays(&h.pool, &cat, Some("production"), before_midnight_rb)
+            .await
+            .unwrap(),
+        1
+    );
+    let entries_of = async |wallet_id: &str| {
+        loyalty_ledger::list_for_wallet(&h.pool, &est_id, wallet_id, 10, 0)
+            .await
+            .unwrap()
+            .len()
+    };
+    assert_eq!(entries_of(&w27.id).await, 1);
+    assert_eq!(entries_of(&w28.id).await, 0);
+    let board_before = growth_app::upcoming_birthdays_for_board(
+        &h.pool,
+        &est_id,
+        before_midnight_rb,
+        "America/Rio_Branco",
+    )
+    .await
+    .unwrap();
+    assert!(board_before.iter().any(|b| b.customer_name == "Acre 27"));
+
+    // 2026-12-28T05:00:00Z = 2026-12-28 00:00 in America/Rio_Branco -> granted now and Dec 27 drops off board!
+    let at_midnight_rb: DateTime<Utc> = "2026-12-28T05:00:00Z".parse().unwrap();
+    assert_eq!(
+        growth_app::grant_due_birthdays(&h.pool, &cat, Some("production"), at_midnight_rb)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(entries_of(&w27.id).await, 1);
+    assert_eq!(entries_of(&w28.id).await, 1);
+    let board_after = growth_app::upcoming_birthdays_for_board(
+        &h.pool,
+        &est_id,
+        at_midnight_rb,
+        "America/Rio_Branco",
+    )
+    .await
+    .unwrap();
+    assert!(!board_after.iter().any(|b| b.customer_name == "Acre 27"));
+    assert!(board_after.iter().any(|b| b.customer_name == "Acre 28"));
 }

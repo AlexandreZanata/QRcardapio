@@ -51,14 +51,15 @@
     </div>
     {% if let (Some(name), Some(mult)) = (tier.current_name.as_deref(), tier.current_multiplier.as_deref()) %}
     <p><strong>{{ name }}</strong> · <span class="loyalty-pill loyalty-pill-cobalt">{{ mult }}</span></p>
+    <p class="field-hint" data-i18n="loyalty.tiers.multiplier_benefit" data-i18n-args="{{ tier.current_benefit_args }}">{{ tier.current_benefit_text }}</p>
     {% else %}
     <p class="field-hint" data-i18n="loyalty.tiers.none_yet">{{ page.t("loyalty.tiers.none_yet") }}</p>
     {% endif %}
-    <p class="field-hint">{{ tier.period_points }} pts · {{ tier.period_days }} <span data-i18n="loyalty_card.days">{{ page.t("loyalty_card.days") }}</span></p>
-    {% if let (Some(next), Some(nmult)) = (tier.next_name.as_deref(), tier.next_multiplier.as_deref()) %}
-    <p class="field-hint"><span data-i18n="loyalty.tiers.missing_prefix">{{ page.t("loyalty.tiers.missing_prefix") }}</span> <strong>{{ tier.missing_for_next }} pts</strong> → {{ next }} ({{ nmult }})</p>
+    <p class="field-hint" data-i18n="{{ tier.period_points_key }}" data-i18n-args="{{ tier.period_points_args }}">{{ tier.period_points_text }}</p>
+    {% if tier.next_name.is_some() %}
+    <p class="field-hint" data-i18n="{{ tier.missing_key }}" data-i18n-args="{{ tier.missing_args }}">{{ tier.missing_text }}</p>
     {% else if tier.is_top_tier %}
-    <p class="field-hint" data-i18n="loyalty.tiers.top_reached">{{ page.t("loyalty.tiers.top_reached") }}</p>
+    <p class="field-hint" data-i18n="loyalty.tiers.staff_top_reached">{{ page.t("loyalty.tiers.staff_top_reached") }}</p>
     {% endif %}
   </section>
   {% endif %}
@@ -89,8 +90,9 @@
       </div>
       <label class="checkbox-row">
         <input type="checkbox" name="consent" value="1" required>
-        <span data-i18n="loyalty.birthday.consent_label">{{ page.t("loyalty.birthday.consent_label") }}</span>
+        <span data-i18n="loyalty.birthday.staff_consent_label">{{ page.t("loyalty.birthday.staff_consent_label") }}</span>
       </label>
+      <p class="field-hint" data-i18n="loyalty.birthday.cooldown_hint">{{ page.t("loyalty.birthday.cooldown_hint") }}</p>
       <button class="btn panel-action panel-action-primary btn-sm" type="submit" data-i18n="loyalty.birthday.save">{{ page.t("loyalty.birthday.save") }}</button>
     </form>
     {% endif %}

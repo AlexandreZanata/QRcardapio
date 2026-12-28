@@ -7,7 +7,7 @@ import { join } from "node:path";
 const load = name => import("data:text/javascript;base64," +
   readFileSync(join(process.argv[2], name)).toString("base64"));
 
-const { formatCouponSchedule } = await load("storefront-checkout.js");
+const { formatCouponSchedule, setupCheckout } = await load("storefront-checkout.js");
 const { setupTracking } = await load("storefront-tracking.js");
 
 const WD_PT = {
@@ -61,25 +61,37 @@ assert.equal(
 
 // Minimal fake DOM for storefront-tracking.js rating flow + textContent-only XSS safety.
 class El {
-  constructor() {
+  constructor(name = "", type = "text") {
+    this.name = name;
+    this.type = type;
     this.hidden = false;
     this.textContent = "";
     this.value = "";
+    this.checked = false;
+    this.required = false;
     this.disabled = false;
     this.open = false;
     this.children = [];
+    this.options = [];
+    this.dataset = {};
     this.listeners = {};
     this.classes = new Set();
     this.classList = {
       toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name),
     };
   }
+  get childElementCount() { return this.children.length; }
   setAttribute() {}
-  replaceChildren(...c) { this.children = c; }
+  removeAttribute() {}
+  add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; }
+  replaceChildren(...c) { this.children = c; this.options = []; }
   append(...c) { this.children.push(...c); }
   addEventListener(type, fn) { this.listeners[type] = fn; }
+  fire(type) { return this.listeners[type]?.({ preventDefault() {} }); }
+  contains() { return false; }
+  matches() { return false; }
   focus() {}
-  reset() { this.value = ""; }
+  reset() { this.value = ""; this.checked = false; }
   querySelector(sel) {
     if (sel.includes("rating_stars")) return this.checkedRadio || null;
     return null;
@@ -87,7 +99,22 @@ class El {
   querySelectorAll() { return []; }
 }
 
-globalThis.window = { setTimeout: () => 1, clearTimeout() {} };
+globalThis.FormData = class {
+  constructor(form) {
+    this.entries = (form.fields || [])
+      .filter(f => (f.type !== "checkbox" && f.type !== "radio") || f.checked)
+      .map(f => [f.name, f.type === "checkbox" ? "1" : f.value]);
+  }
+  get(name) { return this.entries.find(([k]) => k === name)?.[1] ?? null; }
+  [Symbol.iterator]() { return this.entries[Symbol.iterator](); }
+};
+globalThis.Option = class { constructor(text, value) { Object.assign(this, { text, value }); } };
+globalThis.location = { hash: "", pathname: "/s/loja/", search: "" };
+globalThis.history = { replaceState() {} };
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+
+globalThis.window = { setTimeout: () => 1, clearTimeout() {}, addEventListener() {} };
 globalThis.document = {
   hidden: false,
   activeElement: null,
@@ -139,10 +166,21 @@ const request = async (path, payload, options = {}) => {
   };
 };
 
+const orderOne = {
+  order_id: trackingState.order_id,
+  cancel_token: "secret-cancel",
+  placed_at: "2026-12-27T17:00:00Z",
+};
+const orderTwo = {
+  order_id: "fedcba9876543210fedcba9876543210",
+  cancel_token: "secret-two",
+  placed_at: "2026-12-27T18:00:00Z",
+};
 const dict = {
   "storefront.rating_sent_score": "Você avaliou com {stars} de 5 estrelas.",
   "storefront.state_completed": "Concluído",
   "commerce.hours.delivery": "Entrega",
+  "storefront.previous_order_item": "Pedido {code}",
 };
 const tracking = setupTracking({
   $id,
@@ -151,15 +189,25 @@ const tracking = setupTracking({
   localized: i => i.name || "",
   money: c => `R$ ${(c / 100).toFixed(2)}`,
   request,
-  orders: () => [],
+  orders: () => [orderTwo, orderOne],
   show() {},
 });
 
-tracking.open({ order_id: trackingState.order_id, cancel_token: "secret-cancel" });
+tracking.open(orderOne);
 await new Promise(r => setTimeout(r, 0));
 assert.equal($id("sf-track-rating").hidden, false);
 assert.equal($id("sf-rating-form").hidden, false);
 assert.equal($id("sf-rating-submitted").hidden, true);
+assert.equal($id("sf-track-history").hidden, false);
+assert.equal($id("sf-track-history-list").children.length, 1);
+
+// Opening order 2 lets the customer click back to order 1 from inside the tracking section.
+tracking.open(orderTwo);
+await new Promise(r => setTimeout(r, 0));
+assert.equal($id("sf-track-history-list").children.length, 1);
+$id("sf-track-history-list").children[0].children[0].listeners.click();
+await new Promise(r => setTimeout(r, 0));
+assert.equal($id("sf-track-rating").hidden, false);
 
 // Submit a rating with XSS characters -> stored and displayed via textContent only.
 $id("sf-rating-form").checkedRadio = { value: "5" };
@@ -195,5 +243,153 @@ const legacyTracking = setupTracking({
 legacyTracking.open({ order_id: trackingState.order_id, cancel_token: "secret-cancel" });
 await new Promise(r => setTimeout(r, 0));
 assert.equal(legacyEls.get("sf-track-title").textContent, "#42 · Concluído");
+
+// Coupon checkout UX: 409 schedule drops coupon, blockers beat schedule text, localize rebuilds text.
+{
+  let curLocale = "pt-BR";
+  const textMap = {
+    "pt-BR": { ...WD_PT, "storefront.coupon_schedule_only": "Este cupom vale só para pedidos feitos em: {schedule}." },
+    en: { ...WD_EN, "storefront.coupon_schedule_only": "This coupon only applies to orders placed on: {schedule}." },
+  };
+  const cEls = new Map();
+  const c$id = id => {
+    if (!cEls.has(id)) cEls.set(id, new El());
+    return cEls.get(id);
+  };
+  const fieldMap = {
+    "sf-zone-select": "zone_id",
+    "sf-payment-method": "payment_method",
+    "sf-coupon-input": "coupon_code",
+    "sf-loyalty-opt-in-input": "loyalty_opt_in",
+  };
+  const form = c$id("sf-checkout-form");
+  form.fields = Object.entries(fieldMap).map(([id, name]) => {
+    const el = c$id(id);
+    el.name = name;
+    el.type = id === "sf-loyalty-opt-in-input" ? "checkbox" : "text";
+    return el;
+  });
+  for (const name of ["customer_name", "customer_phone", "street", "number", "complement", "city", "uf", "cep", "reference", "note", "website", "change_for"]) {
+    form.fields.push(new El(name));
+  }
+  form.elements = { namedItem: name => form.fields.find(f => f.name === name) };
+  form.reset = () => form.fields.forEach(f => { f.value = ""; f.checked = false; });
+
+  const sentOrders = [];
+  let quoteIssues = [];
+  let orderStatus = 409;
+  const sched = { weekdays_mask: 0b0001111, start_minute: 1080, end_minute: 1320 };
+  const cReq = async (path, payload) => {
+    const q = {
+      catalog_version: 1,
+      open_now: true,
+      issues: quoteIssues,
+      lines: [{ available: true }],
+      items_subtotal_centavos: 3000,
+      discount_centavos: 0,
+      delivery_fee_centavos: 500,
+      total_centavos: 3500,
+      ...(payload.coupon_code ? { coupon: { status: "invalid", reason: "schedule", schedule: sched } } : {}),
+    };
+    if (path === "/quotes") return { response: { ok: true, status: 200 }, body: q };
+    sentOrders.push(payload);
+    if (orderStatus === 409 && payload.coupon_code) {
+      orderStatus = 201;
+      return { response: { ok: false, status: 409 }, body: { quote: q } };
+    }
+    return { response: { ok: true, status: 201 }, body: { order_id: "ok-1" } };
+  };
+  let keyCounter = 0;
+  const cart = {
+    idempotencyKey: "k-1",
+    lines: [{ product_id: "p1", variation_id: null, quantity: 1, options: [] }],
+    persist() {},
+    update(l) { this.lines = l; },
+    renewKey() { keyCounter += 1; this.idempotencyKey = "k-" + keyCounter; },
+  };
+  const memory = {
+    attempt: null,
+    coupon: "",
+    saveAttempt(a) { this.attempt = a; },
+    forgetAttempt() { this.attempt = null; },
+    saveCoupon(c) { this.coupon = c; return true; },
+    forgetCoupon() { this.coupon = ""; },
+  };
+  const checkout = setupCheckout({
+    data: { establishment_id: "e1", zones: [{ id: "z1", neighborhood: "Centro", city: "SP", fee_centavos: 500 }], payments: { accept_cash: true } },
+    $id: c$id,
+    t: k => textMap[curLocale][k] || k,
+    textOr: (k, fb) => textMap[curLocale][k] || fb,
+    locale: () => curLocale,
+    money: String,
+    localized: i => i.name || "",
+    productFor: () => ({ name: "Item", variations: [] }),
+    cart,
+    request: cReq,
+    configuration: () => ({ mode: "delivery", catalogVersion: 1 }),
+    chooseMode() {},
+    online: () => true,
+    cartChanged() {},
+    complete() {},
+    memory,
+    readLocal: (_k, fb) => fb,
+    writeLocal() {},
+    createSchedule: () => ({
+      enabled: false,
+      isScheduled: () => false,
+      selectedSlot: () => null,
+      errorKey: () => "",
+      hasSlots: () => false,
+      emptyConfirmed: () => true,
+      setStoreKnownClosed() {},
+      renderNote() {},
+      restoreAttempt() {},
+      onModeChange: () => false,
+      onOpen: () => false,
+      reconnect: () => false,
+      refreshLabels() {},
+      bindEvents() {},
+      captureForSubmit: () => null,
+      abort() {},
+      reset() {},
+    }),
+  });
+  c$id("sf-checkout-section").hidden = false;
+  checkout.localize();
+  form.elements.namedItem("zone_id").value = "z1";
+  form.elements.namedItem("coupon_code").value = "SEGQUI";
+  form.elements.namedItem("payment_method").value = "cash";
+
+  // Blocking issue beats coupon schedule message.
+  quoteIssues = ["delivery.below_minimum"];
+  checkout.open();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(c$id("sf-checkout-error").textContent, "delivery.below_minimum");
+
+  // Without other blockers, schedule text is shown, localizes on language switch, and 409 drops coupon.
+  quoteIssues = [];
+  await checkout.refreshQuote();
+  assert.equal(c$id("sf-checkout-error").textContent, "Este cupom vale só para pedidos feitos em: Seg a qui, 18h às 22h.");
+  curLocale = "en";
+  checkout.localize();
+  assert.equal(c$id("sf-checkout-error").textContent, "This coupon only applies to orders placed on: Mon to Thu, 18:00 to 22:00.");
+
+  // Invalid cash change is NOT overwritten by coupon schedule text on localize().
+  form.elements.namedItem("change_for").value = "1,00";
+  await form.fire("submit");
+  assert.equal(c$id("sf-checkout-error").textContent, "commerce.invalid_cash_change");
+  checkout.localize();
+  assert.equal(c$id("sf-checkout-error").textContent, "commerce.invalid_cash_change");
+
+  // 409 with reason=schedule drops coupon so second submit succeeds without coupon_code!
+  form.elements.namedItem("change_for").value = "";
+  await form.fire("submit");
+  assert.equal(sentOrders.length, 1);
+  assert.equal(sentOrders[0].coupon_code, "SEGQUI");
+  assert.equal(form.elements.namedItem("coupon_code").value, "");
+  await form.fire("submit");
+  assert.equal(sentOrders.length, 2);
+  assert.equal(sentOrders[1].coupon_code, null);
+}
 
 console.log("storefront_growth.mjs OK");

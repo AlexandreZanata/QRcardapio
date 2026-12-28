@@ -186,9 +186,10 @@ For establishments with an `internal_preview` grant, QR Connect serves `/api/v1/
 |---|---|---|---|
 | `POST` | `/dashboard/loyalty/wallets/{id}/card-link` | `TenantContext` + `loyalty.points.credit` + CSRF | Issues or rotates private `/f/{token}` link and inline QR SVG (shown once, `no-store`, `no-referrer`, `noindex, nofollow`). |
 | `POST` | `/dashboard/loyalty/wallets/{id}/card-link/revoke` | `TenantContext` + `loyalty.points.credit` or `loyalty.points.reverse` + CSRF | Revokes the active private card link (stays available after expiry or suspension for owners/managers). |
-| `GET` | `/f/{token}` | IP rate limit (60/min) | Private customer card (`no-store`, `no-referrer`, `noindex, nofollow`, zero customer PII, three languages, works without JS). Unknown/revoked returns neutral `404`. |
+| `GET` | `/f/{token}` | IP rate limit (60/min) | Private customer card (`no-store`, `no-referrer`, `noindex, nofollow`, zero customer name, phone, email, or birth date, three languages, works without JS). Unknown/revoked returns neutral `404`. |
 | `GET` | `/f/{token}/theme.css` | IP rate limit (60/min) | Brand accent CSS variables for strict CSP (`no-store`, `no-referrer`, `noindex, nofollow`). |
 | `POST` | `/f/{token}/redeem` | IP rate limit (10/min) + same-origin (`Origin: null` allowed with `Sec-Fetch-Site: same-origin` or absent) + `confirm` + `form_key` | Exchanges a coupon reward via `loyalty.reward.redeem` (`consumer` role), max 5/wallet/day, HMAC-derived code with `/s/{slug}/#cupom=...` when online ordering is available. `GET` redirects to `/f/{token}`. |
+| `POST` | `/f/{token}/birthday` | IP rate limit (10/min) + same-origin | Saves birthday day/month (only when module is allowed, program active, and bonus > 0) or removes it; redirects (`303`) to `/f/{token}?notice=...`. The card shows only whether a date is saved, never the date itself. |
 
 Storefront `/api/storefront/v1/{slug}/quotes` returns optional `loyalty_program_active` (omitted when false) and limits unmatched loyalty-format quote guesses at 300/min per establishment (`FailureLimiter`, returning normal quote with `coupon.status = "invalid"`, never `429`; Delivery coupons are unaffected). `POST /orders` accepts optional `loyalty_opt_in` (default `false`, omitted when serializing `false`). `GET /orders/{order_id}` returns optional `estimated_loyalty_points` (never a balance).
 

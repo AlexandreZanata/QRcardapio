@@ -195,7 +195,7 @@
       <div class="loyalty-wallet-item">
         <div>
           <strong>{{ c.name }}</strong>
-          <div class="field-hint">{{ c.benefit_label }}{% if !c.weekdays_label.is_empty() %} · {{ c.weekdays_label }}{% endif %} · {{ c.starts_on }} → {{ c.ends_on }}</div>
+          <div class="field-hint">{{ c.benefit_label }}{% if !c.weekdays_label.is_empty() %} · <span data-i18n-text-pt="{{ c.weekdays_pt }}" data-i18n-text-en="{{ c.weekdays_en }}" data-i18n-text-es="{{ c.weekdays_es }}">{{ c.weekdays_label }}</span>{% endif %} · {{ c.starts_on }} → {{ c.ends_on }}</div>
         </div>
         <form method="post" action="/dashboard/loyalty/campaigns/{{ c.id }}/toggle">
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">
@@ -290,7 +290,7 @@
     </div>
     {% endif %}
     {% if can_add_tier %}
-    <form class="form-stack" method="post" action="/dashboard/loyalty/tiers">
+    <form class="form-stack" method="post" action="/dashboard/loyalty/tiers" data-submit-once="3000">
       <input type="hidden" name="_csrf" value="{{ csrf_token }}">
       <div class="dashboard-field-pair">
         <div class="dashboard-field">

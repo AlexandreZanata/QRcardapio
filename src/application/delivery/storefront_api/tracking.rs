@@ -71,8 +71,16 @@ pub async fn get_tracking(
     tx.commit().await?;
 
     let existing_rating = delivery_ratings::get_for_order(pool, &est.id, &order.id).await?;
+    let has_customer = if order.state == OrderState::Completed && existing_rating.is_none() {
+        delivery_orders::get_customer_id_for_order(pool, &est.id, &order.id)
+            .await?
+            .is_some()
+    } else {
+        false
+    };
     let can_rate = order.state == OrderState::Completed
         && existing_rating.is_none()
+        && has_customer
         && is_within_rating_window(order.completed_at, Utc::now());
     let rating = existing_rating.map(|r| TrackingRatingView {
         stars: r.stars,

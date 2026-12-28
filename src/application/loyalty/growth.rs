@@ -2,20 +2,24 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde_json::json;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
+use crate::application::entitlements::{Denial, Enforcement, authorize_with_catalog};
 use crate::application::loyalty::consumers::has_credit_entitlement;
+use crate::domain::billing::billing_now;
 use crate::domain::commercial::CommercialCatalog;
+use crate::domain::delivery::coupon_rules::local_naive_for_tz;
+use crate::domain::entitlements::{ActorRole, Operation};
 use crate::domain::events::{EventType, NewEvent};
 use crate::domain::loyalty::growth::{
     BIRTHDAY_CHANGE_COOLDOWN_DAYS, MAX_LOYALTY_TIERS, TierStatus, birthday_grant_year,
     format_statement_reason, resolve_tier_status, upcoming_birthday_date, validate_birth_day_month,
     validate_birthday_bonus_points, validate_tier_input, validate_tier_period_days,
 };
-use crate::domain::loyalty::{EntryKind, local_date_for_tz};
+use crate::domain::loyalty::{DEFAULT_TIMEZONE, EntryKind, ProgramStatus};
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
 use crate::infrastructure::database::begin_immediate;
@@ -26,7 +30,16 @@ use crate::infrastructure::database::queries::loyalty_growth::{
 use crate::infrastructure::database::queries::loyalty_ledger::{
     self, LedgerEntryRow, NewLedgerEntry,
 };
-use crate::infrastructure::database::queries::{loyalty_card_links, loyalty_wallets};
+use crate::infrastructure::database::queries::{
+    loyalty_card_links, loyalty_programs, loyalty_wallets,
+};
+
+fn local_date_for_business_tz(now: DateTime<Utc>, time_zone: &str) -> NaiveDate {
+    local_naive_for_tz(now, time_zone)
+        .or_else(|| local_naive_for_tz(now, DEFAULT_TIMEZONE))
+        .map(|dt| dt.date())
+        .unwrap_or_else(|| now.date_naive())
+}
 
 pub async fn save_growth_settings(
     pool: &SqlitePool,
@@ -82,8 +95,18 @@ pub async fn save_tier(pool: &SqlitePool, input: SaveTierInput<'_>) -> AppResult
             id.to_owned()
         }
         None => {
-            let count = loyalty_growth::count_tiers_in(&mut *tx, input.establishment_id).await?;
-            if count as usize >= MAX_LOYALTY_TIERS {
+            let existing = loyalty_growth::list_tiers(&mut *tx, input.establishment_id).await?;
+            if let Some(same) = existing.iter().find(|t| {
+                t.min_points == input.min_points
+                    && t.name_pt == name_pt
+                    && t.name_en == name_en
+                    && t.name_es == name_es
+                    && t.multiplier_bps == input.multiplier_bps
+            }) {
+                tx.commit().await?;
+                return Ok(same.id.clone());
+            }
+            if existing.len() >= MAX_LOYALTY_TIERS {
                 return Err(AppError::Conflict("loyalty.error.tier_limit"));
             }
             loyalty_growth::insert_tier_in(&mut tx, row).await?
@@ -121,6 +144,34 @@ pub async fn wallet_tier_status_in(
         wallet_id,
         as_of,
         settings.tier_period_days,
+    )
+    .await?;
+    Ok(Some(resolve_tier_status(
+        &tiers,
+        points,
+        settings.tier_period_days,
+    )))
+}
+
+pub async fn wallet_tier_status_for_window_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    est_id: &str,
+    wallet_id: &str,
+    event_dt: DateTime<Utc>,
+    upper_bound: DateTime<Utc>,
+) -> AppResult<Option<TierStatus>> {
+    let tiers = loyalty_growth::list_tiers(&mut **tx, est_id).await?;
+    if tiers.is_empty() {
+        return Ok(None);
+    }
+    let settings = loyalty_growth::get_settings_or_default(&mut **tx, est_id).await?;
+    let window_start = event_dt - Duration::days(settings.tier_period_days);
+    let points = loyalty_growth::period_points_between_in(
+        &mut **tx,
+        est_id,
+        wallet_id,
+        window_start,
+        upper_bound,
     )
     .await?;
     Ok(Some(resolve_tier_status(
@@ -193,8 +244,11 @@ pub async fn delete_birthday_by_staff(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn save_birthday_by_card(
     pool: &SqlitePool,
+    commercial_catalog: &CommercialCatalog,
+    enforcement: Enforcement,
     raw_token: &str,
     day: i64,
     month: i64,
@@ -204,21 +258,47 @@ pub async fn save_birthday_by_card(
     if !crate::domain::loyalty::is_valid_card_token(raw_token) {
         return Err(AppError::NotFound("loyalty_card.error.not_found"));
     }
+    let token_hash = crate::infrastructure::security::sha256_hex(raw_token);
+    let pre = loyalty_card_links::find_active_by_token_hash(pool, &token_hash)
+        .await?
+        .ok_or(AppError::NotFound("loyalty_card.error.not_found"))?;
+    authorize_with_catalog(
+        pool,
+        commercial_catalog,
+        enforcement,
+        &pre.establishment_id,
+        ActorRole::Consumer,
+        Operation::LoyaltyRewardRedeem,
+        billing_now().date_naive(),
+    )
+    .await?
+    .map_err(Denial::into_error)?;
     if !consent_confirmed {
         return Err(AppError::Validation("loyalty.error.consent_required"));
     }
     let (d, m) = validate_birth_day_month(day, month).map_err(AppError::Validation)?;
-    let token_hash = crate::infrastructure::security::sha256_hex(raw_token);
     let mut tx = begin_immediate(pool).await?;
     let target = loyalty_card_links::find_active_by_token_hash(&mut *tx, &token_hash)
         .await?
         .ok_or(AppError::NotFound("loyalty_card.error.not_found"))?;
-    // The customer sets the date once (and may remove it); staff can correct it.
-    if loyalty_growth::get_birthday(&mut *tx, &target.establishment_id, &target.wallet_id)
-        .await?
-        .is_some()
+    // A repeated submit of the same date succeeds without restarting the 30-day wait.
+    if let Some(existing) =
+        loyalty_growth::get_birthday(&mut *tx, &target.establishment_id, &target.wallet_id).await?
     {
+        if existing.birth_day == d && existing.birth_month == m {
+            tx.commit().await?;
+            return Ok(());
+        }
         return Err(AppError::Conflict("loyalty.error.birthday_already_set"));
+    }
+    let program = loyalty_programs::get_program(&mut *tx, &target.establishment_id).await?;
+    let settings =
+        loyalty_growth::get_settings_or_default(&mut *tx, &target.establishment_id).await?;
+    let program_active = program
+        .as_ref()
+        .is_some_and(|p| p.status == ProgramStatus::Active.as_str());
+    if !program_active || settings.birthday_bonus_points <= 0 {
+        return Err(AppError::Conflict("loyalty.error.birthday_unavailable"));
     }
     loyalty_growth::upsert_birthday_in(
         &mut tx,
@@ -256,7 +336,7 @@ pub async fn upcoming_birthdays_for_board(
     now: DateTime<Utc>,
     time_zone: &str,
 ) -> AppResult<Vec<BirthdayWithCustomerRow>> {
-    let today = local_date_for_tz(now, time_zone);
+    let today = local_date_for_business_tz(now, time_zone);
     let rows = loyalty_growth::list_birthdays_with_customer(pool, est_id).await?;
     let mut matched: Vec<_> = rows
         .into_iter()
@@ -293,7 +373,7 @@ pub async fn grant_due_birthdays(
     now: DateTime<Utc>,
 ) -> AppResult<usize> {
     let cooldown = Duration::days(BIRTHDAY_CHANGE_COOLDOWN_DAYS);
-    let mut entitlement_cache: HashMap<String, bool> = HashMap::new();
+    let mut entitlement_cache: HashMap<(String, NaiveDate), bool> = HashMap::new();
     let mut granted = 0usize;
     let now_iso = now.to_rfc3339();
     let mut after: Option<(String, String)> = None;
@@ -317,26 +397,55 @@ pub async fn grant_due_birthdays(
             if now.signed_duration_since(updated_at.with_timezone(&Utc)) < cooldown {
                 continue;
             }
-            let local_today = local_date_for_tz(now, &cand.timezone);
-            let Some(bonus_year) =
-                birthday_grant_year(cand.birth_day, cand.birth_month, local_today)
-            else {
+            let local_today = local_date_for_business_tz(now, &cand.timezone);
+            if birthday_grant_year(cand.birth_day, cand.birth_month, local_today).is_none() {
                 continue;
-            };
+            }
 
             let mut tx = begin_immediate(pool).await?;
-            let entitled = match entitlement_cache.get(&cand.establishment_id).copied() {
+            // Re-read birthday, settings, program and time zone inside the write transaction.
+            let Some(fresh) = loyalty_growth::get_birthday_candidate_in(
+                &mut *tx,
+                &cand.establishment_id,
+                &cand.wallet_id,
+            )
+            .await?
+            else {
+                tx.rollback().await?;
+                continue;
+            };
+            if fresh.birth_day != cand.birth_day || fresh.birth_month != cand.birth_month {
+                tx.rollback().await?;
+                continue;
+            }
+            let Ok(fresh_updated_at) = DateTime::parse_from_rfc3339(&fresh.updated_at) else {
+                tx.rollback().await?;
+                continue;
+            };
+            if now.signed_duration_since(fresh_updated_at.with_timezone(&Utc)) < cooldown {
+                tx.rollback().await?;
+                continue;
+            }
+            let fresh_today = local_date_for_business_tz(now, &fresh.timezone);
+            let Some(bonus_year) =
+                birthday_grant_year(fresh.birth_day, fresh.birth_month, fresh_today)
+            else {
+                tx.rollback().await?;
+                continue;
+            };
+            let cache_key = (fresh.establishment_id.clone(), fresh_today);
+            let entitled = match entitlement_cache.get(&cache_key).copied() {
                 Some(flag) => flag,
                 None => {
                     let flag = has_credit_entitlement(
                         &mut tx,
                         commercial_catalog,
                         billing_env,
-                        &cand.establishment_id,
-                        local_today,
+                        &fresh.establishment_id,
+                        fresh_today,
                     )
                     .await?;
-                    entitlement_cache.insert(cand.establishment_id.clone(), flag);
+                    entitlement_cache.insert(cache_key, flag);
                     flag
                 }
             };
@@ -344,8 +453,8 @@ pub async fn grant_due_birthdays(
                 tx.rollback().await?;
                 continue;
             }
-            let idem_key = format!("birthday:{}:{bonus_year}", cand.wallet_id);
-            if loyalty_ledger::find_by_idempotency(&mut *tx, &cand.establishment_id, &idem_key)
+            let idem_key = format!("birthday:{}:{bonus_year}", fresh.wallet_id);
+            if loyalty_ledger::find_by_idempotency(&mut *tx, &fresh.establishment_id, &idem_key)
                 .await?
                 .is_some()
             {
@@ -353,7 +462,7 @@ pub async fn grant_due_birthdays(
                 continue;
             }
             let Some(wallet) =
-                loyalty_wallets::get_wallet(&mut *tx, &cand.establishment_id, &cand.wallet_id)
+                loyalty_wallets::get_wallet(&mut *tx, &fresh.establishment_id, &fresh.wallet_id)
                     .await?
             else {
                 tx.rollback().await?;
@@ -363,7 +472,7 @@ pub async fn grant_due_birthdays(
                 tx.rollback().await?;
                 continue;
             }
-            let expires_on = (local_today + Duration::days(cand.expiration_days))
+            let expires_on = (fresh_today + Duration::days(fresh.expiration_days))
                 .format("%Y-%m-%d")
                 .to_string();
             let entry_id = Uuid::now_v7().to_string();
@@ -371,18 +480,18 @@ pub async fn grant_due_birthdays(
                 &mut tx,
                 NewLedgerEntry {
                     id: &entry_id,
-                    establishment_id: &cand.establishment_id,
+                    establishment_id: &fresh.establishment_id,
                     wallet_id: &wallet.id,
                     seq: wallet.next_seq,
                     kind: EntryKind::OrderCredit.as_str(),
-                    points: cand.bonus_points,
+                    points: fresh.bonus_points,
                     source_event_id: None,
                     idempotency_key: Some(&idem_key),
                     source_order_id: None,
                     reverses_entry_id: None,
                     redemption_id: None,
                     campaign_id: None,
-                    rule_version: Some(cand.rule_version),
+                    rule_version: Some(fresh.rule_version),
                     expires_on: Some(&expires_on),
                     reason: "birthday_bonus",
                     created_by: None,
@@ -394,7 +503,7 @@ pub async fn grant_due_birthdays(
                 &mut tx,
                 NewBonusEntry {
                     entry_id: &entry_id,
-                    establishment_id: &cand.establishment_id,
+                    establishment_id: &fresh.establishment_id,
                     wallet_id: &wallet.id,
                     bonus_kind: "birthday_bonus",
                     order_id: None,
@@ -411,9 +520,9 @@ pub async fn grant_due_birthdays(
             .await?;
             loyalty_wallets::update_wallet_projection_in(
                 &mut tx,
-                &cand.establishment_id,
+                &fresh.establishment_id,
                 &wallet.id,
-                cand.bonus_points,
+                fresh.bonus_points,
                 wallet.next_seq + 1,
             )
             .await?;
@@ -421,12 +530,12 @@ pub async fn grant_due_birthdays(
                 &mut tx,
                 &NewEvent::new(
                     EventType::LoyaltyPointsGranted,
-                    &cand.establishment_id,
+                    &fresh.establishment_id,
                     &wallet.id,
                     json!({
                         "wallet_id": wallet.id,
                         "entry_id": entry_id,
-                        "points": cand.bonus_points,
+                        "points": fresh.bonus_points,
                         "source_event_id": null,
                     }),
                 )

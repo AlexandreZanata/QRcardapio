@@ -9,6 +9,8 @@ mod order_fixtures;
 #[path = "commercial/support.rs"]
 mod support;
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use axum::Router;
 use axum::http::{StatusCode, header};
 use chrono::{Duration, Utc};
@@ -80,7 +82,7 @@ async fn place_and_complete(
     )
     .await;
     let mut order_req = checkout(&input, &priced, Some(zone));
-    order_req["customer"]["phone"] = json!(format!("+5511999{:06}", rand_suffix()));
+    order_req["customer"]["phone"] = json!(format!("+5511999{:06}", next_phone_suffix()));
     let key = Uuid::new_v4();
     let res = tower::ServiceExt::oneshot(
         app.clone(),
@@ -123,9 +125,9 @@ async fn place_and_complete(
     }
 }
 
-fn rand_suffix() -> u32 {
-    let bytes = Uuid::new_v4().into_bytes();
-    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) % 900_000 + 100_000
+fn next_phone_suffix() -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(100_000);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 #[tokio::test]
@@ -324,7 +326,7 @@ async fn ratings_flow_idempotency_moderation_etag_and_privacy() {
     let tv4 = expect_json(track4, StatusCode::OK).await;
     assert_eq!(tv4["rating"]["reply"], "Enviamos cortesia na proxima");
 
-    // Hide rating -> leaves main list, appears in hidden filter.
+    // Hide rating -> leaves main list, stays in the low and hidden filters marked as hidden.
     assert_eq!(
         submit(
             &app,
@@ -338,16 +340,38 @@ async fn ratings_flow_idempotency_moderation_etag_and_privacy() {
     );
     let all_html = body(get(&app, &shop.owner, "/dashboard/delivery/ratings").await).await;
     assert!(!all_html.contains("Faltou guardanapo"));
-    let hidden_html = body(
+    assert!(all_html.contains("1 avaliação"));
+    assert!(!all_html.contains("1 avaliações"));
+    assert!(all_html.contains("delivery.ratings.empty"));
+    // This rating is already answered, so it leaves only the "unanswered" list.
+    let unanswered = body(
         get(
             &app,
             &shop.owner,
-            "/dashboard/delivery/ratings?filter=hidden",
+            "/dashboard/delivery/ratings?filter=unanswered",
         )
         .await,
     )
     .await;
-    assert!(hidden_html.contains("Faltou guardanapo"));
+    assert!(!unanswered.contains("Faltou guardanapo"));
+    for filt in ["low", "hidden"] {
+        let html = body(
+            get(
+                &app,
+                &shop.owner,
+                &format!("/dashboard/delivery/ratings?filter={filt}"),
+            )
+            .await,
+        )
+        .await;
+        assert!(html.contains("Faltou guardanapo"), "missing in {filt}");
+        assert!(
+            html.contains("delivery.ratings.hidden_badge"),
+            "missing hidden badge in {filt}"
+        );
+    }
+    let orders_after_hide = body(get(&app, &shop.owner, "/dashboard/delivery/orders").await).await;
+    assert!(!orders_after_hide.contains("rating-alert-badge"));
 
     let audit = delivery_ratings::audit_actions_for_order(&h.pool, &shop.id, &ord.order_id)
         .await
@@ -396,6 +420,61 @@ async fn ratings_flow_idempotency_moderation_etag_and_privacy() {
     assert_eq!(after_erase.stars, 2);
     assert!(after_erase.comment.is_empty());
     assert!(after_erase.reply.is_empty());
+
+    // After erasure removes order_customers, replies are refused with 409.
+    assert_eq!(
+        submit(
+            &app,
+            &shop.owner,
+            &format!("/dashboard/delivery/ratings/{}/reply", ord.order_id),
+            "reply=Nova+tentativa",
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+
+    // An unrated order whose customer was erased cannot be rated and tracking omits can_rate.
+    let erased_unrated = place_and_complete(&h, &app, &shop, &zone).await;
+    let erased_cid =
+        delivery_orders::get_customer_id_for_order(&h.pool, &shop.id, &erased_unrated.order_id)
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(
+        submit(
+            &app,
+            &shop.owner,
+            &format!("/dashboard/customers/{erased_cid}/erase"),
+            "confirm=1",
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let erased_track = expect_json(
+        get_public(
+            &app,
+            &shop.api(&format!("orders/{}", erased_unrated.public_id)),
+            None,
+        )
+        .await,
+        StatusCode::OK,
+    )
+    .await;
+    assert!(erased_track.get("can_rate").is_none());
+    assert_eq!(
+        post_json(
+            &app,
+            &shop.api(&format!("orders/{}/rating", erased_unrated.public_id)),
+            &json!({ "cancel_token": erased_unrated.cancel_token, "stars": 4, "comment": "PII" }),
+            fixture::ORIGIN,
+            None,
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
 
     // Window expired > 30 days refuses rating submission.
     let old_done = (Utc::now() - Duration::days(31)).to_rfc3339();
@@ -531,7 +610,8 @@ async fn storefront_average_requires_five_ratings_includes_hidden_and_skips_new_
 
     let after_html = body(get_public(&app, &shop.storefront(), None).await).await;
     assert!(after_html.contains("sf-store-rating"));
-    assert!(after_html.contains("3,8 · 5"));
+    assert!(after_html.contains("★ 3,8 (5 avaliações)"));
+    assert!(!after_html.contains("id=\"sf-store-rating\" aria-label="));
     assert!(!after_html.contains("Comentario privado"));
     assert!(!after_html.contains("Segredo"));
 
@@ -585,4 +665,130 @@ async fn storefront_average_requires_five_ratings_includes_hidden_and_skips_new_
     )
     .await;
     assert!(planned_res.is_err());
+}
+
+#[tokio::test]
+async fn ratings_dashboard_paginates_and_keeps_filter_and_empty_state() {
+    let h = harness(false).await;
+    let app = preview_router(&h).await;
+    let shop = Shop::create(&h, "delivery-ratings-page", 0).await;
+    grant_preview(&h, &shop).await;
+    let base_ts = Utc::now();
+    sqlx::query(
+        "INSERT INTO catalog_snapshots (
+            establishment_id, channel, version, content_hash, snapshot_json, published_at, is_current
+         ) VALUES (?, 'storefront', 1, ?, '{}', ?, 1)",
+    )
+    .bind(&shop.id)
+    .bind("0".repeat(64))
+    .bind(base_ts.to_rfc3339())
+    .execute(&h.pool)
+    .await
+    .unwrap();
+
+    for idx in 1..=102i64 {
+        let oid = Uuid::now_v7().to_string();
+        let ts = (base_ts - Duration::minutes(103 - idx)).to_rfc3339();
+        sqlx::query(
+            "INSERT INTO orders (
+                id, establishment_id, public_id, business_date, order_number,
+                channel, fulfillment, catalog_channel, catalog_version, state, version,
+                items_subtotal_centavos, discount_centavos, delivery_fee_centavos, total_centavos,
+                acceptance_deadline_at, placed_at, completed_at, updated_at
+             ) VALUES (?, ?, ?, date('now'), ?,
+                       'delivery', 'delivery', 'storefront', 1, 'completed', 2,
+                       1000, 0, 0, 1000, ?, ?, ?, ?)",
+        )
+        .bind(&oid)
+        .bind(&shop.id)
+        .bind(Uuid::new_v4().simple().to_string())
+        .bind(idx)
+        .bind(&ts)
+        .bind(&ts)
+        .bind(&ts)
+        .bind(&ts)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_ratings (order_id, establishment_id, stars, comment, reply, created_at, updated_at)
+             VALUES (?, ?, 2, ?, '', ?, ?)",
+        )
+        .bind(&oid)
+        .bind(&shop.id)
+        .bind(format!("Avaliacao {idx}"))
+        .bind(&ts)
+        .bind(&ts)
+        .execute(&h.pool)
+        .await
+        .unwrap();
+    }
+
+    let p1 = body(get(&app, &shop.owner, "/dashboard/delivery/ratings?filter=low").await).await;
+    assert!(p1.contains("Avaliacao 102"));
+    assert!(!p1.contains("Avaliacao 2<"));
+    assert!(p1.contains("href=\"/dashboard/delivery/ratings?filter=low&#38;page=2\""));
+
+    let p2 = body(
+        get(
+            &app,
+            &shop.owner,
+            "/dashboard/delivery/ratings?filter=low&page=2",
+        )
+        .await,
+    )
+    .await;
+    assert!(p2.contains("Avaliacao 2"));
+    assert!(p2.contains("Avaliacao 1"));
+    assert!(p2.contains("href=\"/dashboard/delivery/ratings?filter=low\""));
+
+    let empty_hidden = body(
+        get(
+            &app,
+            &shop.owner,
+            "/dashboard/delivery/ratings?filter=hidden",
+        )
+        .await,
+    )
+    .await;
+    assert!(empty_hidden.contains("delivery.ratings.empty_filtered"));
+
+    // A hidden rating without an answer stays in "low" and "unanswered", marked as hidden.
+    let newest: String = sqlx::query_scalar(
+        "SELECT order_id FROM order_ratings WHERE establishment_id = ? AND comment = 'Avaliacao 102'",
+    )
+    .bind(&shop.id)
+    .fetch_one(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        submit(
+            &app,
+            &shop.owner,
+            &format!("/dashboard/delivery/ratings/{newest}/hide"),
+            "hidden=1",
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    for filt in ["low", "unanswered", "hidden"] {
+        let html = body(
+            get(
+                &app,
+                &shop.owner,
+                &format!("/dashboard/delivery/ratings?filter={filt}"),
+            )
+            .await,
+        )
+        .await;
+        assert!(html.contains("Avaliacao 102"), "missing in {filt}");
+        assert!(
+            html.contains("delivery.ratings.hidden_badge"),
+            "missing hidden badge in {filt}"
+        );
+    }
+    // Hiding a bad rating does not silence its alert in the order center.
+    let orders = body(get(&app, &shop.owner, "/dashboard/delivery/orders").await).await;
+    assert!(orders.contains("rating-alert-badge\">102<"));
 }

@@ -25,12 +25,12 @@
     <article class="commerce-card rating-stat">
       <span class="field-hint" data-i18n="delivery.ratings.last_30">{{ page.t("delivery.ratings.last_30") }}</span>
       <strong class="rating-stat-value">{{ avg_30_display }}</strong>
-      <span class="field-hint">{{ count_30 }} <span data-i18n="delivery.ratings.count_label">{{ page.t("delivery.ratings.count_label") }}</span></span>
+      <span class="field-hint" data-i18n="{{ count_30_key }}" data-i18n-args="{{ count_30_args }}">{{ count_30_text }}</span>
     </article>
     <article class="commerce-card rating-stat">
       <span class="field-hint" data-i18n="delivery.ratings.last_90">{{ page.t("delivery.ratings.last_90") }}</span>
       <strong class="rating-stat-value">{{ avg_90_display }}</strong>
-      <span class="field-hint">{{ count_90 }} <span data-i18n="delivery.ratings.count_label">{{ page.t("delivery.ratings.count_label") }}</span></span>
+      <span class="field-hint" data-i18n="{{ count_90_key }}" data-i18n-args="{{ count_90_args }}">{{ count_90_text }}</span>
     </article>
     <article class="commerce-card rating-stat{% if low_unanswered_count > 0 %} rating-stat-alert{% endif %}">
       <span class="field-hint" data-i18n="delivery.ratings.low_unanswered">{{ page.t("delivery.ratings.low_unanswered") }}</span>
@@ -67,7 +67,11 @@
 
   {% if ratings.is_empty() %}
   <section class="commerce-card">
+    {% if filter == "all" && page_number == 1 %}
     <p class="field-hint" data-i18n="delivery.ratings.empty">{{ page.t("delivery.ratings.empty") }}</p>
+    {% else %}
+    <p class="field-hint" data-i18n="delivery.ratings.empty_filtered">{{ page.t("delivery.ratings.empty_filtered") }}</p>
+    {% endif %}
   </section>
   {% else %}
   <div class="commerce-stack">
@@ -103,6 +107,7 @@
         <form method="post" action="/dashboard/delivery/ratings/{{ r.order_id }}/reply" class="commerce-stack">
           {{ fields::csrf() }}
           <input type="hidden" name="filter" value="{{ filter }}">
+          <input type="hidden" name="page" value="{{ page_number }}">
           <label class="commerce-field">
             <span data-i18n="delivery.ratings.reply_label">{{ page.t("delivery.ratings.reply_label") }}</span>
             <textarea name="reply" rows="3" maxlength="500" required>{{ r.reply }}</textarea>
@@ -116,6 +121,7 @@
       <form method="post" action="/dashboard/delivery/ratings/{{ r.order_id }}/reply" class="commerce-stack">
         {{ fields::csrf() }}
         <input type="hidden" name="filter" value="{{ filter }}">
+        <input type="hidden" name="page" value="{{ page_number }}">
         <label class="commerce-field">
           <span data-i18n="delivery.ratings.reply_label">{{ page.t("delivery.ratings.reply_label") }}</span>
           <textarea name="reply" rows="2" maxlength="500" required></textarea>
@@ -130,6 +136,7 @@
         <form method="post" action="/dashboard/delivery/ratings/{{ r.order_id }}/hide">
           {{ fields::csrf() }}
           <input type="hidden" name="filter" value="{{ filter }}">
+          <input type="hidden" name="page" value="{{ page_number }}">
           {% if r.is_hidden %}
           <input type="hidden" name="hidden" value="0">
           <button type="submit" class="btn btn-secondary btn-sm" data-i18n="delivery.ratings.unhide">{{ page.t("delivery.ratings.unhide") }}</button>
@@ -142,6 +149,21 @@
     </article>
     {% endfor %}
   </div>
+  {% endif %}
+  {% if prev_url.is_some() || next_url.is_some() %}
+  <nav class="rating-pagination" aria-label="{{ page.t("delivery.ratings.pagination_label") }}">
+    {% if let Some(url) = prev_url.as_deref() %}
+    <a class="btn btn-secondary btn-sm" href="{{ url }}" data-i18n="delivery.ratings.page_prev">{{ page.t("delivery.ratings.page_prev") }}</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+    <span class="field-hint" data-i18n="delivery.ratings.page_indicator" data-i18n-args="{{ page_args }}">{{ page_text }}</span>
+    {% if let Some(url) = next_url.as_deref() %}
+    <a class="btn btn-secondary btn-sm" href="{{ url }}" data-i18n="delivery.ratings.page_next">{{ page.t("delivery.ratings.page_next") }}</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+  </nav>
   {% endif %}
 </div>
 {% endblock %}

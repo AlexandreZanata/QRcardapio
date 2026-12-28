@@ -170,12 +170,66 @@ async fn restricted_and_free_delivery_coupons_fail_closed_and_render_plain_summa
     assert_eq!(free.amount_centavos, Some(1));
     assert!(!free.allow_pickup);
 
-    // Dashboard shows plain-language summaries and hides placeholder value 0,01.
+    // Dashboard shows plain-language badge summaries without repeating "Entrega grátis" and hides placeholder value 0,01.
     let settings_html = body(get(&app, &shop.owner, "/dashboard/delivery/settings").await).await;
-    assert!(settings_html.contains("Só no primeiro pedido"));
-    assert!(settings_html.contains("Seg a qui, 18h às 22h"));
-    assert!(settings_html.contains("Entrega grátis"));
+    assert!(settings_html.contains(
+        "<span class=\"badge\" data-i18n=\"delivery.coupons.rule_first_order_short\">Só no primeiro pedido</span>"
+    ));
+    assert!(settings_html.contains("data-i18n-text-pt=\"Seg a qui, 18h às 22h\""));
+    assert!(settings_html.contains("Dias da semana"));
+    assert!(settings_html.contains("Vale o dia e a hora em que o cliente faz o pedido"));
     assert!(!settings_html.contains("value=\"0,01\""));
+    let frete_start = settings_html.find("FRETEZERO ·").unwrap();
+    let frete_end = settings_html[frete_start..].find("</summary>").unwrap();
+    let frete_summary = &settings_html[frete_start..frete_start + frete_end];
+    assert_eq!(frete_summary.matches("Entrega grátis").count(), 1);
+
+    // Incomplete coupon rules re-render the form (422) with specific owner errors and typed values.
+    for (fields, expected_key) in [
+        (
+            "code=SEMVAL&kind=amount_centavos&value=&allow_delivery=1&is_active=1&has_rule_fields=1&weekday_0=1",
+            "delivery.coupons.error_value_required",
+        ),
+        (
+            "code=SOHORA&kind=amount_centavos&value=5%2C00&allow_delivery=1&is_active=1&has_rule_fields=1&weekday_0=1&start_time=18:00&end_time=",
+            "delivery.coupons.error_time_pair",
+        ),
+        (
+            "code=SEMDIA&kind=amount_centavos&value=5%2C00&allow_delivery=1&is_active=1&has_rule_fields=1",
+            "delivery.coupons.error_weekdays",
+        ),
+        (
+            "code=FRETERET&kind=amount_centavos&value=&allow_pickup=1&is_active=1&has_rule_fields=1&free_delivery=1&weekday_0=1",
+            "delivery.coupons.error_free_delivery_mode",
+        ),
+    ] {
+        let code = fields
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("code="))
+            .unwrap();
+        let resp = submit(&app, &shop.owner, "/dashboard/delivery/coupons", fields).await;
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let err_html = body(resp).await;
+        assert!(err_html.contains(expected_key), "missing {expected_key}");
+        assert!(
+            err_html.contains(&format!("value=\"{code}\"")),
+            "typed code {code} lost"
+        );
+    }
+
+    // Editing an existing coupon with an incomplete time pair re-renders its <details open> with typed value.
+    let edit_err = submit(
+        &app,
+        &shop.owner,
+        &format!("/dashboard/delivery/coupons/{}", restricted.id),
+        "code=PRIMEIRO10&kind=percent_bps&value=10%2C00&allow_delivery=1&is_active=1&has_rule_fields=1&weekday_0=1&start_time=19:00&end_time=",
+    )
+    .await;
+    assert_eq!(edit_err.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let edit_html = body(edit_err).await;
+    assert!(edit_html.contains("delivery.coupons.error_time_pair"));
+    assert!(edit_html.contains("<details class=\"commerce-entry\" open>"));
+    assert!(edit_html.contains("value=\"19:00\""));
 
     // Quote with FRETEZERO for delivery sets fee to 0 and discount to 0!
     let q_input = shop.quote(
@@ -412,4 +466,149 @@ async fn schedule_coupon_reports_window_and_respects_midnight_in_non_utc_timezon
     assert_eq!(cond.weekdays_mask, 1);
     assert_eq!(cond.start_minute, Some(22 * 60));
     assert_eq!(cond.end_minute, Some(2 * 60));
+
+    // Privacy oracle checks: first-order + schedule coupon reveals neither prior orders
+    // outside its hours nor inside its hours when expected totals mismatch.
+    assert_eq!(
+        submit(
+            &app,
+            &shop.owner,
+            "/dashboard/delivery/coupons",
+            "code=SIGILO&kind=percent_bps&value=10%2C00&allow_delivery=1&allow_pickup=1&is_active=1&has_rule_fields=1&first_order_only=1&weekday_0=1&start_time=22:00&end_time=02:00",
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let prior_phone = "+5511988887777";
+    let fresh_phone = "+5511988886666";
+    // Place one real order for prior_phone during Monday window without coupon.
+    let plain_q = shop.quote(shop.catalog_version(&h).await, Some(&zone), None);
+    let plain_priced = storefront_api::quote(
+        &h.pool,
+        &cat,
+        Enforcement::NotEnforced,
+        &limiters,
+        shop.slug,
+        serde_json::from_value(plain_q.clone()).unwrap(),
+        tue_0130_brt,
+    )
+    .await
+    .unwrap();
+    let mut prior_req = checkout(
+        &plain_q,
+        &serde_json::to_value(&plain_priced).unwrap(),
+        Some(&zone),
+    );
+    prior_req["customer"]["phone"] = serde_json::json!(prior_phone);
+    assert!(matches!(
+        storefront_api::place_order(
+            &h.pool,
+            &cat,
+            Enforcement::NotEnforced,
+            &limiters,
+            shop.slug,
+            Uuid::new_v4(),
+            serde_json::from_value(prior_req).unwrap(),
+            tue_0130_brt,
+        )
+        .await
+        .unwrap(),
+        StorefrontOrderOutcome::Placed(_)
+    ));
+
+    let secret_q = shop.quote(shop.catalog_version(&h).await, Some(&zone), Some("SIGILO"));
+    let secret_in_hours = storefront_api::quote(
+        &h.pool,
+        &cat,
+        Enforcement::NotEnforced,
+        &limiters,
+        shop.slug,
+        serde_json::from_value(secret_q.clone()).unwrap(),
+        tue_0130_brt,
+    )
+    .await
+    .unwrap();
+    let secret_json = serde_json::to_value(&secret_in_hours).unwrap();
+
+    // Outside hours: both phones receive identical schedule-invalid repriced quote.
+    let mut out_prior = checkout(&secret_q, &secret_json, Some(&zone));
+    out_prior["customer"]["phone"] = serde_json::json!(prior_phone);
+    let mut out_fresh = out_prior.clone();
+    out_fresh["customer"]["phone"] = serde_json::json!(fresh_phone);
+    let r_prior_out = match storefront_api::place_order(
+        &h.pool,
+        &cat,
+        Enforcement::NotEnforced,
+        &limiters,
+        shop.slug,
+        Uuid::new_v4(),
+        serde_json::from_value(out_prior).unwrap(),
+        tue_2230_brt,
+    )
+    .await
+    .unwrap()
+    {
+        StorefrontOrderOutcome::Repriced(q) => serde_json::to_value(q).unwrap(),
+        _ => panic!("expected repriced"),
+    };
+    let r_fresh_out = match storefront_api::place_order(
+        &h.pool,
+        &cat,
+        Enforcement::NotEnforced,
+        &limiters,
+        shop.slug,
+        Uuid::new_v4(),
+        serde_json::from_value(out_fresh).unwrap(),
+        tue_2230_brt,
+    )
+    .await
+    .unwrap()
+    {
+        StorefrontOrderOutcome::Repriced(q) => serde_json::to_value(q).unwrap(),
+        _ => panic!("expected repriced"),
+    };
+    assert_eq!(r_prior_out, r_fresh_out);
+    assert_eq!(r_prior_out["coupon"]["reason"], "schedule");
+
+    // Inside hours with mismatched expected total: both phones receive identical public quote.
+    let mut bad_prior = checkout(&secret_q, &secret_json, Some(&zone));
+    bad_prior["customer"]["phone"] = serde_json::json!(prior_phone);
+    bad_prior["expected_total_centavos"] = serde_json::json!(1);
+    bad_prior["expected_totals"]["total_centavos"] = serde_json::json!(1);
+    let mut bad_fresh = bad_prior.clone();
+    bad_fresh["customer"]["phone"] = serde_json::json!(fresh_phone);
+    let r_prior_bad = match storefront_api::place_order(
+        &h.pool,
+        &cat,
+        Enforcement::NotEnforced,
+        &limiters,
+        shop.slug,
+        Uuid::new_v4(),
+        serde_json::from_value(bad_prior).unwrap(),
+        tue_0130_brt,
+    )
+    .await
+    .unwrap()
+    {
+        StorefrontOrderOutcome::Repriced(q) => serde_json::to_value(q).unwrap(),
+        _ => panic!("expected repriced"),
+    };
+    let r_fresh_bad = match storefront_api::place_order(
+        &h.pool,
+        &cat,
+        Enforcement::NotEnforced,
+        &limiters,
+        shop.slug,
+        Uuid::new_v4(),
+        serde_json::from_value(bad_fresh).unwrap(),
+        tue_0130_brt,
+    )
+    .await
+    .unwrap()
+    {
+        StorefrontOrderOutcome::Repriced(q) => serde_json::to_value(q).unwrap(),
+        _ => panic!("expected repriced"),
+    };
+    assert_eq!(r_prior_bad, r_fresh_bad);
 }

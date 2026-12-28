@@ -280,7 +280,7 @@
   <section class="commerce-card commerce-stack">
     <h2 data-i18n="delivery.coupons.heading">{{ page.t("delivery.coupons.heading") }}</h2>
     {% for c in coupons %}
-    <details class="commerce-entry">
+    <details class="commerce-entry"{% if c.is_open %} open{% endif %}>
       <summary>{{ c.coupon.code }} ·
         {% if c.rules.free_delivery %}
         <span data-i18n="delivery.coupons.rule_free_delivery">{{ page.t("delivery.coupons.rule_free_delivery") }}</span>
@@ -290,7 +290,8 @@
         <span data-i18n="delivery.coupons.kind_amount">{{ page.t("delivery.coupons.kind_amount") }}</span>
         {% endif %}
         {% if !c.real_is_active %} · <span class="badge" data-i18n="delivery.coupons.inactive_badge">{{ page.t("delivery.coupons.inactive_badge") }}</span>{% endif %}
-        {% for summary in c.rule_summaries %} · <span class="badge">{{ summary }}</span>{% endfor %}
+        {% if c.rules.first_order_only %} · <span class="badge" data-i18n="delivery.coupons.rule_first_order_short">{{ page.t("delivery.coupons.rule_first_order_short") }}</span>{% endif %}
+        {% if !c.schedule_label.is_empty() %} · <span class="badge" data-i18n-text-pt="{{ c.schedule_pt }}" data-i18n-text-en="{{ c.schedule_en }}" data-i18n-text-es="{{ c.schedule_es }}">{{ c.schedule_label }}</span>{% endif %}
       </summary>
       <form method="post" action="/dashboard/delivery/coupons/{{ c.coupon.id }}" class="commerce-stack">
         {{ fields::csrf() }}
@@ -298,83 +299,87 @@
         <div class="commerce-form-grid">
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.code">{{ page.t("delivery.coupons.code") }}</span>
-            <input type="text" name="code" value="{{ c.coupon.code }}" maxlength="20" required>
+            <input type="text" name="code" value="{{ c.draft.code }}" maxlength="20" required>
           </label>
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.kind">{{ page.t("delivery.coupons.kind") }}</span>
             <select name="kind">
-              <option value="percent_bps"{% if c.coupon.kind.as_str() == "percent_bps" %} selected{% endif %} data-i18n="delivery.coupons.kind_percent">{{ page.t("delivery.coupons.kind_percent") }}</option>
-              <option value="amount_centavos"{% if c.coupon.kind.as_str() == "amount_centavos" %} selected{% endif %} data-i18n="delivery.coupons.kind_amount">{{ page.t("delivery.coupons.kind_amount") }}</option>
+              <option value="percent_bps"{% if c.draft.kind == "percent_bps" %} selected{% endif %} data-i18n="delivery.coupons.kind_percent">{{ page.t("delivery.coupons.kind_percent") }}</option>
+              <option value="amount_centavos"{% if c.draft.kind == "amount_centavos" %} selected{% endif %} data-i18n="delivery.coupons.kind_amount">{{ page.t("delivery.coupons.kind_amount") }}</option>
             </select>
           </label>
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.value">{{ page.t("delivery.coupons.value") }}</span>
-            <input type="text" name="value" value="{{ c.value_input }}">
+            <input type="text" name="value" value="{{ c.draft.value }}">
           </label>
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.min_subtotal">{{ page.t("delivery.coupons.min_subtotal") }}</span>
-            <input type="text" name="min_subtotal" value="{{ c.coupon.min_subtotal_centavos / 100 }},{% if c.coupon.min_subtotal_centavos % 100 < 10 %}0{% endif %}{{ c.coupon.min_subtotal_centavos % 100 }}">
+            <input type="text" name="min_subtotal" value="{{ c.draft.min_subtotal }}">
           </label>
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.starts">{{ page.t("delivery.coupons.starts") }}</span><small>{{ commercial.time_zone }}</small>
-            <input type="datetime-local" name="valid_from" step="1" value="{% if let Some(value) = c.coupon.valid_from %}{{ value.format("%Y-%m-%dT%H:%M:%S") }}{% endif %}">
+            <input type="datetime-local" name="valid_from" step="1" value="{{ c.draft.valid_from }}">
           </label>
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.ends">{{ page.t("delivery.coupons.ends") }}</span><small>{{ commercial.time_zone }}</small>
-            <input type="datetime-local" name="valid_until" step="1" value="{% if let Some(value) = c.coupon.valid_until %}{{ value.format("%Y-%m-%dT%H:%M:%S") }}{% endif %}">
+            <input type="datetime-local" name="valid_until" step="1" value="{{ c.draft.valid_until }}">
           </label>
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.max_redemptions">{{ page.t("delivery.coupons.max_redemptions") }}</span>
-            <input type="number" name="max_redemptions" min="1" value="{% if let Some(v) = c.coupon.max_redemptions %}{{ v }}{% endif %}">
+            <input type="number" name="max_redemptions" min="1" value="{{ c.draft.max_redemptions }}">
           </label>
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.max_per_customer">{{ page.t("delivery.coupons.max_per_customer") }}</span>
-            <input type="number" name="max_per_customer" min="1" value="{% if let Some(v) = c.coupon.max_per_customer %}{{ v }}{% endif %}">
+            <input type="number" name="max_per_customer" min="1" value="{{ c.draft.max_per_customer }}">
           </label>
         </div>
         <fieldset class="commerce-stack coupon-rules-box">
           <legend data-i18n="delivery.coupons.rules_heading">{{ page.t("delivery.coupons.rules_heading") }}</legend>
           <div class="commerce-actions">
             <label class="commerce-check">
-              <input type="checkbox" name="first_order_only" value="1"{% if c.rules.first_order_only %} checked{% endif %}>
+              <input type="checkbox" name="first_order_only" value="1"{% if c.draft.first_order_only %} checked{% endif %}>
               <span data-i18n="delivery.coupons.rule_first_order">{{ page.t("delivery.coupons.rule_first_order") }}</span>
             </label>
             <label class="commerce-check">
-              <input type="checkbox" name="free_delivery" value="1"{% if c.rules.free_delivery %} checked{% endif %}>
+              <input type="checkbox" name="free_delivery" value="1"{% if c.draft.free_delivery %} checked{% endif %}>
               <span data-i18n="delivery.coupons.rule_free_delivery_hint">{{ page.t("delivery.coupons.rule_free_delivery_hint") }}</span>
             </label>
           </div>
-          <div class="weekday-checks">
-            <label class="commerce-check"><input type="checkbox" name="weekday_0" value="1"{% if c.weekday_checked[0] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_mon">{{ page.t("delivery.coupons.wd_mon") }}</span></label>
-            <label class="commerce-check"><input type="checkbox" name="weekday_1" value="1"{% if c.weekday_checked[1] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_tue">{{ page.t("delivery.coupons.wd_tue") }}</span></label>
-            <label class="commerce-check"><input type="checkbox" name="weekday_2" value="1"{% if c.weekday_checked[2] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_wed">{{ page.t("delivery.coupons.wd_wed") }}</span></label>
-            <label class="commerce-check"><input type="checkbox" name="weekday_3" value="1"{% if c.weekday_checked[3] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_thu">{{ page.t("delivery.coupons.wd_thu") }}</span></label>
-            <label class="commerce-check"><input type="checkbox" name="weekday_4" value="1"{% if c.weekday_checked[4] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_fri">{{ page.t("delivery.coupons.wd_fri") }}</span></label>
-            <label class="commerce-check"><input type="checkbox" name="weekday_5" value="1"{% if c.weekday_checked[5] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_sat">{{ page.t("delivery.coupons.wd_sat") }}</span></label>
-            <label class="commerce-check"><input type="checkbox" name="weekday_6" value="1"{% if c.weekday_checked[6] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_sun">{{ page.t("delivery.coupons.wd_sun") }}</span></label>
-          </div>
+          <fieldset class="weekday-fieldset">
+            <legend data-i18n="delivery.coupons.weekdays_label">{{ page.t("delivery.coupons.weekdays_label") }}</legend>
+            <div class="weekday-checks">
+              <label class="commerce-check"><input type="checkbox" name="weekday_0" value="1"{% if c.draft.weekday_checked[0] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_mon">{{ page.t("delivery.coupons.wd_mon") }}</span></label>
+              <label class="commerce-check"><input type="checkbox" name="weekday_1" value="1"{% if c.draft.weekday_checked[1] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_tue">{{ page.t("delivery.coupons.wd_tue") }}</span></label>
+              <label class="commerce-check"><input type="checkbox" name="weekday_2" value="1"{% if c.draft.weekday_checked[2] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_wed">{{ page.t("delivery.coupons.wd_wed") }}</span></label>
+              <label class="commerce-check"><input type="checkbox" name="weekday_3" value="1"{% if c.draft.weekday_checked[3] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_thu">{{ page.t("delivery.coupons.wd_thu") }}</span></label>
+              <label class="commerce-check"><input type="checkbox" name="weekday_4" value="1"{% if c.draft.weekday_checked[4] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_fri">{{ page.t("delivery.coupons.wd_fri") }}</span></label>
+              <label class="commerce-check"><input type="checkbox" name="weekday_5" value="1"{% if c.draft.weekday_checked[5] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_sat">{{ page.t("delivery.coupons.wd_sat") }}</span></label>
+              <label class="commerce-check"><input type="checkbox" name="weekday_6" value="1"{% if c.draft.weekday_checked[6] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_sun">{{ page.t("delivery.coupons.wd_sun") }}</span></label>
+            </div>
+          </fieldset>
           <div class="commerce-form-grid">
             <label class="commerce-field">
               <span data-i18n="delivery.coupons.start_time">{{ page.t("delivery.coupons.start_time") }}</span><small>{{ commercial.time_zone }}</small>
-              <input type="time" name="start_time" value="{{ c.start_time_input }}">
+              <input type="time" name="start_time" value="{{ c.draft.start_time }}">
             </label>
             <label class="commerce-field">
               <span data-i18n="delivery.coupons.end_time">{{ page.t("delivery.coupons.end_time") }}</span><small>{{ commercial.time_zone }}</small>
-              <input type="time" name="end_time" value="{{ c.end_time_input }}">
+              <input type="time" name="end_time" value="{{ c.draft.end_time }}">
             </label>
           </div>
+          <p class="field-hint" data-i18n="delivery.coupons.schedule_hint">{{ page.t("delivery.coupons.schedule_hint") }}</p>
         </fieldset>
         <div class="commerce-actions">
           <label class="commerce-check">
-            <input type="checkbox" name="allow_delivery" value="1"{% if c.coupon.allow_delivery %} checked{% endif %}>
+            <input type="checkbox" name="allow_delivery" value="1"{% if c.draft.allow_delivery %} checked{% endif %}>
             <span data-i18n="commerce.hours.delivery">{{ page.t("commerce.hours.delivery") }}</span>
           </label>
           <label class="commerce-check">
-            <input type="checkbox" name="allow_pickup" value="1"{% if c.coupon.allow_pickup %} checked{% endif %}>
+            <input type="checkbox" name="allow_pickup" value="1"{% if c.draft.allow_pickup %} checked{% endif %}>
             <span data-i18n="commerce.hours.pickup">{{ page.t("commerce.hours.pickup") }}</span>
           </label>
           <label class="commerce-check">
-            <input type="checkbox" name="is_active" value="1"{% if c.real_is_active %} checked{% endif %}>
+            <input type="checkbox" name="is_active" value="1"{% if c.draft.is_active %} checked{% endif %}>
             <span data-i18n="delivery.zones.active">{{ page.t("delivery.zones.active") }}</span>
           </label>
           <button type="submit" class="btn btn-primary" data-i18n="commerce.action.save">{{ page.t("commerce.action.save") }}</button>
@@ -394,83 +399,87 @@
       <div class="commerce-form-grid">
         <label class="commerce-field">
           <span data-i18n="delivery.coupons.code">{{ page.t("delivery.coupons.code") }}</span>
-          <input type="text" name="code" maxlength="20" required>
+          <input type="text" name="code" value="{{ new_coupon.code }}" maxlength="20" required>
         </label>
         <label class="commerce-field">
           <span data-i18n="delivery.coupons.kind">{{ page.t("delivery.coupons.kind") }}</span>
           <select name="kind">
-            <option value="percent_bps" data-i18n="delivery.coupons.kind_percent">{{ page.t("delivery.coupons.kind_percent") }}</option>
-            <option value="amount_centavos" data-i18n="delivery.coupons.kind_amount">{{ page.t("delivery.coupons.kind_amount") }}</option>
+            <option value="percent_bps"{% if new_coupon.kind == "percent_bps" %} selected{% endif %} data-i18n="delivery.coupons.kind_percent">{{ page.t("delivery.coupons.kind_percent") }}</option>
+            <option value="amount_centavos"{% if new_coupon.kind == "amount_centavos" %} selected{% endif %} data-i18n="delivery.coupons.kind_amount">{{ page.t("delivery.coupons.kind_amount") }}</option>
           </select>
         </label>
         <label class="commerce-field">
           <span data-i18n="delivery.coupons.value">{{ page.t("delivery.coupons.value") }}</span>
-          <input type="text" name="value">
+          <input type="text" name="value" value="{{ new_coupon.value }}">
         </label>
         <label class="commerce-field">
           <span data-i18n="delivery.coupons.min_subtotal">{{ page.t("delivery.coupons.min_subtotal") }}</span>
-          <input type="text" name="min_subtotal" value="0,00">
+          <input type="text" name="min_subtotal" value="{{ new_coupon.min_subtotal }}">
         </label>
         <label class="commerce-field">
           <span data-i18n="delivery.coupons.starts">{{ page.t("delivery.coupons.starts") }}</span><small>{{ commercial.time_zone }}</small>
-          <input type="datetime-local" name="valid_from" step="1">
+          <input type="datetime-local" name="valid_from" step="1" value="{{ new_coupon.valid_from }}">
         </label>
         <label class="commerce-field">
           <span data-i18n="delivery.coupons.ends">{{ page.t("delivery.coupons.ends") }}</span><small>{{ commercial.time_zone }}</small>
-          <input type="datetime-local" name="valid_until" step="1">
+          <input type="datetime-local" name="valid_until" step="1" value="{{ new_coupon.valid_until }}">
         </label>
         <label class="commerce-field">
           <span data-i18n="delivery.coupons.max_redemptions">{{ page.t("delivery.coupons.max_redemptions") }}</span>
-          <input type="number" name="max_redemptions" min="1">
+          <input type="number" name="max_redemptions" min="1" value="{{ new_coupon.max_redemptions }}">
         </label>
         <label class="commerce-field">
           <span data-i18n="delivery.coupons.max_per_customer">{{ page.t("delivery.coupons.max_per_customer") }}</span>
-          <input type="number" name="max_per_customer" min="1">
+          <input type="number" name="max_per_customer" min="1" value="{{ new_coupon.max_per_customer }}">
         </label>
       </div>
       <fieldset class="commerce-stack coupon-rules-box">
         <legend data-i18n="delivery.coupons.rules_heading">{{ page.t("delivery.coupons.rules_heading") }}</legend>
         <div class="commerce-actions">
           <label class="commerce-check">
-            <input type="checkbox" name="first_order_only" value="1">
+            <input type="checkbox" name="first_order_only" value="1"{% if new_coupon.first_order_only %} checked{% endif %}>
             <span data-i18n="delivery.coupons.rule_first_order">{{ page.t("delivery.coupons.rule_first_order") }}</span>
           </label>
           <label class="commerce-check">
-            <input type="checkbox" name="free_delivery" value="1">
+            <input type="checkbox" name="free_delivery" value="1"{% if new_coupon.free_delivery %} checked{% endif %}>
             <span data-i18n="delivery.coupons.rule_free_delivery_hint">{{ page.t("delivery.coupons.rule_free_delivery_hint") }}</span>
           </label>
         </div>
-        <div class="weekday-checks">
-          <label class="commerce-check"><input type="checkbox" name="weekday_0" value="1" checked><span data-i18n="delivery.coupons.wd_mon">{{ page.t("delivery.coupons.wd_mon") }}</span></label>
-          <label class="commerce-check"><input type="checkbox" name="weekday_1" value="1" checked><span data-i18n="delivery.coupons.wd_tue">{{ page.t("delivery.coupons.wd_tue") }}</span></label>
-          <label class="commerce-check"><input type="checkbox" name="weekday_2" value="1" checked><span data-i18n="delivery.coupons.wd_wed">{{ page.t("delivery.coupons.wd_wed") }}</span></label>
-          <label class="commerce-check"><input type="checkbox" name="weekday_3" value="1" checked><span data-i18n="delivery.coupons.wd_thu">{{ page.t("delivery.coupons.wd_thu") }}</span></label>
-          <label class="commerce-check"><input type="checkbox" name="weekday_4" value="1" checked><span data-i18n="delivery.coupons.wd_fri">{{ page.t("delivery.coupons.wd_fri") }}</span></label>
-          <label class="commerce-check"><input type="checkbox" name="weekday_5" value="1" checked><span data-i18n="delivery.coupons.wd_sat">{{ page.t("delivery.coupons.wd_sat") }}</span></label>
-          <label class="commerce-check"><input type="checkbox" name="weekday_6" value="1" checked><span data-i18n="delivery.coupons.wd_sun">{{ page.t("delivery.coupons.wd_sun") }}</span></label>
-        </div>
+        <fieldset class="weekday-fieldset">
+          <legend data-i18n="delivery.coupons.weekdays_label">{{ page.t("delivery.coupons.weekdays_label") }}</legend>
+          <div class="weekday-checks">
+            <label class="commerce-check"><input type="checkbox" name="weekday_0" value="1"{% if new_coupon.weekday_checked[0] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_mon">{{ page.t("delivery.coupons.wd_mon") }}</span></label>
+            <label class="commerce-check"><input type="checkbox" name="weekday_1" value="1"{% if new_coupon.weekday_checked[1] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_tue">{{ page.t("delivery.coupons.wd_tue") }}</span></label>
+            <label class="commerce-check"><input type="checkbox" name="weekday_2" value="1"{% if new_coupon.weekday_checked[2] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_wed">{{ page.t("delivery.coupons.wd_wed") }}</span></label>
+            <label class="commerce-check"><input type="checkbox" name="weekday_3" value="1"{% if new_coupon.weekday_checked[3] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_thu">{{ page.t("delivery.coupons.wd_thu") }}</span></label>
+            <label class="commerce-check"><input type="checkbox" name="weekday_4" value="1"{% if new_coupon.weekday_checked[4] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_fri">{{ page.t("delivery.coupons.wd_fri") }}</span></label>
+            <label class="commerce-check"><input type="checkbox" name="weekday_5" value="1"{% if new_coupon.weekday_checked[5] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_sat">{{ page.t("delivery.coupons.wd_sat") }}</span></label>
+            <label class="commerce-check"><input type="checkbox" name="weekday_6" value="1"{% if new_coupon.weekday_checked[6] %} checked{% endif %}><span data-i18n="delivery.coupons.wd_sun">{{ page.t("delivery.coupons.wd_sun") }}</span></label>
+          </div>
+        </fieldset>
         <div class="commerce-form-grid">
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.start_time">{{ page.t("delivery.coupons.start_time") }}</span><small>{{ commercial.time_zone }}</small>
-            <input type="time" name="start_time">
+            <input type="time" name="start_time" value="{{ new_coupon.start_time }}">
           </label>
           <label class="commerce-field">
             <span data-i18n="delivery.coupons.end_time">{{ page.t("delivery.coupons.end_time") }}</span><small>{{ commercial.time_zone }}</small>
-            <input type="time" name="end_time">
+            <input type="time" name="end_time" value="{{ new_coupon.end_time }}">
           </label>
         </div>
+        <p class="field-hint" data-i18n="delivery.coupons.schedule_hint">{{ page.t("delivery.coupons.schedule_hint") }}</p>
       </fieldset>
       <div class="commerce-actions">
         <label class="commerce-check">
-          <input type="checkbox" name="allow_delivery" value="1" checked>
+          <input type="checkbox" name="allow_delivery" value="1"{% if new_coupon.allow_delivery %} checked{% endif %}>
           <span data-i18n="commerce.hours.delivery">{{ page.t("commerce.hours.delivery") }}</span>
         </label>
         <label class="commerce-check">
-          <input type="checkbox" name="allow_pickup" value="1" checked>
+          <input type="checkbox" name="allow_pickup" value="1"{% if new_coupon.allow_pickup %} checked{% endif %}>
           <span data-i18n="commerce.hours.pickup">{{ page.t("commerce.hours.pickup") }}</span>
         </label>
         <label class="commerce-check">
-          <input type="checkbox" name="is_active" value="1" checked>
+          <input type="checkbox" name="is_active" value="1"{% if new_coupon.is_active %} checked{% endif %}>
           <span data-i18n="delivery.zones.active">{{ page.t("delivery.zones.active") }}</span>
         </label>
         <button type="submit" class="btn btn-primary" data-i18n="delivery.coupons.add_new">{{ page.t("delivery.coupons.add_new") }}</button>

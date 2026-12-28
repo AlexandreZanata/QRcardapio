@@ -58,7 +58,7 @@ pub struct CardPageData {
     pub balance_points: i64,
     pub next_expiry: Option<CardNextExpiry>,
     pub tier_status: Option<TierStatus>,
-    pub birthday: Option<(i64, i64)>,
+    pub has_birthday: bool,
     pub birthday_bonus_points: i64,
     pub entries: Vec<LedgerEntryRow>,
     pub entry_bonus_labels: std::collections::HashMap<String, BonusLabelInfo>,
@@ -203,9 +203,9 @@ pub async fn load_card_view(
         loyalty_growth::bonus_labels_for_entries(pool, est_id, &entry_ids).await?;
     let tier_status = super::growth::wallet_tier_status(pool, est_id, wallet_id, now).await?;
     let growth_settings = loyalty_growth::get_settings_or_default(pool, est_id).await?;
-    let birthday = loyalty_growth::get_birthday(pool, est_id, wallet_id)
+    let has_birthday = loyalty_growth::get_birthday(pool, est_id, wallet_id)
         .await?
-        .map(|b| (b.birth_day, b.birth_month));
+        .is_some();
     let rewards_raw = loyalty_programs::list_rewards(pool, est_id).await?;
     let rewards = rewards_raw
         .into_iter()
@@ -244,7 +244,7 @@ pub async fn load_card_view(
         balance_points: effective_balance,
         next_expiry,
         tier_status,
-        birthday,
+        has_birthday,
         birthday_bonus_points: growth_settings.birthday_bonus_points,
         entries,
         entry_bonus_labels,

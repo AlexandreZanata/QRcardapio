@@ -15,22 +15,20 @@ use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::csv::text_cell;
 use crate::domain::entitlements::Operation;
-use crate::domain::loyalty::growth::{
-    BonusLabelInfo, format_day_month, format_multiplier_bps, format_statement_reason,
-};
-use crate::domain::loyalty::{DEFAULT_EXPIRATION_DAYS, DEFAULT_TIMEZONE, EntryKind};
+use crate::domain::loyalty::growth::{BonusLabelInfo, format_day_month, format_statement_reason};
+use crate::domain::loyalty::{DEFAULT_EXPIRATION_DAYS, EntryKind};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::database::queries::{
-    customers, loyalty_card_links, loyalty_growth, loyalty_ledger, loyalty_programs,
-    loyalty_wallets,
+    business_hours, customers, loyalty_card_links, loyalty_growth, loyalty_ledger,
+    loyalty_programs, loyalty_wallets,
 };
 use crate::rendering::loyalty::{
     ActiveCardLinkView, BirthdayView, CustomerOptionView, IssuedCardLinkView, LedgerEntryView,
     LoyaltyBoardTemplate, LoyaltyWalletTemplate, RedemptionView, RewardView, UpcomingBirthdayView,
-    WalletCardView, WalletTierSummaryView,
+    WalletCardView, build_tier_summary_view,
 };
 use crate::rendering::loyalty_card::format_coupon_label;
 use crate::rendering::{FlashMessage, PageMeta, render_html};
@@ -135,14 +133,15 @@ pub async fn board_page(
             phone: c.phone_e164,
         })
         .collect();
-    let tz = program
-        .as_ref()
-        .map_or(DEFAULT_TIMEZONE, |p| p.timezone.as_str());
+    let tz = business_hours::load(&state.pool, &est.id)
+        .await?
+        .settings
+        .time_zone;
     let recent_labels =
         growth_app::resolve_entry_labels(&state.pool, &est.id, &recent_db, locale).await?;
     let recent_entries = map_entries(recent_db, recent_labels);
     let upcoming_birthdays =
-        growth_app::upcoming_birthdays_for_board(&state.pool, &est.id, chrono::Utc::now(), tz)
+        growth_app::upcoming_birthdays_for_board(&state.pool, &est.id, chrono::Utc::now(), &tz)
             .await?
             .into_iter()
             .map(|b| UpcomingBirthdayView {
@@ -303,32 +302,7 @@ pub(super) async fn render_wallet_page(
     let tier_summary =
         growth_app::wallet_tier_status(&state.pool, &est.id, wallet_id, chrono::Utc::now())
             .await?
-            .map(|s| {
-                let current_name = s
-                    .current
-                    .as_ref()
-                    .map(|t| t.localized_name(locale).to_owned());
-                let current_multiplier = s
-                    .current
-                    .as_ref()
-                    .map(|t| format_multiplier_bps(t.multiplier_bps, locale));
-                let next_name = s.next.as_ref().map(|t| t.localized_name(locale).to_owned());
-                let next_multiplier = s
-                    .next
-                    .as_ref()
-                    .map(|t| format_multiplier_bps(t.multiplier_bps, locale));
-                let is_top_tier = s.current.is_some() && s.next.is_none();
-                WalletTierSummaryView {
-                    current_name,
-                    current_multiplier,
-                    period_points: s.period_points,
-                    period_days: s.period_days,
-                    next_name,
-                    next_multiplier,
-                    missing_for_next: s.missing_for_next,
-                    is_top_tier,
-                }
-            });
+            .map(|s| build_tier_summary_view(s, locale));
     let birthday = loyalty_growth::get_birthday(&state.pool, &est.id, wallet_id)
         .await?
         .map(|b| BirthdayView {
@@ -658,6 +632,7 @@ pub async fn export_csv(
             tier_name_en: row.tier_name_en.unwrap_or_default(),
             tier_name_es: row.tier_name_es.unwrap_or_default(),
             is_reversal: row.is_reversal != 0,
+            is_expiration: row.is_expiration != 0,
         });
         let label = format_statement_reason(locale, &row.reason, bonus.as_ref());
         let reason = text_cell(&label);

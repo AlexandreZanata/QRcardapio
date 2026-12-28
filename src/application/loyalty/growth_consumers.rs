@@ -203,15 +203,21 @@ pub(super) async fn reverse_tier_bonus_on_refund_in(
 }
 
 /// Evaluates the wallet's tier before the new order credit is appended.
+/// Uses `event_dt` for the window start and `upper_bound` so late-processed credits are included.
 pub(super) async fn current_tier_before_credit_in(
     tx: &mut Transaction<'_, Sqlite>,
     est_id: &str,
     wallet_id: &str,
     event_dt: DateTime<Utc>,
+    upper_bound: DateTime<Utc>,
 ) -> AppResult<Option<crate::domain::loyalty::growth::TierDefinition>> {
-    Ok(
-        super::growth::wallet_tier_status_in(tx, est_id, wallet_id, event_dt)
-            .await?
-            .and_then(|status| status.current),
+    Ok(super::growth::wallet_tier_status_for_window_in(
+        tx,
+        est_id,
+        wallet_id,
+        event_dt,
+        upper_bound,
     )
+    .await?
+    .and_then(|status| status.current))
 }

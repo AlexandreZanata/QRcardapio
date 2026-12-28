@@ -433,9 +433,13 @@ button[id^="sf-"],
   height: 1px;
 }
 
-.sf-star:has(input:checked),
-.sf-star:has(~ .sf-star input:checked),
 .sf-star.is-active {
+  background: #ffdc38;
+  border-color: #161721;
+}
+
+.sf-star:has(input:checked),
+.sf-star:has(~ .sf-star input:checked) {
   background: #ffdc38;
   border-color: #161721;
 }
@@ -462,4 +466,17 @@ button[id^="sf-"],
   border-inline-start: 4px solid var(--brand-accent);
   border-radius: var(--radius-sm);
   background: #fff;
+}
+
+.sf-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sf-history-list .sf-btn-secondary {
+  min-height: 44px;
 }

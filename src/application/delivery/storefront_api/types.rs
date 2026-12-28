@@ -76,7 +76,7 @@ pub struct StorefrontPaymentInput {
     pub change_for_centavos: Option<i64>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct StorefrontExpectedTotals {
     pub items_subtotal_centavos: i64,
     pub discount_centavos: i64,

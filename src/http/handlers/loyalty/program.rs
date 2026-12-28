@@ -183,10 +183,19 @@ pub async fn program_page(
                     "multiplier" => format!("{}%", c.multiplier_bps.unwrap_or(10_000) / 100),
                     _ => format!("+{} pts", c.bonus_points.unwrap_or(0)),
                 };
-                let weekdays_label = if c.weekdays_mask == 127 {
-                    String::new()
+                let (weekdays_pt, weekdays_en, weekdays_es) = if c.weekdays_mask == 127 {
+                    (String::new(), String::new(), String::new())
                 } else {
-                    format_weekdays_label(c.weekdays_mask, locale)
+                    (
+                        format_weekdays_label(c.weekdays_mask, crate::i18n::Locale::PtBr),
+                        format_weekdays_label(c.weekdays_mask, crate::i18n::Locale::En),
+                        format_weekdays_label(c.weekdays_mask, crate::i18n::Locale::Es),
+                    )
+                };
+                let weekdays_label = match locale {
+                    crate::i18n::Locale::PtBr => weekdays_pt.clone(),
+                    crate::i18n::Locale::En => weekdays_en.clone(),
+                    crate::i18n::Locale::Es => weekdays_es.clone(),
                 };
                 CampaignView {
                     id: c.id,
@@ -194,6 +203,9 @@ pub async fn program_page(
                     kind: c.kind,
                     benefit_label,
                     weekdays_label,
+                    weekdays_pt,
+                    weekdays_en,
+                    weekdays_es,
                     starts_on: c.starts_on,
                     ends_on: c.ends_on,
                     is_active: c.is_active == 1,

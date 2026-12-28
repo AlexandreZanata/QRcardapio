@@ -83,7 +83,7 @@ export function setupCheckout({
   let busy = false;
   let mismatchedAttempt = false;
   let errorKey = "";
-  let errorDetail = "";
+  let errorCoupon = null;
 
   function activePinnedSlot() {
     const attempt = memory.attempt;
@@ -128,9 +128,10 @@ export function setupCheckout({
     coupon.value = memory.coupon;
   }
 
-  function setError(key, detail = "") {
+  function setError(key, couponForSchedule = null) {
     errorKey = key;
-    errorDetail = detail;
+    errorCoupon = key === "storefront.invalid_coupon" ? couponForSchedule : null;
+    const detail = errorCoupon ? couponScheduleDetail(errorCoupon) : "";
     error.hidden = !key;
     error.dataset.i18n = detail ? "" : key;
     if (detail) {
@@ -204,15 +205,15 @@ export function setupCheckout({
       : "delivery.closed";
     const missingSlotKey = schedule.errorKey() ||
       (schedule.hasSlots() ? "storefront.choose_slot" : schedule.emptyConfirmed() ? "storefront.no_slots" : "");
-    const scheduleDetail = quoteData?.coupon?.status === "invalid"
-      ? couponScheduleDetail(quoteData.coupon)
-      : "";
-    setError(failure || (!quoteData ? "" :
+    const chosenKey = failure || (!quoteData ? "" :
       quoteData.issues?.[0] || (!schedulingOk
         ? (schedule.isScheduled() ? missingSlotKey : closedKey)
         : quoteData.lines?.some(line => !line.available) ? "storefront.cart_unavailable" :
-          quoteData.coupon?.status === "invalid" ? "storefront.invalid_coupon" : "")),
-    failure ? "" : scheduleDetail);
+          quoteData.coupon?.status === "invalid" ? "storefront.invalid_coupon" : ""));
+    const couponForSchedule = chosenKey === "storefront.invalid_coupon" && quoteData?.coupon?.status === "invalid"
+      ? quoteData.coupon
+      : null;
+    setError(chosenKey, couponForSchedule);
     updateButton();
   }
 
@@ -479,13 +480,20 @@ export function setupCheckout({
       if (response.status === 409 && body.quote) {
         cart.renewKey();
         const invalidCoupon = body.quote.coupon?.status === "invalid";
-        const scheduleDetail = invalidCoupon ? couponScheduleDetail(body.quote.coupon) : "";
-        if (invalidCoupon && !scheduleDetail) dropCoupon();
+        if (invalidCoupon) dropCoupon();
+        const selectedSlot = schedule.selectedSlot();
+        const schedulingOk = schedule.isScheduled()
+          ? Boolean(selectedSlot && body.quote.scheduled_for === selectedSlot)
+          : Boolean(body.quote.open_now);
+        const hasOtherIssue = Boolean(
+          body.quote.issues?.length ||
+          !schedulingOk ||
+          body.quote.lines?.some(line => !line.available)
+        );
         renderQuote(
           body.quote,
-          scheduleDetail ? "" : invalidCoupon ? "storefront.invalid_coupon" : "commerce.checkout_repriced",
+          invalidCoupon ? (hasOtherIssue ? "" : "storefront.invalid_coupon") : "commerce.checkout_repriced",
         );
-        if (scheduleDetail) setError("storefront.invalid_coupon", scheduleDetail);
       } else if (body.code === "commerce.idempotency_mismatch") {
         mismatchedAttempt = true;
         mismatchNotice.hidden = false;
@@ -571,7 +579,7 @@ export function setupCheckout({
     },
     localize() {
       const previousError = errorKey;
-      const previousDetail = errorDetail;
+      const previousCoupon = errorCoupon;
       const visibleQuote = quote;
       populateSelects();
       schedule.refreshLabels();
@@ -584,11 +592,8 @@ export function setupCheckout({
       if (!section.hidden) {
         renderCart();
         renderQuote(visibleQuote, previousError);
-        if (visibleQuote?.coupon?.status === "invalid") {
-          const detail = couponScheduleDetail(visibleQuote.coupon);
-          if (detail) setError("storefront.invalid_coupon", detail);
-        } else if (previousDetail) {
-          setError(previousError, previousDetail);
+        if (previousError === "storefront.invalid_coupon" && previousCoupon) {
+          setError(previousError, previousCoupon);
         }
       }
     },
