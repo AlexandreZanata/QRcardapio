@@ -158,7 +158,7 @@ O autodeploy de produção usa arquitetura **pull** sem chaves SSH, IPs ou segre
    - Valida que `manifest.json` aponta para o HEAD atual de `refs/heads/main`, verifica SHA-256 exato e valida a assinatura offline com `gh attestation verify --bundle ... --signer-workflow ... --source-ref refs/heads/main --source-digest <sha> --deny-self-hosted-runners`.
    - Extrai o pacote com proteção contra path traversal e symlinks para `/opt/qrcardapio/releases/<sha12>`, testa `--help`, gera backup online do SQLite (`db backup` via `VACUUM INTO` em `/var/backups/qrcardapio/`), troca atomicamente o symlink `/opt/qrcardapio/current`, reinicia apenas `qrcardapio.service` (sem tocar no Caddy ou em outros projetos), valida `/healthz`, `/readyz`, páginas SEO e descoberta MCP, e executa `republish-all`.
    - **Rollback automático**: se o reinício ou qualquer verificação falhar, o agente restaura imediatamente o symlink `/opt/qrcardapio/current` para a release anterior, reinicia `qrcardapio.service`, confirma recuperação e grava o SHA com falha para evitar loop de reinício. Se a falha ocorrer depois do início do `republish-all`, o binário anterior escreve as páginas de novo, pois as novas apontam para arquivos estáticos que saíram junto com a release (`rollback_pages_restored` ou `rollback_republish_failed` no log). Um comando que passa de 60 s termina com todos os processos que iniciou.
-   - **Atualização do próprio agente**: o deploy não altera `/opt/qrcardapio/agent/` nem as units. Quando `deploy/vps/` mudar, copie `qrcardapio-deploy-agent.py` e `qrcardapio-deploy.service` para o servidor e execute `systemctl daemon-reload`.
+   - **Atualização do próprio agente**: o deploy não altera `/opt/qrcardapio/agent/` nem as units. Quando `deploy/vps/` mudar, copie `qrcardapio-deploy-agent.py` e `qrcardapio-deploy.service` para o servidor e execute `systemctl daemon-reload`. A produção usa a versão de 2026-12-28 dos dois arquivos; a anterior está em `/root/qrcardapio-deploy-agent-before-20261228/`.
 
 ### Cardápio público de demonstração
 
@@ -433,19 +433,24 @@ Operational notes:
 
 ### Ephemeral courier location (ADR-020)
 
-**Required proxy change (open gate).** The site-level `header` block in `Caddyfile` and `deploy/vps/qrcardapio.caddy.example` sets `Permissions-Policy` with `geolocation=()`. That block also deletes a header (`-Server`), so Caddy applies it when the response is written and replaces the value the application sends for `/courier`. The files are unchanged in this phase, and the deploy agent does not touch Caddy. Before offering courier location, remove the `Permissions-Policy` line from the shared block and add:
+**Proxy rule.** `Caddyfile` and `deploy/vps/qrcardapio.caddy.example` leave `Permissions-Policy` out of the site-level `header` block. That block also deletes a header (`-Server`), so Caddy applies it when the response is written and would replace the value the application sends for `/courier`. The policy is in its own block, for every other path:
 
 ```caddyfile
 	# /courier sends its own policy, which allows geolocation there only.
 	@not_courier not path /courier
-	header @not_courier Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	header @not_courier {
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		defer
+	}
 ```
 
-Validate with `caddy validate`, reload, then check both values:
+The deploy agent does not touch Caddy, so a host with an older file needs the change by hand. Production has it since 2026-12-28 (`/etc/caddy/qrcardapio.com.br.caddy`, previous file in `/root/qrcardapio.com.br.caddy.before-geolocation-20261228`).
+
+Validate with `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile`, compare `caddy adapt` with `http://127.0.0.1:2019/config/` (the host is shared with other sites), reload, then check both values:
 
 ```bash
 curl -sI https://qrcardapio.com.br/ | grep -i permissions-policy        # geolocation=()
-curl -sI -b "qr_session=<courier session>" https://qrcardapio.com.br/courier | grep -i permissions-policy  # geolocation=(self)
+curl -sI https://qrcardapio.com.br/courier | grep -i permissions-policy  # geolocation=(self)
 ```
 
 - Consent flags live in `fleet_courier_location_consents`. Coordinates live solely in RAM (`CourierLocationStore`, 300 s TTL) and are never included in `scripts/backup.sh`, exports, events, or logs.
@@ -565,8 +570,11 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
 
    ```bash
    COMMERCE_VAPID_PRIVATE_KEY_FILE=/etc/qrcardapio/vapid.der
-   COMMERCE_VAPID_CONTACT=mailto:ops@qrcardapio.com.br
+   COMMERCE_VAPID_CONTACT=https://qrcardapio.com.br
    ```
+
+   The contact goes to the push services of Google, Apple and Mozilla with every notice. Use an `https:` address of the site or a `mailto:` address that receives mail; the domain has no mail server.
 
 4. Published storefronts need one `republish-all` with the new release to receive the updated `sw.js` and tracking block. The automatic deploy runs it after each release. After a manual deploy, run `/opt/qrcardapio/current/bin/qrcardapio republish-all` as the service user with the variables of `/etc/qrcardapio/server.env`.
 5. **Rollback**: migration `20261227000051_notifications.sql` is expand-only. The previous binary ignores all `notification_*` tables while keeping `commerce_push_*` active for legacy owner/manager new-order alerts.
+6. **Production**: the key exists since 2026-12-28 (public key `BMXxOm4IykoQW5a2SyCRnCyQOzedW-U2K_alaKtWLnW9GxoH_AtBitzI4isdFzHBXKrav-0Gqphm3cu_sASLx40`), and the previous settings are in `/etc/qrcardapio/server.env.bak-20261228-vapid`. Delivery to a real phone is still to be confirmed.

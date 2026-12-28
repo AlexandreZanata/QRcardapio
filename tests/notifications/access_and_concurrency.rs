@@ -372,7 +372,7 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
             &f.owner.account.id,
             MemberRole::Owner,
             &ep,
-            now - Duration::seconds(5),
+            now - Duration::minutes(5),
         )
         .await;
     f.seed_order(

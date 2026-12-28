@@ -181,7 +181,7 @@ Public `GET /c/{slug}` and `GET /c/{slug}/index.html` remain zero-SQLite respons
 | `POST` | `/courier/trips/{id}/stops`, `/pickup` | `TenantContext` (`courier`) + CSRF | Reorder own trip stops or bulk-pick up all assigned stops with shared idempotency key |
 | `POST` | `/courier/location/customer-consent` | `TenantContext` (`courier`) + CSRF | Separate opt-in/out for next-stop consumer approximate position link (bound to `account_id`) |
 
-The application sends `Permissions-Policy` with `geolocation=(self)` solely on exact path `/courier`; all other paths keep `geolocation=()`. The shipped Caddy files still overwrite it with `geolocation=()` everywhere (open gate, see the [runbook](../operations/RUNBOOK.md)).
+The application sends `Permissions-Policy` with `geolocation=(self)` solely on exact path `/courier`; all other paths keep `geolocation=()`. The shipped Caddy files keep that value and set `geolocation=()` everywhere else (see the [runbook](../operations/RUNBOOK.md)).
 
 Any request with `TenantContext` answers `303` to `/dashboard/units` when the account left the session's active unit; nothing runs on another unit.
 

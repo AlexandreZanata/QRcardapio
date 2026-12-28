@@ -23,9 +23,15 @@ qrcardapio.com.br {
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 		-Server
+	}
+
+	# /courier sends its own policy, which allows geolocation there only.
+	@not_courier not path /courier
+	header @not_courier {
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		defer
 	}
 
 	@private_oauth path /f/* /auth/google/* /account/security /account/google/* /mcp /mcp/oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /invite/* /login /register

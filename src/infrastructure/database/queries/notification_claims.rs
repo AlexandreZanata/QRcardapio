@@ -1,10 +1,10 @@
 //! Leases and results of the Web Push sender (`notification_queue`).
 
-use sqlx::SqlitePool;
+use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use super::{notification_devices, notification_orders};
 use crate::domain::notifications::{
-    LEASE_SECONDS, MAX_ATTEMPTS, MAX_IN_FLIGHT_PER_EST, PushProvider,
+    LEASE_SECONDS, MAX_ATTEMPTS, MAX_IN_FLIGHT_PER_EST, NEW_ADDRESS_SECONDS, PushProvider,
 };
 use crate::error::AppResult;
 use crate::infrastructure::database::commerce_writes;
@@ -214,6 +214,31 @@ pub struct GoneTarget<'a> {
     pub auth_secret: &'a str,
 }
 
+/// Whether the browser gave the address of the notice, or a notice reached it, less than
+/// `NEW_ADDRESS_SECONDS` ago. The address may be newer than the one that was tried.
+async fn address_is_new_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    notice: &QueuedNotice,
+    now_unix: i64,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+             SELECT 1 FROM notification_devices
+             WHERE establishment_id = ?1 AND id = ?2
+               AND endpoint IS NOT NULL AND last_used_at > ?4
+         ) OR EXISTS(
+             SELECT 1 FROM notification_order_subscriptions
+             WHERE establishment_id = ?1 AND id = ?3 AND registered_at > ?4
+         )",
+    )
+    .bind(&notice.establishment_id)
+    .bind(notice.device_id.as_deref())
+    .bind(notice.order_subscription_id.as_deref())
+    .bind(now_unix - NEW_ADDRESS_SECONDS)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 pub async fn record_result(
     pool: &SqlitePool,
     notice: &QueuedNotice,
@@ -222,6 +247,15 @@ pub async fn record_result(
     gone_target: Option<GoneTarget<'_>>,
     now_unix: i64,
 ) -> AppResult<bool> {
+    let (_turn, mut tx) = commerce_writes::begin(pool).await?;
+    let result =
+        if result == DeliveryResult::Gone && address_is_new_in(&mut tx, notice, now_unix).await? {
+            DeliveryResult::Retry {
+                after_seconds: None,
+            }
+        } else {
+            result
+        };
     let retry_at = match result {
         DeliveryResult::Retry { after_seconds } if notice.attempts < MAX_ATTEMPTS => {
             let backoff = (1_i64 << notice.attempts.clamp(0, 6)).min(60);
@@ -239,7 +273,6 @@ pub async fn record_result(
         DeliveryResult::Retry { .. } => "expired",
     });
 
-    let (_turn, mut tx) = commerce_writes::begin(pool).await?;
     let changed = sqlx::query(
         "UPDATE notification_queue
          SET finished_at = ?1, available_at = COALESCE(?2, available_at),

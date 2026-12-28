@@ -67,6 +67,6 @@ QR Fleet already supports manual dispatch, courier availability, proofs, inciden
 
 ## Consequences
 
-- Establishments behind the unmodified Caddy configuration still block browser geolocation on `/courier` (existing ADR-020 open gate); status, first name, offers, trips, proof codes, and payout export all work regardless.
+- A host with the Caddy configuration from before 2026-12-28 blocks browser geolocation on `/courier` ([ADR-020](ADR-020-courier-location.md)); status, first name, offers, trips, proof codes, and payout export all work regardless.
 - No new outbox events are registered; `DeliveryAssigned` continues recording every assignment.
 - Previous binaries running on the migrated database ignore the new tables and keep working safely; upon return, the offer timer withdraws any stale open offers.
