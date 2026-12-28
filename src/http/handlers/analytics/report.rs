@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{access, authorize};
 use crate::app::AppState;
-use crate::application::analytics::{local_today, reports};
+use crate::application::analytics::{goals, insights, local_today, reports};
 use crate::domain::account::AccountRole;
 use crate::domain::analytics::SourceFilter;
 use crate::domain::analytics::period::{Compare, DEFAULT_PERIOD_DAYS, Period};
@@ -52,6 +52,8 @@ pub async fn report_page(
     let compare = choice(&query.compare, Compare::parse)?;
     let source = parse_source(&query.source)?;
     let report = reports::load(&state.pool, &est.id, period, compare, source).await?;
+    let goals = goals::load(&state.pool, &est.id, today).await?;
+    let forecast = insights::forecast(&state.pool, &est.id, today).await?;
     let exports = analytics_exports::list_active(&state.pool, &est.id, &now.to_rfc3339()).await?;
     let can_import = access(&state, &tenant).await?.import;
     let (jar, flash) = take_flash(jar);
@@ -71,6 +73,8 @@ pub async fn report_page(
         source,
         view: ReportView::new(period, report),
         exports,
+        goals,
+        forecast,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -93,12 +97,21 @@ fn choice<T: Default>(raw: &str, parse: impl Fn(&str) -> Option<T>) -> AppResult
 
 /// A preset wins over the date fields, because its links carry only `days`.
 fn requested_period(query: &ReportQuery, today: NaiveDate) -> AppResult<Period> {
-    if !query.days.is_empty() {
-        let days = query.days.parse().map_err(|_| INVALID_PERIOD)?;
+    requested_period_raw(&query.days, &query.from, &query.to, today)
+}
+
+pub(super) fn requested_period_raw(
+    days: &str,
+    from: &str,
+    to: &str,
+    today: NaiveDate,
+) -> AppResult<Period> {
+    if !days.is_empty() {
+        let days = days.parse().map_err(|_| INVALID_PERIOD)?;
         return Ok(Period::trailing(today, days));
     }
-    if query.from.is_empty() && query.to.is_empty() {
+    if from.is_empty() && to.is_empty() {
         return Ok(Period::trailing(today, DEFAULT_PERIOD_DAYS));
     }
-    parse_period(&query.from, &query.to)
+    parse_period(from, to)
 }

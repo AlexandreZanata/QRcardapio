@@ -44,7 +44,7 @@ Not targeted: consumers, couriers, or owners who only use AI assistants through 
 
 1. Integration credentials per establishment: issue (`connect.credential.issue`, secret shown once), scope selection, optional expiry, revocation (`connect.credential.revoke`), last-used timestamp.
 2. Versioned REST API under `/api/v1/` for the resources that exist: establishment, catalog (read, draft write, and full-draft publish), external orders (`channel = 'external'`), order reads, and payments.
-3. Credential scopes enforced on every `connect.api.call` in addition to `connect.api.use` (`catalog.read`, `orders.read`, `payments.read`, `catalog.write`, `catalog.publish`, `orders.write`).
+3. Credential scopes enforced on every `connect.api.call` in addition to `connect.api.use` (`catalog.read`, `orders.read`, `payments.read`, `catalog.write`, `catalog.publish`, `orders.write`, and `analytics.read` stored in `connect_credential_analytics_scopes`).
 4. Per-credential (60/min), per-establishment (120/min), and per-establishment publish (6/min) rate limits, plus a limit of failed authentications per IP address (30/min), with `429` and `Retry-After`.
 5. Request logs (`ApiRequestLog`) visible to the owner.
 6. Mandatory `Idempotency-Key` (1–128 visible ASCII chars) for every non-GET `/api/v1/*` call (`IdempotencyRecord`), stored per credential with SHA-256 request hash for 7 days and pruned by maintenance (ADR-023).
@@ -116,7 +116,7 @@ The six tools `get_account_settings`, `update_account_settings`, `get_menu_draft
 |---|---|
 | Credential issue | `connect.credential.issue`: owner only, requires `connect.api.use`; label required; at least one scope; optional expiry, valid until that day ends in Brasília (UTC-3). A form sent twice creates one credential, and the second answer does not show the key again. |
 | Credential limit | Bounded number of active credentials per establishment (design default 10, not contracted). |
-| Scopes | Naming follows the MCP convention `<resource>.read` / `<resource>.write`. Contracted in [contracts/connect/scopes.json](../../contracts/connect/scopes.json) with parity test against `domain::connect::ConnectScope`: read scopes `catalog.read`, `orders.read`, `payments.read` (in `connect_credential_scopes`) and write scopes `catalog.write`, `catalog.publish`, `orders.write` (in `connect_credential_write_scopes`, unchecked by default in the form). None expose or accept consumer PII. `catalog.publish` publishes the entire draft, including changes made in the dashboard. |
+| Scopes | Naming follows the MCP convention `<resource>.read` / `<resource>.write`. Contracted in [contracts/connect/scopes.json](../../contracts/connect/scopes.json) with parity test against `domain::connect::ConnectScope`: read scopes `catalog.read`, `orders.read`, `payments.read` (in `connect_credential_scopes`), write scopes `catalog.write`, `catalog.publish`, `orders.write` (in `connect_credential_write_scopes`, unchecked by default in the form), and `analytics.read` (in `connect_credential_analytics_scopes`, unchecked by default, requires QR Analytics). None expose or accept consumer PII. `catalog.publish` publishes the entire draft, including changes made in the dashboard. |
 | Revocation | `connect.credential.revoke`: owner only, no capability, `allow`; immediate; available after expiry and during suspension; revoking twice changes nothing. Removing the creating member from `establishment_members` automatically revokes credentials they created (SQLite trigger + auth check). |
 | Webhook management | `connect.webhook.configure`: owner only, requires `connect.webhook.manage`. A creation form sent twice creates one endpoint and shows the same secret. |
 | Rate limits | GCRA (`governor`) per credential (60/min), per establishment (120/min), and for `POST /api/v1/catalog/publish` (6/min per establishment), spent by refused calls too. After 30 failed authentications in a minute an IP address gets `429` before its token reaches SQLite; valid calls never count against it, nor do calls with a revoked or expired key, which spend that key's own limit. All answer `429` with `Retry-After`. `usage_metering` counters wait for that service. |
@@ -224,6 +224,7 @@ All routes are in `internal_preview` and need an operator grant. The OpenAPI 3.1
 | `POST` | `/dashboard/integrations/orders/{id}/transition` | `member` | Internal preview | Accept, reject, prepare, mark ready, complete, or cancel an external order (`connect.order.progress`). |
 | `POST` | `/dashboard/integrations/orders/{id}/payments/{payment_id}/confirm` | `member` | Internal preview | Confirm offline payment of an external order (`connect.order.progress`). |
 | `POST` | `/dashboard/integrations/orders/{id}/payments/{payment_id}/refund` | `member` | Internal preview | Record refund of an external order payment (`connect.order.refund`, `owner`/`manager`, `allow`). |
+| `GET` | `/api/v1/reports/{sales,channels,products,times}` | `integration_credential` | Internal preview | Read aggregated Analytics reports in integer centavos/seconds (scope `analytics.read`, double authorization with `analytics.report.read`). |
 | `POST` | `/dashboard/integrations/credentials` | `member` | Internal preview | Issue credential (`connect.credential.issue`); secret shown once in `no-store` response. |
 | `POST` | `/dashboard/integrations/credentials/{id}/revoke` | `member` | Internal preview | Revoke credential (`connect.credential.revoke`, `after_expiry: allow`). |
 | `POST` | `/dashboard/integrations/webhooks` | `member` | Internal preview | Register HTTPS webhook (`connect.webhook.configure`); secret shown once. |
@@ -239,7 +240,7 @@ Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `
 - **Inbound API.** `ApiGuard` checks the failed-authentication limit of the IP address, authenticates the credential, resolves `establishment_id` from it, applies the credential and establishment limits, calls `authorize(connect.api.call)` and checks the scope of the matched route (`HEAD` maps to `GET` on read routes). Read handlers run tenant-scoped queries; write handlers enforce `Idempotency-Key`, reject non-object JSON bodies (including nested structs), and call the owning module's application function, which runs its own authorization.
 - **Outbound webhooks.** The outbox consumer (`application::connect::consumers`) queues one delivery per endpoint, idempotent by `event_id`, under the same billing mode as the API and the sender (sandbox, production or not enforced). A separate sender (`application::connect::dispatcher`) leases and sends them; request-log writes and cleanup run in their own task (`application::connect::maintenance`). Headers carry delivery id, event type, timestamp and signature; body is the registry envelope (`event_id`, `event_type`, `event_version`, `establishment_id`, `aggregate_type`, `aggregate_id`, `correlation_id`, `causation_id`, `occurred_at`, `payload`). Receivers must answer `2xx` within 10 seconds.
 - **MCP.** The existing connector keeps its own OAuth (`mcp_grants`, `menu.read` / `menu.write`). The `scope` columns of the MCP tables only accept `menu.read` and `menu.read menu.write`, so advanced MCP scopes require a new expand-only table (ADR-010), not an altered CHECK constraint.
-- **Analytics.** Future read scope over aggregates only.
+- **Analytics.** Exposed through scope `analytics.read` (table `connect_credential_analytics_scopes`) and `GET /api/v1/reports/{sales,channels,products,times}`, enforcing both `connect.api.call` and `analytics.report.read` (`analytics.reports.advanced`). Integer centavos and seconds only, with optional station breakdown and no courier, operator, register, cash session or consumer data ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)).
 - **Usage metering.** Connect reports call and delivery counts; external costs, if any, follow the `external_usage` add-on policy.
 
 ## 18. Conceptual persistence model
@@ -252,6 +253,7 @@ Conventions for `/api/v1/*`: JSON only (`application/problem+json` on errors), `
 | `connect_webhook_deliveries` | unique `(endpoint_id, event_id)` | `aggregate_type`, `aggregate_id`, `envelope_json`, status, attempts, `next_attempt_at_ms`, `first_attempt_deadline_ms`, lease token/expiry, last status/error. |
 | `connect_request_logs` | `id`; index `(establishment_id, created_at_ms)` | Metadata only; batched insert via bounded channel; pruned after 30 days. |
 | `connect_credential_write_scopes` | `(credential_id, scope)` | Write scopes (`catalog.write`, `catalog.publish`, `orders.write`), composite FK to `connect_credentials(id, establishment_id)`. |
+| `connect_credential_analytics_scopes` | `(credential_id, scope)` | Analytics read scope (`analytics.read`, migration `20261227000046`), composite FK to `connect_credentials(id, establishment_id)`. |
 | `connect_idempotency_records` | `(credential_id, idempotency_key)` | `establishment_id`, SHA-256 `request_hash`, `status_code`, `response_body`, `expires_at_ms` (7 days). |
 | `connect_external_orders` | `order_id`; unique `(establishment_id, external_reference)` | `credential_id` (`ON DELETE SET NULL`), optional `label` (≤ 40) and `note` (≤ 280), composite FK to `orders(establishment_id, id)`. |
 
@@ -294,7 +296,7 @@ Connect works standalone on QR Core: credentials, scopes, revocation, logs, rate
 | QR Delivery / QR Tables / QR POS | Order and payment webhooks and read APIs through Commerce Core. |
 | QR Fleet | `DeliveryCompleted` webhook. |
 | QR Kitchen / QR Loyalty | No consumed events in contract version 1. |
-| QR Analytics | Future read scope over aggregates. |
+| QR Analytics | Scope `analytics.read` (`connect_credential_analytics_scopes`) and `GET /api/v1/reports/{sales,channels,products,times}` with double authorization (`connect.api.call` + `analytics.report.read`). |
 
 ## 24. Behavior after suspension or cancellation
 

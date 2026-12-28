@@ -86,7 +86,7 @@
       <div>
         <strong data-i18n="{{ kind }}">{{ page.t(kind) }}</strong>
         <span class="analytics-status analytics-status-{{ job.status }}" data-i18n="{{ status }}">{{ page.t(status) }}</span>
-        <small>{{ date(job.first_date) }} – {{ date(job.last_date) }} · <span data-price-centavos="{{ job.gross_centavos }}">{{ page.price(*job.gross_centavos) }}</span> · {{ job.row_count }} <span data-i18n="analytics.export.rows">{{ page.t("analytics.export.rows") }}</span></small>
+        <small>{{ date(job.first_date) }} – {{ date(job.last_date) }} · <span data-price-centavos="{{ job.gross_centavos }}">{{ page.price(*job.gross_centavos) }}</span> · {{ job.row_count }} {% if job.row_count == 1 %}<span data-i18n="analytics.export.row">{{ page.t("analytics.export.row") }}</span>{% else %}<span data-i18n="analytics.export.rows">{{ page.t("analytics.export.rows") }}</span>{% endif %}</small>
       </div>
       {% if job.status != "reverted" %}
       <a class="btn btn-secondary btn-sm" href="/dashboard/analytics/imports/{{ job.id }}" data-i18n="analytics.import.open_job">{{ page.t("analytics.import.open_job") }}</a>

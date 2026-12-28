@@ -93,6 +93,9 @@ pub async fn insert(pool: &SqlitePool, cred: &NewCredential<'_>) -> AppResult<()
         let sql = if scope.is_write() {
             "INSERT INTO connect_credential_write_scopes (credential_id, establishment_id, scope)
              VALUES (?, ?, ?)"
+        } else if *scope == ConnectScope::AnalyticsRead {
+            "INSERT INTO connect_credential_analytics_scopes (credential_id, establishment_id, scope)
+             VALUES (?, ?, ?)"
         } else {
             "INSERT INTO connect_credential_scopes (credential_id, establishment_id, scope)
              VALUES (?, ?, ?)"
@@ -131,6 +134,10 @@ pub async fn list_for_est(
          UNION ALL
          SELECT credential_id, scope
          FROM connect_credential_write_scopes
+         WHERE establishment_id = ?1
+         UNION ALL
+         SELECT credential_id, scope
+         FROM connect_credential_analytics_scopes
          WHERE establishment_id = ?1
          ORDER BY scope ASC",
     )
@@ -177,6 +184,9 @@ pub async fn find_for_auth(
          WHERE credential_id = ?1 AND establishment_id = ?2
          UNION ALL
          SELECT scope FROM connect_credential_write_scopes
+         WHERE credential_id = ?1 AND establishment_id = ?2
+         UNION ALL
+         SELECT scope FROM connect_credential_analytics_scopes
          WHERE credential_id = ?1 AND establishment_id = ?2
          ORDER BY scope ASC",
     )

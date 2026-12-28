@@ -62,3 +62,8 @@ fn tables_tickets_pauses_polling_while_printing_and_chimes() {
 fn tables_staff_validates_visible_addons_and_renews_idempotency_key() {
     run("tables_staff.mjs");
 }
+
+#[test]
+fn analytics_script_formats_dates_rates_and_durations() {
+    run("analytics_formats.mjs");
+}

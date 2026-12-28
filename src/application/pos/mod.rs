@@ -14,6 +14,7 @@ mod sale_records;
 pub mod sale_refunds;
 mod sale_replay;
 pub mod sales;
+pub mod session_facts;
 pub mod sessions;
 pub mod setup;
 pub mod stock;

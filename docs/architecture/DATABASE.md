@@ -150,7 +150,13 @@ Migration `20261225000031_qr_analytics_foundation.sql` (expand-only, ADR-010, [A
 - `analytics_import_jobs` (`STRICT`, partial unique index `uq_analytics_import_live_file` on `(establishment_id, file_sha256) WHERE status IN ('preview', 'applied')`) and `analytics_import_rows` (`STRICT, WITHOUT ROWID`, `PK (import_id, row_no)` with `establishment_id`). Staged rows are deleted on revert; unapplied `staging` jobs older than 1 hour and `preview` jobs older than 7 days are pruned hourly.
 - `analytics_export_jobs` (`STRICT`, indexed on `(establishment_id, created_at DESC, id)` and `expires_at`). CSV files live outside SQLite under `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` and expire after 7 days.
 
-Applied events are tracked by the shared dispatcher table `event_consumer_receipts` under consumer `analytics`. Queries live under `src/infrastructure/database/queries/analytics_{aggregates,exports,imports,menu_views,reports}.rs`.
+Applied events are tracked by the shared dispatcher table `event_consumer_receipts` under consumers `analytics` and `analytics.operations`. Queries live under `src/infrastructure/database/queries/analytics_{aggregates,exports,goals,imports,menu_views,operations,reports}.rs`.
+
+Migration `20261227000046_analytics_operations_goals.sql` (expand-only, idempotent, `STRICT`, tenant cascade, [ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)) adds:
+- `analytics_duration_aggregates` (`PK (establishment_id, local_date, hour, kind, subject_id)`, `WITHOUT ROWID`): `ticket_prep`, `order_prep`, `order_delivery`, `courier_trip`, `samples`, `total_seconds`, `max_seconds`, and 4 histogram counters.
+- `analytics_cash_sessions` (`PK (establishment_id, cash_session_id)`, `WITHOUT ROWID`, indexed on `(establishment_id, business_date DESC, closed_at DESC)`): closed POS reconciliation snapshot. `business_date` is the establishment's local opening day.
+- `analytics_goals` (`PK (establishment_id, month, metric)`, `WITHOUT ROWID`): monthly `net_sales`/`orders` targets (`> 0`).
+- `connect_credential_analytics_scopes` (`PK (credential_id, scope)`, composite FK to `connect_credentials(id, establishment_id)`): stores `analytics.read` separately from `connect_credential_scopes`.
 
 ## Phase 12 — Advanced expansion (additive, `STRICT`)
 

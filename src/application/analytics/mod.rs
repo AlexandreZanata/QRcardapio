@@ -1,9 +1,13 @@
 pub mod access;
 pub mod consumer;
 pub mod exports;
+pub mod goals;
 pub mod imports;
+pub mod insights;
 pub mod jobs;
 pub mod menu_views;
+pub mod operations;
+pub mod operations_reports;
 pub mod reports;
 
 use chrono::{DateTime, NaiveDate, Utc};

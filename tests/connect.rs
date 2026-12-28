@@ -164,13 +164,31 @@ async fn openapi_matches_router_and_api_forbids_cookies_query_tokens_and_cors() 
     let (_dir, pool, app, cat, _logs) = setup(Lifecycle::InternalPreview, true).await;
     let (owner_a, est_a) = owner(&pool, "conn-oas").await;
     grant_connect(&pool, &est_a, &owner_a.account.id, 30).await;
+    sqlx::query(
+        "INSERT INTO entitlement_grants (
+            id, establishment_id, offer_kind, offer_code, grant_kind,
+            starts_on, ends_on, reason, granted_by_account_id, created_at
+         ) VALUES (?, ?, 'module', 'analytics', 'internal_preview',
+                   date('now', '-30 day'), date('now', '+30 day'), 'connect oas test', ?, datetime('now'))",
+    )
+    .bind(uuid::Uuid::now_v7().to_string())
+    .bind(&est_a)
+    .bind(&owner_a.account.id)
+    .execute(&pool)
+    .await
+    .unwrap();
     let (_id, tok) = issue_token(
         &pool,
         &cat,
         &est_a,
         &owner_a.account.id,
         "OAS",
-        &["catalog.read", "orders.read", "payments.read"],
+        &[
+            "catalog.read",
+            "orders.read",
+            "payments.read",
+            "analytics.read",
+        ],
     )
     .await;
 

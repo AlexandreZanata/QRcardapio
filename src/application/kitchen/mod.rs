@@ -4,5 +4,6 @@ pub mod devices;
 pub mod dispatch;
 pub mod revisions;
 pub mod stations;
+pub mod ticket_facts;
 pub mod tickets;
 pub mod transitions;

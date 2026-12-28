@@ -1,5 +1,7 @@
 pub mod exports;
+pub mod goals;
 pub mod imports;
+pub mod operations;
 pub mod report;
 
 use axum::Router;
@@ -22,6 +24,15 @@ const UPLOAD_BODY_BYTES: usize = 6 * 1024 * 1024;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/dashboard/analytics", get(report::report_page))
+        .route(
+            "/dashboard/analytics/operations",
+            get(operations::operations_page),
+        )
+        .route(
+            "/dashboard/analytics/operations.csv",
+            get(operations::operations_csv),
+        )
+        .route("/dashboard/analytics/goals", post(goals::save_submit))
         .route(
             "/dashboard/analytics/imports",
             get(imports::imports_page)
