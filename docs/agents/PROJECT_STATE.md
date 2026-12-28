@@ -19,6 +19,8 @@ Implemented under [ADR-029](../decisions/ADR-029-complete-items-in-every-channel
 - **QR Delivery**: `POST /orders` applies the per-phone limit, the phone block and the coupon phone rules only to an order that could be placed; ratings of erased customers no longer count as unanswered and say why a reply is not possible.
 - **QR Loyalty**: the credit and the points shown use one helper (`application/loyalty/earning.rs`) with the establishment's time zone at the completion of the order; the birthday sweep (`application/loyalty/birthday_sweep.rs`) isolates each wallet.
 - **QR Kitchen**: the note label of upcoming orders follows the language switch.
+- **Forms in reais**: `collect` and `fee_per_delivery` (Fleet), `amount` (payout entries), `min_eligible` and `multiplier` (Loyalty) take values such as `25,90` and `1,50`. The older names in centavos and basis points (`collect_centavos`, `fee_per_delivery_centavos`, `min_eligible_centavos`, `multiplier_bps`) are still accepted for pages that were open during the update. A confirmation code never goes in a URL.
+- **Pages**: add-on groups say how many to choose (`rendering/choice_rule.rs`, `templates/components/choice_rule.html`), forms that add an item stay closed once one exists, coupon messages appear beside the field, and the phone block form appears once in the delivery settings.
 
 ## Current Status — MVP Complete
 
