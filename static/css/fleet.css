@@ -352,6 +352,7 @@
 .courier-fail > summary,
 .courier-how > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 700; }
 .courier-fail > summary { color: #991b1b; }
+#courier-location-heading { margin: 0 0 0.6rem; font-size: 1.1rem; }
 .courier-location-item { display: grid; gap: 0.35rem; padding-top: 0.75rem; border-top: 1.5px solid #161721; }
 .courier-body h3 { margin: 0; font-size: 0.98rem; }
 .courier-body summary:focus-visible { outline: 3px solid #263be8; outline-offset: 2px; }
