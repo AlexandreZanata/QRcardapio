@@ -24,6 +24,7 @@ pub mod mcp;
 pub mod menu_editor;
 pub mod ocr;
 pub mod pos;
+pub mod pos_terminal;
 pub mod public_menu;
 pub mod qr;
 pub mod seo;

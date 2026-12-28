@@ -7,6 +7,7 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::actor::PosContext;
 use super::counter::map_session_card;
 use super::{map_sale_view, resolve_width};
 use crate::app::AppState;
@@ -15,19 +16,21 @@ use crate::application::pos::closing::{ClosingReport, MethodReconciliation, load
 use crate::domain::account::AccountRole;
 use crate::domain::commerce::state_machine::CashSessionState;
 use crate::domain::entitlements::MemberRole;
-use crate::domain::pos::print::short_reference;
+use crate::domain::pos::print::{local_clock_in, short_reference};
 use crate::error::{AppError, AppResult};
-use crate::http::middleware::auth::TenantContext;
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::take_flash;
 use crate::infrastructure::database::queries::pos_movements::PosCashMovement;
 use crate::infrastructure::database::queries::pos_table_bills::TableBillAttribution;
 use crate::infrastructure::database::queries::pos_unattributed::OrderAmount;
-use crate::infrastructure::database::queries::{pos_sessions, pos_settings};
+use crate::infrastructure::database::queries::{
+    kitchen_dispatch, pos_offline_sales, pos_operators, pos_sessions, pos_settings,
+};
 use crate::rendering::pos::{
     PosMethodView, PosMovementView, PosOrderAmountView, PosReportTemplate, PosSessionTemplate,
     PosSummaryView, PosTableBillView,
 };
+use crate::rendering::pos_terminal::{PosOperatorBarView, PosPinOperatorOption};
 use crate::rendering::{PageMeta, render_html};
 
 #[derive(Deserialize)]
@@ -39,17 +42,17 @@ pub struct ReportQuery {
 pub async fn session_page(
     State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
-    tenant: TenantContext,
+    ctx: PosContext,
     Path(id): Path<String>,
     jar: CookieJar,
 ) -> AppResult<Response> {
-    let est = &tenant.establishment;
+    let est = &ctx.tenant.establishment;
     let mut access = staff_access(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
         &est.id,
-        tenant.role,
+        ctx.actor.role,
     )
     .await?;
     if !access.board {
@@ -68,7 +71,7 @@ pub async fn session_page(
         &state.commercial_catalog,
         state.billing.enforcement(),
         &report.session,
-        tenant.role,
+        ctx.actor.role,
     )
     .await?;
     let open_sessions = if report.session.state == CashSessionState::Open.as_str() {
@@ -76,17 +79,42 @@ pub async fn session_page(
     } else {
         pos_sessions::list_open(&state.pool, &est.id).await?
     };
+    let tz = kitchen_dispatch::establishment_time_zone(&state.pool, &est.id).await?;
+    let offline_map = pos_offline_sales::sold_at_map_for_session(&state.pool, &est.id, &id).await?;
+    let pin_operators = pos_operators::list_pin_operators(&state.pool, &est.id)
+        .await?
+        .into_iter()
+        .map(|op| PosPinOperatorOption {
+            id: op.id,
+            display_code: op.display_code,
+        })
+        .collect();
+    let can_switch = matches!(
+        ctx.tenant.role,
+        MemberRole::Owner | MemberRole::Manager | MemberRole::Cashier
+    );
     let summary = summary_view(&report);
+    let needs_manager_auth = ctx.needs_manager_auth();
     let (jar, flash) = take_flash(jar);
     let tpl = PosSessionTemplate {
-        page: PageMeta::new(locale, "pos.session.heading", flash).with_member_role(tenant.role),
+        page: PageMeta::new(locale, "pos.session.heading", flash).with_member_role(ctx.tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
         has_theme: true,
-        is_admin: tenant.auth.account.role == AccountRole::Admin,
+        is_admin: ctx.tenant.auth.account.role == AccountRole::Admin,
         active_nav: "pos",
-        csrf_token: tenant.auth.csrf_token,
-        needs_manager_auth: !matches!(tenant.role, MemberRole::Owner | MemberRole::Manager),
+        csrf_token: ctx.tenant.auth.csrf_token,
+        pos_token: ctx.token,
+        establishment_id: est.id.clone(),
+        operator_bar: PosOperatorBarView {
+            operator_id: ctx.actor.operator_id,
+            operator_code: ctx.actor.operator_code,
+            by_pin: ctx.actor.by_pin,
+            idle_minutes: ctx.idle_minutes,
+            can_switch,
+        },
+        pin_operators,
+        needs_manager_auth,
         access,
         session_ref: short_reference(&report.session.id),
         session_id: report.session.id,
@@ -103,7 +131,13 @@ pub async fn session_page(
         sales: report
             .sales
             .into_iter()
-            .map(|sale| map_sale_view(sale, tenant.role))
+            .map(|sale| {
+                let offline_clock = offline_map
+                    .get(&sale.order_id)
+                    .and_then(|raw| local_clock_in(raw, &tz))
+                    .unwrap_or_default();
+                map_sale_view(sale, ctx.actor.role, offline_clock)
+            })
             .collect(),
         open_sessions: open_sessions.into_iter().map(map_session_card).collect(),
         attributed_bills: report.attributed_bills.into_iter().map(map_bill).collect(),
@@ -122,17 +156,17 @@ pub async fn session_page(
 pub async fn report_page(
     State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
-    tenant: TenantContext,
+    ctx: PosContext,
     Path(id): Path<String>,
     Query(query): Query<ReportQuery>,
 ) -> AppResult<Response> {
-    let est = &tenant.establishment;
+    let est = &ctx.tenant.establishment;
     let access = staff_access(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
         &est.id,
-        tenant.role,
+        ctx.actor.role,
     )
     .await?;
     if !access.board {

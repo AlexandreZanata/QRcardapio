@@ -1,0 +1,15 @@
+<details class="pos-pin-details">
+  <summary data-i18n="pos.pin.events_heading">{{ page.t("pos.pin.events_heading") }}</summary>
+  {% if operator_events.is_empty() %}
+  <p class="field-hint" data-i18n="pos.pin.events_empty">{{ page.t("pos.pin.events_empty") }}</p>
+  {% else %}
+  <div class="pos-events-list mt-4">
+    {% for ev in operator_events %}
+    <div class="pos-event-row">
+      <span><strong>{{ ev.operator_code }}</strong> · <span data-i18n="{{ ev.kind_key }}">{{ page.t(ev.kind_key) }}</span></span>
+      <time>{{ ev.timestamp }}</time>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</details>

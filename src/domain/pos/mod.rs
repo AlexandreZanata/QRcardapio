@@ -2,6 +2,7 @@
 //! Non-fiscal by design: no CPF, fiscal keys or tax document structures.
 
 pub mod amounts;
+pub mod pin;
 pub mod print;
 pub mod refunds;
 pub mod tenders;

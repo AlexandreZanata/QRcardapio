@@ -4,9 +4,11 @@
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/pos.css">
+<link rel="stylesheet" href="/static/css/pos-terminal.css">
 {% endblock %}
 
 {% block content %}
+{% include "dashboard/pos/operator_bar.html" %}
 <header class="pos-hero">
   <div>
     <h1 data-i18n="pos.stock.heading">{{ page.t("pos.stock.heading") }}</h1>
@@ -33,7 +35,7 @@
     <h2 id="pos-stock-create-heading" data-i18n="pos.stock.create_heading">{{ page.t("pos.stock.create_heading") }}</h2>
   </div>
   <form class="form-stack" method="post" action="/dashboard/pos/stock">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="_csrf" value="{{ pos_token }}">
     <div class="pos-form-grid">
       <div class="dashboard-field">
         <label class="dashboard-field-label" for="st-name" data-i18n="pos.stock.name_label">{{ page.t("pos.stock.name_label") }}</label>
@@ -88,7 +90,7 @@
       {% endif %}
       {% if access.adjust_stock %}
       <form class="inline-actions" method="post" action="/dashboard/pos/stock/{{ item.id }}/movements">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="_csrf" value="{{ pos_token }}">
         <input type="hidden" name="idempotency_key" value="{{ item.movement_key }}">
         <select class="dashboard-control pos-touch" name="kind" aria-label="{{ page.t("pos.movement.kind_label") }}" data-i18n-aria="pos.movement.kind_label">
           <option value="entry" data-i18n="pos.stock_kind.entry">{{ page.t("pos.stock_kind.entry") }}</option>
@@ -134,4 +136,7 @@
     </table>
   </div>
 </section>
+{% let dialog_error_key = "" %}
+{% include "dashboard/pos/operator_dialog.html" %}
+<script type="module" src="/static/js/pos-operator.js"></script>
 {% endblock %}

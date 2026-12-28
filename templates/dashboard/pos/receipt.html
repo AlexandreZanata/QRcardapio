@@ -8,7 +8,7 @@
     <a class="btn btn-secondary btn-sm" href="/dashboard/pos/receipts/{{ receipt_id }}?width=58mm">58 mm</a>
     <a class="btn btn-secondary btn-sm" href="/dashboard/pos/receipts/{{ receipt_id }}?width=80mm">80 mm</a>
     <form method="post" action="/dashboard/pos/receipts/{{ receipt_id }}/reprint">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="_csrf" value="{{ pos_token }}">
       <button class="btn btn-secondary btn-sm" type="submit" data-i18n="pos.receipt.reprint">{{ page.t("pos.receipt.reprint") }}</button>
     </form>
     <button type="button" class="btn btn-primary" data-action="print" data-i18n="print.button">{{ page.t("print.button") }}</button>
@@ -22,6 +22,9 @@
   <p class="pos-thermal-meta"><span data-i18n="pos.receipt.order_ref">{{ page.t("pos.receipt.order_ref") }}</span> #{{ order_number }} · {{ operator_code }}</p>
   <p class="pos-thermal-meta"><span data-i18n="pos.receipt.session_ref">{{ page.t("pos.receipt.session_ref") }}</span> {{ session_ref }}</p>
   <p class="pos-thermal-meta">{{ issued_at }}</p>
+  {% if !offline_sold_clock.is_empty() %}
+  <p class="pos-thermal-meta"><span data-i18n="pos.offline.sold_at_label">{{ page.t("pos.offline.sold_at_label") }}</span> {{ offline_sold_clock }}</p>
+  {% endif %}
   {% if is_reprint %}
   <p class="pos-thermal-copy"><span data-i18n="pos.receipt.copy_marker">{{ page.t("pos.receipt.copy_marker") }}</span> (#{{ reprint_count }})</p>
   {% endif %}

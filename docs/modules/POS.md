@@ -57,14 +57,14 @@ Not targeted in this module: establishments that require fiscal documents at the
 10. Basic stock: stock items optionally linked to catalog products, append-only stock movements, low-stock alert.
 11. Operational closing report per session (not a fiscal "Redução Z").
 12. Half-and-half counter sales (ADR-029): `half_product_id` (`product:variation`) from the full catalog, `"pos.sale.v2"` replay hash only when a half is present (`"pos.sale.v1"` byte-identical otherwise), `pos.error.invalid_half`, and integer stock split (`q - q/2` first product, `q/2` second, zero skipped, merged by product).
+13. Operator quick-switch by PIN (ADR-033): 4–6 digit personal PINs (no repeats/sequences), Argon2id hashing outside write transactions, 5-attempt / 15-minute cross-terminal lockout, idle lock (5–60 min, default 10), effective role capped at `lower_pos_role(signed_in, operator)`, bound `{csrf}.{switch_id}` POS form tokens, password approvals kept mandatory during switches, automatic switch clear on leaving POS / sign-out / unit change, and an append-only switch/lockout log in POS settings.
+14. Offline counter sales queue (ADR-033): while the counter page stays open, sales without approver fields or discount reason persist in `localStorage` (`qrc:pos:1:{est}:{op}:{key}`, up to 200 per establishment), show an in-memory provisional receipt ("Comprovante provisório, não fiscal"), and replay sequentially via JSON `POST /dashboard/pos/sales` when connectivity returns (probing `GET /dashboard/pos/sales/context` only while sales wait or after an `offline` event). Refused sales enter "Vendas para resolver" with drawer reassignment, current-price re-registration, or audited discard (`POST /dashboard/pos/sales/discard`). Accepted offline timestamps (`<= 72h`, not future) are stored in `pos_offline_sales` as display metadata only.
 
 ## 5. Future scope
 
 - **Fiscal domain (separate, not part of QR POS):** NFC-e, SAT/CF-e, MFE and any successor. It is subject to state (UF) legislation, SEFAZ homologation, A1 certificate custody, CSC tokens, contingency modes and specific integrations. It is not in `contracts/commercial/modules.json` and needs its own contract, ADR and legal review.
-- Offline sales queue with idempotent replay.
 - Direct ESC/POS printing and cash drawer kick (requires a local agent).
 - TEF / integrated card terminals and Pix with automatic confirmation (gateway webhooks).
-- Operator quick-switch by PIN on a shared terminal.
 - Recipes (ficha técnica), purchase orders, suppliers and stock costing (CMV). Full inventory remains out of scope per `AGENTS.md`.
 
 ## 6. Domain entities
@@ -208,7 +208,13 @@ All routes below are in `internal_preview` (gated by `application::pos::access`;
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
-| `GET` | `/dashboard/pos` | `member` | `internal_preview` | Counter screen (Askama SSR + progressive `static/js/pos.js`); `TenantContext`; `no-store`. |
+| `GET` | `/dashboard/pos` | `member` | `internal_preview` | Counter screen (Askama SSR + progressive `static/js/pos.js`, `pos-operator.js`, `pos-offline.js` with shared side-effect-free `pos-tokens.js` and `pos-offline-*.js` helpers); renders only the unlock dialog and offline queue when locked; `no-store`. |
+| `POST` | `/dashboard/pos/pin` | `member` | `internal_preview` | Creates or replaces the signed-in member's own 4–6 digit operator PIN (`pos.sale.register`, refused during an active switch). |
+| `POST` | `/dashboard/pos/pin/settings` | `member` | `internal_preview` | Saves the idle lock timeout (5 to 60 minutes; `pos.discount.approve`). |
+| `POST` | `/dashboard/pos/operator/switch` | `member` | `internal_preview` | Verifies PIN (rate-limited, lockout-checked; `pos.cash_register.close`, so unlocking stays allowed after module expiry to close open drawers) and switches or unlocks the active operator (303 or JSON `{operator_id, token}`). |
+| `POST` | `/dashboard/pos/operators/{id}/pin/clear` | `member` | `internal_preview` | Clears an operator's PIN and lockout (`pos.discount.approve`). |
+| `GET` | `/dashboard/pos/sales/context` | `member` | `internal_preview` | JSON context probe (token, unit, operator, lock state, open drawers) without updating idle time. |
+| `POST` | `/dashboard/pos/sales/discard` | `member` | `internal_preview` | Records an explicitly discarded offline sale idempotently (JSON). |
 | `POST` | `/dashboard/pos/settings` | `member` | `internal_preview` | Updates discount/withdrawal thresholds and printer width (`pos.discount.approve`). |
 | `POST` | `/dashboard/pos/operators` | `member` | `internal_preview` | Binds establishment member (`owner`/`manager`/`cashier`) to a POS operator code. |
 | `POST` | `/dashboard/pos/operators/{id}/toggle` | `member` | `internal_preview` | Activates or deactivates an operator. |
@@ -262,6 +268,12 @@ All routes below are in `internal_preview` (gated by `application::pos::access`;
 | `pos_table_bill_attributions` | `id`; unique `(establishment_id, table_session_id)` | Closed table bills and the drawer that took them, if any. |
 | `pos_table_bill_payments` | `payment_id` PK | Payments of attributed bills, whether the attribution counts them, and the drawer that took each late one, if any. |
 | `pos_table_bill_refunds` | `payment_refund_id` PK | Refunds of attributed bills, whether the bill was already net of them, and the drawer that took each, if any. |
+| `pos_operator_pins` | `operator_id` PK; `(establishment_id, operator_id)` | No customer personal data; secret Argon2id PIN hash and lockout counter (excluded from export). |
+| `pos_active_operators` | `session_id` PK; unique `switch_id` | No customer personal data; ephemeral login-session switch state (excluded from export). |
+| `pos_pin_settings` | `establishment_id` PK | No personal data; idle lock minutes (5–60, default 10; exported). |
+| `pos_operator_events` | `id` PK; `(establishment_id, created_at DESC, id DESC)` | No customer personal data; append-only switches, lockouts, PIN creations and clears (exported by operator code). |
+| `pos_discarded_sales` | `id` PK; unique `(establishment_id, idempotency_key)` | No customer personal data; append-only discarded offline sales (exported without `idempotency_key`). |
+| `pos_offline_sales` | `order_id` PK | No customer personal data; append-only informational `sold_at` (≤ 72h, not future) and `received_at` (exported). |
 
 Queries go in `src/infrastructure/database/queries/pos_*.rs`, one file per entity. Writes use `BEGIN IMMEDIATE`. Migrations follow ADR-010.
 
@@ -286,7 +298,8 @@ Queries go in `src/infrastructure/database/queries/pos_*.rs`, one file per entit
 - Sale registration (order, lines, payments, sale link, receipt, stock movements, outbox events) in one transaction, p95 under 100 ms on the 1 vCPU reference VPS.
 - Product lookup p95 under 50 ms for catalogs of 1,000 products.
 - Closing report computed from session rows only, under 200 ms for 2,000 sales per session.
-- No polling loops on the counter screen; no impact on `/c/{slug}` static delivery.
+- No polling loops on an idle counter screen (`GET /dashboard/pos/sales/context` is probed only while an offline sale waits or after an `offline` event); no impact on `/c/{slug}` static delivery.
+- Shared terminal note: keep the browser signed in as a `cashier` account. Leaving `/dashboard/pos/*` for another panel page ends the switch and returns the panel of the signed-in account. Table bills attribute to the open drawer of the *signed-in account* that settled the bill, not a PIN-switched operator. Offline sales require the counter page to stay open before connectivity drops (no service worker for panel pages).
 
 ## 22. Behavior without other modules
 

@@ -1,10 +1,14 @@
 //! HTTP router and shared helpers for QR POS (Phase 10).
 
+mod actor;
 mod catalog_options;
 pub mod counter;
+mod offline;
+pub mod pin;
 pub mod receipts;
 mod sale_form;
 pub mod sales;
+mod sales_json;
 pub mod session_views;
 pub mod sessions;
 pub mod setup;
@@ -30,6 +34,15 @@ use crate::rendering::pos::PosSaleRowView;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/dashboard/pos", get(counter::counter_page))
+        .route("/dashboard/pos/pin", post(pin::create_pin_submit))
+        .route(
+            "/dashboard/pos/pin/settings",
+            post(pin::save_pin_settings_submit),
+        )
+        .route(
+            "/dashboard/pos/operator/switch",
+            post(pin::switch_operator_submit),
+        )
         .route("/dashboard/pos/settings", post(setup::save_settings_submit))
         .route(
             "/dashboard/pos/operators",
@@ -38,6 +51,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/dashboard/pos/operators/{id}/toggle",
             post(setup::toggle_operator_submit),
+        )
+        .route(
+            "/dashboard/pos/operators/{id}/pin/clear",
+            post(pin::clear_pin_submit),
         )
         .route(
             "/dashboard/pos/registers",
@@ -76,6 +93,14 @@ pub fn router() -> Router<AppState> {
             get(session_views::report_page),
         )
         .route("/dashboard/pos/sales", post(sales::register_sale_submit))
+        .route(
+            "/dashboard/pos/sales/context",
+            get(offline::sales_context_json),
+        )
+        .route(
+            "/dashboard/pos/sales/discard",
+            post(offline::discard_sale_submit),
+        )
         .route(
             "/dashboard/pos/sales/{id}/advance",
             post(sales::advance_sale_submit),
@@ -163,7 +188,11 @@ pub(super) fn check_approval_rate(
     Ok(())
 }
 
-pub(super) fn map_sale_view(row: PosSaleRow, role: MemberRole) -> PosSaleRowView {
+pub(super) fn map_sale_view(
+    row: PosSaleRow,
+    role: MemberRole,
+    offline_sold_clock: String,
+) -> PosSaleRowView {
     let remaining = (row.total_centavos - row.refunded_centavos).max(0);
     let can_advance = matches!(row.order_state.as_str(), "placed" | "accepted" | "ready");
     let is_mgr = matches!(role, MemberRole::Owner | MemberRole::Manager);
@@ -185,5 +214,6 @@ pub(super) fn map_sale_view(row: PosSaleRow, role: MemberRole) -> PosSaleRowView
         sale_receipt_id: row.sale_receipt_id.unwrap_or_default(),
         sale_receipt_number: row.sale_receipt_number.unwrap_or(0),
         cancel_receipt_id: row.cancel_receipt_id.unwrap_or_default(),
+        offline_sold_clock,
     }
 }

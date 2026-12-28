@@ -4,7 +4,7 @@ use chrono::{Duration, Utc};
 use sqlx::SqlitePool;
 
 use super::COUNTER_CATALOG_CHANNEL;
-use super::access::{authorize_op, member_to_actor, require_operator, resolve_manager_approval};
+use super::access::{authorize_op, ledger_actor_in, require_operator, resolve_manager_approval};
 use super::sale_pricing::{PricedSale, price_sale};
 use super::sale_records::{
     SaleLink, SaleRecord, append_registered_event_in, issue_receipt_in, link_in, settle_in,
@@ -21,12 +21,15 @@ use crate::domain::commerce::order_payment::{
 use crate::domain::commerce::state_machine::CashSessionState;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::entitlements::{MemberRole, Operation};
+use crate::domain::pos::pin::accept_offline_sold_at;
 use crate::domain::pos::tenders::{TenderInput, resolve_tenders};
 use crate::domain::pos::{DiscountInput, discount_requires_approval, normalize_idempotency_key};
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
 use crate::infrastructure::database::commerce_writes;
-use crate::infrastructure::database::queries::{catalog_snapshots, pos_sessions, pos_settings};
+use crate::infrastructure::database::queries::{
+    catalog_snapshots, pos_discarded_sales, pos_offline_sales, pos_sessions, pos_settings,
+};
 use crate::infrastructure::events::dispatcher::notify_committed;
 use crate::infrastructure::security::PasswordService;
 
@@ -49,6 +52,10 @@ pub struct RegisterSaleInput<'a> {
     pub approver_email: Option<&'a str>,
     pub approver_password: Option<&'a str>,
     pub tenders: Vec<TenderInput>,
+    /// When true (operator switched by PIN), approvals always require e-mail and password.
+    pub password_approval: bool,
+    /// Optional browser-reported timestamp when this sale was made offline (informational only).
+    pub offline_sold_at: Option<&'a str>,
     /// Completes the order at once, unless QR Kitchen drives it.
     pub complete_now: bool,
 }
@@ -113,6 +120,15 @@ pub async fn register_sale(
     .await?
     {
         return Ok(first);
+    }
+    if pos_discarded_sales::exists_by_idempotency_in(
+        &mut tx,
+        input.establishment_id,
+        idempotency_key,
+    )
+    .await?
+    {
+        return Err(AppError::Conflict("pos.error.sale_discarded"));
     }
 
     let now = Utc::now();
@@ -184,6 +200,17 @@ pub async fn register_sale(
         },
     )
     .await?;
+    if let Some(sold_at) = accept_offline_sold_at(input.offline_sold_at, now) {
+        pos_offline_sales::insert_in(
+            &mut tx,
+            &order.id,
+            input.establishment_id,
+            &operator.id,
+            &sold_at,
+            &now_str,
+        )
+        .await?;
+    }
 
     // One Commerce Core payment per order. Its method is the largest tender (ADR-016).
     let only_cash = plan.legs.len() == 1 && plan.primary_offline_method == OfflineMethod::Cash;
@@ -198,6 +225,8 @@ pub async fn register_sale(
         now,
     )
     .await?;
+    let ledger_actor =
+        ledger_actor_in(&mut tx, input.establishment_id, input.actor_account_id).await?;
     let payment = payments::confirm_in(
         &mut tx,
         PaymentOperation {
@@ -205,7 +234,7 @@ pub async fn register_sale(
             order_id: &order.id,
             payment_id: &pending.id,
             expected_version: pending.version,
-            actor: member_to_actor(input.actor_role),
+            actor: ledger_actor,
             actor_account_id: input.actor_account_id,
             event_context: OrderEventContext::default(),
         },
@@ -247,7 +276,6 @@ pub async fn register_sale(
         &mut tx,
         &order,
         input.actor_account_id,
-        input.actor_role,
         input.complete_now && !kitchen_drives,
         now,
     )
@@ -276,7 +304,7 @@ async fn approve_discounts(
     passwords: &PasswordService,
     input: &RegisterSaleInput<'_>,
 ) -> AppResult<Option<String>> {
-    if Operation::PosDiscountApprove.permits(input.actor_role) {
+    if !input.password_approval && Operation::PosDiscountApprove.permits(input.actor_role) {
         return Ok(Some(input.actor_account_id.to_owned()));
     }
     if input
@@ -285,6 +313,11 @@ async fn approve_discounts(
     {
         return Ok(None);
     }
+    let approval_role = if input.password_approval {
+        MemberRole::Cashier
+    } else {
+        input.actor_role
+    };
     resolve_manager_approval(
         pool,
         catalog,
@@ -292,7 +325,7 @@ async fn approve_discounts(
         passwords,
         input.establishment_id,
         input.actor_account_id,
-        input.actor_role,
+        approval_role,
         input.approver_email,
         input.approver_password,
         "pos.error.discount_approval_required",

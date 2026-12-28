@@ -69,6 +69,8 @@ impl Pos {
                 approver_email: sale.approver.map(|(email, _)| email),
                 approver_password: sale.approver.map(|(_, password)| password),
                 tenders: sale.tenders,
+                password_approval: false,
+                offline_sold_at: None,
                 complete_now: sale.complete_now,
             },
         )
@@ -165,6 +167,7 @@ impl Pos {
                 kind,
                 amount_centavos,
                 reason: "Teste",
+                password_approval: false,
                 approver_email: None,
                 approver_password: None,
             },

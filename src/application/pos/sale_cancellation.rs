@@ -3,7 +3,7 @@
 use chrono::Utc;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
-use super::access::{authorize_op, member_to_actor};
+use super::access::{authorize_op, ledger_actor_in};
 use super::receipts::{self, ReceiptSnapshot};
 use super::sale_refunds::{RefundCommand, record_refund_in, tender_balances_in};
 use super::stock;
@@ -66,6 +66,8 @@ pub async fn cancel_sale(
         return Err(AppError::Conflict("pos.error.completed_must_refund"));
     }
 
+    let ledger_actor =
+        ledger_actor_in(&mut tx, input.establishment_id, input.actor_account_id).await?;
     order_transitions::transition_in(
         &mut tx,
         input.establishment_id,
@@ -76,7 +78,7 @@ pub async fn cancel_sale(
             action: OrderAction::Cancel {
                 reason: input.reason,
             },
-            actor: member_to_actor(input.actor_role),
+            actor: ledger_actor,
             actor_account_id: Some(input.actor_account_id),
             event_context: OrderEventContext::default(),
         },
@@ -106,7 +108,6 @@ pub async fn cancel_sale(
                 explicit_session_id: input.cash_session_id,
                 sale_session_id: &sale.cash_session_id,
                 actor_account_id: input.actor_account_id,
-                actor_role: input.actor_role,
                 reason: RefundReason::OrderCancelled,
                 movement_reason: "sale_cancelled_refund",
             },

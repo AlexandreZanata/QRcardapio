@@ -1,0 +1,85 @@
+<section class="pos-offline-area" data-pos-queue-wrap aria-live="polite">
+  <div class="pos-offline-banner" data-pos-offline-banner hidden role="status">
+    <span data-pos-offline-text></span>
+    <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-flush-now data-i18n="pos.offline.retry_now" hidden>{{ page.t("pos.offline.retry_now") }}</button>
+  </div>
+
+  <div class="pos-offline-banner pos-offline-banner-warn" data-pos-session-ended hidden role="alert">
+    <span data-i18n="pos.offline.session_ended">{{ page.t("pos.offline.session_ended") }}</span>
+    <a class="btn btn-secondary btn-sm pos-touch" href="/login" data-i18n="pos.offline.sign_in_again">{{ page.t("pos.offline.sign_in_again") }}</a>
+  </div>
+
+  <div class="pos-offline-banner pos-offline-banner-warn" data-pos-unit-changed hidden role="alert">
+    <span data-i18n="pos.offline.unit_changed">{{ page.t("pos.offline.unit_changed") }}</span>
+  </div>
+
+  <div class="pos-offline-banner pos-offline-banner-warn" data-pos-unknown-banner hidden role="alert">
+    <span data-pos-unknown-text></span>
+  </div>
+
+  <div class="pos-offline-banner pos-offline-banner-warn" data-pos-other-ops-banner hidden role="status">
+    <span data-pos-other-ops-text></span>
+  </div>
+
+  <div class="pos-offline-banner pos-offline-banner-ok" data-pos-sent-banner hidden role="status">
+    <span data-pos-sent-heading></span>
+    <div class="pos-sent-list" data-pos-sent-list></div>
+  </div>
+
+  <p class="pos-alert" data-pos-blocked-notice hidden role="status" data-i18n="pos.offline.blocked_actions">{{ page.t("pos.offline.blocked_actions") }}</p>
+  <p class="pos-inline-error" data-pos-queue-error hidden role="alert"></p>
+
+  <section class="pos-card mb-4" data-pos-attention-card hidden aria-labelledby="pos-attention-heading">
+    <div class="pos-card-head">
+      <h2 id="pos-attention-heading" data-i18n="pos.offline.attention_heading">{{ page.t("pos.offline.attention_heading") }}</h2>
+    </div>
+    <p class="field-hint pos-hint-gap" data-i18n="pos.offline.attention_hint">{{ page.t("pos.offline.attention_hint") }}</p>
+    <div class="pos-list" data-pos-attention-list></div>
+  </section>
+
+  <section class="pos-card mb-4" data-pos-other-ops-card hidden aria-labelledby="pos-other-ops-heading">
+    <div class="pos-card-head">
+      <h2 id="pos-other-ops-heading" data-i18n="pos.offline.other_ops_heading">{{ page.t("pos.offline.other_ops_heading") }}</h2>
+    </div>
+    <div class="pos-list" data-pos-other-ops-list></div>
+  </section>
+
+  <details class="pos-pin-details mb-4">
+    <summary data-i18n="pos.offline.help_summary">{{ page.t("pos.offline.help_summary") }}</summary>
+    <p class="field-hint" data-i18n="pos.offline.help_open_first">{{ page.t("pos.offline.help_open_first") }}</p>
+    <p class="field-hint" data-i18n="pos.offline.help_timing">{{ page.t("pos.offline.help_timing") }}</p>
+  </details>
+</section>
+
+<dialog class="pos-dialog" id="pos-discard-dialog" aria-labelledby="pos-discard-title">
+  <div class="pos-dialog-head">
+    <h2 id="pos-discard-title" data-i18n="pos.offline.discard_heading">{{ page.t("pos.offline.discard_heading") }}</h2>
+    <button class="btn btn-secondary btn-sm pos-touch" type="button" data-pos-discard-cancel data-i18n="common.close">{{ page.t("common.close") }}</button>
+  </div>
+  <p class="field-hint" data-i18n="pos.offline.discard_hint">{{ page.t("pos.offline.discard_hint") }}</p>
+  <p class="pos-inline-error" role="alert" data-pos-discard-error hidden></p>
+  <form class="form-stack" data-pos-discard-form>
+    <fieldset class="pos-fieldset">
+      <legend data-i18n="pos.offline.discard_reason_label">{{ page.t("pos.offline.discard_reason_label") }}</legend>
+      <div class="pos-radio-list">
+        <label class="pos-radio-item">
+          <input type="radio" name="reason" value="not_paid" required>
+          <span data-i18n="pos.offline.discard_not_paid">{{ page.t("pos.offline.discard_not_paid") }}</span>
+        </label>
+        <label class="pos-radio-item">
+          <input type="radio" name="reason" value="registered_again">
+          <span data-i18n="pos.offline.discard_registered_again">{{ page.t("pos.offline.discard_registered_again") }}</span>
+        </label>
+        <label class="pos-radio-item">
+          <input type="radio" name="reason" value="typing_error">
+          <span data-i18n="pos.offline.discard_typing_error">{{ page.t("pos.offline.discard_typing_error") }}</span>
+        </label>
+        <label class="pos-radio-item">
+          <input type="radio" name="reason" value="other">
+          <span data-i18n="pos.offline.discard_other">{{ page.t("pos.offline.discard_other") }}</span>
+        </label>
+      </div>
+    </fieldset>
+    <button class="btn panel-action panel-action-primary pos-touch" type="submit" data-i18n="pos.offline.discard_confirm">{{ page.t("pos.offline.discard_confirm") }}</button>
+  </form>
+</dialog>

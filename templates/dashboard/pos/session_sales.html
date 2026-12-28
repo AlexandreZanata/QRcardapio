@@ -15,6 +15,9 @@
         <strong>#{{ sale.order_number }} — {{ page.price(*sale.total_centavos) }}</strong>
         <span class="pos-pill" data-i18n="{{ sale.order_state_key }}">{{ page.t(sale.order_state_key) }}</span>
       </div>
+      {% if !sale.offline_sold_clock.is_empty() %}
+      <div class="field-hint"><span data-i18n="pos.offline.sold_at_label">{{ page.t("pos.offline.sold_at_label") }}</span> {{ sale.offline_sold_clock }}</div>
+      {% endif %}
       <div class="inline-actions">
         {% if !sale.sale_receipt_id.is_empty() %}
         <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/receipts/{{ sale.sale_receipt_id }}" data-i18n="pos.action.receipt">{{ page.t("pos.action.receipt") }}</a>
@@ -25,25 +28,25 @@
         <a class="btn btn-secondary btn-sm pos-touch" href="/dashboard/pos/sales/{{ sale.order_id }}/ticket" data-i18n="pos.action.ticket">{{ page.t("pos.action.ticket") }}</a>
         {% if sale.can_advance && access.close_session %}
         <form method="post" action="/dashboard/pos/sales/{{ sale.order_id }}/advance">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="_csrf" value="{{ pos_token }}">
           <input type="hidden" name="return_to" value="/dashboard/pos/sessions/{{ session_id }}">
           <input type="hidden" name="expected_version" value="{{ sale.order_version }}">
-          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.action.advance">{{ page.t("pos.action.advance") }}</button>
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-pos-online-only data-i18n="pos.action.advance">{{ page.t("pos.action.advance") }}</button>
         </form>
         {% endif %}
         {% if sale.can_cancel && access.cancel_sale %}
         <form class="inline-actions" method="post" action="/dashboard/pos/sales/{{ sale.order_id }}/cancel">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="_csrf" value="{{ pos_token }}">
           <input type="hidden" name="return_to" value="/dashboard/pos/sessions/{{ session_id }}">
           {% if !open_sessions.is_empty() %}
           {% include "dashboard/pos/refund_session_select.html" %}
           {% endif %}
-          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.action.cancel_sale">{{ page.t("pos.action.cancel_sale") }}</button>
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-pos-online-only data-i18n="pos.action.cancel_sale">{{ page.t("pos.action.cancel_sale") }}</button>
         </form>
         {% endif %}
         {% if sale.can_refund && access.refund_sale %}
         <form class="inline-actions" method="post" action="/dashboard/pos/sales/{{ sale.order_id }}/refund">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="_csrf" value="{{ pos_token }}">
           <input type="hidden" name="return_to" value="/dashboard/pos/sessions/{{ session_id }}">
           <input type="hidden" name="expected_payment_version" value="{{ sale.payment_version }}">
           {% if state == "open" %}
@@ -58,7 +61,7 @@
           {% include "dashboard/pos/refund_session_select.html" %}
           {% endif %}
           <input class="dashboard-compact-control pos-touch pos-inline-amount" name="amount" type="text" inputmode="decimal" maxlength="14" value="{{ sale.remaining_refundable }}" aria-label="{{ page.t("pos.movement.amount") }}" data-i18n-aria="pos.movement.amount" required>
-          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-i18n="pos.action.refund_sale">{{ page.t("pos.action.refund_sale") }}</button>
+          <button class="btn btn-secondary btn-sm pos-touch" type="submit" data-pos-online-only data-i18n="pos.action.refund_sale">{{ page.t("pos.action.refund_sale") }}</button>
         </form>
         {% endif %}
       </div>

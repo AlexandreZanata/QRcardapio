@@ -1,4 +1,5 @@
 // Progressive enhancement for QR POS counter screen (100% functional without JS).
+import { applyDiscount, parseHundredths } from "./pos-money.js";
 import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./storefront-cart.js";
 
 (() => {
@@ -21,36 +22,19 @@ import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./store
     }
   }
 
-  const fmt = (centavos) =>
-    window.QRI18n.formatPriceCentavos(centavos, window.QRI18n.getActiveLocale());
+  const fmt = (centavos) => {
+    if (window.QRI18n?.formatPriceCentavos) {
+      return window.QRI18n.formatPriceCentavos(centavos, window.QRI18n.getActiveLocale());
+    }
+    const n = Math.trunc(Number(centavos) || 0);
+    const abs = Math.abs(n);
+    return `${n < 0 ? "-" : ""}R$ ${Math.floor(abs / 100)},${String(abs % 100).padStart(2, "0")}`;
+  };
 
   const splitVal = (raw) => {
     const idx = (raw || "").indexOf(":");
     if (idx === -1) return { productId: raw || "", variationId: null };
     return { productId: raw.slice(0, idx), variationId: raw.slice(idx + 1) || null };
-  };
-
-  // Text in reais to integer centavos, as the server reads it. A percentage uses the same rule
-  // and becomes basis points. Text the server would refuse counts as zero in the preview.
-  const parseHundredths = (raw) => {
-    const text = (raw || "").trim().replace(/^R\$\s*/i, "").replace(/\s*%$/, "");
-    const match =
-      /^(\d{1,3}(?:\.\d{3})+|\d+),(\d{1,2})$/.exec(text) ||
-      /^(\d{1,3}(?:,\d{3})+|\d+)\.(\d{1,2})$/.exec(text) ||
-      /^(\d+)()$/.exec(text);
-    if (!match) return 0;
-    const hundredths = Number(match[1].replace(/[.,]/g, "")) * 100 + Number(match[2].padEnd(2, "0"));
-    return Number.isSafeInteger(hundredths) ? hundredths : 0;
-  };
-
-  const applyDiscount = (base, kind, val) => {
-    const n = parseHundredths(val);
-    if (kind === "fixed") return Math.min(base, n);
-    if (kind === "percent") {
-      const bps = Math.min(10000, n);
-      return Math.floor((base * bps + 5000) / 10000);
-    }
-    return 0;
   };
 
   // Shows only the add-on groups of the chosen product. A hidden choice is never sent.
@@ -140,6 +124,13 @@ import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./store
     const ordKind = form.querySelector("[data-pos-order-disc-kind]")?.value || "none";
     const ordVal = form.querySelector("[data-pos-order-disc-val]")?.value;
     const total = Math.max(0, afterLines - applyDiscount(afterLines, ordKind, ordVal));
+    const discount = Math.max(0, subtotal - total);
+
+    if (form.dataset) {
+      form.dataset.posSubtotal = String(subtotal);
+      form.dataset.posDiscount = String(discount);
+      form.dataset.posTotal = String(total);
+    }
 
     const cashAmt = parseHundredths(form.querySelector("[data-pos-cash-amt]")?.value);
     const cashGivenRaw = form.querySelector("[data-pos-cash-given]")?.value?.trim() || "";
@@ -168,9 +159,7 @@ import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./store
         sel.value = "";
       }
       if (halfSel) halfSel.value = "";
-      if (qty) {
-        qty.value = "1";
-      }
+      if (qty) qty.value = "1";
       if (dv) dv.value = "";
       for (const addon of clone.querySelectorAll("[name='addon']")) addon.checked = false;
       linesWrap.appendChild(clone);
@@ -192,5 +181,6 @@ import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./store
     recalc();
   });
   // i18n.js runs after this module and formats the amounts.
-  document.addEventListener("DOMContentLoaded", recalc);
+  if (document.readyState === "complete") recalc();
+  else document.addEventListener("DOMContentLoaded", recalc);
 })();

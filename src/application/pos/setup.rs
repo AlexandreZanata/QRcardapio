@@ -24,7 +24,7 @@ use crate::infrastructure::database::queries::{
 /// Settings, operators and registers belong to owners and managers. `pos.discount.approve`
 /// has no capability, so the module must also be held, unless there is a history to look
 /// after: someone who left is still deactivated after the module ended.
-async fn authorize_setup(
+pub(super) async fn authorize_setup(
     pool: &SqlitePool,
     catalog: &CommercialCatalog,
     enforcement: Enforcement,
