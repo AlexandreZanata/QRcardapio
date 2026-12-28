@@ -1,0 +1,9 @@
+{% macro badge(min) %}
+{% if min > 0 %} <span class="choice-badge" data-i18n="storefront.required_badge">{{ page.t("storefront.required_badge") }}</span>{% endif %}
+{% endmacro %}
+
+{% macro hint(rule_key, min, max) %}
+{% if let Some(key) = rule_key %}
+<p class="choice-rule" data-choice-rule data-i18n="{{ key }}" data-i18n-args='{"min":{{ min }},"max":{{ max }}}'>{{ page.t(key).replace("{min}", min.to_string().as_str()).replace("{max}", max.to_string().as_str()) }}</p>
+{% endif %}
+{% endmacro %}

@@ -145,10 +145,13 @@ pub fn parse_goal_target(metric: GoalMetric, raw: &str) -> AppResult<Option<i64>
     let value = match metric {
         GoalMetric::NetSales => parse_goal_money(trimmed)?,
         GoalMetric::Orders => {
-            if !trimmed.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(AppError::Validation("analytics.error.invalid_goal"));
+            // "1.000" and "1,000" are one thousand; "12.5" is not a number of orders.
+            let grouped = strip_thousands_only_separators(trimmed);
+            let digits = grouped.as_deref().unwrap_or(trimmed);
+            if !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(AppError::Validation("analytics.error.invalid_goal_orders"));
             }
-            let parsed: i64 = trimmed
+            let parsed: i64 = digits
                 .parse()
                 .map_err(|_| AppError::Validation("analytics.error.goal_too_high"))?;
             if parsed > MAX_GOAL_ORDERS {
@@ -158,7 +161,10 @@ pub fn parse_goal_target(metric: GoalMetric, raw: &str) -> AppResult<Option<i64>
         }
     };
     if value <= 0 {
-        return Err(AppError::Validation("analytics.error.invalid_goal"));
+        return Err(AppError::Validation(match metric {
+            GoalMetric::NetSales => "analytics.error.invalid_goal",
+            GoalMetric::Orders => "analytics.error.invalid_goal_orders",
+        }));
     }
     Ok(Some(value))
 }
@@ -359,13 +365,25 @@ mod tests {
             parse_goal_target(GoalMetric::Orders, "0")
                 .unwrap_err()
                 .i18n_key(),
-            "analytics.error.invalid_goal"
+            "analytics.error.invalid_goal_orders"
         );
         assert_eq!(
             parse_goal_target(GoalMetric::Orders, "12.5")
                 .unwrap_err()
                 .i18n_key(),
-            "analytics.error.invalid_goal"
+            "analytics.error.invalid_goal_orders"
+        );
+        for thousand in ["1.000", "1,000"] {
+            assert_eq!(
+                parse_goal_target(GoalMetric::Orders, thousand).unwrap(),
+                Some(1_000)
+            );
+        }
+        assert_eq!(
+            parse_goal_target(GoalMetric::Orders, "1.000.001")
+                .unwrap_err()
+                .i18n_key(),
+            "analytics.error.goal_too_high"
         );
         assert_eq!(
             parse_goal_target(GoalMetric::Orders, "1000001")

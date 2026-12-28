@@ -228,7 +228,7 @@ if (dataEl && i18nEl) {
       if (!product?.is_available) return;
       if (product.variations.length || product.addon_groups.length ||
           validHalfCandidates(product, null, categoryProductsIndex.get(product.id) || []).length) {
-        showProductOptions(modal, product, { t, localized, money }, addLine, {
+        showProductOptions(modal, product, { t, localized, money, optional: key => textOr(key, "") }, addLine, {
           categoryProducts: categoryProductsIndex.get(product.id) || [],
           halfPricingRule: data.half_and_half_pricing || "highest",
         });

@@ -1,4 +1,4 @@
-import { combineHalfPrice, validHalfCandidates } from "./storefront-cart.js";
+import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./storefront-cart.js";
 
 const form = document.querySelector("[data-tables-staff-order-form]");
 const catalogEl = document.getElementById("tables-staff-catalog");
@@ -11,9 +11,8 @@ if (form && catalogEl) {
   const addonsBox = form.querySelector("[data-table-staff-addons]");
   const totalOut = form.querySelector("[data-table-staff-total]");
   const keyInput = form.querySelector("input[name='idempotency_key']");
-  const wholeLabel = form.getAttribute("data-whole-label") || "Inteira";
-  const rangeMsg = form.getAttribute("data-addon-range-msg") || "{min}–{max}";
-  const locale = catalog.locale || "pt-BR";
+  let wholeLabel = form.getAttribute("data-whole-label") || "Inteira";
+  let locale = catalog.locale || "pt-BR";
   const halfRule = catalog.half_and_half_pricing || "highest";
   let submitted = false;
 
@@ -117,7 +116,11 @@ if (form && catalogEl) {
       if (ok) {
         err.hidden = true;
       } else if (showError) {
-        err.textContent = rangeMsg.replace("{min}", String(min)).replace("{max}", String(max));
+        // The group's own sentence, with its key so it follows the language switch.
+        const rule = fs.querySelector("[data-choice-rule]");
+        err.dataset.i18n = rule?.dataset.i18n || "";
+        err.dataset.i18nArgs = rule?.dataset.i18nArgs || "";
+        err.textContent = rule?.textContent || "";
         err.hidden = false;
       }
     }
@@ -125,6 +128,8 @@ if (form && catalogEl) {
   };
 
   const update = (event) => {
+    const group = event?.target?.closest?.("[data-table-addon-group]");
+    if (group?.dataset.maxSelect === "1") keepSingleChoice(group, event.target);
     if (submitted && keyInput && event?.target !== keyInput) {
       keyInput.value = makeKey();
       submitted = false;
@@ -144,7 +149,7 @@ if (form && catalogEl) {
       if (entry) syncHalfOptions(entry, selectedVar);
     }
 
-    let unitBase = Number(opt?.dataset?.priceCentavos) || 0;
+    let unitBase = Number(opt?.dataset?.unitPrice) || 0;
     const halfOpt = halfSelect && !halfWrap?.hidden ? halfSelect.selectedOptions?.[0] : null;
     if (halfOpt && halfOpt.value && halfOpt.dataset.combinedPrice) {
       unitBase = Number(halfOpt.dataset.combinedPrice) || unitBase;
@@ -157,7 +162,7 @@ if (form && catalogEl) {
       for (const input of addonsBox.querySelectorAll("input")) {
         const fs = input.closest("[data-table-addon-group]");
         if (fs?.hidden) continue;
-        const price = Number(input.dataset.priceCentavos) || 0;
+        const price = Number(input.dataset.unitPrice) || 0;
         if (input.type === "checkbox" && input.checked) addonSum += price;
         if (input.type === "number") {
           const q = Math.max(0, Math.trunc(Number(input.value) || 0));
@@ -172,6 +177,18 @@ if (form && catalogEl) {
     }
   };
 
+  // The half choices and the preview are written here, so the dictionary does not reach them.
+  window.addEventListener("qr:langchange", (event) => {
+    locale = event.detail.locale;
+    wholeLabel = event.detail.dict["storefront.whole_item"] || wholeLabel;
+    const { productId, variationId } = splitVal(productSelect?.value);
+    const entry = productIndex.get(productId);
+    if (entry) {
+      const variation = (entry.product.variations || []).find((v) => v.id === variationId) || null;
+      syncHalfOptions(entry, variation);
+    }
+    update();
+  });
   form.addEventListener("input", update);
   form.addEventListener("change", update);
   form.addEventListener("submit", (event) => {

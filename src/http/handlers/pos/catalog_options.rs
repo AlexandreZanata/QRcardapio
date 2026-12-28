@@ -11,6 +11,7 @@ use crate::domain::commerce::catalog_snapshot::{
 };
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::catalog_snapshots;
+use crate::rendering::choice_rule::choice_rule_key;
 use crate::rendering::pos::{
     PosAddonGroupView, PosAddonOptionView, PosHalfOption, PosProductOption,
 };
@@ -192,6 +193,7 @@ fn group_view(group: &CatalogAddonGroup) -> PosAddonGroupView {
         name: group.name.clone(),
         min_select: group.min_select,
         max_select: group.max_select,
+        rule_key: choice_rule_key(group.min_select, group.max_select),
         options: group
             .options
             .iter()

@@ -259,6 +259,20 @@ async fn a_product_with_a_required_choice_is_sold_with_its_add_ons() {
     assert!(counter.contains(&format!("name=\"addon\" value=\"{}\"", bacon.id)));
     assert!(!counter.contains(&sold_out.id));
     assert!(!counter.contains(&format!("value=\"{combo}\"")));
+    assert!(counter.contains("Escolha de 1 a 2 opções."));
+    assert!(counter.contains("data-i18n=\"storefront.required_badge\">Obrigatório</span>"));
+    assert!(counter.contains("data-max-select=\"2\""));
+    // The drawer's day is written as people here write it.
+    let day: chrono::NaiveDate = session.business_date.parse().unwrap();
+    let written = format!("({})</option>", day.format("%d/%m/%Y"));
+    assert!(counter.contains(&written), "{written}");
+    let drawer = page(&pos, &format!("/dashboard/pos/sessions/{}", session.id)).await;
+    let marked = format!(
+        "data-local-date=\"{}\">{}</time>",
+        session.business_date,
+        day.format("%d/%m/%Y")
+    );
+    assert!(drawer.contains(&marked), "{marked}");
 
     let sell = async |form_key: &str, addons: &str, card: &str| {
         let fields = format!(

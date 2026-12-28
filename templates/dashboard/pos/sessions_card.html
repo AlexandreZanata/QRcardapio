@@ -33,7 +33,7 @@
     <a class="pos-list-item" href="/dashboard/pos/sessions/{{ s.id }}">
       <div>
         <strong>{{ s.register_name }}</strong>
-        <div class="field-hint">{{ s.opened_by_code }} · {{ s.business_date }}</div>
+        <div class="field-hint">{{ s.opened_by_code }} · <time datetime="{{ s.business_date }}" data-local-date="{{ s.business_date }}">{{ page.local_date(&s.business_date) }}</time></div>
       </div>
       <span class="pos-pill {% if s.state == "open" %}pos-pill-cobalt{% else if s.state == "counting" %}pos-pill-warn{% endif %}" data-i18n="{{ s.state_key }}">{{ page.t(s.state_key) }}</span>
     </a>

@@ -1,4 +1,5 @@
 {% extends "layouts/dashboard.html" %}
+{% import "components/choice_rule.html" as choice %}
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/tables.css">
 {% endblock %}
@@ -68,7 +69,7 @@
 {% if is_open && !products.is_empty() %}
 <section class="card tables-section">
   <h2 data-i18n="tables.order.new">{{ page.t("tables.order.new") }}</h2>
-  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders" class="tables-stack" data-tables-staff-order-form data-whole-label="{{ page.t("storefront.whole_item") }}" data-addon-range-msg="{{ page.t("tables.error.addon_group_range") }}">
+  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders" class="tables-stack" data-tables-staff-order-form data-whole-label="{{ page.t("storefront.whole_item") }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="idempotency_key" value="{{ idempotency_seed }}">
     {% if let Some(ver) = catalog_version %}
@@ -87,7 +88,7 @@
         <span class="dashboard-field-label" data-i18n="tables.order.product_label">{{ page.t("tables.order.product_label") }}</span>
         <select class="dashboard-control" name="product_id" data-table-staff-product>
           {% for p in products %}
-          <option value="{{ p.value }}" data-price-centavos="{{ p.price_centavos }}" data-addon-groups="{{ p.addon_groups }}"{% if p.half_and_half %} data-half-enabled="1"{% endif %}>{{ p.label }}</option>
+          <option value="{{ p.value }}" data-unit-price="{{ p.price_centavos }}" data-addon-groups="{{ p.addon_groups }}"{% if p.half_and_half %} data-half-enabled="1"{% endif %}>{{ p.label }}</option>
           {% endfor %}
         </select>
       </label>
@@ -115,14 +116,15 @@
       <div class="tables-stack">
         {% for g in addon_groups %}
         <fieldset class="tables-addon-group" data-table-addon-group="{{ g.id }}" data-min-select="{{ g.min_select }}" data-max-select="{{ g.max_select }}">
-          <legend>{{ g.name }} ({{ g.min_select }}–{{ g.max_select }})</legend>
+          <legend>{{ g.name }}{{ choice::badge(g.min_select) }}</legend>
+          {{ choice::hint(g.rule_key, g.min_select, g.max_select) }}
           <p class="tables-error" role="alert" data-table-addon-error hidden></p>
           {% for o in g.options %}
           <label class="tables-addon-option">
             {% if o.max_quantity > 1 %}
-            <input class="dashboard-control tables-addon-qty" type="number" min="0" max="{{ o.max_quantity }}" value="0" name="addon_qty:{{ o.id }}" data-price-centavos="{{ o.price_centavos }}">
+            <input class="dashboard-control tables-addon-qty" type="number" min="0" max="{{ o.max_quantity }}" value="0" name="addon_qty:{{ o.id }}" data-unit-price="{{ o.price_centavos }}">
             {% else %}
-            <input type="checkbox" name="addon" value="{{ o.id }}" data-price-centavos="{{ o.price_centavos }}">
+            <input type="checkbox" name="addon" value="{{ o.id }}" data-unit-price="{{ o.price_centavos }}">
             {% endif %}
             <span>{{ o.name }}{% if o.price_centavos > 0 %} (+{{ o.price_label }}){% endif %}</span>
           </label>
@@ -318,7 +320,7 @@
   <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/close" class="tables-stack">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     {% if has_unsettled_balance && can_override_close %}
-    <label><input type="checkbox" name="override_pending" value="1"> <span data-i18n="tables.session.override_pending">{{ page.t("tables.session.override_pending") }}</span></label>
+    <label class="tables-check"><input type="checkbox" name="override_pending" value="1"> <span data-i18n="tables.session.override_pending">{{ page.t("tables.session.override_pending") }}</span></label>
     <input class="dashboard-control" name="override_reason" placeholder="{{ page.t("tables.placeholder.override_reason") }}" data-i18n-placeholder="tables.placeholder.override_reason" maxlength="200">
     {% endif %}
     <button class="btn btn-primary" type="submit" data-i18n="tables.session.close_bill">{{ page.t("tables.session.close_bill") }}</button>

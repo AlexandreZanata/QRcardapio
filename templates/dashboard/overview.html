@@ -48,6 +48,7 @@
 </div>
 {% endif %}
 
+<div class="dashboard-modules">
 {% if delivery.orders || delivery.storefront_management %}
 <section class="card" aria-labelledby="panel-delivery-title">
   {{ controls::section_heading("panel-delivery-title", "delivery.panel_title", "store", "yellow") }}
@@ -136,6 +137,7 @@
   </div>
 </section>
 {% endif %}
+</div>
 
 {% if can_manage_menu %}
 <div class="grid-2 dashboard-overview-grid">

@@ -1,5 +1,5 @@
 // Progressive enhancement for QR POS counter screen (100% functional without JS).
-import { combineHalfPrice, validHalfCandidates } from "./storefront-cart.js";
+import { combineHalfPrice, keepSingleChoice, validHalfCandidates } from "./storefront-cart.js";
 
 (() => {
   const form = document.querySelector("[data-pos-sale-form]");
@@ -178,8 +178,13 @@ import { combineHalfPrice, validHalfCandidates } from "./storefront-cart.js";
     });
   }
 
-  form.addEventListener("input", recalc);
-  form.addEventListener("change", recalc);
+  const onEdit = (event) => {
+    const group = event.target?.closest?.("[data-pos-group]");
+    if (group?.dataset.maxSelect === "1") keepSingleChoice(group, event.target);
+    recalc();
+  };
+  form.addEventListener("input", onEdit);
+  form.addEventListener("change", onEdit);
   window.addEventListener("qr:langchange", () => {
     for (const row of form.querySelectorAll("[data-pos-line]")) {
       delete row.dataset.posLastProduct;

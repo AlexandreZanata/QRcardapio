@@ -64,6 +64,11 @@ fn tables_staff_validates_visible_addons_and_renews_idempotency_key() {
 }
 
 #[test]
+fn single_choice_groups_rules_and_local_dates_work() {
+    run("addon_choices.mjs");
+}
+
+#[test]
 fn analytics_script_formats_dates_rates_and_durations() {
     run("analytics_formats.mjs");
 }
