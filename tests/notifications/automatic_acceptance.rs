@@ -38,8 +38,8 @@ async fn rule(f: &Fixture, amount: i64, now: DateTime<Utc>) {
     .unwrap();
 }
 
-/// Places an order and hands its event to the consumers. Returns the clock of that moment: the event
-/// carries the real time, so the clock is read after it, however long the order took.
+/// Places an order and hands its event to the consumers. The notice and the run of the rule carry
+/// the real time of that moment, so the returned clock is read after them.
 async fn place(f: &Fixture, order_id: &str, number: i64) -> DateTime<Utc> {
     f.seed_order(
         &f.est,
@@ -64,9 +64,12 @@ async fn place(f: &Fixture, order_id: &str, number: i64) -> DateTime<Utc> {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let now = Utc::now() + Duration::seconds(1);
-    while dispatch_batch(&f.pool, CONSUMERS, now).await.unwrap() != 0 {}
-    now
+    while dispatch_batch(&f.pool, CONSUMERS, Utc::now())
+        .await
+        .unwrap()
+        != 0
+    {}
+    Utc::now()
 }
 
 async fn run_rules(f: &Fixture, now: DateTime<Utc>) -> usize {

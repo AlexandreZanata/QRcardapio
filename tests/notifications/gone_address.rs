@@ -224,7 +224,8 @@ async fn a_customer_who_has_just_turned_the_notices_on_does_not_lose_them() {
     f.grant_all_modules(&f.est, &f.owner.account.id).await;
     let now = Utc::now();
     let mut sent_at = now;
-    for (order, number, age, kept) in [("ord-new", 1, 5, 1), ("ord-old", 2, 300, 0)] {
+    // The old one first: its notice ends, so only the new one is tried again.
+    for (order, number, age, kept) in [("ord-old", 1, 300, 0), ("ord-new", 2, 5, 1)] {
         let public_id = new_public_id();
         f.seed_order(
             &f.est, order, &public_id, number, "pickup", "pickup", "accepted", now,
@@ -237,7 +238,7 @@ async fn a_customer_who_has_just_turned_the_notices_on_does_not_lose_them() {
         let payload = json!({ "order_id": order });
         f.append_and_dispatch(EventType::OrderAccepted, &f.est, order, payload, now)
             .await;
-        // The event carries the real time, so the clock is read after it.
+        // The notice carries the real time, so the clock is read after it.
         sent_at = Utc::now();
         let sent = send_with(&f, sent_at, DeliveryResult::Gone).await;
         assert_eq!(sent, 1, "{order}");

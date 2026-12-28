@@ -214,8 +214,8 @@ pub struct GoneTarget<'a> {
     pub auth_secret: &'a str,
 }
 
-/// Whether the browser gave the address of the notice less than `NEW_ADDRESS_SECONDS` ago. The
-/// address may be newer than the one that was tried.
+/// Whether the browser gave the address of the notice, or a notice reached it, less than
+/// `NEW_ADDRESS_SECONDS` ago. The address may be newer than the one that was tried.
 async fn address_is_new_in(
     tx: &mut Transaction<'_, Sqlite>,
     notice: &QueuedNotice,

@@ -9,8 +9,8 @@ pub const MAX_IN_FLIGHT_PER_EST: i64 = 3;
 pub const MAX_ATTEMPTS: i64 = 8;
 pub const LEASE_SECONDS: i64 = 30;
 /// A push service may say that an address it has just created is gone (Google was seen to do it for
-/// more than 6 s). While the browser gave the address less than this time ago, that answer only
-/// delays the notice.
+/// more than 6 s). While the browser gave the address, or a notice reached it, less than this time
+/// ago, that answer only delays the notice.
 pub const NEW_ADDRESS_SECONDS: i64 = 60;
 pub const TEST_COOLDOWN_SECONDS: i64 = 10;
 pub const TABLE_CALL_DEDUPE_SECONDS: i64 = 30;
