@@ -16,22 +16,48 @@ pub(super) fn request_body(operation: ApiOperation) -> Option<Value> {
                     "minItems": 1,
                     "maxItems": 200,
                     "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                            "client_ref": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Optional caller reference echoed in the result. Do not include consumer personal data." },
-                            "id": { "type": "string", "description": "When present, updates the existing draft product (visible is refused)." },
-                            "category_id": { "type": "string" },
-                            "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-                            "name_en": { "type": "string", "maxLength": 100 },
-                            "name_es": { "type": "string", "maxLength": 100 },
-                            "description": { "type": "string", "maxLength": 320 },
-                            "description_en": { "type": "string", "maxLength": 320 },
-                            "description_es": { "type": "string", "maxLength": 320 },
-                            "price_centavos": { "type": "integer", "minimum": 0, "maximum": 99999999 },
-                            "available": { "type": "boolean" },
-                            "visible": { "type": "boolean" }
-                        }
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "description": "Create a new draft product (omit id).",
+                                "additionalProperties": false,
+                                "required": ["category_id", "name", "price_centavos"],
+                                "not": { "required": ["id"] },
+                                "properties": {
+                                    "client_ref": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Optional caller reference echoed in the result. Do not include consumer personal data." },
+                                    "category_id": { "type": "string" },
+                                    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                                    "name_en": { "type": "string", "maxLength": 100 },
+                                    "name_es": { "type": "string", "maxLength": 100 },
+                                    "description": { "type": "string", "maxLength": 320 },
+                                    "description_en": { "type": "string", "maxLength": 320 },
+                                    "description_es": { "type": "string", "maxLength": 320 },
+                                    "price_centavos": { "type": "integer", "minimum": 0, "maximum": 99999999 },
+                                    "available": { "type": "boolean" },
+                                    "visible": { "type": "boolean" }
+                                }
+                            },
+                            {
+                                "type": "object",
+                                "description": "Update an existing draft product (visible is refused). Provide id plus at least one updatable field; client_ref alone does not count as a change.",
+                                "additionalProperties": false,
+                                "required": ["id"],
+                                "minProperties": 2,
+                                "properties": {
+                                    "client_ref": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Optional caller reference echoed in the result. Does not count as an updated field. Do not include consumer personal data." },
+                                    "id": { "type": "string" },
+                                    "category_id": { "type": "string" },
+                                    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                                    "name_en": { "type": "string", "maxLength": 100 },
+                                    "name_es": { "type": "string", "maxLength": 100 },
+                                    "description": { "type": "string", "maxLength": 320 },
+                                    "description_en": { "type": "string", "maxLength": 320 },
+                                    "description_es": { "type": "string", "maxLength": 320 },
+                                    "price_centavos": { "type": "integer", "minimum": 0, "maximum": 99999999 },
+                                    "available": { "type": "boolean" }
+                                }
+                            }
+                        ]
                     }
                 }
             }
@@ -209,7 +235,7 @@ pub(super) fn responses(operation: ApiOperation) -> Value {
     });
     match operation {
         ApiOperation::ImportCatalog => json!({
-            "200": { "description": "All items applied to draft (published=false)", "headers": replayed },
+            "200": { "description": "All items applied to draft: { published: false, created, updated, items: [{ line, client_ref, id, action }] }", "headers": replayed },
             "400": { "description": "Missing/invalid Idempotency-Key, malformed JSON, duplicate key, or invalid outer shape" },
             "401": { "description": "Missing, invalid, revoked, or expired credential" },
             "403": { "description": "Lifecycle unavailable, suspended, not entitled, or missing scope" },

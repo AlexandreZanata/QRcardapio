@@ -64,6 +64,7 @@ pub fn catalog_entries(granted_scope: &str) -> Vec<Value> {
     let ro = json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false});
 
     if has_scope(granted_scope, ORDERS_READ) {
+        let state_values: Vec<&str> = OrderState::ALL.iter().map(|s| s.as_str()).collect();
         tools.push(json!({
             "name": LIST_ORDERS,
             "title": "Listar pedidos (somente leitura)",
@@ -72,11 +73,26 @@ pub fn catalog_entries(granted_scope: &str) -> Vec<Value> {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "cursor": {"type": "string"},
-                    "from": {"type": "string", "format": "date"},
+                    "cursor": {
+                        "type": "string",
+                        "description": "Informe o valor de next_cursor retornado pela página anterior para continuar a listagem."
+                    },
+                    "from": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Data inicial inclusiva (business_date, YYYY-MM-DD). Pode ser enviada sozinha ou junto com to (máximo de 366 dias)."
+                    },
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-                    "state": {"type": "string"},
-                    "to": {"type": "string", "format": "date"}
+                    "state": {
+                        "type": "string",
+                        "enum": state_values,
+                        "description": "Filtra pelo estado atual do pedido (valores aceitos em inglês)."
+                    },
+                    "to": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Data final inclusiva (business_date, YYYY-MM-DD). Pode ser enviada sozinha ou junto com from (máximo de 366 dias)."
+                    }
                 }
             },
             "annotations": ro,
@@ -104,14 +120,27 @@ pub fn catalog_entries(granted_scope: &str) -> Vec<Value> {
         tools.push(json!({
             "name": GET_SALES_REPORT,
             "title": "Consultar relatório de vendas (somente leitura)",
-            "description": "Retorna totais de vendas, canais e produtos mais vendidos em centavos inteiros para o período informado (exige QR Analytics).",
+            "description": "Retorna totais de vendas, canais e produtos mais vendidos em centavos inteiros (exige QR Analytics). Envie from e to juntos (até 366 dias, sem days), ou apenas days (1 a 366), ou omita os três para consultar os últimos 30 dias.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "days": {"type": "integer", "minimum": 1, "maximum": 366},
-                    "from": {"type": "string", "format": "date"},
-                    "to": {"type": "string", "format": "date"}
+                    "days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 366,
+                        "description": "Quantidade de dias encerrando hoje. Não combine com from ou to."
+                    },
+                    "from": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Data local inicial inclusiva (YYYY-MM-DD). Envie sempre junto com to (máximo de 366 dias), sem days."
+                    },
+                    "to": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Data local final inclusiva (YYYY-MM-DD). Envie sempre junto com from (máximo de 366 dias), sem days."
+                    }
                 }
             },
             "annotations": ro,
@@ -139,7 +168,7 @@ pub async fn execute(
         today,
     )
     .await?
-    .map_err(Denial::into_error)?;
+    .map_err(|denial| map_module_denial(denial, "mcp.connect_required"))?;
 
     match name {
         LIST_ORDERS => {
@@ -216,7 +245,7 @@ pub async fn execute(
                 today,
             )
             .await?
-            .map_err(Denial::into_error)?;
+            .map_err(|denial| map_module_denial(denial, "mcp.analytics_required"))?;
             let parsed: SalesReportArgs = parse_args(args)?;
             let local_day = local_today(&state.pool, &grant.establishment_id, Utc::now()).await?;
             let period = report_json::parse_period(
@@ -225,7 +254,15 @@ pub async fn execute(
                 parsed.days,
                 local_day,
                 "connect.error.invalid_query",
-            )?;
+            )
+            .map_err(|error| ToolFailure {
+                error,
+                hint: Some(
+                    "Envie from e to juntos (YYYY-MM-DD, até 366 dias) sem days, apenas days (1 a 366), ou omita os três para os últimos 30 dias."
+                        .to_owned(),
+                ),
+                extra: None,
+            })?;
             let report = reports::load(
                 &state.pool,
                 &grant.establishment_id,
@@ -237,6 +274,13 @@ pub async fn execute(
             Ok(report_json::mcp_sales_summary_json(period, &report))
         }
         _ => Err(AppError::NotFound("error.not_found").into()),
+    }
+}
+
+fn map_module_denial(denial: Denial, not_entitled_key: &'static str) -> AppError {
+    match denial {
+        Denial::NotEntitled(_) => AppError::Forbidden(not_entitled_key),
+        other => other.into_error(),
     }
 }
 

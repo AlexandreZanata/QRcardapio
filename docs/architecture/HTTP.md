@@ -272,6 +272,6 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `POST` | `/dashboard/integrations/automations/{id}/enable` | `TenantContext` + `connect.automation.manage` + CSRF | Re-enables a rule and resets `enabled_at_ms`. |
 | `POST` | `/dashboard/integrations/automations/{id}/disable` | `TenantContext` + `connect.automation.disable` + CSRF | Pauses a rule (allowed after expiry/suspension). |
 | `POST` | `/dashboard/integrations/automations/{id}/delete` | `TenantContext` + `connect.automation.disable` + CSRF | Removes a rule and cascades its runs. |
-| `POST` | `/api/v1/catalog/imports` | `ApiGuard` (`catalog.write`, 1 MiB body limit) | Atomic idempotent batch create/update of 1–200 draft products (`published: false`, per-line `422` errors). |
+| `POST` | `/api/v1/catalog/imports` | `ApiGuard` (`catalog.write`, 1 MiB body limit) | Atomic idempotent batch create/update of 1–200 draft products (`published: false`, per-line `422` errors; create requires `category_id`, `name`, `price_centavos`; update requires `id` plus at least one changed field). |
 
 `GET /api/v1/orders` and `GET /api/v1/payments` accept optional inclusive `from`/`to` (`YYYY-MM-DD`, max 366 days) over stored `business_date`.

@@ -270,6 +270,27 @@ async fn insert_accept_rule(
     id
 }
 
+/// Markup of the action row of one rule, up to the block that follows it in the card.
+fn action_row<'a>(html: &'a str, rule_id: &str) -> &'a str {
+    let opener = format!("data-panel-dialog-open=\"delete-automation-{rule_id}\"");
+    html.split("<div class=\"auto-actions\">")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("<div class=\"auto-stats\">"))
+        .map(|(row, _)| row)
+        .find(|row| row.contains(&opener))
+        .unwrap()
+}
+
+/// Row of the run list that shows one order number.
+fn run_row(html: &str, order_number: i64) -> &str {
+    html.split("<li class=\"auto-run-row\">")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("</li>"))
+        .map(|(row, _)| row)
+        .find(|row| row.contains(&format!(">#{order_number}<")))
+        .unwrap()
+}
+
 fn runner_ctx(cat: &CommercialCatalog, webhook_key_present: bool) -> RunnerCtx {
     RunnerCtx {
         catalog: Arc::new(cat.clone()),
@@ -296,7 +317,7 @@ async fn accept_recipe_boundaries_system_actor_causation_and_cancel_refusal() {
     .await;
 
     // Exact X (5000) accepted for delivery, pickup, and external.
-    let (del_id, del_pub, _) = seed_order(
+    let (del_id, del_pub, del_num) = seed_order(
         &pool,
         &est_a,
         OrderChannel::Delivery,
@@ -330,7 +351,7 @@ async fn accept_recipe_boundaries_system_actor_causation_and_cancel_refusal() {
     )
     .await;
     // X + 1 (5001) ignored — no run created.
-    let (over_id, _, _) = seed_order(
+    let (over_id, over_pub, _) = seed_order(
         &pool,
         &est_a,
         OrderChannel::Delivery,
@@ -341,6 +362,21 @@ async fn accept_recipe_boundaries_system_actor_causation_and_cancel_refusal() {
         now,
     )
     .await;
+    let cancel_token = "known-cancel-token-123";
+    let cancel_hash = qrcardapio::infrastructure::security::sha256_hex(cancel_token);
+    for oid in [&del_id, &over_id] {
+        sqlx::query(
+            "INSERT INTO delivery_order_metadata (establishment_id, order_id, cancel_token_hash, created_at)
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(&est_a)
+        .bind(oid)
+        .bind(&cancel_hash)
+        .bind(now.to_rfc3339())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     // Table & counter never accepted.
     let (tbl_id, _, _) = seed_order(
         &pool,
@@ -405,7 +441,7 @@ async fn accept_recipe_boundaries_system_actor_causation_and_cancel_refusal() {
     let processed = run_due(&pool, &runner_ctx(&cat, true), || run_clock)
         .await
         .unwrap();
-    assert_eq!(processed, 5);
+    assert_eq!(processed, 3);
 
     for oid in [&del_id, &pick_id, &ext_id] {
         let state: String = sqlx::query_scalar("SELECT state FROM orders WHERE id = ?")
@@ -454,7 +490,24 @@ async fn accept_recipe_boundaries_system_actor_causation_and_cancel_refusal() {
             .unwrap();
     assert_eq!(fleet_count, 0);
 
-    // Consumer cancel route is refused after auto-acceptance.
+    // Consumer cancel route works on a placed order, and returns 409 after auto-acceptance.
+    let placed_cancel_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!(
+                "/api/storefront/v1/auto-acc/orders/{over_pub}/cancel"
+            ))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("origin", "https://menu.example.test")
+            .body(Body::from(
+                json!({"cancel_token": cancel_token}).to_string(),
+            ))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(placed_cancel_res.status(), StatusCode::OK);
+
     let cancel_res = app
         .clone()
         .oneshot(
@@ -463,12 +516,14 @@ async fn accept_recipe_boundaries_system_actor_causation_and_cancel_refusal() {
             ))
             .header(header::CONTENT_TYPE, "application/json")
             .header("origin", "https://menu.example.test")
-            .body(Body::from(json!({"cancel_token": "any-token"}).to_string()))
+            .body(Body::from(
+                json!({"cancel_token": cancel_token}).to_string(),
+            ))
             .unwrap(),
         )
         .await
         .unwrap();
-    assert!(cancel_res.status().is_client_error());
+    assert_eq!(cancel_res.status(), StatusCode::CONFLICT);
 
     // Causation loop layer: event caused by an earlier run on the same order creates no run.
     let loop_ev = seed_event(
@@ -493,14 +548,30 @@ async fn accept_recipe_boundaries_system_actor_causation_and_cancel_refusal() {
     .unwrap();
     assert_eq!(total_del_runs, 1);
 
-    // Verify table/counter skipped reason.
-    let tbl_reason: String =
-        sqlx::query_scalar("SELECT reason_code FROM connect_automation_runs WHERE order_id = ?")
-            .bind(&tbl_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(tbl_reason, "unsupported_channel");
+    // Table and counter orders produce no automation runs at all.
+    for oid in [&tbl_id, &cnt_id] {
+        let skipped_runs: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM connect_automation_runs WHERE order_id = ?")
+                .bind(oid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(skipped_runs, 0, "{oid}");
+    }
+
+    // Dashboard renders order number, amount, link, neutral zero stats, confirm dialog, hero art, and i18n hooks.
+    let auto_html = body_text(get(&app, &owner_a, AUTOMATIONS).await).await;
+    assert!(auto_html.contains(&format!("#{del_num}")));
+    assert!(auto_html.contains("class=\"auto-run-amount\" data-price-centavos=\"5000\""));
+    assert!(auto_html.contains("href=\"/dashboard/delivery/orders?date="));
+    assert!(auto_html.contains("auto-stat-zero"));
+    assert!(
+        !auto_html.contains("connect-pill-pink\" data-i18n=\"connect.automations.stat_failed\"")
+    );
+    assert!(auto_html.contains("panel-confirm-fallback"));
+    assert!(auto_html.contains("fleet-scenes.svg?v=") && auto_html.contains("#admin-console"));
+    assert!(auto_html.contains("data-i18n-aria=\"connect.automations.heading\""));
+    assert!(auto_html.contains("data-i18n=\"connect.automations.rule.accept_prefix\""));
 }
 
 #[tokio::test]
@@ -802,6 +873,47 @@ async fn webhook_complete_staleness_cap_access_and_cleanup() {
     let env_val: Value = serde_json::from_str(&del_env).unwrap();
     assert_eq!(env_val["event_id"], ev_above.event_id);
     assert_eq!(env_val["payload"]["order_id"], oid_ok);
+    // Exact envelope parity with the normal webhook consumer.
+    let ep_normal = create_endpoint(
+        &pool,
+        &cat,
+        ENFORCED,
+        Some(&key),
+        &resolver,
+        false,
+        &est_a,
+        &owner_a.account.id,
+        MemberRole::Owner,
+        CreateWebhookInput {
+            form_id: None,
+            label: "ERP-Normal",
+            url: "https://erp-normal.example.test/hook",
+            event_types: &["PaymentConfirmed".to_owned()],
+        },
+        now,
+    )
+    .await
+    .unwrap();
+    let mut tx_env = pool.begin().await.unwrap();
+    qrcardapio::application::connect::consumers::enqueue_event_with_catalog(
+        &mut tx_env,
+        &ev_above,
+        &cat,
+        ENFORCED,
+    )
+    .await
+    .unwrap();
+    tx_env.commit().await.unwrap();
+    let normal_env: String = sqlx::query_scalar(
+        "SELECT envelope_json FROM connect_webhook_deliveries WHERE endpoint_id = ? AND event_id = ?",
+    )
+    .bind(&ep_normal.endpoint_id)
+    .bind(&ev_above.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let normal_val: Value = serde_json::from_str(&normal_env).unwrap();
+    assert_eq!(env_val, normal_val);
 
     // Complete pickup recipe: ready pickup closes, delivery and refunded do not.
     let cmp_rule = Uuid::now_v7().to_string();
@@ -906,6 +1018,16 @@ async fn webhook_complete_staleness_cap_access_and_cleanup() {
     assert_eq!(s_del, "ready");
     assert_eq!(s_nr, "accepted");
     assert_eq!(s_ref, "ready");
+    // Delivery orders never even enqueue a run for complete_pickup_on_payment.
+    let del_cmp_runs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM connect_automation_runs WHERE automation_id = ? AND order_id = ?",
+    )
+    .bind(&cmp_rule)
+    .bind(&oid_del)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(del_cmp_runs, 0);
 
     // Deleting webhook endpoint works even while referenced by a rule; subsequent run skips with endpoint_missing.
     sqlx::query("DELETE FROM connect_webhook_endpoints WHERE id = ?")
@@ -1018,6 +1140,102 @@ async fn webhook_complete_staleness_cap_access_and_cleanup() {
     assert_eq!(disabled_reason.as_deref(), Some("hourly_limit"));
     let html_cap = body_text(get(&app, &owner_a, AUTOMATIONS).await).await;
     assert!(html_cap.contains("connect.automations.disabled.hourly_limit"));
+    // Alert banner renders above the card head and the Religar button.
+    let alert_pos = html_cap.find("class=\"auto-alert\"").unwrap();
+    let card_head_pos = html_cap.find("class=\"auto-card-head\"").unwrap();
+    assert!(alert_pos < card_head_pos);
+
+    // Clicking Pause on a stale page keeps disabled_reason as hourly_limit.
+    let stale_pause = post_form(
+        &app,
+        &owner_a,
+        &format!("{AUTOMATIONS}/{cap_rule}/disable"),
+        format!("_csrf={}", owner_a.csrf_token),
+    )
+    .await;
+    assert_eq!(stale_pause.status(), StatusCode::SEE_OTHER);
+    let (enabled_after_pause, reason_after_pause): (i64, Option<String>) =
+        sqlx::query_as("SELECT enabled, disabled_reason FROM connect_automations WHERE id = ?")
+            .bind(&cap_rule)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(enabled_after_pause, 0);
+    assert_eq!(reason_after_pause.as_deref(), Some("hourly_limit"));
+
+    // Turning the rule back on clears the reason, ignores pre-enable events, and queues new events without re-pausing.
+    let re_enable = post_form(
+        &app,
+        &owner_a,
+        &format!("{AUTOMATIONS}/{cap_rule}/enable"),
+        format!("_csrf={}", owner_a.csrf_token),
+    )
+    .await;
+    assert_eq!(re_enable.status(), StatusCode::SEE_OTHER);
+    let (enabled_now, reason_now, enabled_at_ms): (i64, Option<String>, i64) = sqlx::query_as(
+        "SELECT enabled, disabled_reason, enabled_at_ms FROM connect_automations WHERE id = ?",
+    )
+    .bind(&cap_rule)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(enabled_now, 1);
+    assert_eq!(reason_now, None);
+
+    let before_re_enable =
+        DateTime::from_timestamp_millis(enabled_at_ms - 1_000).expect("valid ts");
+    let after_re_enable = DateTime::from_timestamp_millis(enabled_at_ms + 1_000).expect("valid ts");
+    let ev_before_enable = seed_event(
+        &pool,
+        &est_a,
+        "OrderCreated",
+        "order",
+        "ord-before-re",
+        json!({"order_id": "ord-before-re", "channel": "delivery", "total_centavos": 1000, "item_count": 1, "catalog_version": 1}),
+        None,
+        before_re_enable,
+    )
+    .await;
+    queue_with_clock(&pool, &ev_before_enable, after_re_enable).await;
+    let before_re_cnt: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM connect_automation_runs WHERE automation_id = ? AND event_id = ?",
+    )
+    .bind(&cap_rule)
+    .bind(&ev_before_enable.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before_re_cnt, 0);
+
+    let ev_after_enable = seed_event(
+        &pool,
+        &est_a,
+        "OrderCreated",
+        "order",
+        "ord-after-re",
+        json!({"order_id": "ord-after-re", "channel": "delivery", "total_centavos": 1000, "item_count": 1, "catalog_version": 1}),
+        None,
+        after_re_enable,
+    )
+    .await;
+    queue_with_clock(&pool, &ev_after_enable, after_re_enable).await;
+    let (still_enabled, still_reason): (i64, Option<String>) =
+        sqlx::query_as("SELECT enabled, disabled_reason FROM connect_automations WHERE id = ?")
+            .bind(&cap_rule)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(still_enabled, 1);
+    assert_eq!(still_reason, None);
+    let after_status: String = sqlx::query_scalar(
+        "SELECT status FROM connect_automation_runs WHERE automation_id = ? AND event_id = ?",
+    )
+    .bind(&cap_rule)
+    .bind(&ev_after_enable.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(after_status, "pending");
 
     // Prune runs older than 30 days.
     let old_ms = (now - Duration::days(31)).timestamp_millis();
@@ -1097,11 +1315,12 @@ async fn dashboard_validation_permissions_idempotency_limit_and_suspension() {
         assert!(html.contains(&format!("value=\"{bad}\"")), "{bad}");
     }
 
-    // Manager reads page and receives 403 on write even with invalid content.
-    assert_eq!(
-        get(&app, &mgr_a, AUTOMATIONS).await.status(),
-        StatusCode::OK
-    );
+    // Manager reads empty page (sees readonly hint, not recipe hint) and receives 403 on write even with invalid content.
+    let mgr_empty_res = get(&app, &mgr_a, AUTOMATIONS).await;
+    assert_eq!(mgr_empty_res.status(), StatusCode::OK);
+    let mgr_empty_html = body_text(mgr_empty_res).await;
+    assert!(mgr_empty_html.contains("connect.automations.empty_hint_readonly"));
+    assert!(!mgr_empty_html.contains("connect.automations.empty_hint\""));
     let mgr_post = post_form(
         &app,
         &mgr_a,
@@ -1137,6 +1356,37 @@ async fn dashboard_validation_permissions_idempotency_limit_and_suspension() {
             .unwrap();
     assert_eq!(cnt, 1);
 
+    // Same form_id with different amount returns 422 with a fresh form_id so resubmitting works.
+    let conflict_res = post_form(
+        &app,
+        &owner_a,
+        AUTOMATIONS,
+        format!(
+            "_csrf={}&form_id={fid}&recipe=accept_up_to&amount=80,00",
+            owner_a.csrf_token
+        ),
+    )
+    .await;
+    assert_eq!(conflict_res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let conflict_html = body_text(conflict_res).await;
+    assert!(conflict_html.contains("connect.automations.error.already_created"));
+    assert!(conflict_html.contains("value=\"80,00\""));
+    let needle = "name=\"form_id\" value=\"";
+    let start = conflict_html.find(needle).unwrap() + needle.len();
+    let fresh_fid = conflict_html[start..].split('"').next().unwrap().to_owned();
+    assert_ne!(fresh_fid, fid);
+    let retry_res = post_form(
+        &app,
+        &owner_a,
+        AUTOMATIONS,
+        format!(
+            "_csrf={}&form_id={fresh_fid}&recipe=accept_up_to&amount=80,00",
+            owner_a.csrf_token
+        ),
+    )
+    .await;
+    assert_eq!(retry_res.status(), StatusCode::SEE_OTHER);
+
     // Cross-tenant delete fails with 404.
     let cross_del = post_form(
         &app,
@@ -1147,8 +1397,8 @@ async fn dashboard_validation_permissions_idempotency_limit_and_suspension() {
     .await;
     assert_eq!(cross_del.status(), StatusCode::NOT_FOUND);
 
-    // 11th automation is refused.
-    for _ in 1..MAX_AUTOMATIONS {
+    // 11th automation is refused (2 already exist above).
+    for _ in 2..MAX_AUTOMATIONS {
         insert_accept_rule(
             &pool,
             &est_a,
@@ -1215,7 +1465,18 @@ async fn dashboard_validation_permissions_idempotency_limit_and_suspension() {
     .unwrap();
     assert_eq!(reason, "access_denied");
 
+    // The confirmation stays outside the action row, whose phone rules resize every button in it.
+    let rules_html = body_text(get(&app, &owner_a, AUTOMATIONS).await).await;
+    let (rules_main, rules_after) = rules_html.split_once("</main>").unwrap();
+    assert!(!rules_main.contains("<dialog"));
+    assert!(rules_after.contains(&format!("id=\"delete-automation-{fid}\"")));
+    assert!(rules_after.contains(&format!("id=\"delete-automation-{fid}-form\"")));
+    assert!(action_row(&rules_html, &fid).contains(&format!("{fid}/disable\"")));
+
     end_grants(&pool, &est_a, -1).await;
+    // Overview still links to automations when Connect ended and only rules remain.
+    let overview_html = body_text(get(&app, &owner_a, "/dashboard").await).await;
+    assert!(overview_html.contains("/dashboard/integrations/automations"));
     assert_eq!(
         post_form(
             &app,
@@ -1226,6 +1487,16 @@ async fn dashboard_validation_permissions_idempotency_limit_and_suspension() {
         .await
         .status(),
         StatusCode::SEE_OTHER
+    );
+    // Paused after the plan ended: "Remover" is the only child of its row, so it fills it.
+    let ended_html = body_text(get(&app, &owner_a, AUTOMATIONS).await).await;
+    let only_action = action_row(&ended_html, &fid).trim();
+    assert!(only_action.starts_with("<details class=\"panel-confirm-fallback\">"));
+    let after_only_action = only_action.split_once("</details>").unwrap().1;
+    assert!(
+        after_only_action
+            .split_whitespace()
+            .all(|tag| tag == "</div>")
     );
     assert_eq!(
         post_form(
@@ -1380,7 +1651,7 @@ async fn dashboard_validation_permissions_idempotency_limit_and_suspension() {
     assert_eq!(bad_status, "pending");
     assert_eq!(bad_attempts, 1);
 
-    // Events before enabled_at_ms queue no run, and Delivery ended / Connect ended skip cleanly.
+    // Events before enabled_at_ms queue no run; Delivery ended and Connect ended skip cleanly.
     let (dir3, pool3, _app3, cat3) = setup(true).await;
     let _keep3 = dir3;
     let (owner_d, est_d) = owner(&pool3, "auto-ent").await;
@@ -1462,4 +1733,466 @@ async fn dashboard_validation_permissions_idempotency_limit_and_suspension() {
             .await
             .unwrap();
     assert_eq!(del_end_reason, "access_denied");
+
+    // Connect ends between queue and run for an external order -> skipped with access_denied.
+    let (conn_end_oid, _, _) = seed_order(
+        &pool3,
+        &est_d,
+        OrderChannel::External,
+        Fulfillment::Delivery,
+        "external",
+        OrderState::Placed,
+        1_000,
+        t1,
+    )
+    .await;
+    let conn_end_ev = seed_event(
+        &pool3,
+        &est_d,
+        "OrderCreated",
+        "order",
+        &conn_end_oid,
+        json!({"order_id": conn_end_oid, "channel": "external", "total_centavos": 1000, "item_count": 1, "catalog_version": 1}),
+        None,
+        t1,
+    )
+    .await;
+    queue_with_clock(&pool3, &conn_end_ev, t1 + Duration::seconds(1)).await;
+    sqlx::query("UPDATE entitlement_grants SET ends_on = date('now', '-1 day') WHERE establishment_id = ? AND offer_code = 'connect'")
+        .bind(&est_d)
+        .execute(&pool3)
+        .await
+        .unwrap();
+    run_due(&pool3, &runner_ctx(&cat3, true), || {
+        t1 + Duration::seconds(2)
+    })
+    .await
+    .unwrap();
+    let conn_end_reason: String =
+        sqlx::query_scalar("SELECT reason_code FROM connect_automation_runs WHERE event_id = ?")
+            .bind(&conn_end_ev.event_id)
+            .fetch_one(&pool3)
+            .await
+            .unwrap();
+    assert_eq!(conn_end_reason, "access_denied");
+}
+
+#[tokio::test]
+async fn counter_cap_conflicts_webhook_errors_and_endpoint_isolation() {
+    let (_dir, pool, app, cat) = setup(true).await;
+    let (owner_a, est_a) = owner(&pool, "auto-edge-a").await;
+    let (owner_b, est_b) = owner(&pool, "auto-edge-b").await;
+    grant_connect(&pool, &est_a, &owner_a.account.id, 30).await;
+    grant_module(&pool, &est_a, &owner_a.account.id, "delivery", 30).await;
+    grant_connect(&pool, &est_b, &owner_b.account.id, 30).await;
+    let key = ConnectWebhookKey::from_bytes([7u8; 32]);
+    let resolver = FixedResolver::public();
+    let now = Utc::now();
+
+    // 200 counter orders never create runs and never disable the accept_up_to rule.
+    let accept_rule = insert_accept_rule(
+        &pool,
+        &est_a,
+        &owner_a.account.id,
+        10_000,
+        now.timestamp_millis() - 5_000,
+    )
+    .await;
+    for i in 0..MAX_RUNS_PER_HOUR {
+        let oid = format!("cnt-{i}");
+        let ev = seed_event(
+            &pool,
+            &est_a,
+            "OrderCreated",
+            "order",
+            &oid,
+            json!({"order_id": oid, "channel": "counter", "total_centavos": 1000, "item_count": 1, "catalog_version": 1}),
+            None,
+            now,
+        )
+        .await;
+        queue_with_clock(&pool, &ev, now + Duration::seconds(1)).await;
+    }
+    let (still_on, run_cnt): (i64, i64) = (
+        sqlx::query_scalar("SELECT enabled FROM connect_automations WHERE id = ?")
+            .bind(&accept_rule)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        sqlx::query_scalar("SELECT COUNT(*) FROM connect_automation_runs WHERE automation_id = ?")
+            .bind(&accept_rule)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(still_on, 1);
+    assert_eq!(run_cnt, 0);
+
+    // Staff accepts first -> skipped/order_changed, order stays accepted by staff.
+    let (staff_oid, _, _) = seed_order(
+        &pool,
+        &est_a,
+        OrderChannel::Delivery,
+        Fulfillment::Delivery,
+        "storefront",
+        OrderState::Placed,
+        2_000,
+        now,
+    )
+    .await;
+    let staff_ev = seed_event(
+        &pool,
+        &est_a,
+        "OrderCreated",
+        "order",
+        &staff_oid,
+        json!({"order_id": staff_oid, "channel": "delivery", "total_centavos": 2000, "item_count": 1, "catalog_version": 1}),
+        None,
+        now,
+    )
+    .await;
+    queue_with_clock(&pool, &staff_ev, now + Duration::seconds(1)).await;
+    sqlx::query("UPDATE orders SET state = 'accepted', version = 2, accepted_at = ? WHERE id = ?")
+        .bind(now.to_rfc3339())
+        .bind(&staff_oid)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Order already expired (rejected) -> skipped/order_changed, order stays rejected.
+    let (exp_oid, _, _) = seed_order(
+        &pool,
+        &est_a,
+        OrderChannel::Delivery,
+        Fulfillment::Delivery,
+        "storefront",
+        OrderState::Placed,
+        2_000,
+        now,
+    )
+    .await;
+    let exp_ev = seed_event(
+        &pool,
+        &est_a,
+        "OrderCreated",
+        "order",
+        &exp_oid,
+        json!({"order_id": exp_oid, "channel": "delivery", "total_centavos": 2000, "item_count": 1, "catalog_version": 1}),
+        None,
+        now,
+    )
+    .await;
+    queue_with_clock(&pool, &exp_ev, now + Duration::seconds(1)).await;
+    sqlx::query("UPDATE orders SET state = 'rejected', version = 2, rejected_at = ? WHERE id = ?")
+        .bind(now.to_rfc3339())
+        .bind(&exp_oid)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    run_due(&pool, &runner_ctx(&cat, true), || {
+        now + Duration::seconds(2)
+    })
+    .await
+    .unwrap();
+    for (oid, expected_state) in [(&staff_oid, "accepted"), (&exp_oid, "rejected")] {
+        let (reason, state): (String, String) = (
+            sqlx::query_scalar(
+                "SELECT reason_code FROM connect_automation_runs WHERE order_id = ?",
+            )
+            .bind(oid)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            sqlx::query_scalar("SELECT state FROM orders WHERE id = ?")
+                .bind(oid)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+        );
+        assert_eq!(reason, "order_changed", "{oid}");
+        assert_eq!(state, expected_state, "{oid}");
+    }
+
+    // Foreign endpoint with empty webhook_choices still renders endpoint_missing error.
+    let ep_b = create_endpoint(
+        &pool,
+        &cat,
+        ENFORCED,
+        Some(&key),
+        &resolver,
+        false,
+        &est_b,
+        &owner_b.account.id,
+        MemberRole::Owner,
+        CreateWebhookInput {
+            form_id: None,
+            label: "B-ERP",
+            url: "https://erp-b.example.test/hook",
+            event_types: &["CatalogPublished".to_owned()],
+        },
+        now,
+    )
+    .await
+    .unwrap();
+    let foreign_res = post_form(
+        &app,
+        &owner_a,
+        AUTOMATIONS,
+        format!(
+            "_csrf={}&recipe=webhook_above&webhook_endpoint_id={}&trigger_event=OrderCreated&amount=50,00",
+            owner_a.csrf_token, ep_b.endpoint_id
+        ),
+    )
+    .await;
+    assert_eq!(foreign_res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let foreign_html = body_text(foreign_res).await;
+    assert!(foreign_html.contains("connect.automations.error.endpoint_missing"));
+    assert!(foreign_html.contains("role=\"alert\""));
+    // The recipe itself links to the page that registers an address, not only the page header.
+    let no_endpoints = foreign_html
+        .split_once("data-i18n=\"connect.automations.recipe.webhook_no_endpoints\"")
+        .unwrap()
+        .1;
+    let recipe_rest = no_endpoints.split_once("</article>").unwrap().0;
+    assert!(recipe_rest.contains("href=\"/dashboard/integrations/credentials\""));
+
+    // Field-specific error placement when webhook_choices is non-empty.
+    let ep_a = create_endpoint(
+        &pool,
+        &cat,
+        ENFORCED,
+        Some(&key),
+        &resolver,
+        false,
+        &est_a,
+        &owner_a.account.id,
+        MemberRole::Owner,
+        CreateWebhookInput {
+            form_id: None,
+            label: "A-ERP",
+            url: "https://erp-a.example.test/hook",
+            event_types: &["OrderCreated".to_owned()],
+        },
+        now,
+    )
+    .await
+    .unwrap();
+    let dup_res = post_form(
+        &app,
+        &owner_a,
+        AUTOMATIONS,
+        format!(
+            "_csrf={}&recipe=webhook_above&webhook_endpoint_id={}&trigger_event=OrderCreated&amount=50,00",
+            owner_a.csrf_token, ep_a.endpoint_id
+        ),
+    )
+    .await;
+    assert_eq!(dup_res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let dup_html = body_text(dup_res).await;
+    assert!(
+        dup_html.find("id=\"auto-wh-endpoint-err\"").unwrap()
+            < dup_html.find("id=\"auto-wh-event\"").unwrap()
+    );
+
+    let bad_ev_res = post_form(
+        &app,
+        &owner_a,
+        AUTOMATIONS,
+        format!(
+            "_csrf={}&recipe=webhook_above&webhook_endpoint_id={}&trigger_event=BogusEvent&amount=50,00",
+            owner_a.csrf_token, ep_a.endpoint_id
+        ),
+    )
+    .await;
+    assert_eq!(bad_ev_res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let bad_ev_html = body_text(bad_ev_res).await;
+    assert!(
+        bad_ev_html.find("id=\"auto-wh-event-err\"").unwrap()
+            < bad_ev_html.find("id=\"auto-wh-amount\"").unwrap()
+    );
+
+    // Two webhook rules on same endpoint + event: first succeeds, second skips with already_sent.
+    // Disabled endpoint skips with endpoint_off.
+    let ep_off = create_endpoint(
+        &pool,
+        &cat,
+        ENFORCED,
+        Some(&key),
+        &resolver,
+        false,
+        &est_a,
+        &owner_a.account.id,
+        MemberRole::Owner,
+        CreateWebhookInput {
+            form_id: None,
+            label: "A-Off",
+            url: "https://erp-off.example.test/hook",
+            event_types: &["CatalogPublished".to_owned()],
+        },
+        now,
+    )
+    .await
+    .unwrap();
+    let (wh1, wh2, wh_off) = (
+        Uuid::now_v7().to_string(),
+        Uuid::now_v7().to_string(),
+        Uuid::now_v7().to_string(),
+    );
+    for (id, ep_id) in [
+        (&wh1, &ep_a.endpoint_id),
+        (&wh2, &ep_a.endpoint_id),
+        (&wh_off, &ep_off.endpoint_id),
+    ] {
+        sqlx::query(
+            "INSERT INTO connect_automations (
+                id, establishment_id, recipe, trigger_event, amount_centavos, webhook_endpoint_id,
+                enabled, enabled_at_ms, created_by, created_at, updated_at
+             ) VALUES (?, ?, 'webhook_above', 'PaymentRefunded', 1000, ?, 1, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(&est_a)
+        .bind(ep_id)
+        .bind(now.timestamp_millis() - 5_000)
+        .bind(&owner_a.account.id)
+        .bind(now.to_rfc3339())
+        .bind(now.to_rfc3339())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE connect_webhook_endpoints SET enabled = 0 WHERE id = ?")
+        .bind(&ep_off.endpoint_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let ref_ev = seed_event(
+        &pool,
+        &est_a,
+        "PaymentRefunded",
+        "order_payment",
+        "pay-ref-1",
+        json!({"payment_id": "pay-ref-1", "order_id": "ord-ref-1", "amount_centavos": 5000}),
+        None,
+        now,
+    )
+    .await;
+    queue_with_clock(&pool, &ref_ev, now + Duration::seconds(1)).await;
+    run_due(&pool, &runner_ctx(&cat, true), || {
+        now + Duration::seconds(2)
+    })
+    .await
+    .unwrap();
+    let r1: String = sqlx::query_scalar(
+        "SELECT status FROM connect_automation_runs WHERE automation_id = ? AND event_id = ?",
+    )
+    .bind(&wh1)
+    .bind(&ref_ev.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let r2: String = sqlx::query_scalar(
+        "SELECT status FROM connect_automation_runs WHERE automation_id = ? AND event_id = ?",
+    )
+    .bind(&wh2)
+    .bind(&ref_ev.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!((r1 == "succeeded" && r2 == "skipped") || (r1 == "skipped" && r2 == "succeeded"));
+    let already_cnt: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM connect_automation_runs WHERE event_id = ? AND reason_code = 'already_sent'",
+    )
+    .bind(&ref_ev.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(already_cnt, 1);
+    let off_reason: String = sqlx::query_scalar(
+        "SELECT reason_code FROM connect_automation_runs WHERE automation_id = ? AND event_id = ?",
+    )
+    .bind(&wh_off)
+    .bind(&ref_ev.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(off_reason, "endpoint_off");
+}
+
+#[tokio::test]
+async fn run_rows_show_the_refunded_amount_and_link_to_the_day_of_the_order() {
+    let (_dir, pool, app, _cat) = setup(true).await;
+    let (owner_a, est_a) = owner(&pool, "auto-runs").await;
+    grant_connect(&pool, &est_a, &owner_a.account.id, 30).await;
+    grant_module(&pool, &est_a, &owner_a.account.id, "delivery", 30).await;
+    let now = Utc::now();
+    sqlx::query(
+        "INSERT INTO connect_automations (
+            id, establishment_id, recipe, trigger_event, amount_centavos, webhook_endpoint_id,
+            enabled, enabled_at_ms, created_by, created_at, updated_at
+         ) VALUES (?, ?, 'webhook_above', 'PaymentRefunded', 5000, 'ep-any', 1, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(&est_a)
+    .bind(now.timestamp_millis() - 5_000)
+    .bind(&owner_a.account.id)
+    .bind(now.to_rfc3339())
+    .bind(now.to_rfc3339())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Partial refunds registered now for orders of different days, all with a total of R$ 200,00.
+    let mut numbers = Vec::new();
+    for (channel, catalog_channel, days_ago) in [
+        (OrderChannel::Delivery, "storefront", 5),
+        (OrderChannel::External, "external", 1),
+        (OrderChannel::External, "external", 8),
+    ] {
+        let (order_id, _, number) = seed_order(
+            &pool,
+            &est_a,
+            channel,
+            Fulfillment::Delivery,
+            catalog_channel,
+            OrderState::Completed,
+            20_000,
+            now - Duration::days(days_ago),
+        )
+        .await;
+        let payment_id = Uuid::now_v7().to_string();
+        let ev = seed_event(
+            &pool,
+            &est_a,
+            "PaymentRefunded",
+            "order_payment",
+            &payment_id,
+            json!({"payment_id": payment_id, "order_id": order_id, "amount_centavos": 6_000, "refund_id": Uuid::now_v7().to_string()}),
+            None,
+            now,
+        )
+        .await;
+        queue_with_clock(&pool, &ev, now).await;
+        numbers.push(number);
+    }
+
+    let html = body_text(get(&app, &owner_a, AUTOMATIONS).await).await;
+    for number in &numbers {
+        let row = run_row(&html, *number);
+        assert!(row.contains("class=\"auto-run-amount\" data-price-centavos=\"6000\""));
+        assert!(!row.contains("data-price-centavos=\"20000\""));
+    }
+
+    // Order numbers restart every day, so the link opens the day of this order.
+    let day = qrcardapio::domain::billing::billing_date(now - Duration::days(5)).to_string();
+    let day_link = format!("/dashboard/delivery/orders?date={day}");
+    assert!(run_row(&html, numbers[0]).contains(&format!("href=\"{day_link}\"")));
+    assert_eq!(
+        get(&app, &owner_a, &day_link).await.status(),
+        StatusCode::OK
+    );
+
+    // The external orders page lists the last days only: an older order has no link.
+    assert!(run_row(&html, numbers[1]).contains("href=\"/dashboard/integrations/orders\""));
+    assert!(!run_row(&html, numbers[2]).contains("href="));
 }

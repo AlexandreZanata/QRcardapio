@@ -51,7 +51,9 @@
     "WebhookDelivery",
     "ApiRequestLog",
     "IdempotencyRecord",
-    "ExternalOrder"
+    "ExternalOrder",
+    "Automation",
+    "AutomationRun"
   ],
   "state_machines": [],
   "events": {

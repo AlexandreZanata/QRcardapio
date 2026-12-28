@@ -133,9 +133,13 @@ pub async fn create_automation_submit(
         Err(err @ (AppError::Validation(_) | AppError::Conflict(_))) => {
             let mut form = default_form_state();
             let err_key = err.i18n_key();
-            let fid = submitted_form_id
-                .map(|u| u.to_string())
-                .unwrap_or_else(|| Uuid::now_v7().to_string());
+            let fid = if err_key == "connect.automations.error.already_created" {
+                Uuid::now_v7().to_string()
+            } else {
+                submitted_form_id
+                    .map(|u| u.to_string())
+                    .unwrap_or_else(|| Uuid::now_v7().to_string())
+            };
             match recipe.as_str() {
                 "webhook_above" => {
                     form.webhook_form_id = fid;

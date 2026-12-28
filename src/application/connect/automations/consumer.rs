@@ -7,14 +7,17 @@ use chrono::{DateTime, Utc};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::domain::commerce::order::Order;
 use crate::domain::connect::automations::{
     AUTOMATION_EVENTS, AutomationRecipe, DisabledReason, HOUR_WINDOW_MS, MAX_RUNS_PER_HOUR,
-    STALENESS_WINDOW_MS, extract_trigger_facts, matches_condition,
+    STALENESS_WINDOW_MS, extract_trigger_facts, is_acceptable_event_channel,
+    is_auto_completable_pickup, matches_condition,
 };
 use crate::domain::events::EventType;
 use crate::error::AppResult;
 use crate::infrastructure::database::queries::connect_automations::{self, NewAutomationRun};
 use crate::infrastructure::database::queries::domain_events::StoredEvent;
+use crate::infrastructure::database::queries::orders;
 
 pub const NAME: &str = "connect.automations";
 pub const EVENT_TYPES: &[EventType] = &AUTOMATION_EVENTS;
@@ -68,6 +71,7 @@ pub async fn handle_at(
 
     let hour_ago_ms = now_ms.saturating_sub(HOUR_WINDOW_MS);
     let now_str = now.to_rfc3339();
+    let mut loaded_order: Option<Option<Order>> = None;
     for automation in automations {
         if occurred_at_ms < automation.enabled_at_ms {
             continue;
@@ -77,6 +81,29 @@ pub async fn handle_at(
         };
         if !matches_condition(recipe, automation.amount_centavos, facts.amount_centavos) {
             continue;
+        }
+        // Skip orders this recipe can never act on before counting against the hourly cap.
+        match recipe {
+            AutomationRecipe::AcceptUpTo => {
+                if !is_acceptable_event_channel(facts.channel.as_deref()) {
+                    continue;
+                }
+            }
+            AutomationRecipe::CompletePickupOnPayment => {
+                let order = match &loaded_order {
+                    Some(cached) => cached.as_ref(),
+                    None => {
+                        let fetched =
+                            orders::get(&mut **tx, &event.establishment_id, &facts.order_id)
+                                .await?;
+                        loaded_order.insert(fetched).as_ref()
+                    }
+                };
+                if !order.is_some_and(is_auto_completable_pickup) {
+                    continue;
+                }
+            }
+            AutomationRecipe::WebhookAbove => {}
         }
         // Duplicate delivery of the same event must not count against the hourly cap.
         if connect_automations::has_run_for_event_in(
@@ -89,12 +116,13 @@ pub async fn handle_at(
         {
             continue;
         }
-        // Layer 3 (hourly cap): disable the rule at 200 runs/hour instead of queuing run 201.
+        // Layer 3 (hourly cap): disable the rule at 200 runs/hour since the last enable.
+        let cap_since_ms = hour_ago_ms.max(automation.enabled_at_ms);
         let recent = connect_automations::count_runs_since_in(
             tx,
             &event.establishment_id,
             &automation.id,
-            hour_ago_ms,
+            cap_since_ms,
         )
         .await?;
         if recent >= MAX_RUNS_PER_HOUR {

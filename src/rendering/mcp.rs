@@ -40,6 +40,7 @@ pub struct ConnectionsTemplate {
     pub csrf_token: String,
     pub endpoint: String,
     pub connections: Vec<Connection>,
+    pub reconnect_hint_key: Option<&'static str>,
 }
 
 #[derive(Template)]

@@ -307,7 +307,10 @@ pub struct ConsentForm {
     reports_read: Option<String>,
 }
 
-async fn available_module_scopes(state: &AppState, est_id: &str) -> AppResult<(bool, bool)> {
+pub(super) async fn available_module_scopes(
+    state: &AppState,
+    est_id: &str,
+) -> AppResult<(bool, bool)> {
     let op_status = ent_queries::operational_status(&state.pool, est_id).await?;
     if OperationalStatus::parse(&op_status) != Some(OperationalStatus::Active) {
         return Ok((false, false));

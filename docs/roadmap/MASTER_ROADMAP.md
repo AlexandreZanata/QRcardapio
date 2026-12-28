@@ -53,6 +53,7 @@ Increments of 2026-12-26 and 2026-12-27, with no change of price or lifecycle:
 | Order ratings, coupon rules, loyalty tiers and birthday bonus ([ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalty-tiers.md)) | QR Delivery and QR Loyalty | **Implemented and tested**, `internal_preview` |
 | Options, extras and half-and-half in every channel ([ADR-029](../decisions/ADR-029-complete-items-in-every-channel.md)) | QR Tables, QR POS and QR Connect | **Implemented and tested**, `internal_preview` |
 | Order and kitchen times, goals and reports by API ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)) | QR Analytics and QR Connect | **Implemented and tested**, `internal_preview` |
+| Automations, batch catalog import, period filters and read-only MCP module tools ([ADR-032](../decisions/ADR-032-connect-automations-import-and-mcp-tools.md)) | QR Connect | **Implemented and tested**, `internal_preview` |
 
 Phases 4 to 11 run one at a time. Each module reaches `available` and is consolidated before the next module's production code starts.
 

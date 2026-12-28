@@ -49,7 +49,9 @@
       </li>
       {% endfor %}
     </ul>
-    <p class="field-hint" data-i18n="mcp.reconnect_for_scopes_hint">{{ page.t("mcp.reconnect_for_scopes_hint") }}</p>
+    {% if let Some(hint_key) = reconnect_hint_key %}
+    <p class="field-hint" data-i18n="{{ hint_key }}">{{ page.t(hint_key) }}</p>
+    {% endif %}
     {% endif %}
   </section>
 </div>

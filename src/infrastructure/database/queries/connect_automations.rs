@@ -207,7 +207,9 @@ pub async fn disable_in(
 ) -> AppResult<bool> {
     let res = sqlx::query(
         "UPDATE connect_automations
-         SET enabled = 0, disabled_reason = ?, updated_at = ?
+         SET disabled_reason = CASE WHEN enabled = 1 THEN ? ELSE disabled_reason END,
+             enabled = 0,
+             updated_at = ?
          WHERE id = ? AND establishment_id = ?",
     )
     .bind(reason)

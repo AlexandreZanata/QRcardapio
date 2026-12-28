@@ -222,9 +222,10 @@ pub struct TriggerFacts {
     pub order_id: String,
     pub amount_centavos: i64,
     pub payment_id: Option<String>,
+    pub channel: Option<String>,
 }
 
-/// Extracts `(order_id, amount_centavos, payment_id)` from the three trigger event payloads.
+/// Extracts `(order_id, amount_centavos, payment_id, channel)` from the three trigger event payloads.
 /// For payment events, `order_id` is always read from the payload (never `aggregate_id`).
 pub fn extract_trigger_facts(
     event_type: &str,
@@ -240,10 +241,16 @@ pub fn extract_trigger_facts(
                 .filter(|s| !s.is_empty())
                 .unwrap_or(aggregate_id);
             let amount_centavos = payload.get("total_centavos").and_then(Value::as_i64)?;
+            let channel = payload
+                .get("channel")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
             Some(TriggerFacts {
                 order_id: order_id.to_owned(),
                 amount_centavos,
                 payment_id: None,
+                channel,
             })
         }
         "PaymentConfirmed" | "PaymentRefunded" => {
@@ -261,10 +268,16 @@ pub fn extract_trigger_facts(
                 order_id: order_id.to_owned(),
                 amount_centavos,
                 payment_id: Some(payment_id.to_owned()),
+                channel: None,
             })
         }
         _ => None,
     }
+}
+
+/// Event channels eligible for `accept_up_to` before inserting a run row.
+pub fn is_acceptable_event_channel(channel: Option<&str>) -> bool {
+    matches!(channel, Some("delivery" | "pickup" | "external"))
 }
 
 /// Storefront delivery/pickup and external orders only. Never table, counter or manual orders.
@@ -335,6 +348,11 @@ mod tests {
         assert_eq!(created.order_id, "ord-1");
         assert_eq!(created.amount_centavos, 4200);
         assert_eq!(created.payment_id, None);
+        assert_eq!(created.channel.as_deref(), Some("delivery"));
+        assert!(is_acceptable_event_channel(created.channel.as_deref()));
+        assert!(!is_acceptable_event_channel(Some("counter")));
+        assert!(!is_acceptable_event_channel(Some("table")));
+        assert!(!is_acceptable_event_channel(None));
 
         let paid = extract_trigger_facts(
             "PaymentConfirmed",

@@ -22,6 +22,10 @@ pub struct AutomationRunView {
     pub is_failed: bool,
     pub reason_key: Option<&'static str>,
     pub event_label_key: &'static str,
+    pub order_number: Option<i64>,
+    pub order_href: Option<String>,
+    pub amount_centavos: Option<i64>,
+    pub amount_display: String,
     pub created_at_iso: String,
     pub created_at_display: String,
 }
@@ -30,13 +34,16 @@ pub struct AutomationStatView {
     pub key: &'static str,
     pub args: String,
     pub text: String,
+    pub is_zero: bool,
 }
 
 pub struct AutomationCardView {
     pub id: String,
-    pub summary_key: &'static str,
-    pub summary_args: String,
-    pub summary_text: String,
+    pub recipe_kind: &'static str,
+    pub amount_centavos: i64,
+    pub amount_display: String,
+    pub endpoint_label: Option<String>,
+    pub event_label_key: &'static str,
     pub enabled: bool,
     pub hourly_limit_disabled: bool,
     pub disabled_reason_key: Option<&'static str>,

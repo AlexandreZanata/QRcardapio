@@ -19,7 +19,7 @@ Establishments using QR Connect requested four operational capabilities without 
    - Uses typed columns instead of JSON conditions because there are three fixed recipes: `accept_up_to`, `webhook_above`, and `complete_pickup_on_payment`.
    - `recipe`, `disabled_reason`, and `reason_code` have no SQLite `CHECK` constraints so future recipes or reasons never require rebuilding tables; validation lives in Rust enums.
    - `webhook_endpoint_id` has no foreign key so deleting a webhook endpoint works even while a rule references it (including under the previous binary); the runner marks missing endpoints `skipped` (`endpoint_missing`).
-   - Run rows hold ids, integer amounts, status, timestamps, and reason codes only — never consumer names, phones, addresses, notes, labels, or external references.
+   - Run rows hold ids, status, timestamps, and reason codes only — never consumer names, phones, addresses, notes, labels, or external references.
 
 2. **`system` Actor on `placed -> accepted` and Runner Design**
    - Added `system` to `placed -> accepted` in `contracts/commerce/state-machines.json` exclusively for owner-configured QR Connect automations. Existing SQL (`orders::update_state`) and `validate_actor` already accept `system` with a `NULL` account id.

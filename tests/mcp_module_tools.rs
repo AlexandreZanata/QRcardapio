@@ -211,6 +211,25 @@ async fn legacy_grants_consent_refresh_rollback_and_scope_validation() {
     .await;
     assert_eq!(tools_legacy["result"]["tools"].as_array().unwrap().len(), 6);
 
+    // Without Connect, /dashboard/integrations must NOT show any reconnect-for-scopes hint.
+    let conn_no_connect = body(
+        request(
+            &app,
+            "GET",
+            "/dashboard/integrations",
+            &[(
+                "cookie",
+                &format!("qr_session={}", owner_a.raw_session_token),
+            )],
+            String::new(),
+        )
+        .await,
+    )
+    .await;
+    assert!(!conn_no_connect.contains("mcp.reconnect_for_scopes_hint"));
+    assert!(!conn_no_connect.contains("mcp.reconnect_for_orders_hint"));
+    assert!(!conn_no_connect.contains("mcp.reconnect_for_reports_hint"));
+
     // Calling a module tool without scope returns HTTP 200 isError (never 403 challenge).
     let no_scope = rpc(
         &app,
@@ -230,6 +249,24 @@ async fn legacy_grants_consent_refresh_rollback_and_scope_validation() {
 
     // Grant Connect + Analytics to A; Connect ONLY to B.
     grant_module(&pool, &est_a, "connect", &owner_a.account.id, 30).await;
+    // With Connect only, /dashboard/integrations asks to reconnect for orders only.
+    let conn_orders_only = body(
+        request(
+            &app,
+            "GET",
+            "/dashboard/integrations",
+            &[(
+                "cookie",
+                &format!("qr_session={}", owner_a.raw_session_token),
+            )],
+            String::new(),
+        )
+        .await,
+    )
+    .await;
+    assert!(conn_orders_only.contains("mcp.reconnect_for_orders_hint"));
+    assert!(!conn_orders_only.contains("mcp.reconnect_for_scopes_hint"));
+
     grant_module(&pool, &est_a, "analytics", &owner_a.account.id, 30).await;
     grant_module(&pool, &est_b, "connect", &owner_b.account.id, 30).await;
 
@@ -238,6 +275,10 @@ async fn legacy_grants_consent_refresh_rollback_and_scope_validation() {
         authorize_with_boxes(&app, &owner_a, "menu.read menu.write", false, false).await;
     assert!(html_with_both.contains("name=\"orders_read\""));
     assert!(html_with_both.contains("name=\"reports_read\""));
+    assert!(html_with_both.contains("mcp-optional-scopes"));
+    assert!(html_with_both.contains("mcp.optional_scopes_legend"));
+    assert!(html_with_both.contains("checkbox-row mcp-scope-option"));
+    assert!(!html_with_both.contains("field-check"));
     let tok_unticked =
         json_body(code_exchange(&app, CHATGPT, &code_unticked, VERIFIER).await).await;
     assert_eq!(tok_unticked["scope"], "menu.read menu.write");
@@ -281,6 +322,10 @@ async fn legacy_grants_consent_refresh_rollback_and_scope_validation() {
     assert!(conn_html.contains("mcp.access_edit"));
     assert!(conn_html.contains("mcp.access_orders_read"));
     assert!(conn_html.contains("mcp.access_reports_read"));
+    // The sole ChatGPT grant already holds both optional scopes, so no reconnect hint is shown.
+    assert!(!conn_html.contains("mcp.reconnect_for_scopes_hint"));
+    assert!(!conn_html.contains("mcp.reconnect_for_orders_hint"));
+    assert!(!conn_html.contains("mcp.reconnect_for_reports_hint"));
 
     // Refresh with full scope, omitted scope, and menu.read keeps module scopes.
     let r1 = json_body(
@@ -367,10 +412,44 @@ async fn legacy_grants_consent_refresh_rollback_and_scope_validation() {
             .unwrap();
     assert_eq!(leftovers, 0);
 
+    // Menu-only connection while both Connect and Analytics are active shows the combined hint.
+    let conn_both_missing = body(
+        request(
+            &app,
+            "GET",
+            "/dashboard/integrations",
+            &[(
+                "cookie",
+                &format!("qr_session={}", owner_a.raw_session_token),
+            )],
+            String::new(),
+        )
+        .await,
+    )
+    .await;
+    assert!(conn_both_missing.contains("mcp.reconnect_for_scopes_hint"));
+
     // Revoking deletes module scope rows cleanly.
     let (code_rev, _) =
         authorize_with_boxes(&app, &owner_a, "menu.read menu.write", true, false).await;
     let _ = code_exchange(&app, CHATGPT, &code_rev, VERIFIER).await;
+    // Connection with orders.read only while Analytics is active shows the reports-only hint.
+    let conn_reports_only = body(
+        request(
+            &app,
+            "GET",
+            "/dashboard/integrations",
+            &[(
+                "cookie",
+                &format!("qr_session={}", owner_a.raw_session_token),
+            )],
+            String::new(),
+        )
+        .await,
+    )
+    .await;
+    assert!(conn_reports_only.contains("mcp.reconnect_for_reports_hint"));
+    assert!(!conn_reports_only.contains("mcp.reconnect_for_scopes_hint"));
     let grant_id: String =
         sqlx::query_scalar("SELECT id FROM mcp_grants WHERE establishment_id = ?")
             .bind(&est_a)
@@ -531,6 +610,30 @@ async fn legacy_grants_consent_refresh_rollback_and_scope_validation() {
         .await,
     )
     .await;
+    let list_orders_def = listed_p["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "list_orders")
+        .unwrap();
+    assert_eq!(
+        list_orders_def["inputSchema"]["properties"]["state"]["enum"],
+        json!([
+            "placed",
+            "accepted",
+            "rejected",
+            "preparing",
+            "ready",
+            "completed",
+            "cancelled"
+        ])
+    );
+    assert!(
+        list_orders_def["inputSchema"]["properties"]["cursor"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("next_cursor")
+    );
     let module_tools: Vec<&serde_json::Value> = listed_p["result"]["tools"]
         .as_array()
         .unwrap()
@@ -654,6 +757,25 @@ async fn tool_privacy_cross_tenant_expiry_and_sales_report_parity() {
     let tok_a = json_body(code_exchange(&app, CHATGPT, &code_a, VERIFIER).await).await;
     let access_a = tok_a["access_token"].as_str().unwrap();
 
+    // Sole connection already has both optional scopes, so no reconnect hint is shown.
+    let conn_full_only = body(
+        request(
+            &app,
+            "GET",
+            "/dashboard/integrations",
+            &[(
+                "cookie",
+                &format!("qr_session={}", owner_a.raw_session_token),
+            )],
+            String::new(),
+        )
+        .await,
+    )
+    .await;
+    assert!(!conn_full_only.contains("mcp.reconnect_for_scopes_hint"));
+    assert!(!conn_full_only.contains("mcp.reconnect_for_orders_hint"));
+    assert!(!conn_full_only.contains("mcp.reconnect_for_reports_hint"));
+
     let listed = tool(
         &app,
         access_a,
@@ -725,9 +847,57 @@ async fn tool_privacy_cross_tenant_expiry_and_sales_report_parity() {
     .await;
     assert_eq!(mcp_rep["structuredContent"]["totals"], api_rep["totals"]);
 
-    // After Connect expires, tool calls return HTTP 200 isError without WWW-Authenticate.
+    // Invalid period combination returns a helpful detail hint; invalid state is rejected.
+    let bad_period = tool(&app, access_a, "get_sales_report", json!({"from": today})).await;
+    assert_eq!(bad_period["isError"], true);
+    assert!(
+        bad_period["structuredContent"]["detail"]
+            .as_str()
+            .is_some_and(|s| s.contains("from") && s.contains("to") && s.contains("days"))
+    );
+    let bad_state = tool(&app, access_a, "list_orders", json!({"state": "aceito"})).await;
+    assert_eq!(bad_state["isError"], true);
+
+    // When only Analytics expires, get_sales_report returns mcp.analytics_required while list_orders still works.
     sqlx::query(
-        "UPDATE entitlement_grants SET ends_on = date('now', '-1 day') WHERE establishment_id = ?",
+        "UPDATE entitlement_grants SET ends_on = date('now', '-1 day') WHERE establishment_id = ? AND offer_code = 'analytics'",
+    )
+    .bind(&est_a)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let analytics_exp_res = rpc(
+        &app,
+        access_a,
+        "tools/call",
+        json!({"name": "get_sales_report", "arguments": {}}),
+    )
+    .await;
+    assert_eq!(analytics_exp_res.status(), StatusCode::OK);
+    assert!(
+        analytics_exp_res
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .is_none()
+    );
+    let analytics_exp = json_body(analytics_exp_res).await;
+    assert_eq!(analytics_exp["result"]["isError"], true);
+    assert_eq!(
+        analytics_exp["result"]["structuredContent"]["code"],
+        "mcp.analytics_required"
+    );
+    let analytics_text = analytics_exp["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(analytics_text.contains("QR Analytics"));
+    assert!(!analytics_text.contains("cardápio"));
+
+    let still_orders = tool(&app, access_a, "list_orders", json!({})).await;
+    assert_ne!(still_orders["isError"], true);
+
+    // After Connect expires, tool calls return HTTP 200 isError with mcp.connect_required and no WWW-Authenticate.
+    sqlx::query(
+        "UPDATE entitlement_grants SET ends_on = date('now', '-1 day') WHERE establishment_id = ? AND offer_code = 'connect'",
     )
     .bind(&est_a)
     .execute(&pool)
@@ -747,5 +917,15 @@ async fn tool_privacy_cross_tenant_expiry_and_sales_report_parity() {
             .get(header::WWW_AUTHENTICATE)
             .is_none()
     );
-    assert_eq!(json_body(expired_res).await["result"]["isError"], true);
+    let connect_exp = json_body(expired_res).await;
+    assert_eq!(connect_exp["result"]["isError"], true);
+    assert_eq!(
+        connect_exp["result"]["structuredContent"]["code"],
+        "mcp.connect_required"
+    );
+    let connect_text = connect_exp["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(connect_text.contains("QR Connect"));
+    assert!(!connect_text.contains("cardápio"));
 }

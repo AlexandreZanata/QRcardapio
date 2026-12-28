@@ -23,6 +23,22 @@ pub struct AutomationRunRow {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AutomationRunDisplayRow {
+    pub id: String,
+    pub event_type: String,
+    pub order_id: String,
+    pub order_number: Option<i64>,
+    pub order_business_date: Option<String>,
+    pub order_placed_at: Option<String>,
+    pub order_channel: Option<String>,
+    pub order_catalog_channel: Option<String>,
+    pub amount_centavos: Option<i64>,
+    pub status: String,
+    pub reason_code: Option<String>,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct DueRunCandidate {
     pub id: String,
     pub establishment_id: String,
@@ -151,19 +167,28 @@ pub async fn counts_since_for_est(
     .await?)
 }
 
+/// `amount_centavos` is the amount of the event that started the run: the order total for
+/// `OrderCreated`, the paid or refunded amount for payment events (a refund can be partial).
 pub async fn recent_runs_for_rule(
     pool: &SqlitePool,
     est_id: &str,
     automation_id: &str,
     limit: i64,
-) -> AppResult<Vec<AutomationRunRow>> {
+) -> AppResult<Vec<AutomationRunDisplayRow>> {
     Ok(sqlx::query_as(
-        "SELECT id, establishment_id, automation_id, event_id, event_seq, event_type,
-                order_id, occurred_at_ms, status, reason_code, attempts,
-                next_attempt_at_ms, created_at_ms, finished_at
-         FROM connect_automation_runs
-         WHERE automation_id = ? AND establishment_id = ?
-         ORDER BY created_at_ms DESC, id DESC
+        "SELECT r.id, r.event_type, r.order_id,
+                o.order_number, o.business_date AS order_business_date,
+                o.placed_at AS order_placed_at,
+                o.channel AS order_channel, o.catalog_channel AS order_catalog_channel,
+                CASE r.event_type WHEN 'OrderCreated' THEN o.total_centavos
+                     ELSE json_extract(e.payload, '$.amount_centavos') END AS amount_centavos,
+                r.status, r.reason_code, r.created_at_ms
+         FROM connect_automation_runs r
+         LEFT JOIN orders o ON o.id = r.order_id AND o.establishment_id = r.establishment_id
+         LEFT JOIN domain_events e
+           ON e.event_id = r.event_id AND e.establishment_id = r.establishment_id
+         WHERE r.automation_id = ? AND r.establishment_id = ?
+         ORDER BY r.created_at_ms DESC, r.id DESC
          LIMIT ?",
     )
     .bind(automation_id)

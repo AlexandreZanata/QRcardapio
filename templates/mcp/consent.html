@@ -20,21 +20,22 @@
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <input type="hidden" name="flow" value="{{ flow }}">
         {% if offer_orders_read || offer_reports_read %}
-        <fieldset class="field">
+        <fieldset class="mcp-optional-scopes">
+          <legend class="field-label" data-i18n="mcp.optional_scopes_legend">{{ page.t("mcp.optional_scopes_legend") }}</legend>
           {% if offer_orders_read %}
-          <label class="field-check">
+          <label class="checkbox-row mcp-scope-option">
             <input type="checkbox" name="orders_read" value="1">
-            <span>
-              <span data-i18n="mcp.scope_orders_read">{{ page.t("mcp.scope_orders_read") }}</span>
+            <span class="mcp-scope-copy">
+              <span class="mcp-scope-title" data-i18n="mcp.scope_orders_read">{{ page.t("mcp.scope_orders_read") }}</span>
               <span class="field-hint" data-i18n="mcp.scope_orders_read_hint">{{ page.t("mcp.scope_orders_read_hint") }}</span>
             </span>
           </label>
           {% endif %}
           {% if offer_reports_read %}
-          <label class="field-check">
+          <label class="checkbox-row mcp-scope-option">
             <input type="checkbox" name="reports_read" value="1">
-            <span>
-              <span data-i18n="mcp.scope_reports_read">{{ page.t("mcp.scope_reports_read") }}</span>
+            <span class="mcp-scope-copy">
+              <span class="mcp-scope-title" data-i18n="mcp.scope_reports_read">{{ page.t("mcp.scope_reports_read") }}</span>
               <span class="field-hint" data-i18n="mcp.scope_reports_read_hint">{{ page.t("mcp.scope_reports_read_hint") }}</span>
             </span>
           </label>
