@@ -523,10 +523,12 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
 
 ## Phone Web Push VAPID key (ADR-035)
 
-1. Generate the private key as the service user (the command creates mode `0600` and refuses to overwrite an existing file):
+1. Generate the private key as root, because `/etc/qrcardapio` belongs to root, and give the file to the service user. The command creates mode `0600`, which `chown` keeps, and refuses to overwrite an existing file. The last command prints nothing and exits with `0` when the service can read the key:
 
    ```bash
-   sudo -u qrcardapio qrcardapio push generate-key --output /etc/qrcardapio/vapid.der
+   sudo /opt/qrcardapio/current/bin/qrcardapio push generate-key --output /etc/qrcardapio/vapid.der
+   sudo chown qrcardapio:qrcardapio /etc/qrcardapio/vapid.der
+   sudo -u qrcardapio test -r /etc/qrcardapio/vapid.der
    ```
 
 2. Record only the printed `path=` and `public_key=` in your deployment notes and keep an encrypted offline backup of `/etc/qrcardapio/vapid.der`. Generating a new key invalidates every existing browser subscription until users re-enable alerts.
@@ -537,5 +539,5 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
    COMMERCE_VAPID_CONTACT=mailto:ops@qrcardapio.com.br
    ```
 
-4. Run `qrcardapio republish-all` after deploying so previously published static storefronts receive the updated `sw.js` and tracking block.
+4. Published storefronts need one `republish-all` with the new release to receive the updated `sw.js` and tracking block. The automatic deploy runs it after each release. After a manual deploy, run `/opt/qrcardapio/current/bin/qrcardapio republish-all` as the service user with the variables of `/etc/qrcardapio/server.env`.
 5. **Rollback**: migration `20261227000051_notifications.sql` is expand-only. The previous binary ignores all `notification_*` tables while keeping `commerce_push_*` active for legacy owner/manager new-order alerts.

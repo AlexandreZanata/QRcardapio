@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 
 use crate::app::AppState;
 use crate::application::notifications::audience::offered_team_kinds;
-use crate::application::notifications::devices as notify_devices;
+use crate::application::notifications::devices::{
+    self as notify_devices, BrowserInput, TestOutcome,
+};
 use crate::domain::notifications::Surface;
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::billing_changes::{first_value, parse_form_pairs};
@@ -32,6 +34,9 @@ pub struct DeviceSubscriptionInput {
     pub p256dh: String,
     #[serde(default)]
     pub auth: String,
+    /// Id from the last registration of this browser, so a changed subscription keeps its row.
+    #[serde(default)]
+    pub device_id: Option<String>,
 }
 
 fn is_json(headers: &HeaderMap) -> bool {
@@ -42,7 +47,7 @@ fn is_json(headers: &HeaderMap) -> bool {
         .is_some_and(|ct| ct.trim().eq_ignore_ascii_case("application/json"))
 }
 
-fn user_agent(headers: &HeaderMap) -> &str {
+pub(super) fn user_agent(headers: &HeaderMap) -> &str {
     headers
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
@@ -82,8 +87,11 @@ pub async fn register_team(
         &tenant.establishment.id,
         &tenant.auth.account.id,
         tenant.role,
-        &subscription,
-        user_agent(&headers),
+        BrowserInput {
+            subscription: &subscription,
+            known_device_id: input.device_id.as_deref(),
+            user_agent: user_agent(&headers),
+        },
         now,
     )
     .await?;
@@ -177,7 +185,7 @@ pub async fn send_test(
     if state.staff_push_public_key.is_none() {
         return Err(AppError::NotFound("error.not_found"));
     }
-    let ok = notify_devices::enqueue_test(
+    let outcome = notify_devices::enqueue_test(
         &state.pool,
         &tenant.establishment.id,
         &tenant.auth.account.id,
@@ -185,14 +193,16 @@ pub async fn send_test(
         now,
     )
     .await?;
-    if !ok {
-        return Err(AppError::NotFound("error.not_found"));
-    }
+    let (is_error, flash_key) = match outcome {
+        TestOutcome::Queued => (false, "notify.flash.test_queued"),
+        TestOutcome::QueueFull => (true, "notify.flash.test_queue_full"),
+        TestOutcome::UnknownDevice => return Err(AppError::NotFound("error.not_found")),
+    };
     Ok(with_flash_redirect(
         jar,
         PAGE_PATH,
-        false,
-        "notify.flash.test_sent",
+        is_error,
+        flash_key,
         state.config.cookie_secure,
     ))
 }

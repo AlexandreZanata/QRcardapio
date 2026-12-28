@@ -37,19 +37,21 @@ pub fn customer_payload(title: &str, body: String, tag: &str, order_public_id: &
     })
 }
 
+/// `schedule`: chosen time of a scheduled order and the time zone of the unit.
 pub fn new_order(
     locale: Locale,
     store_name: &str,
     order_id: &str,
     order_number: i64,
     channel: &str,
-    scheduled_for: Option<&str>,
-    time_zone: &str,
+    schedule: Option<(&str, &str)>,
 ) -> Option<Value> {
     let path = team_order_path(channel)?;
     let num = order_number.to_string();
-    let body = match scheduled_for.and_then(|raw| parse_scheduled_for(raw).ok()) {
-        Some(scheduled_at) => {
+    let scheduled =
+        schedule.and_then(|(raw, time_zone)| Some((parse_scheduled_for(raw).ok()?, time_zone)));
+    let body = match scheduled {
+        Some((scheduled_at, time_zone)) => {
             let when = format_scheduled_local(scheduled_at, time_zone, locale);
             tr(locale, "notify.push.new_order_scheduled_body")
                 .replace("{number}", &num)

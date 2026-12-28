@@ -21,6 +21,7 @@
       <div>
         <h1>{{ courier_name }}</h1>
         <p>{{ establishment_name }} · <span data-i18n="fleet.availability.{{ availability }}">{{ page.t_ns("fleet.availability", availability) }}</span></p>
+        {% if has_other_units %}<a class="courier-unit-link" href="/dashboard/units" data-i18n="fleet.courier.switch_unit">{{ page.t("fleet.courier.switch_unit") }}</a>{% endif %}
       </div>
       <form method="post" action="/courier/availability" class="fleet-inline-form">
         <input type="hidden" name="_csrf" value="{{ csrf_token }}">
@@ -43,7 +44,12 @@
       <div class="fleet-card-head">
         <div>
           <h2 id="courier-offers-heading" data-i18n="fleet.offers.heading">{{ page.t("fleet.offers.heading") }}</h2>
+          {% if notify_public_key.is_some() %}
+          <p class="field-hint" data-courier-notify-when="off" data-i18n="fleet.offers.keep_open_or_notify">{{ page.t("fleet.offers.keep_open_or_notify") }}</p>
+          <p class="field-hint" data-courier-notify-when="on" data-i18n="fleet.offers.notify_active" hidden>{{ page.t("fleet.offers.notify_active") }}</p>
+          {% else %}
           <p class="field-hint" data-i18n="fleet.offers.keep_open">{{ page.t("fleet.offers.keep_open") }}</p>
+          {% endif %}
         </div>
         <button type="button" class="btn btn-secondary" data-offer-sound aria-pressed="false" data-i18n="fleet.offers.sound_toggle">{{ page.t("fleet.offers.sound_toggle") }}</button>
       </div>
@@ -73,6 +79,10 @@
       </div>
     </section>
 
+    {% if let Some(notify_key) = notify_public_key %}
+    {% include "fleet/courier_notify.html" %}
+    {% endif %}
+
     {% for trip in trips %}
     {% include "fleet/courier_trip.html" %}
     {% endfor %}
@@ -90,27 +100,8 @@
 
     {% include "fleet/courier_location.html" %}
 
-    {% if let Some(notify_key) = notify_public_key %}
-    <section class="card fleet-card" aria-labelledby="courier-notify-heading" data-courier-notify data-public-key="{{ notify_key }}" data-scope="{{ notify_scope }}" data-csrf="{{ csrf_token }}">
-      <div class="fleet-card-head">
-        <div>
-          <h2 id="courier-notify-heading" data-i18n="notify.courier_heading">{{ page.t("notify.courier_heading") }}</h2>
-          <p class="field-hint" data-i18n="notify.courier_hint">{{ page.t("notify.courier_hint") }}</p>
-        </div>
-        <button type="button" class="btn btn-secondary" data-courier-notify-toggle hidden>{{ page.t("notify.activate") }}</button>
-      </div>
-      <p class="field-hint" role="status" data-courier-notify-status></p>
-      <p class="field-hint" role="status" data-courier-notify-replaced hidden>{{ page.t("notify.flash.replaced_oldest") }}</p>
-      <p class="alert alert-error" role="alert" data-courier-notify-error hidden></p>
-      <details class="courier-help-details" data-courier-notify-blocked>
-        <summary data-i18n="notify.help_blocked_title">{{ page.t("notify.help_blocked_title") }}</summary>
-        <p class="field-hint" data-i18n="notify.help_blocked_body">{{ page.t("notify.help_blocked_body") }}</p>
-      </details>
-      <details class="courier-help-details" data-courier-notify-iphone>
-        <summary data-i18n="notify.help_iphone_title">{{ page.t("notify.help_iphone_title") }}</summary>
-        <p class="field-hint" data-i18n="notify.help_iphone_body">{{ page.t("notify.help_iphone_body") }}</p>
-      </details>
-    </section>
+    {% if notify_public_key.is_some() %}
+    <div data-courier-notify-bottom></div>
     {% endif %}
   </main>
   <script type="module" src="/static/js/fleet-courier.js"></script>

@@ -24,7 +24,7 @@ use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::format_price;
-use crate::infrastructure::database::queries::{fleet_couriers, fleet_trips, fleet_views};
+use crate::infrastructure::database::queries::{fleet_couriers, fleet_trips, fleet_views, units};
 use crate::rendering::fleet::{CourierOfferView, CourierPwaTemplate};
 use crate::rendering::{PageMeta, render_html};
 
@@ -175,29 +175,29 @@ pub async fn pwa_page(
     .to_string()
     .replace("</", "<\\/");
     let notify_i18n_json = json!({
-        "activate": page.t("notify.activate"),
-        "disable": page.t("notify.disable"),
-        "active": page.t("notify.status.active"),
-        "inactive": page.t("notify.status.inactive"),
-        "blocked": page.t("notify.status.blocked"),
-        "unsupported": page.t("notify.status.unsupported"),
-        "replaced_oldest": page.t("notify.flash.replaced_oldest"),
-        "error": page.t("notify.error.generic"),
+        "activate": page.t("notify.courier_activate"),
+        "disable": page.t("notify.courier_disable"),
+        "active": page.t("notify.courier_status.active"),
+        "inactive": page.t("notify.courier_status.inactive"),
+        "blocked": page.t("notify.courier_status.blocked"),
+        "unsupported": page.t("notify.courier_status.unsupported"),
     })
     .to_string()
     .replace("</", "<\\/");
     let notify_public_key = state.staff_push_public_key.clone().filter(|_| can_accept);
-    let notify_scope = format!("{}-{}", tenant.establishment.id, tenant.auth.account.id);
+    let has_other_units =
+        units::works_in_several_units(&state.pool, &tenant.auth.account.id).await?;
     let tpl = CourierPwaTemplate {
         page,
         establishment_id: tenant.establishment.id,
         establishment_name: tenant.establishment.name,
+        has_other_units,
         courier_name: courier.display_name,
         availability: courier.availability,
         csrf_token: tenant.auth.csrf_token,
         offer_i18n_json,
         notify_public_key,
-        notify_scope,
+        account_id: tenant.auth.account.id,
         notify_i18n_json,
         location_opted_in,
         customer_location_opted_in,

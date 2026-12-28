@@ -6,7 +6,7 @@ use serde_json::json;
 use tokio::sync::Barrier;
 
 use qrcardapio::application::commerce::worker::CONSUMERS;
-use qrcardapio::application::notifications::devices;
+use qrcardapio::application::notifications::devices::{self, TestOutcome};
 use qrcardapio::application::notifications::send::deliver_pending;
 use qrcardapio::domain::entitlements::MemberRole;
 use qrcardapio::domain::events::EventType;
@@ -14,11 +14,14 @@ use qrcardapio::domain::notifications::{
     MAX_PENDING_QUEUE_PER_EST, NotificationKind, PushProvider,
 };
 use qrcardapio::i18n::Locale;
-use qrcardapio::infrastructure::database::queries::notification_queue;
+use qrcardapio::infrastructure::database::queries::{notification_claims, notification_queue};
 use qrcardapio::infrastructure::events::dispatcher::dispatch_batch;
 use qrcardapio::infrastructure::web_push::DeliveryResult;
 
-use crate::{ENFORCEMENT, Fixture, new_public_id, sub_endpoint};
+use crate::sender_loop::write_soon;
+use crate::{
+    ENFORCEMENT, Fixture, enqueue_test_notice, new_public_id, register_browser, sub_endpoint,
+};
 
 #[tokio::test]
 async fn preferences_role_removal_grant_revocation_suspension_and_tenant_isolation() {
@@ -301,10 +304,11 @@ async fn preferences_role_removal_grant_revocation_suspension_and_tenant_isolati
     assert!(f.drain_fake(Utc::now()).await.is_empty());
 
     // Foreign person cannot change kinds, test, or revoke another member's device.
-    assert!(
-        !devices::enqueue_test(&f.pool, &f.est, &cashier.account.id, &d1, now)
+    assert_eq!(
+        devices::enqueue_test(&f.pool, &f.est, &cashier.account.id, &d1, now)
             .await
-            .unwrap()
+            .unwrap(),
+        TestOutcome::UnknownDevice
     );
     assert!(
         !devices::update_team_kinds(
@@ -409,20 +413,21 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
         .unwrap();
     assert_eq!(count, 1);
 
-    // Gone removes the device row.
+    // Gone erases the address of the device, so nothing is sent to it any more.
     let gone_claimed = deliver_pending(&f.pool, &f.cat, ENFORCEMENT, Utc::now(), |_| async {
         DeliveryResult::Gone
     })
     .await
     .unwrap();
     assert_eq!(gone_claimed, 1);
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM notification_devices WHERE id = ?)")
-            .bind(&dev_id)
-            .fetch_one(&f.pool)
-            .await
-            .unwrap();
-    assert!(!exists);
+    let address: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT endpoint, p256dh, auth_secret FROM notification_devices WHERE id = ?",
+    )
+    .bind(&dev_id)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(address, (None, None, None));
 
     // Retry backs off and stops at 8; lost lease cannot overwrite.
     let dev2 = f
@@ -447,7 +452,7 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
     .unwrap();
     tx.commit().await.unwrap();
 
-    let claimed = notification_queue::claim_batch(
+    let claimed = notification_claims::claim_batch(
         &f.pool,
         &[(PushProvider::Google, 4)],
         16,
@@ -458,7 +463,7 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
     .unwrap();
     assert_eq!(claimed.len(), 1);
     assert!(
-        notification_queue::claim_batch(
+        notification_claims::claim_batch(
             &f.pool,
             &[(PushProvider::Google, 4)],
             16,
@@ -470,7 +475,7 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
         .is_empty()
     );
     // Crash recovery after 30 s.
-    let reclaimed = notification_queue::claim_batch(
+    let reclaimed = notification_claims::claim_batch(
         &f.pool,
         &[(PushProvider::Google, 4)],
         16,
@@ -482,7 +487,7 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
     assert_eq!(reclaimed.len(), 1);
     // Stale lease fails to save.
     assert!(
-        !notification_queue::record_result(
+        !notification_claims::record_result(
             &f.pool,
             &claimed[0],
             "old-lease",
@@ -499,7 +504,7 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
     let mut row = reclaimed[0].clone();
     for attempt in 2..=8 {
         assert_eq!(row.attempts, attempt);
-        notification_queue::record_result(
+        notification_claims::record_result(
             &f.pool,
             &row,
             &lease,
@@ -514,7 +519,7 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
         if attempt < 8 {
             t += 120;
             lease = format!("lease-{attempt}");
-            row = notification_queue::claim_batch(
+            row = notification_claims::claim_batch(
                 &f.pool,
                 &[(PushProvider::Google, 4)],
                 16,
@@ -605,13 +610,12 @@ async fn slow_providers_do_not_block_other_providers_and_writes_stay_open() {
     .await
     .unwrap();
     assert!(
-        !notification_queue::has_due(&f.pool, now.timestamp(), &PushProvider::ALL)
+        !notification_claims::has_due(&f.pool, now.timestamp(), &PushProvider::ALL)
             .await
             .unwrap()
     );
 
     // Separate establishment per provider so the 3-per-establishment cap never masks provider isolation.
-    let mut devs = Vec::new();
     for provider in ["mozilla", "apple", "windows", "google"] {
         let (_, est) = crate::support::owner(&f.pool, &format!("np-{provider}")).await;
         f.grant_all_modules(&est, &f.owner.account.id).await;
@@ -621,73 +625,38 @@ async fn slow_providers_do_not_block_other_providers_and_writes_stay_open() {
             .execute(&f.pool)
             .await
             .unwrap();
-        let sub = qrcardapio::infrastructure::web_push::PushSubscription::parse(
+        let (id, _) = register_browser(
+            &f.pool,
+            &est,
+            &f.owner.account.id,
             &sub_endpoint(provider, "slot"),
-            crate::TEST_KEY,
-            crate::TEST_AUTH,
+            NotificationKind::Test,
+            now.timestamp(),
         )
-        .unwrap();
-        let id =
-            qrcardapio::infrastructure::database::queries::notification_devices::register_device(
-                &f.pool,
-                &est,
-                &f.owner.account.id,
-                qrcardapio::domain::notifications::Surface::Team,
-                &sub,
-                provider,
-                "chrome",
-                "android",
-                &[NotificationKind::Test],
-                now.timestamp(),
-            )
-            .await
-            .unwrap()
-            .0;
-        let mut tx = f.pool.begin().await.unwrap();
-        notification_queue::enqueue_device_in(
-            &mut tx,
-            notification_queue::SingleEnqueue {
-                establishment_id: &est,
-                kind: NotificationKind::Test,
-                subject_key: &format!("bar:{provider}"),
-                subject_id: &id,
-                assignment_no: None,
-                device_id: &id,
-                provider,
-                now_unix: now.timestamp(),
-                expires_at: (now + Duration::minutes(10)).timestamp(),
-            },
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        devs.push(est);
+        .await;
+        let key = format!("bar:{provider}");
+        assert!(enqueue_test_notice(&f.pool, &est, &id, provider, &key, now).await);
     }
 
     let barrier = Arc::new(Barrier::new(4));
-    let seen = Arc::new(AtomicUsize::new(0));
+    let written = Arc::new(AtomicUsize::new(0));
     let b = barrier.clone();
-    let s = seen.clone();
+    let w = written.clone();
     let pool_for_write = f.pool.clone();
-    let claimed = deliver_pending(&f.pool, &f.cat, ENFORCEMENT, now, move |notice| {
+    let claimed = deliver_pending(&f.pool, &f.cat, ENFORCEMENT, now, move |_| {
         let b = b.clone();
-        let s = s.clone();
+        let w = w.clone();
         let pool_for_write = pool_for_write.clone();
         async move {
-            // While sends wait at the barrier, another DB write transaction must succeed immediately.
-            if notice.endpoint.contains("fcm.googleapis.com") {
-                sqlx::query("SELECT 1")
-                    .execute(&pool_for_write)
-                    .await
-                    .unwrap();
-            }
-            s.fetch_add(1, Ordering::Relaxed);
+            // All four sends run at the same time, and during a send others can still write.
             b.wait().await;
+            write_soon(&pool_for_write).await;
+            w.fetch_add(1, Ordering::Relaxed);
             DeliveryResult::Delivered
         }
     })
     .await
     .unwrap();
     assert_eq!(claimed, 4);
-    assert_eq!(seen.load(Ordering::Relaxed), 4);
+    assert_eq!(written.load(Ordering::Relaxed), 4);
 }

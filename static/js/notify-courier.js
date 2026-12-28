@@ -1,38 +1,7 @@
-// Courier Web Push opt-in script for /courier.
-// Standalone page: reads translated strings from #qr-fleet-notify-i18n (no i18n.js).
+// Courier phone notifications on /courier. The page has no i18n.js: texts come from
+// #qr-fleet-notify-i18n in the language of the page.
 
-function decodeBase64Url(raw) {
-  const padded = raw.replaceAll("-", "+").replaceAll("_", "/").padEnd(Math.ceil(raw.length / 4) * 4, "=");
-  return Uint8Array.from(atob(padded), (ch) => ch.charCodeAt(0));
-}
-
-function sameKeyBytes(existingKey, serverKey) {
-  if (!existingKey) return false;
-  const view = new Uint8Array(existingKey);
-  if (view.length !== serverKey.length) return false;
-  for (let i = 0; i < view.length; i += 1) {
-    if (view[i] !== serverKey[i]) return false;
-  }
-  return true;
-}
-
-function waitForActive(registration) {
-  if (registration.active) return Promise.resolve(registration);
-  const candidate = registration.installing || registration.waiting;
-  if (!candidate) return Promise.reject(new Error("worker unavailable"));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("worker timeout")), 6000);
-    candidate.addEventListener("statechange", () => {
-      if (registration.active) {
-        clearTimeout(timer);
-        resolve(registration);
-      } else if (candidate.state === "redundant") {
-        clearTimeout(timer);
-        reject(new Error("worker redundant"));
-      }
-    });
-  });
-}
+import { deviceMemory, postJson, pushDevice, pushSupported, wasRevoked } from "./notify-device.js";
 
 function initCourierNotify() {
   const root = document.querySelector("[data-courier-notify]");
@@ -51,151 +20,88 @@ function initCourierNotify() {
   const statusEl = root.querySelector("[data-courier-notify-status]");
   const replacedEl = root.querySelector("[data-courier-notify-replaced]");
   const errorEl = root.querySelector("[data-courier-notify-error]");
-  const blockedDetails = root.querySelector("[data-courier-notify-blocked]");
-  const iphoneDetails = root.querySelector("[data-courier-notify-iphone]");
+  const { unit, account, csrf, publicKey } = root.dataset;
+  const memory = deviceMemory("qrc-courier-notify-", unit, account);
 
-  const csrf = root.dataset.csrf || "";
-  const scope = root.dataset.scope || "";
-  const publicKeyRaw = root.dataset.publicKey || "";
-  const localKey = `qrc-courier-notify-${scope}`;
-  const swUrl = "/courier/notifications/sw.js";
-  const swScope = "/courier/notifications/";
+  // True only while this browser has a working subscription registered for this courier. The
+  // button does what it says, whatever id an earlier activation left behind.
+  let active = false;
+  // The registration that the page sends on load, while it has no answer yet.
+  let refreshing = Promise.resolve();
 
-  const setStatus = (key) => {
-    if (statusEl) statusEl.textContent = t(key);
-  };
-  const setError = (show) => {
-    if (!errorEl) return;
-    errorEl.hidden = !show;
-    errorEl.textContent = show ? t("error") : "";
-  };
-  const storedId = () => {
-    try {
-      return localStorage.getItem(localKey);
-    } catch {
-      return null;
-    }
-  };
-  const saveId = (id) => {
-    try {
-      localStorage.setItem(localKey, id);
-    } catch {
-      // Ignore storage errors.
-    }
-  };
-  const clearId = () => {
-    try {
-      localStorage.removeItem(localKey);
-    } catch {
-      // Ignore storage errors.
-    }
+  const show = (state) => {
+    active = state === "active";
+    statusEl.textContent = t(state);
+    toggleBtn.hidden = state === "blocked" || state === "unsupported";
+    toggleBtn.textContent = t(active ? "disable" : "activate");
+    document.querySelectorAll("[data-courier-notify-when]").forEach((el) => {
+      el.hidden = (el.dataset.courierNotifyWhen === "on") !== active;
+    });
+    if (state === "blocked") root.querySelector("[data-courier-notify-blocked]").open = true;
+    if (state === "unsupported") root.querySelector("[data-courier-notify-iphone]").open = true;
   };
 
-  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-  if (!supported) {
-    setStatus("unsupported");
-    if (iphoneDetails) iphoneDetails.open = true;
+  if (!pushSupported()) {
+    show("unsupported");
     return;
   }
 
-  const serverKey = decodeBase64Url(publicKeyRaw);
+  const device = pushDevice({
+    publicKey,
+    workerUrl: "/courier/notifications/sw.js",
+    workerScope: "/courier/notifications/",
+    registerUrl: "/courier/notifications",
+    csrf,
+    memory,
+  });
 
-  const postRegister = async (subscription) => {
-    const json = subscription.toJSON();
-    const response = await fetch("/courier/notifications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ _csrf: csrf, endpoint: json.endpoint, ...json.keys }),
-      credentials: "same-origin",
-    });
-    if (!response.ok || response.redirected) throw new Error("register failed");
-    return response.json();
-  };
-
-  const postRevoke = async (id) => {
-    const response = await fetch(`/courier/notifications/${encodeURIComponent(id)}/revoke`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ _csrf: csrf }),
-      credentials: "same-origin",
-    });
-    if (!response.ok && response.status !== 404) throw new Error("revoke failed");
+  const revoke = async () => {
+    const url = `/courier/notifications/${encodeURIComponent(memory.id())}/revoke`;
+    if (!wasRevoked(await postJson(url, { _csrf: csrf }))) throw new Error("revoke failed");
+    memory.clear();
   };
 
   const sync = async () => {
     if (Notification.permission === "denied") {
-      setStatus("blocked");
-      if (blockedDetails) blockedDetails.open = true;
-      if (toggleBtn) toggleBtn.hidden = true;
+      show("blocked");
       return;
     }
-    if (toggleBtn) toggleBtn.hidden = false;
-    const id = storedId();
-    if (Notification.permission !== "granted" || !id) {
-      setStatus("inactive");
-      if (toggleBtn) toggleBtn.textContent = t("activate");
+    let subscription = null;
+    if (Notification.permission === "granted" && memory.id()) {
+      subscription = await device.current().catch(() => null);
+    }
+    if (!subscription) {
+      show("inactive");
       return;
     }
-    try {
-      const reg = await navigator.serviceWorker.getRegistration(swScope);
-      const sub = await reg?.pushManager.getSubscription();
-      if (!sub || !sameKeyBytes(sub.options?.applicationServerKey, serverKey)) {
-        setStatus("inactive");
-        if (toggleBtn) toggleBtn.textContent = t("activate");
-        return;
-      }
-      setStatus("active");
-      if (toggleBtn) toggleBtn.textContent = t("disable");
-      const saved = await postRegister(sub);
-      if (saved?.id) saveId(saved.id);
-    } catch {
-      setStatus("active");
-      if (toggleBtn) toggleBtn.textContent = t("disable");
-    }
+    show("active");
+    // Already on: deliveries come first and the switch waits at the end of the page. It moves
+    // only here, never under the finger of a courier who just turned it on.
+    document.querySelector("[data-courier-notify-bottom]")?.append(root);
+    // The address may have changed since the last visit. Offline, the next visit sends it.
+    refreshing = device.refresh(subscription).catch(() => {});
   };
 
-  toggleBtn?.addEventListener("click", async () => {
-    setError(false);
-    if (replacedEl) replacedEl.hidden = true;
+  toggleBtn.addEventListener("click", async () => {
+    errorEl.hidden = true;
+    replacedEl.hidden = true;
     toggleBtn.disabled = true;
     try {
-      const existingId = storedId();
-      if (existingId) {
-        await postRevoke(existingId);
-        clearId();
-        setStatus("inactive");
-        toggleBtn.textContent = t("activate");
+      if (active) {
+        // A registration that the server handles after the stop would turn this phone on again.
+        await refreshing;
+        await revoke();
+        show("inactive");
         return;
       }
       const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        if (permission === "denied") {
-          setStatus("blocked");
-          if (blockedDetails) blockedDetails.open = true;
-          toggleBtn.hidden = true;
-        }
-        return;
-      }
-      const reg = await navigator.serviceWorker.register(swUrl, { scope: swScope });
-      const active = await waitForActive(reg);
-      let sub = await active.pushManager.getSubscription();
-      if (sub && !sameKeyBytes(sub.options?.applicationServerKey, serverKey)) {
-        await sub.unsubscribe();
-        sub = null;
-      }
-      if (!sub) {
-        sub = await active.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: serverKey,
-        });
-      }
-      const saved = await postRegister(sub);
-      saveId(saved.id);
-      setStatus("active");
-      toggleBtn.textContent = t("disable");
-      if (replacedEl) replacedEl.hidden = !saved.replaced_oldest;
+      if (permission === "denied") show("blocked");
+      if (permission !== "granted") return;
+      const saved = await device.activate();
+      show("active");
+      replacedEl.hidden = !saved.replaced_oldest;
     } catch {
-      setError(true);
+      errorEl.hidden = false;
     } finally {
       toggleBtn.disabled = false;
     }
@@ -204,8 +110,4 @@ function initCourierNotify() {
   sync();
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initCourierNotify);
-} else {
-  initCourierNotify();
-}
+initCourierNotify();

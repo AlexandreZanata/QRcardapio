@@ -2,19 +2,22 @@
 -- Additive, idempotent, STRICT, tenant-cascading tables. Existing `commerce_push_*` tables stay
 -- untouched so the previous binary never sends new-order text for other notification kinds.
 
+-- A device without endpoint and keys keeps only its choices: the push provider reported the
+-- address as gone, and nothing is sent until the browser registers again.
 CREATE TABLE IF NOT EXISTS notification_devices (
     id TEXT PRIMARY KEY NOT NULL,
     establishment_id TEXT NOT NULL REFERENCES establishments(id) ON DELETE CASCADE,
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     surface TEXT NOT NULL,
-    endpoint TEXT NOT NULL,
-    p256dh TEXT NOT NULL,
-    auth_secret TEXT NOT NULL,
+    endpoint TEXT,
+    p256dh TEXT,
+    auth_secret TEXT,
     provider TEXT NOT NULL,
     browser TEXT NOT NULL,
     system TEXT NOT NULL,
     registered_at INTEGER NOT NULL,
     last_used_at INTEGER NOT NULL,
+    CHECK ((endpoint IS NULL) = (p256dh IS NULL) AND (endpoint IS NULL) = (auth_secret IS NULL)),
     UNIQUE (establishment_id, id),
     UNIQUE (establishment_id, endpoint)
 ) STRICT;

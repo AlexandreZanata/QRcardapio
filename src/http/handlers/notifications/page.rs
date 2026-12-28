@@ -86,7 +86,7 @@ pub async fn notifications_page(
         let last_used_label = DateTime::from_timestamp(dev.last_used_at, 0)
             .map(|dt| format_card_timestamp(&dt.to_rfc3339(), &time_zone, locale))
             .unwrap_or_default();
-        let kinds = offered
+        let kinds: Vec<DeviceKindView> = offered
             .iter()
             .map(|kind| DeviceKindView {
                 code: kind.as_str(),
@@ -95,11 +95,19 @@ pub async fn notifications_page(
                 enabled: enabled.contains(kind.as_str()),
             })
             .collect();
+        let kinds_on = kinds.iter().filter(|kind| kind.enabled).count();
         devices.push(NotificationDeviceView {
             id: dev.id,
             browser_key: format!("notify.browser.{}", dev.browser),
             system_key: format!("notify.system.{}", dev.system),
             last_used_label,
+            kinds_on,
+            kinds_on_key: match kinds_on {
+                0 => "notify.kinds_on_zero",
+                1 => "notify.kinds_on_one",
+                _ => "notify.kinds_on_other",
+            },
+            kinds_on_args: json!({ "count": kinds_on }).to_string(),
             kinds,
         });
     }
@@ -114,7 +122,8 @@ pub async fn notifications_page(
         active_nav: "settings",
         csrf_token: tenant.auth.csrf_token,
         push_public_key: public_key,
-        push_scope: format!("{}-{}", tenant.establishment.id, tenant.auth.account.id),
+        establishment_id: tenant.establishment.id,
+        account_id: tenant.auth.account.id,
         replaced_oldest: query.replaced.as_deref() == Some("1"),
         devices,
     };

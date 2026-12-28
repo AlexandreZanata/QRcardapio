@@ -97,9 +97,11 @@ const dict = {
   "storefront.notify_error": "Erro",
 };
 const safeT = (k) => dict[k] || "";
+let refusal = 0;
 const request = async (path, body) => {
   requests.push({ path, body });
-  return { response: { ok: true, status: body.enabled ? 200 : 204 }, body: {} };
+  const status = refusal || (body.enabled ? 200 : 204);
+  return { response: { ok: status < 400, status }, body: {} };
 };
 
 // 1. Old published bundle without notify keys keeps the block hidden and asks nothing.
@@ -131,7 +133,17 @@ const request = async (path, body) => {
   assert.equal(requests.at(-1).body.enabled, true);
   assert.equal(btn.textContent, dict["storefront.notify_disable"]);
 
+  // The server refused to stop (too many requests, or an error): the notices are still on.
+  for (refusal of [429, 500]) {
+    await btn.listeners.click();
+    assert.equal(requests.at(-1).body.enabled, false);
+    assert.equal(btn.textContent, dict["storefront.notify_disable"]);
+    assert.equal(status.textContent, dict["storefront.notify_error"]);
+  }
+  refusal = 0;
+
   await btn.listeners.click();
+  assert.equal(btn.textContent, dict["storefront.notify_enable"]);
   assert.equal(requests.at(-1).body.enabled, false);
   assert.equal(requests.at(-1).body.endpoint, fakeSub.endpoint);
   assert.equal(unsubscribes, 0, "stopping one order must keep shared push subscription");

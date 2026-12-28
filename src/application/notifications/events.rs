@@ -11,7 +11,7 @@ use sqlx::{Sqlite, Transaction};
 use crate::domain::notifications::{NotificationKind, Surface};
 use crate::error::AppResult;
 use crate::infrastructure::database::queries::domain_events::StoredEvent;
-use crate::infrastructure::database::queries::notification_queue;
+use crate::infrastructure::database::queries::{notification_queue, notification_subjects};
 
 pub const CONSUMER_NAME: &str = "commerce.phone_notifications";
 
@@ -73,14 +73,13 @@ pub async fn handle(tx: &mut Transaction<'_, Sqlite>, event: &StoredEvent) -> Ap
                 let expires_at = occurred_unix
                     .saturating_add(NotificationKind::OrderCancelled.default_lifetime_secs());
                 if expires_at > now_unix {
-                    let channel: Option<String> = sqlx::query_scalar(
-                        "SELECT channel FROM orders WHERE establishment_id = ?1 AND id = ?2",
+                    let order = notification_subjects::order(
+                        &mut **tx,
+                        &event.establishment_id,
+                        &event.aggregate_id,
                     )
-                    .bind(&event.establishment_id)
-                    .bind(&event.aggregate_id)
-                    .fetch_optional(&mut **tx)
                     .await?;
-                    if channel.as_deref().is_some_and(|c| c != "manual") {
+                    if order.is_some_and(|order| order.channel != "manual") {
                         notification_queue::enqueue_for_devices_in(
                             tx,
                             &event.establishment_id,
@@ -120,14 +119,9 @@ pub async fn handle(tx: &mut Transaction<'_, Sqlite>, event: &StoredEvent) -> Ap
             let Some(order_id) = payload.get("order_id").and_then(Value::as_str) else {
                 return Ok(());
             };
-            let channel: Option<String> = sqlx::query_scalar(
-                "SELECT channel FROM orders WHERE establishment_id = ?1 AND id = ?2",
-            )
-            .bind(&event.establishment_id)
-            .bind(order_id)
-            .fetch_optional(&mut **tx)
-            .await?;
-            if channel.as_deref().is_none_or(|c| c == "manual") {
+            let order =
+                notification_subjects::order(&mut **tx, &event.establishment_id, order_id).await?;
+            if order.is_none_or(|order| order.channel == "manual") {
                 return Ok(());
             }
             notification_queue::enqueue_for_devices_in(
@@ -157,21 +151,13 @@ async fn enqueue_new_order(
     occurred_unix: i64,
     now_unix: i64,
 ) -> AppResult<()> {
-    let row: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT channel, state, acceptance_deadline_at FROM orders
-         WHERE establishment_id = ?1 AND id = ?2",
-    )
-    .bind(&event.establishment_id)
-    .bind(&event.aggregate_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some((channel, state, deadline_raw)) = row else {
+    let order =
+        notification_subjects::order(&mut **tx, &event.establishment_id, &event.aggregate_id)
+            .await?;
+    let Some(order) = order.filter(|o| o.channel != "manual" && o.state == "placed") else {
         return Ok(());
     };
-    if channel == "manual" || state != "placed" {
-        return Ok(());
-    }
-    let Ok(deadline) = DateTime::parse_from_rfc3339(&deadline_raw) else {
+    let Ok(deadline) = DateTime::parse_from_rfc3339(&order.acceptance_deadline_at) else {
         return Ok(());
     };
     let expires_at = deadline.with_timezone(&Utc).timestamp();

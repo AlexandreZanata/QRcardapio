@@ -12,12 +12,34 @@ mod access_and_concurrency;
 #[path = "notifications/http_and_sweep.rs"]
 mod http_and_sweep;
 
+#[path = "notifications/customer.rs"]
+mod customer;
+
+#[path = "notifications/devices.rs"]
+mod device_routes;
+
+#[path = "notifications/gone_address.rs"]
+mod gone_address;
+
+#[path = "notifications/isolation.rs"]
+mod isolation;
+
+#[path = "notifications/offers_before_send.rs"]
+mod offers_before_send;
+
+#[path = "notifications/pages.rs"]
+mod pages;
+
+#[path = "notifications/sender_loop.rs"]
+mod sender_loop;
+
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, header};
 use chrono::{DateTime, Duration, Utc};
+use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::SqlitePool;
 use tempfile::TempDir;
@@ -29,15 +51,20 @@ use qrcardapio::application::auth::{AuthSuccess, register_owner};
 use qrcardapio::application::commerce::worker::CONSUMERS;
 use qrcardapio::application::entitlements::Enforcement;
 use qrcardapio::application::fleet::couriers::{self, CourierInput};
-use qrcardapio::application::notifications::devices;
+use qrcardapio::application::notifications::devices::{self, BrowserInput};
 use qrcardapio::application::notifications::send::{Outgoing, deliver_pending};
 use qrcardapio::domain::commercial::{CommercialCatalog, catalog};
 use qrcardapio::domain::entitlements::MemberRole;
 use qrcardapio::domain::events::{EventType, NewEvent};
-use qrcardapio::domain::notifications::PushProvider;
+use qrcardapio::domain::notifications::{NotificationKind, PushProvider, Surface};
 use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::database::init_pool;
-use qrcardapio::infrastructure::database::queries::{domain_events, notification_orders};
+use qrcardapio::infrastructure::database::queries::notification_device_registration::{
+    DeviceRegistration, register_device,
+};
+use qrcardapio::infrastructure::database::queries::{
+    domain_events, notification_orders, notification_queue,
+};
 use qrcardapio::infrastructure::events::dispatcher::dispatch_batch;
 use qrcardapio::infrastructure::security::{PasswordService, sha256_hex};
 use qrcardapio::infrastructure::web_push::{DeliveryResult, PushSubscription};
@@ -402,8 +429,11 @@ impl Fixture {
             &self.est,
             account_id,
             role,
-            &sub,
-            "Mozilla/5.0 (Linux; Android 14) Chrome/126.0",
+            BrowserInput {
+                subscription: &sub,
+                known_device_id: None,
+                user_agent: "Mozilla/5.0 (Linux; Android 14) Chrome/126.0",
+            },
             now,
         )
         .await
@@ -422,8 +452,11 @@ impl Fixture {
             &self.pool,
             &self.est,
             account_id,
-            &sub,
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/604.1",
+            BrowserInput {
+                subscription: &sub,
+                known_device_id: None,
+                user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/604.1",
+            },
             now,
         )
         .await
@@ -474,8 +507,87 @@ impl Fixture {
                 break;
             }
         }
-        Arc::try_unwrap(sent).unwrap().into_inner().unwrap()
+        let sent = Arc::try_unwrap(sent).unwrap().into_inner().unwrap();
+        for notice in &sent {
+            assert_eq!(
+                notice.body["title"], "Loja Teste",
+                "the title of {:?} must name the store",
+                notice.kind
+            );
+        }
+        sent
     }
+
+    pub async fn count(&self, table: &'static str) -> i64 {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+}
+
+/// Registers a browser as the device query does it, without the check of the role.
+pub async fn register_browser(
+    pool: &SqlitePool,
+    est_id: &str,
+    account_id: &str,
+    endpoint: &str,
+    kind: NotificationKind,
+    now_unix: i64,
+) -> (String, bool) {
+    let subscription = PushSubscription::parse(endpoint, TEST_KEY, TEST_AUTH).unwrap();
+    register_device(
+        pool,
+        DeviceRegistration {
+            establishment_id: est_id,
+            account_id,
+            surface: Surface::Team,
+            subscription: &subscription,
+            known_device_id: None,
+            provider: PushProvider::from_endpoint(endpoint).unwrap().as_str(),
+            browser: "chrome",
+            system: "android",
+            default_kinds: &[kind],
+            now_unix,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+pub async fn enqueue_test_notice(
+    pool: &SqlitePool,
+    est_id: &str,
+    device_id: &str,
+    provider: &str,
+    subject_key: &str,
+    now: DateTime<Utc>,
+) -> bool {
+    let mut tx = pool.begin().await.unwrap();
+    let queued = notification_queue::enqueue_device_in(
+        &mut tx,
+        notification_queue::SingleEnqueue {
+            establishment_id: est_id,
+            kind: NotificationKind::Test,
+            subject_key,
+            subject_id: device_id,
+            assignment_no: None,
+            device_id,
+            provider,
+            now_unix: now.timestamp(),
+            expires_at: (now + Duration::minutes(10)).timestamp(),
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    queued
+}
+
+pub async fn html(response: axum::response::Response) -> String {
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    String::from_utf8(bytes.to_vec()).unwrap()
 }
 
 pub fn sub_endpoint(provider: &str, id: &str) -> String {

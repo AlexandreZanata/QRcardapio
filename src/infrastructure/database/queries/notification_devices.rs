@@ -1,12 +1,12 @@
 //! SQLite queries for team and courier Web Push device subscriptions (`notification_devices`).
+//! The registration of a browser lives in `notification_device_registration.rs`.
+//! A row without endpoint only keeps the choices of its browser: it is not listed, tested or sent to.
 
 use sqlx::{Sqlite, SqliteExecutor, SqlitePool, Transaction};
-use uuid::Uuid;
 
-use crate::domain::notifications::{MAX_DEVICES_PER_ACCOUNT, NotificationKind, Surface};
-use crate::error::{AppError, AppResult};
+use crate::domain::notifications::{NotificationKind, Surface};
+use crate::error::AppResult;
 use crate::infrastructure::database::commerce_writes;
-use crate::infrastructure::web_push::PushSubscription;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct DeviceRow {
@@ -24,134 +24,7 @@ pub struct DeviceRow {
     pub last_used_at: i64,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn register_device(
-    pool: &SqlitePool,
-    establishment_id: &str,
-    account_id: &str,
-    surface: Surface,
-    subscription: &PushSubscription,
-    provider: &str,
-    browser: &str,
-    system: &str,
-    default_kinds: &[NotificationKind],
-    now_unix: i64,
-) -> AppResult<(String, bool)> {
-    let (_turn, mut tx) = commerce_writes::begin(pool).await?;
-
-    // Cross-unit cleanup: identical endpoint AND encryption keys prove the same browser switched
-    // to another signed-in person, so drop the previous person's rows everywhere.
-    sqlx::query(
-        "DELETE FROM notification_devices
-         WHERE endpoint = ?1 AND p256dh = ?2 AND auth_secret = ?3 AND account_id <> ?4",
-    )
-    .bind(subscription.endpoint())
-    .bind(subscription.public_key())
-    .bind(subscription.auth_secret())
-    .bind(account_id)
-    .execute(&mut *tx)
-    .await?;
-
-    let existing: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT id, account_id, surface FROM notification_devices
-         WHERE establishment_id = ?1 AND endpoint = ?2",
-    )
-    .bind(establishment_id)
-    .bind(subscription.endpoint())
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    if let Some((id, owner_id, old_surface)) = existing {
-        if owner_id != account_id {
-            return Err(AppError::Conflict("notify.error.endpoint_taken"));
-        }
-        sqlx::query(
-            "UPDATE notification_devices
-             SET surface = ?1, p256dh = ?2, auth_secret = ?3, provider = ?4,
-                 browser = ?5, system = ?6, last_used_at = ?7
-             WHERE establishment_id = ?8 AND id = ?9 AND account_id = ?10",
-        )
-        .bind(surface.as_str())
-        .bind(subscription.public_key())
-        .bind(subscription.auth_secret())
-        .bind(provider)
-        .bind(browser)
-        .bind(system)
-        .bind(now_unix)
-        .bind(establishment_id)
-        .bind(&id)
-        .bind(account_id)
-        .execute(&mut *tx)
-        .await?;
-        if old_surface != surface.as_str() {
-            sqlx::query(
-                "DELETE FROM notification_device_kinds
-                 WHERE establishment_id = ?1 AND device_id = ?2",
-            )
-            .bind(establishment_id)
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?;
-            insert_kinds_in(&mut tx, establishment_id, &id, default_kinds).await?;
-        }
-        tx.commit().await?;
-        return Ok((id, false));
-    }
-
-    let mut replaced_oldest = false;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM notification_devices
-         WHERE establishment_id = ?1 AND account_id = ?2",
-    )
-    .bind(establishment_id)
-    .bind(account_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let excess = count - (MAX_DEVICES_PER_ACCOUNT as i64 - 1);
-    if excess > 0 {
-        let deleted = sqlx::query(
-            "DELETE FROM notification_devices
-             WHERE establishment_id = ?1 AND id IN (
-                 SELECT id FROM notification_devices
-                 WHERE establishment_id = ?1 AND account_id = ?2
-                 ORDER BY last_used_at ASC, registered_at ASC, id ASC
-                 LIMIT ?3
-             )",
-        )
-        .bind(establishment_id)
-        .bind(account_id)
-        .bind(excess)
-        .execute(&mut *tx)
-        .await?;
-        replaced_oldest = deleted.rows_affected() > 0;
-    }
-
-    let id = Uuid::now_v7().to_string();
-    sqlx::query(
-        "INSERT INTO notification_devices (
-            id, establishment_id, account_id, surface, endpoint, p256dh, auth_secret,
-            provider, browser, system, registered_at, last_used_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
-    )
-    .bind(&id)
-    .bind(establishment_id)
-    .bind(account_id)
-    .bind(surface.as_str())
-    .bind(subscription.endpoint())
-    .bind(subscription.public_key())
-    .bind(subscription.auth_secret())
-    .bind(provider)
-    .bind(browser)
-    .bind(system)
-    .bind(now_unix)
-    .execute(&mut *tx)
-    .await?;
-    insert_kinds_in(&mut tx, establishment_id, &id, default_kinds).await?;
-    tx.commit().await?;
-    Ok((id, replaced_oldest))
-}
-
-async fn insert_kinds_in(
+pub(super) async fn insert_kinds_in(
     tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,
     device_id: &str,
@@ -184,6 +57,7 @@ pub async fn list_for_account(
                     provider, browser, system, registered_at, last_used_at
              FROM notification_devices
              WHERE establishment_id = ?1 AND account_id = ?2 AND surface = ?3
+               AND endpoint IS NOT NULL
              ORDER BY last_used_at DESC, registered_at DESC, id ASC",
         )
         .bind(establishment_id)
@@ -195,7 +69,7 @@ pub async fn list_for_account(
             "SELECT id, establishment_id, account_id, surface, endpoint, p256dh, auth_secret,
                     provider, browser, system, registered_at, last_used_at
              FROM notification_devices
-             WHERE establishment_id = ?1 AND account_id = ?2
+             WHERE establishment_id = ?1 AND account_id = ?2 AND endpoint IS NOT NULL
              ORDER BY last_used_at DESC, registered_at DESC, id ASC",
         )
         .bind(establishment_id)
@@ -232,7 +106,7 @@ pub async fn get_device<'e>(
         "SELECT id, establishment_id, account_id, surface, endpoint, p256dh, auth_secret,
                 provider, browser, system, registered_at, last_used_at
          FROM notification_devices
-         WHERE establishment_id = ?1 AND id = ?2",
+         WHERE establishment_id = ?1 AND id = ?2 AND endpoint IS NOT NULL",
     )
     .bind(establishment_id)
     .bind(device_id)
@@ -250,7 +124,7 @@ pub async fn get_device_for_account<'e>(
         "SELECT id, establishment_id, account_id, surface, endpoint, p256dh, auth_secret,
                 provider, browser, system, registered_at, last_used_at
          FROM notification_devices
-         WHERE establishment_id = ?1 AND account_id = ?2 AND id = ?3",
+         WHERE establishment_id = ?1 AND account_id = ?2 AND id = ?3 AND endpoint IS NOT NULL",
     )
     .bind(establishment_id)
     .bind(account_id)
@@ -271,6 +145,7 @@ pub async fn replace_kinds(
         "SELECT EXISTS(
              SELECT 1 FROM notification_devices
              WHERE establishment_id = ?1 AND account_id = ?2 AND id = ?3 AND surface = 'team'
+               AND endpoint IS NOT NULL
          )",
     )
     .bind(establishment_id)
@@ -347,7 +222,9 @@ pub async fn touch_last_used_in(
     Ok(())
 }
 
-pub async fn delete_if_matching_keys_in(
+/// The provider says that this address no longer exists. The row stays without it, so the browser
+/// finds its choices with the device id when it registers again.
+pub async fn clear_address_if_matching_keys_in(
     tx: &mut Transaction<'_, Sqlite>,
     establishment_id: &str,
     device_id: &str,
@@ -356,7 +233,8 @@ pub async fn delete_if_matching_keys_in(
     auth_secret: &str,
 ) -> AppResult<()> {
     sqlx::query(
-        "DELETE FROM notification_devices
+        "UPDATE notification_devices
+         SET endpoint = NULL, p256dh = NULL, auth_secret = NULL
          WHERE establishment_id = ?1 AND id = ?2 AND account_id = ?3
            AND p256dh = ?4 AND auth_secret = ?5",
     )

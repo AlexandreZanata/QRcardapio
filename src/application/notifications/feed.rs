@@ -6,23 +6,7 @@ use sqlx::{Acquire, Sqlite, Transaction};
 
 use crate::domain::notifications::{NotificationKind, Surface, TABLE_CALL_DEDUPE_SECONDS};
 use crate::error::AppResult;
-use crate::infrastructure::database::queries::notification_queue;
-
-async fn courier_account_id(
-    tx: &mut Transaction<'_, Sqlite>,
-    establishment_id: &str,
-    courier_id: &str,
-) -> AppResult<Option<String>> {
-    Ok(sqlx::query_scalar(
-        "SELECT account_id FROM fleet_couriers
-         WHERE establishment_id = ?1 AND id = ?2 AND is_active = 1 AND account_id IS NOT NULL",
-    )
-    .bind(establishment_id)
-    .bind(courier_id)
-    .fetch_optional(&mut **tx)
-    .await?
-    .flatten())
-}
+use crate::infrastructure::database::queries::{notification_queue, notification_subjects};
 
 async fn finish_savepoint(
     sp: Transaction<'_, Sqlite>,
@@ -85,7 +69,9 @@ pub async fn enqueue_courier_offer_in(
         return;
     };
     let res = async {
-        let Some(account_id) = courier_account_id(&mut sp, establishment_id, courier_id).await?
+        let Some(account_id) =
+            notification_subjects::courier_account_id(&mut *sp, establishment_id, courier_id)
+                .await?
         else {
             return Ok(());
         };
@@ -124,7 +110,9 @@ pub async fn enqueue_courier_assigned_in(
         return;
     };
     let res = async {
-        let Some(account_id) = courier_account_id(&mut sp, establishment_id, courier_id).await?
+        let Some(account_id) =
+            notification_subjects::courier_account_id(&mut *sp, establishment_id, courier_id)
+                .await?
         else {
             return Ok(());
         };
@@ -162,7 +150,9 @@ pub async fn enqueue_courier_trip_in(
         return;
     };
     let res = async {
-        let Some(account_id) = courier_account_id(&mut sp, establishment_id, courier_id).await?
+        let Some(account_id) =
+            notification_subjects::courier_account_id(&mut *sp, establishment_id, courier_id)
+                .await?
         else {
             return Ok(());
         };
@@ -201,7 +191,9 @@ pub async fn enqueue_courier_removed_in(
         return;
     };
     let res = async {
-        let Some(account_id) = courier_account_id(&mut sp, establishment_id, courier_id).await?
+        let Some(account_id) =
+            notification_subjects::courier_account_id(&mut *sp, establishment_id, courier_id)
+                .await?
         else {
             return Ok(());
         };
@@ -276,17 +268,13 @@ pub async fn enqueue_table_call_in(
     let res = async {
         // Suppress repeats of the same open call kind within 30 s on this session.
         // Timestamps are parsed instead of compared as text (`Z` vs `+00:00`).
-        let recent: Vec<String> = sqlx::query_scalar(
-            "SELECT created_at FROM table_waiter_calls
-             WHERE establishment_id = ?1 AND session_id = ?2
-               AND status = 'open' AND kind = ?3 AND id <> ?4
-             ORDER BY created_at DESC LIMIT 20",
+        let recent = notification_subjects::other_open_call_times(
+            &mut *sp,
+            establishment_id,
+            session_id,
+            call_kind,
+            call_id,
         )
-        .bind(establishment_id)
-        .bind(session_id)
-        .bind(call_kind)
-        .bind(call_id)
-        .fetch_all(&mut *sp)
         .await?;
         let suppressed = recent.iter().any(|raw| {
             DateTime::parse_from_rfc3339(raw)
@@ -336,16 +324,10 @@ pub async fn enqueue_customer_on_the_way_in(
         return;
     };
     let res = async {
-        let order_state: Option<String> =
-            sqlx::query_scalar("SELECT state FROM orders WHERE establishment_id = ?1 AND id = ?2")
-                .bind(establishment_id)
-                .bind(order_id)
-                .fetch_optional(&mut *sp)
-                .await?;
-        if matches!(
-            order_state.as_deref(),
-            None | Some("completed" | "cancelled" | "rejected")
-        ) {
+        let order = notification_subjects::order(&mut *sp, establishment_id, order_id).await?;
+        if order.is_none_or(|order| {
+            matches!(order.state.as_str(), "completed" | "cancelled" | "rejected")
+        }) {
             return Ok(());
         }
         let subject_key = format!("pickup:{delivery_id}:{assignment_no}");

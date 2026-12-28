@@ -6,8 +6,12 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn;
 use axum::routing::{get, post};
+use chrono::Utc;
 
 use crate::app::AppState;
+use crate::application::notifications::audience::offered_team_kinds;
+use crate::error::AppResult;
+use crate::http::middleware::auth::TenantContext;
 use crate::http::middleware::security_headers::no_store;
 
 const NOTIFY_BODY_LIMIT: usize = 16 * 1024;
@@ -50,6 +54,24 @@ pub fn router() -> Router<AppState> {
         .layer(from_fn(no_store));
 
     Router::new().merge(team).merge(courier)
+}
+
+/// `true` when `/dashboard/notifications` opens for this person, so a page may link to it:
+/// the server has a key and at least one kind is offered to the role right now.
+pub(crate) async fn page_available(state: &AppState, tenant: &TenantContext) -> AppResult<bool> {
+    if state.staff_push_public_key.is_none() {
+        return Ok(false);
+    }
+    let offered = offered_team_kinds(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+        Utc::now(),
+    )
+    .await?;
+    Ok(!offered.is_empty())
 }
 
 pub(crate) fn render_worker_script(paths: &[&str], home: &str) -> String {

@@ -51,11 +51,11 @@ Give establishments with their own couriers a simple dispatch board, a courier w
 - Optional customer tracking view (delivery status, first name, and approximate next-stop position link behind a separate revocable courier consent).
 - One-tap external map link on `/courier` (discloses delivery address to Google Maps only when the courier taps).
 - Courier PWA at `/courier`: installable, server-rendered pages with small vanilla JS, live offer polling while visible, offline shell cache.
+- Opt-in phone notices for couriers (new offers, manual assignments, trips, and cancelled or reassigned deliveries) that arrive with the page closed or the phone locked, when the server has a VAPID key ([ADR-035](../decisions/ADR-035-notifications.md)). Without the notices, offers need `/courier` to stay open.
 - Full `pt-BR`, `en` and `es` UI with zero-reload switching.
 
 ## 5. Future scope
 
-- Web Push notifications to couriers when the page is closed or the phone is locked (offers currently require `/courier` to stay open).
 - Route optimization and ETA prediction.
 - Delivery-fee calculation by distance (requires maps with external costs, billed through the `external_usage` add-on).
 - Courier hiring, marketplaces, bank/PIX payouts or payment intermediation remain out of scope.

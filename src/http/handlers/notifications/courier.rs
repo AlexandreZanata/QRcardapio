@@ -8,11 +8,11 @@ use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use serde_json::{Value, json};
 
-use super::devices::DeviceSubscriptionInput;
+use super::devices::{DeviceSubscriptionInput, user_agent};
 use super::render_worker_script;
 use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
-use crate::application::notifications::devices as notify_devices;
+use crate::application::notifications::devices::{self as notify_devices, BrowserInput};
 use crate::domain::billing::billing_date;
 use crate::domain::entitlements::Operation;
 use crate::domain::notifications::{COURIER_HOME_PATH, COURIER_PATHS, Surface};
@@ -65,16 +65,15 @@ pub async fn register_courier(
         return Err(AppError::NotFound("error.not_found"));
     }
     let subscription = PushSubscription::parse(&input.endpoint, &input.p256dh, &input.auth)?;
-    let user_agent = headers
-        .get(header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
     let (id, replaced_oldest) = notify_devices::register_courier_device(
         &state.pool,
         &tenant.establishment.id,
         &tenant.auth.account.id,
-        &subscription,
-        user_agent,
+        BrowserInput {
+            subscription: &subscription,
+            known_device_id: input.device_id.as_deref(),
+            user_agent: user_agent(&headers),
+        },
         now,
     )
     .await?;

@@ -113,11 +113,16 @@ export function createOrderNotifier({ box, btn, status, safeT, locale, request }
         const sub = await reg?.pushManager.getSubscription().catch(() => null);
         const targetEndpoint = endpoint || sub?.endpoint || "";
         if (targetEndpoint) {
-          await request("/orders/" + encodeURIComponent(order.order_id) + "/notifications", {
+          const { response } = await request("/orders/" + encodeURIComponent(order.order_id) + "/notifications", {
             cancel_token: order.cancel_token,
             enabled: false,
             endpoint: targetEndpoint,
           });
+          if (!response.ok) {
+            // The server still sends them, so the button keeps offering to stop.
+            statusKey = "error";
+            return;
+          }
         }
         delete enabledMap[order.order_id];
         writeMap(storageKey, enabledMap);

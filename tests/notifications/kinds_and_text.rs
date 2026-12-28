@@ -355,6 +355,34 @@ async fn every_team_kind_delivers_localized_without_pii_and_with_right_paths() {
             .iter()
             .all(|n| n.urgency == "high" && n.body["path"] == "/dashboard/tables")
     );
+    // The label is free text that already says "Mesa 7", so no text repeats the word.
+    for (endpoint, call, bill) in [
+        (
+            &ep_owner,
+            "Mesa 7: chamou o garçom.",
+            "Mesa 7: pediu a conta.",
+        ),
+        (
+            &ep_mgr,
+            "Mesa 7: called the waiter.",
+            "Mesa 7: asked for the bill.",
+        ),
+        (
+            &ep_cashier,
+            "Mesa 7: llamó al mesero.",
+            "Mesa 7: pidió la cuenta.",
+        ),
+    ] {
+        let mut bodies: Vec<_> = calls
+            .iter()
+            .filter(|n| &n.endpoint == endpoint)
+            .map(|n| n.body["body"].as_str().unwrap())
+            .collect();
+        bodies.sort_unstable();
+        let mut expected = [call, bill];
+        expected.sort_unstable();
+        assert_eq!(bodies, expected);
+    }
 
     // Answered call before send -> skipped.
     let mut tx = f.pool.begin().await.unwrap();
@@ -522,7 +550,7 @@ async fn cancellation_rules_for_team_external_and_customer() {
         now,
     )
     .await;
-    assert!(f.drain_fake(now).await.is_empty());
+    assert!(f.drain_fake(Utc::now()).await.is_empty());
 }
 
 #[tokio::test]
@@ -594,7 +622,7 @@ async fn courier_offers_trips_manual_assign_and_removals() {
     )
     .await
     .unwrap();
-    assert!(f.drain_fake(now).await.is_empty());
+    assert!(f.drain_fake(Utc::now()).await.is_empty());
 
     // Courier unassigns himself -> NO courier_removed notification.
     let version = delivery_version(&f.pool, &f.est, &del_offer).await;
@@ -617,7 +645,7 @@ async fn courier_offers_trips_manual_assign_and_removals() {
     )
     .await
     .unwrap();
-    assert!(f.drain_fake(now).await.is_empty());
+    assert!(f.drain_fake(Utc::now()).await.is_empty());
 
     // Manual assign twice (two assignments) -> two courier_assigned notices.
     let version = delivery_version(&f.pool, &f.est, &del_offer).await;

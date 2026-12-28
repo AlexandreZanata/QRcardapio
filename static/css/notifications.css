@@ -54,6 +54,11 @@
   box-shadow: 4px 4px 0 #161721;
 }
 
+.notify-status-card h2 {
+  margin: 0;
+  color: #161721;
+}
+
 .notify-status-row {
   display: flex;
   flex-wrap: wrap;
@@ -85,16 +90,16 @@
   min-height: 44px;
 }
 
-.notify-device-grid {
+.notify-columns,
+.notify-device-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
   gap: 1rem;
+  align-items: start;
 }
 
 .notify-device-card {
-  display: grid;
-  gap: 0.9rem;
-  padding: 1.25rem;
+  min-width: 0;
+  padding: 0.75rem 1.25rem;
   background: #fff9ee;
   border: 2px solid #161721;
   border-radius: 1rem;
@@ -105,18 +110,58 @@
   border-top: 7px solid #263be8;
 }
 
+.notify-device-card[open] {
+  padding-bottom: 1.25rem;
+}
+
+.notify-device-card > form {
+  margin-top: 0.75rem;
+}
+
 .notify-device-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.6rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.notify-device-head::before {
+  grid-row: 1 / 3;
+}
+
+.notify-device-head h2,
+.notify-device-head .notify-device-meta {
+  grid-column: 2;
 }
 
 .notify-device-head h2 {
   margin: 0;
   font-size: 1.05rem;
   color: #161721;
+}
+
+.notify-device-head .badge {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+
+.notify-device-head::-webkit-details-marker,
+.notify-help-box summary::-webkit-details-marker {
+  display: none;
+}
+
+.notify-device-head::before,
+.notify-help-box summary::before {
+  content: "▸";
+  margin-inline-end: 0.4rem;
+  color: #161721;
+}
+
+[open] > .notify-device-head::before,
+.notify-help-box[open] summary::before {
+  content: "▾";
 }
 
 .notify-device-meta {
@@ -127,6 +172,7 @@
 
 .notify-kind-list {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: 0.6rem;
   margin: 0;
   padding: 0;
@@ -169,6 +215,7 @@
 }
 
 .notify-device-actions {
+  margin-top: 0.75rem;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -186,7 +233,6 @@
 
 .notify-help-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: 1rem;
 }
 
@@ -220,11 +266,28 @@
   border-radius: 1rem;
 }
 
+/* On a computer the help stands beside the devices. */
+@media (min-width: 1100px) {
+  .notify-columns {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+}
+
 @media (max-width: 600px) {
   .notify-hero,
-  .notify-status-card,
-  .notify-device-card {
+  .notify-status-card {
     padding: 1rem;
+  }
+
+  .notify-device-card {
+    padding-inline: 1rem;
+  }
+
+  .notify-device-head .badge {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: start;
+    margin-top: 0.35rem;
   }
 
   .notify-action-btn,
@@ -240,6 +303,7 @@
 
 .notify-action-btn:focus-visible,
 .notify-kind-row:focus-within,
+.notify-device-head:focus-visible,
 .notify-help-box summary:focus-visible {
   outline: 3px solid #263be8;
   outline-offset: 2px;

@@ -13,8 +13,19 @@ use crate::domain::notifications::{
 };
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
+use crate::infrastructure::database::queries::notification_device_registration::{
+    self, DeviceRegistration,
+};
 use crate::infrastructure::database::queries::{notification_devices, notification_queue};
 use crate::infrastructure::web_push::PushSubscription;
+
+/// The browser of a registration, as it presents itself.
+pub struct BrowserInput<'a> {
+    pub subscription: &'a PushSubscription,
+    /// Device id the page kept from the last registration of this person in this browser.
+    pub known_device_id: Option<&'a str>,
+    pub user_agent: &'a str,
+}
 
 #[allow(clippy::too_many_arguments)]
 pub async fn register_team_device(
@@ -24,28 +35,21 @@ pub async fn register_team_device(
     est_id: &str,
     account_id: &str,
     role: MemberRole,
-    subscription: &PushSubscription,
-    user_agent: &str,
+    browser: BrowserInput<'_>,
     now: DateTime<Utc>,
 ) -> AppResult<(String, bool)> {
     let offered = offered_team_kinds(pool, catalog, enforcement, est_id, role, now).await?;
     if offered.is_empty() {
         return Err(AppError::Forbidden("error.permission_denied"));
     }
-    let provider = PushProvider::from_endpoint(subscription.endpoint())
-        .ok_or(AppError::Validation("commerce.invalid_push_subscription"))?;
-    let (browser, system) = parse_device_label(user_agent);
-    notification_devices::register_device(
+    register(
         pool,
         est_id,
         account_id,
         Surface::Team,
-        subscription,
-        provider.as_str(),
         browser,
-        system,
         &offered,
-        now.timestamp(),
+        now,
     )
     .await
 }
@@ -54,24 +58,47 @@ pub async fn register_courier_device(
     pool: &SqlitePool,
     est_id: &str,
     account_id: &str,
-    subscription: &PushSubscription,
-    user_agent: &str,
+    browser: BrowserInput<'_>,
     now: DateTime<Utc>,
 ) -> AppResult<(String, bool)> {
-    let provider = PushProvider::from_endpoint(subscription.endpoint())
-        .ok_or(AppError::Validation("commerce.invalid_push_subscription"))?;
-    let (browser, system) = parse_device_label(user_agent);
-    notification_devices::register_device(
+    register(
         pool,
         est_id,
         account_id,
         Surface::Courier,
-        subscription,
-        provider.as_str(),
         browser,
-        system,
         &NotificationKind::COURIER_ALL,
-        now.timestamp(),
+        now,
+    )
+    .await
+}
+
+async fn register(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    account_id: &str,
+    surface: Surface,
+    input: BrowserInput<'_>,
+    default_kinds: &[NotificationKind],
+    now: DateTime<Utc>,
+) -> AppResult<(String, bool)> {
+    let provider = PushProvider::from_endpoint(input.subscription.endpoint())
+        .ok_or(AppError::Validation("commerce.invalid_push_subscription"))?;
+    let (browser, system) = parse_device_label(input.user_agent);
+    notification_device_registration::register_device(
+        pool,
+        DeviceRegistration {
+            establishment_id,
+            account_id,
+            surface,
+            subscription: input.subscription,
+            known_device_id: input.known_device_id,
+            provider: provider.as_str(),
+            browser,
+            system,
+            default_kinds,
+            now_unix: now.timestamp(),
+        },
     )
     .await
 }
@@ -99,44 +126,40 @@ pub async fn update_team_kinds(
     notification_devices::replace_kinds(pool, est_id, account_id, device_id, &filtered).await
 }
 
-/// Enqueues a single test notification to one device owned by `account_id`.
-/// A repeat click within 10 s returns `Ok(true)` (rate-limited silently without a second row).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TestOutcome {
+    /// Waiting in the queue: this request put it there, or one of the last 10 seconds did.
+    Queued,
+    /// The queue of the establishment is full, so no notice will arrive.
+    QueueFull,
+    /// Not a team device of this person in this establishment.
+    UnknownDevice,
+}
+
+/// Enqueues a single test notification to one team device owned by `account_id`.
 pub async fn enqueue_test(
     pool: &SqlitePool,
     est_id: &str,
     account_id: &str,
     device_id: &str,
     now: DateTime<Utc>,
-) -> AppResult<bool> {
-    let Some(device) =
-        notification_devices::get_device_for_account(pool, est_id, account_id, device_id).await?
-    else {
-        return Ok(false);
-    };
-    if device.surface != Surface::Team.as_str() {
-        return Ok(false);
-    }
+) -> AppResult<TestOutcome> {
     let now_unix = now.timestamp();
-    if notification_queue::has_test_since(
-        pool,
-        est_id,
-        &device.id,
-        now_unix - TEST_COOLDOWN_SECONDS,
-    )
-    .await?
-    {
-        return Ok(true);
-    }
+    // Device and cooldown are read inside the write turn: two clicks at once queue one notice.
     let (_turn, mut tx) = commerce_writes::begin(pool).await?;
-    if notification_devices::get_device_for_account(&mut *tx, est_id, account_id, device_id)
-        .await?
-        .is_none()
-    {
-        return Ok(false);
+    let device =
+        notification_devices::get_device_for_account(&mut *tx, est_id, account_id, device_id)
+            .await?;
+    let Some(device) = device.filter(|device| device.surface == Surface::Team.as_str()) else {
+        return Ok(TestOutcome::UnknownDevice);
+    };
+    let since = now_unix - TEST_COOLDOWN_SECONDS;
+    if notification_queue::has_test_since(&mut *tx, est_id, &device.id, since).await? {
+        return Ok(TestOutcome::Queued);
     }
     let subject_key = format!("test:{}", Uuid::now_v7());
     let expires_at = now_unix.saturating_add(NotificationKind::Test.default_lifetime_secs());
-    notification_queue::enqueue_device_in(
+    let queued = notification_queue::enqueue_device_in(
         &mut tx,
         notification_queue::SingleEnqueue {
             establishment_id: est_id,
@@ -152,7 +175,11 @@ pub async fn enqueue_test(
     )
     .await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(if queued {
+        TestOutcome::Queued
+    } else {
+        TestOutcome::QueueFull
+    })
 }
 
 pub async fn revoke(

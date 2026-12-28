@@ -14,6 +14,9 @@ pub struct NotificationDeviceView {
     pub browser_key: String,
     pub system_key: String,
     pub last_used_label: String,
+    pub kinds_on: usize,
+    pub kinds_on_key: &'static str,
+    pub kinds_on_args: String,
     pub kinds: Vec<DeviceKindView>,
 }
 
@@ -28,7 +31,8 @@ pub struct NotificationsPageTemplate {
     pub active_nav: &'static str,
     pub csrf_token: String,
     pub push_public_key: String,
-    pub push_scope: String,
+    pub establishment_id: String,
+    pub account_id: String,
     pub replaced_oldest: bool,
     pub devices: Vec<NotificationDeviceView>,
 }

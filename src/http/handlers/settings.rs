@@ -15,6 +15,7 @@ use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::entitlements::Operation;
 use crate::error::{AppError, AppResult};
+use crate::http::handlers::notifications;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
@@ -76,20 +77,7 @@ pub async fn settings_page(
     )
     .await?
     .is_ok();
-    let notifications_enabled = if state.staff_push_public_key.is_some() {
-        !crate::application::notifications::audience::offered_team_kinds(
-            &state.pool,
-            &state.commercial_catalog,
-            state.billing.enforcement(),
-            &est.id,
-            tenant.role,
-            chrono::Utc::now(),
-        )
-        .await?
-        .is_empty()
-    } else {
-        false
-    };
+    let notifications_enabled = notifications::page_available(&state, &tenant).await?;
     let (jar, flash) = take_flash(jar);
 
     let tpl = SettingsTemplate {
@@ -175,20 +163,7 @@ pub async fn settings_submit(
             )
             .await?
             .is_ok();
-            let notifications_enabled = if state.staff_push_public_key.is_some() {
-                !crate::application::notifications::audience::offered_team_kinds(
-                    &state.pool,
-                    &state.commercial_catalog,
-                    state.billing.enforcement(),
-                    &tenant.establishment.id,
-                    tenant.role,
-                    chrono::Utc::now(),
-                )
-                .await?
-                .is_empty()
-            } else {
-                false
-            };
+            let notifications_enabled = notifications::page_available(&state, &tenant).await?;
             let tpl = SettingsTemplate {
                 google_enabled: state.google.is_some(),
                 mcp_enabled: state.config.mcp_enabled,

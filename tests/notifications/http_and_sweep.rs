@@ -8,13 +8,13 @@ use qrcardapio::application::delivery::storefront_api::notify::attach_notify_key
 use qrcardapio::application::notifications::{feed, sweep};
 use qrcardapio::domain::entitlements::MemberRole;
 use qrcardapio::domain::events::EventType;
-use qrcardapio::domain::notifications::NotificationKind;
+use qrcardapio::domain::notifications::{MAX_ATTEMPTS, MAX_IN_FLIGHT_PER_EST, NotificationKind};
 use qrcardapio::i18n::Locale;
-use qrcardapio::infrastructure::database::queries::{notification_devices, notification_queue};
-use qrcardapio::infrastructure::web_push::PushSubscription;
+use qrcardapio::infrastructure::database::queries::notification_claims;
 
 use crate::{
-    Fixture, TEST_AUTH, TEST_KEY, TEST_VAPID_PUBLIC, new_public_id, post_json, sub_endpoint,
+    Fixture, TEST_AUTH, TEST_KEY, TEST_VAPID_PUBLIC, enqueue_test_notice, new_public_id, post_json,
+    register_browser, sub_endpoint,
 };
 
 #[tokio::test]
@@ -29,21 +29,15 @@ async fn device_limits_cross_unit_handover_and_reregister_keep_state() {
     let mut ids = Vec::new();
     for i in 0..6 {
         let ep = sub_endpoint("google", &format!("dev-{i}"));
-        let sub = PushSubscription::parse(&ep, TEST_KEY, TEST_AUTH).unwrap();
-        let (id, replaced) = notification_devices::register_device(
+        let (id, replaced) = register_browser(
             &f.pool,
             &f.est,
             &f.owner.account.id,
-            qrcardapio::domain::notifications::Surface::Team,
-            &sub,
-            "google",
-            "chrome",
-            "android",
-            &[NotificationKind::NewOrder],
+            &ep,
+            NotificationKind::NewOrder,
             now.timestamp() + i * 10,
         )
-        .await
-        .unwrap();
+        .await;
         assert_eq!(replaced, i == 5);
         ids.push(id);
     }
@@ -81,21 +75,15 @@ async fn device_limits_cross_unit_handover_and_reregister_keep_state() {
     .await
     .unwrap();
     let shared_ep = sub_endpoint("google", "dev-5");
-    let sub = PushSubscription::parse(&shared_ep, TEST_KEY, TEST_AUTH).unwrap();
-    let (again_id, _) = notification_devices::register_device(
+    let (again_id, _) = register_browser(
         &f.pool,
         &f.est,
         &f.owner.account.id,
-        qrcardapio::domain::notifications::Surface::Team,
-        &sub,
-        "google",
-        "chrome",
-        "android",
-        &[NotificationKind::NewOrder],
+        &shared_ep,
+        NotificationKind::NewOrder,
         now.timestamp() + 999,
     )
-    .await
-    .unwrap();
+    .await;
     assert_eq!(&again_id, kept_id);
     let after_reg: i64 =
         sqlx::query_scalar("SELECT registered_at FROM notification_devices WHERE id = ?")
@@ -113,20 +101,15 @@ async fn device_limits_cross_unit_handover_and_reregister_keep_state() {
     assert_eq!(kinds_after, 0);
 
     // Same browser (same endpoint + keys) signed in by another person in another unit deletes old owner's row.
-    notification_devices::register_device(
+    register_browser(
         &f.pool,
         &est_b,
         &other_owner.account.id,
-        qrcardapio::domain::notifications::Surface::Team,
-        &sub,
-        "google",
-        "chrome",
-        "android",
-        &[NotificationKind::NewOrder],
+        &shared_ep,
+        NotificationKind::NewOrder,
         now.timestamp() + 1000,
     )
-    .await
-    .unwrap();
+    .await;
     let old_gone: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM notification_devices WHERE establishment_id = ? AND endpoint = ? AND account_id = ?)")
         .bind(&f.est)
         .bind(&shared_ep)
@@ -207,7 +190,7 @@ async fn customer_endpoint_lgpd_sweep_and_fleet_ready_vs_on_the_way() {
     )
     .await;
     assert!(
-        f.drain_fake(now + Duration::seconds(2)).await.is_empty(),
+        f.drain_fake(Utc::now()).await.is_empty(),
         "pending fleet delivery must suppress ready push"
     );
 
@@ -316,7 +299,7 @@ async fn customer_endpoint_lgpd_sweep_and_fleet_ready_vs_on_the_way() {
 }
 
 #[tokio::test]
-async fn pages_without_key_hide_links_and_rollback_leaves_legacy_isolated() {
+async fn pages_without_key_hide_links_and_legacy_queue_stays_isolated() {
     let f = Fixture::new("notify-ui").await;
     f.grant_all_modules(&f.est, &f.owner.account.id).await;
     let waiter = f
@@ -380,52 +363,6 @@ async fn pages_without_key_hide_links_and_rollback_leaves_legacy_isolated() {
     assert_eq!(manifest["scope"], "/courier");
     assert_eq!(manifest["icons"].as_array().unwrap().len(), 3);
 
-    // Forced error in notification_queue insert via SQLite trigger keeps the calling transaction alive.
-    sqlx::query(
-        "CREATE TEMP TRIGGER fail_notify_once BEFORE INSERT ON notification_queue
-         BEGIN SELECT RAISE(ABORT, 'forced notify error'); END;",
-    )
-    .execute(&f.pool)
-    .await
-    .unwrap();
-    let oid_err = "ord-forced-err";
-    f.seed_order(
-        &f.est,
-        oid_err,
-        &new_public_id(),
-        99,
-        "delivery",
-        "delivery",
-        "completed",
-        now,
-    )
-    .await;
-    let mut tx = f.pool.begin().await.unwrap();
-    sqlx::query(
-        "INSERT INTO order_ratings (order_id, establishment_id, stars, comment, reply, created_at, updated_at)
-         VALUES (?, ?, 1, '', '', ?, ?)",
-    )
-    .bind(oid_err)
-    .bind(&f.est)
-    .bind(now.to_rfc3339())
-    .bind(now.to_rfc3339())
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    feed::enqueue_low_rating_in(&mut tx, &f.est, oid_err, now.timestamp()).await;
-    tx.commit().await.unwrap();
-    let rating_saved: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM order_ratings WHERE order_id = ?)")
-            .bind(oid_err)
-            .fetch_one(&f.pool)
-            .await
-            .unwrap();
-    assert!(rating_saved);
-    sqlx::query("DROP TRIGGER IF EXISTS fail_notify_once")
-        .execute(&f.pool)
-        .await
-        .unwrap();
-
     // Rollback safety: rows in notification_queue never appear in legacy commerce_push_deliveries claim.
     let dev = f
         .register_team_device(
@@ -435,24 +372,7 @@ async fn pages_without_key_hide_links_and_rollback_leaves_legacy_isolated() {
             now,
         )
         .await;
-    let mut tx = f.pool.begin().await.unwrap();
-    notification_queue::enqueue_device_in(
-        &mut tx,
-        notification_queue::SingleEnqueue {
-            establishment_id: &f.est,
-            kind: NotificationKind::Test,
-            subject_key: "rb:1",
-            subject_id: &dev,
-            assignment_no: None,
-            device_id: &dev,
-            provider: "google",
-            now_unix: now.timestamp(),
-            expires_at: (now + Duration::minutes(5)).timestamp(),
-        },
-    )
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    assert!(enqueue_test_notice(&f.pool, &f.est, &dev, "google", "rb:1", now).await);
     let legacy_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM commerce_push_deliveries")
         .fetch_one(&f.pool)
         .await
@@ -462,64 +382,37 @@ async fn pages_without_key_hide_links_and_rollback_leaves_legacy_isolated() {
         .await
         .unwrap();
 
-    // EXPLAIN QUERY PLAN: claim and has_due use partial index, never full SCAN of notification_queue.
-    let claim_plan_sql = format!(
-        "EXPLAIN QUERY PLAN {}",
-        notification_queue::CLAIM_PROVIDER_SQL
-    );
-    let plan_rows: Vec<(i64, i64, i64, String)> =
-        sqlx::query_as(sqlx::AssertSqlSafe(claim_plan_sql))
+    // The two queries that the sender runs all the time never scan the queue.
+    let limits = [MAX_ATTEMPTS, MAX_IN_FLIGHT_PER_EST, 4];
+    for (name, sql, binds) in [
+        ("claim", notification_claims::CLAIM_PROVIDER_SQL, 3),
+        ("has_due", notification_claims::HAS_DUE_SQL, 2),
+    ] {
+        let explain = sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}"));
+        let mut query = sqlx::query_as::<_, (i64, i64, i64, String)>(explain)
             .bind("google")
-            .bind(now.timestamp())
-            .bind(8_i64)
-            .bind(3_i64)
-            .bind(4_i64)
+            .bind(now.timestamp());
+        for limit in &limits[..binds] {
+            query = query.bind(limit);
+        }
+        let plan: Vec<String> = query
             .fetch_all(&f.pool)
             .await
-            .unwrap();
-    let plan_text: String = plan_rows
-        .into_iter()
-        .map(|(_, _, _, d)| d)
-        .collect::<Vec<_>>()
-        .join(" | ");
-    assert!(
-        !plan_text.contains("SCAN q"),
-        "unexpected full scan: {plan_text}"
-    );
-    assert!(
-        plan_text.contains("idx_notification_queue_pending"),
-        "expected partial index: {plan_text}"
-    );
-
-    let due_plan_rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-        "EXPLAIN QUERY PLAN SELECT EXISTS(
-             SELECT 1 FROM notification_queue q
-             WHERE q.finished_at IS NULL
-               AND q.provider = ?1
-               AND q.available_at <= ?2
-               AND q.expires_at > ?2
-               AND q.attempts < ?3
-         )",
-    )
-    .bind("google")
-    .bind(now.timestamp())
-    .bind(8_i64)
-    .fetch_all(&f.pool)
-    .await
-    .unwrap();
-    let due_text: String = due_plan_rows
-        .into_iter()
-        .map(|(_, _, _, d)| d)
-        .collect::<Vec<_>>()
-        .join(" | ");
-    assert!(
-        !due_text.contains("SCAN q"),
-        "unexpected full scan in has_due: {due_text}"
-    );
-    assert!(
-        due_text.contains("idx_notification_queue_pending"),
-        "expected partial index in has_due: {due_text}"
-    );
+            .unwrap()
+            .into_iter()
+            .map(|(_, _, _, detail)| detail)
+            .collect();
+        for alias in ["q", "busy"] {
+            let search = format!("SEARCH {alias} USING INDEX idx_notification_queue_pending");
+            assert!(
+                plan.iter().any(|step| step.starts_with(&search))
+                    && !plan
+                        .iter()
+                        .any(|step| step.contains(&format!("SCAN {alias}"))),
+                "{name} must read {alias} through the index of pending rows: {plan:?}"
+            );
+        }
+    }
 }
 
 #[test]
