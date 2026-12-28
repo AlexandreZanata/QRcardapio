@@ -1,10 +1,10 @@
 //! Leases and results of the Web Push sender (`notification_queue`).
 
-use sqlx::SqlitePool;
+use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use super::{notification_devices, notification_orders};
 use crate::domain::notifications::{
-    GONE_RECHECK_SECONDS, LEASE_SECONDS, MAX_ATTEMPTS, MAX_IN_FLIGHT_PER_EST, PushProvider,
+    LEASE_SECONDS, MAX_ATTEMPTS, MAX_IN_FLIGHT_PER_EST, NEW_ADDRESS_SECONDS, PushProvider,
 };
 use crate::error::AppResult;
 use crate::infrastructure::database::commerce_writes;
@@ -214,6 +214,31 @@ pub struct GoneTarget<'a> {
     pub auth_secret: &'a str,
 }
 
+/// Whether the browser gave the address of the notice less than `NEW_ADDRESS_SECONDS` ago. The
+/// address may be newer than the one that was tried.
+async fn address_is_new_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    notice: &QueuedNotice,
+    now_unix: i64,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+             SELECT 1 FROM notification_devices
+             WHERE establishment_id = ?1 AND id = ?2
+               AND endpoint IS NOT NULL AND last_used_at > ?4
+         ) OR EXISTS(
+             SELECT 1 FROM notification_order_subscriptions
+             WHERE establishment_id = ?1 AND id = ?3 AND registered_at > ?4
+         )",
+    )
+    .bind(&notice.establishment_id)
+    .bind(notice.device_id.as_deref())
+    .bind(notice.order_subscription_id.as_deref())
+    .bind(now_unix - NEW_ADDRESS_SECONDS)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 pub async fn record_result(
     pool: &SqlitePool,
     notice: &QueuedNotice,
@@ -222,29 +247,32 @@ pub async fn record_result(
     gone_target: Option<GoneTarget<'_>>,
     now_unix: i64,
 ) -> AppResult<bool> {
-    let wait = match result {
+    let (_turn, mut tx) = commerce_writes::begin(pool).await?;
+    let result =
+        if result == DeliveryResult::Gone && address_is_new_in(&mut tx, notice, now_unix).await? {
+            DeliveryResult::Retry {
+                after_seconds: None,
+            }
+        } else {
+            result
+        };
+    let retry_at = match result {
         DeliveryResult::Retry { after_seconds } if notice.attempts < MAX_ATTEMPTS => {
             let backoff = (1_i64 << notice.attempts.clamp(0, 6)).min(60);
-            Some(after_seconds.unwrap_or(0).clamp(backoff, 3600))
+            let candidate =
+                now_unix.saturating_add(after_seconds.unwrap_or(0).clamp(backoff, 3600));
+            (candidate < notice.expires_at).then_some(candidate)
         }
-        DeliveryResult::Gone => usize::try_from(notice.attempts - 1)
-            .ok()
-            .and_then(|earlier| GONE_RECHECK_SECONDS.get(earlier).copied()),
         _ => None,
     };
-    let gone_confirmed = result == DeliveryResult::Gone && wait.is_none();
-    let retry_at = wait
-        .map(|seconds| now_unix.saturating_add(seconds))
-        .filter(|candidate| *candidate < notice.expires_at);
     let outcome = retry_at.is_none().then_some(match result {
         DeliveryResult::Delivered => "delivered",
         DeliveryResult::Rejected => "rejected",
-        DeliveryResult::Gone if gone_confirmed => "gone",
+        DeliveryResult::Gone => "gone",
         DeliveryResult::Retry { .. } if notice.attempts >= MAX_ATTEMPTS => "exhausted",
-        DeliveryResult::Gone | DeliveryResult::Retry { .. } => "expired",
+        DeliveryResult::Retry { .. } => "expired",
     });
 
-    let (_turn, mut tx) = commerce_writes::begin(pool).await?;
     let changed = sqlx::query(
         "UPDATE notification_queue
          SET finished_at = ?1, available_at = COALESCE(?2, available_at),
@@ -273,7 +301,7 @@ pub async fn record_result(
                     .await?;
                 }
             }
-            DeliveryResult::Gone if gone_confirmed => {
+            DeliveryResult::Gone => {
                 if let Some(target) = gone_target {
                     if let Some(device_id) = notice.device_id.as_deref() {
                         if let Some(account_id) = target.account_id {
@@ -299,7 +327,7 @@ pub async fn record_result(
                     }
                 }
             }
-            DeliveryResult::Gone | DeliveryResult::Rejected | DeliveryResult::Retry { .. } => {}
+            DeliveryResult::Rejected | DeliveryResult::Retry { .. } => {}
         }
     }
 
