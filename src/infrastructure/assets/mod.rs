@@ -1,3 +1,5 @@
+mod decode;
+
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,6 +13,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+pub use self::decode::decode_bounded;
 use crate::domain::publication::{MediaAsset, MediaKind};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::storage::{atomic_write_file, resolve_safe_subpath};
@@ -19,6 +22,8 @@ pub const MAX_LOGO_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_PRODUCT_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
 const MIN_DIMENSION: u32 = 32;
 const MAX_DIMENSION: u32 = 6000;
+/// The largest accepted picture with four bytes per pixel, plus room for the decoder.
+const MAX_DECODED_BYTES: u64 = 160 * 1024 * 1024;
 
 /// Processes, validates, strips metadata from, and stores uploaded brand logos and product photos.
 #[derive(Clone)]
@@ -168,7 +173,7 @@ fn encode_variants(kind: MediaKind, raw_bytes: &[u8]) -> AppResult<EncodedVarian
         return Err(AppError::Validation("error.invalid_image"));
     }
 
-    let decoded = image::load_from_memory_with_format(raw_bytes, format)
+    let decoded = decode_bounded(raw_bytes, format, MAX_DIMENSION, MAX_DECODED_BYTES)
         .map_err(|_| AppError::Validation("error.invalid_image"))?;
 
     let (w, h) = decoded.dimensions();
@@ -227,7 +232,7 @@ fn encode_cover_variants(raw_bytes: &[u8]) -> AppResult<EncodedVariants> {
     ) {
         return Err(AppError::Validation("error.invalid_image"));
     }
-    let decoded = image::load_from_memory_with_format(raw_bytes, format)
+    let decoded = decode_bounded(raw_bytes, format, MAX_DIMENSION, MAX_DECODED_BYTES)
         .map_err(|_| AppError::Validation("error.invalid_image"))?;
     let (w, h) = decoded.dimensions();
     if !(MIN_DIMENSION..=MAX_DIMENSION).contains(&w)

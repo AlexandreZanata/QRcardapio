@@ -41,6 +41,7 @@ Establishments using QR Connect requested four operational capabilities without 
    - Strict JSON parsing refuses non-objects, unknown fields, duplicate keys, and explicit `null` on non-nullable fields; on structural mismatch with a valid `{"items": [...]}` array, falls back to item-by-item parsing solely to report line numbers (`422` with `errors: [{line, client_ref, code}]`, never writing from `serde_json::Value`).
    - The change history (ADR-031) gets one row for all new products and one row per price or availability that changed, by the actor `integration`.
    - All items are validated before the first write. Updates (items with `id`) refuse `visible` and require at least one changed field; creates check `MAX_MENU_ROWS_AFTER_COPY` (5,000 rows), while update-only imports bypass it so oversized menus can still be repriced.
+   - A 1 MiB body fits hundreds of thousands of empty items, so the parser keeps at most 201 and skips the rest, and one import at a time is parsed and written per server; the others wait with their body only.
    - Runs in one `BEGIN IMMEDIATE` transaction with a savepoint so `2xx` and `422` outcomes are persisted in `connect_idempotency_records`, together with the history rows, which carry the actor `integration` and no credential id. Marks `has_unpublished_changes = 1` once, returns `published: false`, and refreshes kitchen boards after commit.
    - Documented warning: `client_ref` (max 64 chars) must not carry consumer personal data.
 

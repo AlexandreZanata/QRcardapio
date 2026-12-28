@@ -2,13 +2,13 @@
 
 use std::collections::HashSet;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::catalog_types::{desc_text, opt_text, req_text};
 use crate::domain::connect::writes::{
-    PRODUCT_DESC_MAX, PRODUCT_NAME_MAX, deserialize_object_vec, reject_null,
+    PRODUCT_DESC_MAX, PRODUCT_NAME_MAX, deserialize_object_vec_up_to, reject_null,
     validate_product_price, validate_required_text,
 };
 use crate::domain::product::Product;
@@ -21,8 +21,16 @@ const MAX_CLIENT_REF_LEN: usize = 64;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImportCatalogRequest {
-    #[serde(deserialize_with = "deserialize_object_vec")]
+    #[serde(deserialize_with = "bounded_items")]
     pub items: Vec<ImportCatalogItem>,
+}
+
+/// A body of 1 MiB fits hundreds of thousands of empty items: one more than the limit is enough to
+/// refuse them.
+fn bounded_items<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<ImportCatalogItem>, D::Error> {
+    deserialize_object_vec_up_to(deserializer, MAX_IMPORT_ITEMS + 1)
 }
 
 #[derive(Deserialize)]

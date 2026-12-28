@@ -23,6 +23,27 @@ function initCourierNotify() {
   const { unit, account, csrf, publicKey } = root.dataset;
   const memory = deviceMemory("qrc-courier-notify-", unit, account);
 
+  // Phones that this courier no longer has: the server names them, and this one stays as it is.
+  const othersBtn = root.querySelector("[data-courier-notify-others]");
+  const others = () => othersBtn.dataset.ids.split(" ").filter((id) => id && id !== memory.id());
+  othersBtn.hidden = !others().length;
+  othersBtn.addEventListener("click", async () => {
+    errorEl.hidden = true;
+    othersBtn.disabled = true;
+    try {
+      // A refresh of the page load may still give this phone its id.
+      await refreshing;
+      const answer = await postJson("/courier/notifications/others/revoke", { _csrf: csrf, device_id: memory.id() });
+      if (!answer.ok || answer.redirected) throw new Error("revoke failed");
+      othersBtn.hidden = true;
+      root.querySelector("[data-courier-notify-others-done]").hidden = false;
+    } catch {
+      errorEl.hidden = false;
+    } finally {
+      othersBtn.disabled = false;
+    }
+  });
+
   // True only while this browser has a working subscription registered for this courier. The
   // button does what it says, whatever id an earlier activation left behind.
   let active = false;

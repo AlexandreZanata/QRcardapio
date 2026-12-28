@@ -102,6 +102,26 @@ pub async fn upsert_in(
     Ok(())
 }
 
+/// Locks every terminal switched to this operator until somebody types a valid PIN there. The row
+/// stays, so no terminal falls back to its signed-in account. The new `switch_id` also stops open
+/// forms and a `touch` that runs at the same time.
+pub async fn lock_terminals_of_operator_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    operator_id: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE pos_active_operators
+         SET switch_id = lower(hex(randomblob(32))), last_used_at = '1970-01-01T00:00:00+00:00'
+         WHERE establishment_id = ? AND operator_id = ?",
+    )
+    .bind(establishment_id)
+    .bind(operator_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 pub async fn touch_in(
     tx: &mut Transaction<'_, Sqlite>,
     session_id: &str,

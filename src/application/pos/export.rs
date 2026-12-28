@@ -227,6 +227,7 @@ pub async fn export_pos_data(
             json!({
                 "id": e.id,
                 "operator_code": e.operator_code,
+                "signed_in_as": e.signed_in_as,
                 "kind": e.kind,
                 "created_at": e.created_at,
             })

@@ -6,12 +6,15 @@ use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
-use qrcardapio::application::auth::AuthSuccess;
+use qrcardapio::application::auth::{
+    AuthSuccess, create_password_reset_token, login, redeem_password_reset,
+};
 use qrcardapio::application::notifications::devices::{self, TestOutcome};
 use qrcardapio::domain::entitlements::MemberRole;
 use qrcardapio::domain::notifications::{MAX_PENDING_QUEUE_PER_EST, NotificationKind};
 use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::database::begin_immediate;
+use qrcardapio::infrastructure::security::PasswordService;
 
 use crate::support::{get, post_form};
 use crate::{
@@ -346,4 +349,115 @@ async fn a_courier_registers_registers_again_and_stops() {
         get(&f.app, &courier, "/courier").await.status(),
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn a_courier_stops_the_phones_that_are_no_longer_in_hand() {
+    let f = Fixture::new("notify-cour-others").await;
+    f.grant_all_modules(&f.est, &f.owner.account.id).await;
+    let (courier, _) = f.add_courier("notify-others-c", Locale::PtBr).await;
+    let (colleague, _) = f.add_courier("notify-others-d", Locale::PtBr).await;
+    let now = Utc::now();
+    let mut phones = Vec::new();
+    for (login, name) in [
+        (&courier, "lost"),
+        (&courier, "sold"),
+        (&courier, "in-hand"),
+        (&colleague, "colleague"),
+    ] {
+        let address = sub_endpoint("google", name);
+        phones.push(
+            f.register_courier_device(&login.account.id, &address, now)
+                .await,
+        );
+    }
+    let page = html(get(&f.app, &courier, "/courier").await).await;
+    assert!(phones[..3].iter().all(|id| page.contains(id.as_str())));
+    assert!(!page.contains(&phones[3]));
+
+    let url = format!("{COURIER_URL}/others/revoke");
+    let forged = json!({"_csrf": "forged", "device_id": phones[2]});
+    assert_eq!(
+        register(&f, &url, &courier, forged).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(f.count("notification_devices").await, 4);
+
+    let ids = |rows: Vec<(String, String, String, i64, String)>| {
+        rows.into_iter().map(|row| row.0).collect::<Vec<_>>()
+    };
+    let body = json!({"_csrf": courier.csrf_token, "device_id": phones[2]});
+    assert_eq!(
+        register(&f, &url, &courier, body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let mut kept = vec![phones[2].clone(), phones[3].clone()];
+    kept.sort();
+    assert_eq!(ids(device_rows(&f.pool).await), kept);
+
+    // A new phone that never turned the notices on stops all of them.
+    let body = json!({"_csrf": courier.csrf_token, "device_id": null});
+    assert_eq!(
+        register(&f, &url, &courier, body).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(ids(device_rows(&f.pool).await), vec![phones[3].clone()]);
+}
+
+#[tokio::test]
+async fn a_new_password_stops_every_device_of_the_account_and_keeps_its_choices() {
+    let f = Fixture::new("notify-reset").await;
+    f.grant_all_modules(&f.est, &f.owner.account.id).await;
+    let manager = f
+        .add_staff("notify-reset-m@example.test", "cashier", Locale::PtBr)
+        .await;
+    let now = Utc::now();
+    let own = sub_endpoint("google", "reset-own");
+    let device = f
+        .register_team_device(&f.owner.account.id, MemberRole::Owner, &own, now)
+        .await;
+    let other = sub_endpoint("google", "reset-other");
+    f.register_team_device(&manager.account.id, MemberRole::Cashier, &other, now)
+        .await;
+    sqlx::query(
+        "INSERT INTO commerce_push_subscriptions
+         VALUES ('older', ?, ?, 'https://fcm.googleapis.com/fcm/send/older', 'key', 'auth', 1)",
+    )
+    .bind(&f.est)
+    .bind(&f.owner.account.id)
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let kinds = f.count("notification_device_kinds").await;
+
+    let token = create_password_reset_token(&f.pool, &f.owner.account.email)
+        .await
+        .unwrap();
+    let passwords = PasswordService::new();
+    redeem_password_reset(&f.pool, &passwords, &token, "NovaSenha456", "NovaSenha456")
+        .await
+        .unwrap();
+    let addresses: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT account_id, endpoint FROM notification_devices ORDER BY endpoint")
+            .fetch_all(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        addresses,
+        [
+            (f.owner.account.id.clone(), None),
+            (manager.account.id.clone(), Some(other))
+        ]
+    );
+    assert_eq!(f.count("commerce_push_subscriptions").await, 0);
+    assert_eq!(f.count("notification_device_kinds").await, kinds);
+
+    // The browser of the person gets its row and its choices back after the new sign-in.
+    let login = login(&f.pool, &passwords, &f.owner.account.email, "NovaSenha456")
+        .await
+        .unwrap();
+    let body = registration(&login, &own, Some(&device));
+    let again = registered_id(register(&f, TEAM_URL, &login, body).await).await;
+    assert_eq!(again, device);
+    assert_eq!(f.count("notification_device_kinds").await, kinds);
 }

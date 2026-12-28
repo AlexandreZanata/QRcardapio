@@ -18,6 +18,19 @@ CREATE TABLE IF NOT EXISTS pos_operator_pins (
 CREATE INDEX IF NOT EXISTS idx_pos_operator_pins_est
     ON pos_operator_pins (establishment_id);
 
+-- Wrong PINs that one signed-in account typed for one operator on one day (UTC-03:00). The limit
+-- outlives the 15 minute window and a right PIN typed by the operator. Earlier days are deleted.
+CREATE TABLE IF NOT EXISTS pos_pin_daily_failures (
+    establishment_id TEXT NOT NULL REFERENCES establishments(id) ON DELETE CASCADE,
+    operator_id TEXT NOT NULL,
+    signed_in_account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+    day TEXT NOT NULL,
+    failures INTEGER NOT NULL CHECK (failures >= 1),
+    PRIMARY KEY (establishment_id, operator_id, signed_in_account_id, day),
+    FOREIGN KEY (establishment_id, operator_id)
+        REFERENCES pos_operators(establishment_id, id)
+) STRICT, WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS pos_active_operators (
     session_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     establishment_id TEXT NOT NULL REFERENCES establishments(id) ON DELETE CASCADE,

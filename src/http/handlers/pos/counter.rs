@@ -189,6 +189,7 @@ pub async fn counter_page(
             .into_iter()
             .map(|e| PosOperatorEventView {
                 operator_code: e.operator_code,
+                signed_in_as: e.signed_in_as,
                 kind_key: format!("pos.pin.event_{}", e.kind),
                 timestamp: local_time_label_in(&e.created_at, &tz, locale).unwrap_or(e.created_at),
             })

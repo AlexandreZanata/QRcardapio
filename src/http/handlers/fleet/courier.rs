@@ -19,12 +19,15 @@ use crate::domain::billing::billing_now;
 use crate::domain::commerce::state_machine::{Actor, DeliveryState};
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::fleet::location::CourierCoordinates;
+use crate::domain::notifications::Surface;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::format_price;
-use crate::infrastructure::database::queries::{fleet_couriers, fleet_trips, fleet_views, units};
+use crate::infrastructure::database::queries::{
+    fleet_couriers, fleet_trips, fleet_views, notification_devices, units,
+};
 use crate::rendering::fleet::{CourierOfferView, CourierPwaTemplate};
 use crate::rendering::{PageMeta, render_html};
 
@@ -185,6 +188,21 @@ pub async fn pwa_page(
     .to_string()
     .replace("</", "<\\/");
     let notify_public_key = state.staff_push_public_key.clone().filter(|_| can_accept);
+    let notify_device_ids = if notify_public_key.is_some() {
+        notification_devices::list_for_account(
+            &state.pool,
+            &tenant.establishment.id,
+            &tenant.auth.account.id,
+            Some(Surface::Courier),
+        )
+        .await?
+        .into_iter()
+        .map(|device| device.id)
+        .collect::<Vec<_>>()
+        .join(" ")
+    } else {
+        String::new()
+    };
     let has_other_units =
         units::works_in_several_units(&state.pool, &tenant.auth.account.id).await?;
     let tpl = CourierPwaTemplate {
@@ -197,6 +215,7 @@ pub async fn pwa_page(
         csrf_token: tenant.auth.csrf_token,
         offer_i18n_json,
         notify_public_key,
+        notify_device_ids,
         account_id: tenant.auth.account.id,
         notify_i18n_json,
         location_opted_in,

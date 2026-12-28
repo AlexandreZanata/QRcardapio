@@ -8,7 +8,9 @@
   <p class="field-hint" role="status" data-courier-notify-status></p>
   <div class="courier-outcome">
     <button type="button" class="btn btn-secondary" data-courier-notify-toggle hidden></button>
+    <button type="button" class="btn btn-secondary" data-courier-notify-others data-ids="{{ notify_device_ids }}" data-i18n="notify.courier_others_disable" hidden>{{ page.t("notify.courier_others_disable") }}</button>
   </div>
+  <p class="field-hint" role="status" data-courier-notify-others-done data-i18n="notify.courier_others_done" hidden>{{ page.t("notify.courier_others_done") }}</p>
   <p class="field-hint" role="status" data-courier-notify-replaced data-i18n="notify.flash.replaced_oldest" hidden>{{ page.t("notify.flash.replaced_oldest") }}</p>
   <p class="alert alert-error" role="alert" data-courier-notify-error data-i18n="notify.error.generic" hidden>{{ page.t("notify.error.generic") }}</p>
   <details class="courier-help-details" data-courier-notify-blocked>

@@ -5,17 +5,20 @@ use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use super::access::{authorize_op, require_operator};
+use super::pin_failures::PinAttempt;
 use super::setup::authorize_setup;
 use crate::application::entitlements::Enforcement;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::pos::pin::{
-    MAX_PIN_ATTEMPTS, OperatorEventKind, PIN_LOCK_MINUTES, is_idle, is_locked, is_pos_role,
-    lower_pos_role, parse_utc_timestamp, validate_idle_minutes, validate_pin,
+    OperatorEventKind, is_idle, is_locked, is_pos_role, lower_pos_role, parse_utc_timestamp,
+    validate_idle_minutes, validate_pin,
 };
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
-use crate::infrastructure::database::queries::{pos_active_operators, pos_operators, pos_pins};
+use crate::infrastructure::database::queries::{
+    pos_active_operators, pos_operators, pos_pin_daily_failures, pos_pins,
+};
 use crate::infrastructure::security::{PasswordService, generate_token_32};
 
 #[derive(Debug, Clone)]
@@ -200,6 +203,10 @@ pub async fn create_pin(
     }
     let operator = require_operator(&mut *tx, establishment_id, signed_in_account_id).await?;
     pos_pins::upsert_pin_in(&mut tx, establishment_id, &operator.id, &pin_hash, &now).await?;
+    pos_pin_daily_failures::clear_operator_in(&mut tx, establishment_id, &operator.id).await?;
+    // Whoever typed the previous PIN somewhere has to type the new one.
+    pos_active_operators::lock_terminals_of_operator_in(&mut tx, establishment_id, &operator.id)
+        .await?;
     pos_pins::append_event_in(
         &mut tx,
         &Uuid::now_v7().to_string(),
@@ -231,6 +238,13 @@ pub async fn clear_pin(
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
     if pos_pins::delete_pin_in(&mut tx, establishment_id, &operator.id).await? {
+        // A PIN created later must not open the terminals that the previous one had opened.
+        pos_active_operators::lock_terminals_of_operator_in(
+            &mut tx,
+            establishment_id,
+            &operator.id,
+        )
+        .await?;
         pos_pins::append_event_in(
             &mut tx,
             &Uuid::now_v7().to_string(),
@@ -262,8 +276,8 @@ pub async fn save_idle_minutes(
 }
 
 /// Verifies an operator PIN and switches (or unlocks) the active operator of this login session.
-/// Check order: role (by caller) -> rate limit (by caller) -> lock -> Argon2 outside tx ->
-/// recheck inside tx -> commit failure before returning error.
+/// Check order: role (by caller) -> rate limit (by caller) -> lock -> daily limit -> Argon2 outside
+/// tx -> recheck inside tx -> commit failure before returning error.
 #[allow(clippy::too_many_arguments)]
 pub async fn switch_operator(
     pool: &SqlitePool,
@@ -292,6 +306,12 @@ pub async fn switch_operator(
     {
         return Err(AppError::Conflict("pos.error.pin_locked"));
     }
+    let attempt = PinAttempt {
+        establishment_id,
+        operator_id: &op.id,
+        signed_in_account_id,
+    };
+    attempt.ensure_below_daily_limit(pool, now).await?;
     let verified_hash = pin_row.as_ref().map(|r| r.pin_hash.clone());
     // Always run Argon2id (with dummy hash when no PIN exists) outside any write transaction.
     let valid = passwords
@@ -314,60 +334,16 @@ pub async fn switch_operator(
     if is_locked(pin_tx.locked_until.as_deref(), now) {
         return Err(AppError::Conflict("pos.error.pin_locked"));
     }
+    attempt.ensure_below_daily_limit(&mut *tx, now).await?;
     if !op_tx.is_active || !has_role || verified_hash.as_deref() != Some(pin_tx.pin_hash.as_str()) {
         return Err(AppError::Validation("pos.error.pin_wrong"));
     }
 
     if !valid {
-        let reset_window = pin_tx.locked_until.is_some()
-            || pin_tx.failed_attempts >= MAX_PIN_ATTEMPTS
-            || pin_tx
-                .first_failed_at
-                .as_deref()
-                .and_then(parse_utc_timestamp)
-                .is_none_or(|first| {
-                    now.signed_duration_since(first) >= Duration::minutes(PIN_LOCK_MINUTES)
-                });
-        let (attempts, first_failed_at) = if reset_window {
-            (1, now_str.clone())
-        } else {
-            (
-                pin_tx.failed_attempts + 1,
-                pin_tx.first_failed_at.unwrap_or_else(|| now_str.clone()),
-            )
-        };
-        let locked_until = (attempts >= MAX_PIN_ATTEMPTS)
-            .then(|| (now + Duration::minutes(PIN_LOCK_MINUTES)).to_rfc3339());
-        pos_pins::update_failures_in(
-            &mut tx,
-            establishment_id,
-            &op_tx.id,
-            attempts,
-            Some(&first_failed_at),
-            locked_until.as_deref(),
-            &now_str,
-        )
-        .await?;
-        let just_locked = locked_until.is_some();
-        if just_locked {
-            pos_pins::append_event_in(
-                &mut tx,
-                &Uuid::now_v7().to_string(),
-                establishment_id,
-                &op_tx.id,
-                OperatorEventKind::Blocked.as_str(),
-                signed_in_account_id,
-                &now_str,
-            )
-            .await?;
-        }
-        // Commit the failure counter (and lock event) BEFORE returning the error.
+        let refusal = attempt.record_failure_in(&mut tx, pin_tx, now).await?;
+        // Commit the failure counters (and the lock event) BEFORE returning the error.
         tx.commit().await?;
-        return Err(if just_locked {
-            AppError::Conflict("pos.error.pin_locked")
-        } else {
-            AppError::Validation("pos.error.pin_wrong")
-        });
+        return Err(refusal);
     }
 
     pos_pins::reset_failures_in(&mut tx, establishment_id, &op_tx.id, &now_str).await?;

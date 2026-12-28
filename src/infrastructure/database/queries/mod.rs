@@ -120,6 +120,7 @@ pub mod pos_discarded_sales;
 pub mod pos_movements;
 pub mod pos_offline_sales;
 pub mod pos_operators;
+pub mod pos_pin_daily_failures;
 pub mod pos_pins;
 pub mod pos_receipts;
 pub mod pos_refunds;

@@ -30,6 +30,8 @@ pub struct PosOperatorEventRow {
     pub operator_code: String,
     pub kind: String,
     pub created_at: String,
+    /// Code or e-mail of the signed-in account, when it is not the account of the operator.
+    pub signed_in_as: Option<String>,
 }
 
 pub async fn get_pin<'e>(
@@ -205,10 +207,16 @@ pub async fn list_recent_events<'e>(
     limit: i64,
 ) -> AppResult<Vec<PosOperatorEventRow>> {
     Ok(sqlx::query_as(
-        "SELECT e.id, e.operator_id, op.display_code AS operator_code, e.kind, e.created_at
+        "SELECT e.id, e.operator_id, op.display_code AS operator_code, e.kind, e.created_at,
+                CASE WHEN e.signed_in_account_id <> op.account_id
+                     THEN COALESCE(signed.display_code, a.email) END AS signed_in_as
          FROM pos_operator_events e
          JOIN pos_operators op
              ON op.establishment_id = e.establishment_id AND op.id = e.operator_id
+         JOIN accounts a ON a.id = e.signed_in_account_id
+         LEFT JOIN pos_operators signed
+             ON signed.establishment_id = e.establishment_id
+            AND signed.account_id = e.signed_in_account_id
          WHERE e.establishment_id = ?
          ORDER BY e.created_at DESC, e.id DESC
          LIMIT ?",

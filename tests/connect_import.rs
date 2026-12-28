@@ -251,6 +251,15 @@ async fn batch_import_200_items_atomicity_validation_body_limit_and_idempotency(
         "connect.error.idempotency_mismatch"
     );
 
+    // A full body of empty items is refused like 201 items, without building them all.
+    let flood = format!("{{\"items\":[{}{{}}]}}", "{},".repeat(340_000)).into_bytes();
+    let refused = api_post_raw(&app, "/api/v1/catalog/imports", &tok, "imp-flood", flood).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body_json(refused).await["code"],
+        "connect.error.import_invalid_items"
+    );
+
     // 0 and 201 items refused.
     let zero = api_post_raw(
         &app,

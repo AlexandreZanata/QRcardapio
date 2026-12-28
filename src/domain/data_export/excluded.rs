@@ -170,6 +170,10 @@ pub const EXCLUDED_TABLES: &[(&str, &str)] = &[
     ("pos_active_operators", "active counter session state"),
     ("pos_operator_pins", "secret operator PIN hashes"),
     (
+        "pos_pin_daily_failures",
+        "security counter of wrong PINs of the current day",
+    ),
+    (
         "pos_receipt_sequences",
         "technical receipt sequence counter",
     ),

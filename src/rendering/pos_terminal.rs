@@ -21,6 +21,8 @@ pub struct PosOperatorBarView {
 
 pub struct PosOperatorEventView {
     pub operator_code: String,
+    /// Code or e-mail of the signed-in account, when it is not the operator's own.
+    pub signed_in_as: Option<String>,
     pub kind_key: String,
     pub timestamp: String,
 }

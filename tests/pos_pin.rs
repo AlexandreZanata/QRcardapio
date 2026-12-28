@@ -6,6 +6,8 @@ mod actions;
 #[allow(dead_code)]
 #[path = "pos/harness.rs"]
 mod harness;
+#[path = "pos_pin/limits.rs"]
+mod limits;
 #[path = "commercial/support.rs"]
 mod support;
 

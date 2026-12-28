@@ -5,6 +5,7 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use tokio::sync::Semaphore;
 
 use super::api_support::ApiGuard;
 use super::api_writes::{check_content_type, finish, write_ctx};
@@ -14,6 +15,9 @@ use crate::application::connect::catalog_imports::{
 };
 use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::domain::connect::writes::{idempotency_request_hash, validate_idempotency_key};
+
+/// Imports write one at a time anyway. The other requests wait with their body only.
+static IMPORTS: Semaphore = Semaphore::const_new(1);
 
 pub(super) async fn import_catalog(
     State(state): State<AppState>,
@@ -85,6 +89,8 @@ pub(super) async fn import_catalog(
         );
     }
 
+    // Held until the answer is ready, so at most one parsed catalogue is in memory.
+    let _turn = IMPORTS.acquire().await;
     let parsed = match serde_json::from_slice::<ImportCatalogRequest>(&bytes) {
         Ok(req) => req,
         Err(_) => {

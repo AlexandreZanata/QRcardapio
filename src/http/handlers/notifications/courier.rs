@@ -103,3 +103,23 @@ pub async fn revoke_courier(
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Stops the notices on phones that the courier no longer has. The body names the phone to keep.
+pub async fn revoke_other_devices(
+    State(state): State<AppState>,
+    tenant: TenantContext,
+    body: Bytes,
+) -> AppResult<StatusCode> {
+    let _courier = ensure_courier_context(&state, &tenant).await?;
+    let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let csrf = parsed.get("_csrf").and_then(Value::as_str).unwrap_or("");
+    verify_csrf(&tenant.auth, csrf)?;
+    notify_devices::revoke_other_courier_devices(
+        &state.pool,
+        &tenant.establishment.id,
+        &tenant.auth.account.id,
+        parsed.get("device_id").and_then(Value::as_str),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -8,6 +8,8 @@ pub const MIN_PIN_LEN: usize = 4;
 pub const MAX_PIN_LEN: usize = 6;
 pub const MAX_PIN_ATTEMPTS: i64 = 5;
 pub const PIN_LOCK_MINUTES: i64 = 15;
+/// Wrong PINs that one signed-in account may type for one operator in a day.
+pub const MAX_DAILY_PIN_FAILURES: i64 = 10;
 pub const DEFAULT_IDLE_MINUTES: i64 = 10;
 pub const MIN_IDLE_MINUTES: i64 = 5;
 pub const MAX_IDLE_MINUTES: i64 = 60;

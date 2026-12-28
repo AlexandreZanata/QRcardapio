@@ -191,3 +191,14 @@ pub async fn revoke(
 ) -> AppResult<bool> {
     notification_devices::revoke_device(pool, est_id, account_id, device_id, surface).await
 }
+
+/// Stops the notices of a courier on every phone except `current_device_id`.
+pub async fn revoke_other_courier_devices(
+    pool: &SqlitePool,
+    est_id: &str,
+    account_id: &str,
+    current_device_id: Option<&str>,
+) -> AppResult<u64> {
+    notification_devices::revoke_other_courier_devices(pool, est_id, account_id, current_device_id)
+        .await
+}

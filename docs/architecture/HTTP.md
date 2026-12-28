@@ -304,6 +304,7 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `POST` | `/dashboard/notifications/devices/{id}/revoke` | `TenantContext` + CSRF (`*`) | Removes the caller's own device (also after role change). |
 | `GET` | `/courier/notifications/sw.js` | Courier context + VAPID key (`404`), `no-store` | Shared `notify-worker.js` restricted to `/courier`. |
 | `POST` | `/courier/notifications` | Courier context + CSRF + `fleet.offer.accept` + VAPID key (`404`) | Registers or refreshes a courier device (`surface = courier`), with the same optional `device_id` and `409`. |
+| `POST` | `/courier/notifications/others/revoke` | Courier context + CSRF | Removes the courier's other devices of this unit; the optional `device_id` names the one to keep (`204`). |
 | `POST` | `/courier/notifications/{id}/revoke` | Courier context + CSRF | Removes the courier's own device (`204`). |
 | `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/notifications` | Public (`cancel_token`), same-origin, `delivery_notify_ip` (20/min) | Enables (`200`, max 2/order, requires key and open un-erased order) or disables (`204`, skips key/state checks) order alerts. |
 

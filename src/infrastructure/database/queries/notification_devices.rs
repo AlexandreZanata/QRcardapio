@@ -248,6 +248,44 @@ pub async fn clear_address_if_matching_keys_in(
     Ok(())
 }
 
+/// Stops every device of an account, in all its units. The rows keep the choices, and only a browser
+/// that is signed in can give its address back.
+pub async fn clear_addresses_of_account_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    account_id: &str,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE notification_devices
+         SET endpoint = NULL, p256dh = NULL, auth_secret = NULL
+         WHERE account_id = ?1 AND endpoint IS NOT NULL",
+    )
+    .bind(account_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Deletes the courier devices of a person except the one in their hand. `None` deletes them all.
+pub async fn revoke_other_courier_devices(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    account_id: &str,
+    current_device_id: Option<&str>,
+) -> AppResult<u64> {
+    let _turn = commerce_writes::enter(pool).await?;
+    Ok(sqlx::query(
+        "DELETE FROM notification_devices
+         WHERE establishment_id = ?1 AND account_id = ?2 AND surface = 'courier'
+           AND id IS NOT ?3",
+    )
+    .bind(establishment_id)
+    .bind(account_id)
+    .bind(current_device_id)
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
 pub async fn has_roleless_devices(pool: &SqlitePool) -> AppResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS(

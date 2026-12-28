@@ -47,6 +47,10 @@ pub fn router() -> Router<AppState> {
         .route("/courier/notifications/sw.js", get(courier::service_worker))
         .route("/courier/notifications", post(courier::register_courier))
         .route(
+            "/courier/notifications/others/revoke",
+            post(courier::revoke_other_devices),
+        )
+        .route(
             "/courier/notifications/{id}/revoke",
             post(courier::revoke_courier),
         )
