@@ -150,7 +150,8 @@ fn slow_kitchen_alert(stations: &[StationPrepInput]) -> Option<OverviewAlert> {
         .filter(|s| {
             s.samples >= KITCHEN_ALERT_MIN_SAMPLES
                 && s.warn_minutes > 0
-                && s.average_seconds > s.warn_minutes.saturating_mul(60)
+                && div_round_half_up(s.average_seconds, 60)
+                    .is_some_and(|minutes| minutes > s.warn_minutes)
         })
         .max_by_key(|s| {
             let threshold = s.warn_minutes.saturating_mul(60).max(1);
@@ -290,6 +291,36 @@ mod tests {
         );
         assert!(
             matches!(alerts[2], OverviewAlert::SlowKitchen { ref station_name, .. } if station_name == "Pizza")
+        );
+    }
+
+    #[test]
+    fn slow_kitchen_alert_compares_rounded_minutes() {
+        let yesterday = d("2026-12-22");
+        let daily = HashMap::new();
+        let just_over = [StationPrepInput {
+            station_id: "s1".into(),
+            station_name: "Forno".into(),
+            samples: 5,
+            average_seconds: 905,
+            warn_minutes: 15,
+        }];
+        assert!(compute_alerts(yesterday, Some(d("2026-11-01")), &daily, &just_over).is_empty());
+
+        let rounded_over = [StationPrepInput {
+            station_id: "s1".into(),
+            station_name: "Forno".into(),
+            samples: 5,
+            average_seconds: 930,
+            warn_minutes: 15,
+        }];
+        assert_eq!(
+            compute_alerts(yesterday, Some(d("2026-11-01")), &daily, &rounded_over),
+            vec![OverviewAlert::SlowKitchen {
+                station_name: "Forno".into(),
+                average_seconds: 930,
+                warn_minutes: 15,
+            }]
         );
     }
 

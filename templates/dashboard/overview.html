@@ -105,7 +105,7 @@
   {% if !analytics_alerts.is_empty() %}
   <ul class="analytics-alerts-list" role="list">
     {% for alert in analytics_alerts %}
-    <li><a href="{{ alert.href }}">{{ alert.message }}</a></li>
+    <li><a href="{{ alert.href }}" data-i18n="{{ alert.key }}" data-i18n-args="{{ alert.args }}">{{ alert.message }}</a></li>
     {% endfor %}
   </ul>
   {% endif %}

@@ -11,7 +11,6 @@ use crate::infrastructure::database::queries::{pos_registers, pos_sessions, pos_
 #[derive(Debug, Clone)]
 pub struct ClosedSessionFacts {
     pub cash_session_id: String,
-    pub business_date: String,
     pub cash_register_id: String,
     pub opened_at: String,
     pub closed_at: String,
@@ -71,7 +70,6 @@ pub async fn closed_session_in(
     let totals = pos_tenders::session_totals(&mut **tx, establishment_id, session_id).await?;
     Ok(Some(ClosedSessionFacts {
         cash_session_id: session.id,
-        business_date: session.business_date,
         cash_register_id: session.cash_register_id,
         opened_at: session.opened_at,
         closed_at,

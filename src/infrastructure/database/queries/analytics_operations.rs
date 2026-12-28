@@ -7,7 +7,7 @@ use sqlx::{QueryBuilder, Sqlite, SqliteConnection, SqliteExecutor, Transaction};
 use crate::application::pos::session_facts::ClosedSessionFacts;
 use crate::domain::analytics::Bucket;
 use crate::domain::analytics::insights::DaySnapshot;
-use crate::domain::analytics::operations::{DurationKind, DurationSummary};
+use crate::domain::analytics::operations::{CashDifferenceTotals, DurationKind, DurationSummary};
 use crate::domain::analytics::period::Period;
 use crate::error::AppResult;
 
@@ -56,6 +56,7 @@ pub async fn add_duration_in(
 pub async fn record_cash_session_in(
     tx: Tx<'_, '_>,
     establishment_id: &str,
+    business_date: NaiveDate,
     facts: &ClosedSessionFacts,
 ) -> AppResult<()> {
     sqlx::query(
@@ -71,7 +72,7 @@ pub async fn record_cash_session_in(
     )
     .bind(establishment_id)
     .bind(&facts.cash_session_id)
-    .bind(&facts.business_date)
+    .bind(business_date)
     .bind(&facts.cash_register_id)
     .bind(&facts.opened_at)
     .bind(&facts.closed_at)
@@ -297,6 +298,30 @@ pub async fn cash_sessions(
     .bind(limit)
     .fetch_all(conn)
     .await?)
+}
+
+pub async fn cash_difference_totals(
+    conn: &mut SqliteConnection,
+    establishment_id: &str,
+    period: Period,
+) -> AppResult<CashDifferenceTotals> {
+    let (cash_centavos, pix_centavos, card_centavos): (i64, i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(difference_cash_centavos), 0),
+                COALESCE(SUM(difference_pix_centavos), 0),
+                COALESCE(SUM(difference_card_centavos), 0)
+         FROM analytics_cash_sessions
+         WHERE establishment_id = ? AND business_date BETWEEN ? AND ?",
+    )
+    .bind(establishment_id)
+    .bind(period.from)
+    .bind(period.to)
+    .fetch_one(conn)
+    .await?;
+    Ok(CashDifferenceTotals {
+        cash_centavos,
+        pix_centavos,
+        card_centavos,
+    })
 }
 
 pub async fn station_prep_for_date<'e>(

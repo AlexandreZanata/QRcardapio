@@ -28,6 +28,28 @@ pub fn format_duration(seconds: i64) -> String {
     }
 }
 
+fn local_datetime(instant: DateTime<Utc>, zone_name: &str) -> Option<jiff::civil::DateTime> {
+    let tz = zone(zone_name).or_else(|| zone(SUPPORTED_ZONES[0]))?;
+    let ts = jiff::Timestamp::from_second(instant.timestamp()).ok()?;
+    Some(tz.to_datetime(ts))
+}
+
+/// Formats a UTC instant in the establishment's local time zone (`YYYY-MM-DDTHH:MM`).
+pub fn format_local_datetime_iso(
+    instant: Option<DateTime<Utc>>,
+    zone_name: &str,
+) -> Option<String> {
+    let local = local_datetime(instant?, zone_name)?;
+    Some(format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}",
+        local.year(),
+        local.month(),
+        local.day(),
+        local.hour(),
+        local.minute(),
+    ))
+}
+
 /// Formats a UTC instant in the establishment's local time zone (`dd/mm/yyyy HH:MM` or ISO).
 pub fn format_local_datetime(
     instant: Option<DateTime<Utc>>,
@@ -37,14 +59,9 @@ pub fn format_local_datetime(
     let Some(instant) = instant else {
         return String::from("—");
     };
-    let tz = zone(zone_name).or_else(|| zone(SUPPORTED_ZONES[0]));
-    let Some(tz) = tz else {
+    let Some(local) = local_datetime(instant, zone_name) else {
         return instant.format("%Y-%m-%d %H:%M").to_string();
     };
-    let Ok(ts) = jiff::Timestamp::from_second(instant.timestamp()) else {
-        return instant.format("%Y-%m-%d %H:%M").to_string();
-    };
-    let local = tz.to_datetime(ts);
     let (y, m, d, hh, mm) = (
         local.year(),
         local.month(),
@@ -149,7 +166,9 @@ pub struct CashSessionView {
     pub cash_session_id: String,
     pub register_name: String,
     pub has_register_name: bool,
+    pub opened_iso: Option<String>,
     pub opened_display: String,
+    pub closed_iso: Option<String>,
     pub closed_display: String,
     pub sales_count: i64,
     pub gross_centavos: i64,
@@ -257,11 +276,13 @@ impl OperationsView {
                     cash_session_id: s.row.cash_session_id,
                     register_name: s.register_name,
                     has_register_name,
+                    opened_iso: format_local_datetime_iso(s.opened_at_utc, &report.time_zone),
                     opened_display: format_local_datetime(
                         s.opened_at_utc,
                         &report.time_zone,
                         locale,
                     ),
+                    closed_iso: format_local_datetime_iso(s.closed_at_utc, &report.time_zone),
                     closed_display: format_local_datetime(
                         s.closed_at_utc,
                         &report.time_zone,
@@ -373,6 +394,10 @@ mod tests {
         assert_eq!(
             format_local_datetime(Some(utc), "America/Sao_Paulo", Locale::PtBr),
             "25/12/2026 23:30"
+        );
+        assert_eq!(
+            format_local_datetime_iso(Some(utc), "America/Sao_Paulo"),
+            Some("2026-12-25T23:30".into())
         );
         assert_eq!(
             format_local_datetime(Some(utc), "America/Noronha", Locale::En),

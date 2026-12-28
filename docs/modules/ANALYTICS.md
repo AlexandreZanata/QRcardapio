@@ -29,7 +29,7 @@ Sell **advanced, cross-channel analysis** as an independent add-on module: perio
 | Managers (`manager`) | Compare shifts, weeks and channels; spot cancellation and refund trends. |
 | Establishments migrating from another system | Load historical sales (CSV) so comparisons start on day one. |
 
-Not targeted: consumers, couriers, cashiers, kitchen operators, integration credentials (Connect may expose reports later; see section 5).
+Not targeted: consumers, couriers, cashiers, kitchen operators. External integrations receive read-only aggregated reports through QR Connect scope `analytics.read` (no courier, operator, register, cash session or customer data).
 
 ## 3. Problems solved
 
@@ -135,7 +135,7 @@ Analytics **never**: emits domain events, creates Orders from imports, produces 
 
 All HTTP checks run through `application::entitlements::authorize_with_catalog(...)` in the contracted order: module lifecycle, establishment operational state, member permission, deployment enforcement, commercial entitlement. In `internal_preview`, only establishments with an explicit operator grant pass the last check.
 
-Exception for ingestion (ADR-015): the `analytics` outbox consumer runs under the platform `system` role without checking the Analytics capability, because it writes only derived, non-personal counters. Access to reports, exports and imports is always gated by `authorize_with_catalog(...)`.
+Exception for ingestion (ADR-015, ADR-030): the `analytics` and `analytics.operations` outbox consumers run under the platform `system` role without checking the Analytics capability, because they write only derived, non-personal counters (`analytics.operations` also stores closed cash session snapshots with opaque ids). Access to reports, exports and imports is always gated by `authorize_with_catalog(...)`.
 
 ## 12. Commercial capabilities
 
@@ -172,14 +172,14 @@ None. `events.publishes` is empty in [analytics.json](../../contracts/modules/an
 | `CatalogPublished` | Consumed | `core.publishing` (`menu`, `storefront`) | Publication timeline (`channel`, `publication_version`, `local_date`, `published_at`). |
 | `OrderCreated` | Consumed | `commerce` | Order counts and hourly order count. |
 | `OrderRejected` | Consumed | `commerce` | Rejection counts and rates (channel from `order_facts::channel_in`). |
-| `OrderCompleted` | Consumed | `commerce` | Completed counts; reads `order_facts::sold_products_in` for `analytics_product_aggregates`. |
+| `OrderCompleted` | Consumed (`analytics`, `analytics.operations`) | `commerce` | Completed counts; `order_facts::sold_products_in` for `analytics_product_aggregates`; `order_delivery` duration for delivery orders. |
 | `OrderCancelled` | Consumed | `commerce` | Cancellation counts and rates (channel from `order_facts::channel_in`). |
 | `PaymentConfirmed` | Consumed | `commerce.payments` | Gross sales (daily, hourly, channel/method). |
 | `PaymentRefunded` | Consumed | `commerce.payments` | Refund totals and rates on the refund date using channel and method from `order_facts::payment_origin_in`. |
 | `LoyaltyPointsGranted` | Consumed | `loyalty` | Daily `points_granted` sum (no `wallet_id`). |
 | `LoyaltyPointsReversed` | Consumed | `loyalty` | Daily `points_reversed` sum for reversed credits only (`ledger_facts::is_credit_in`, no `wallet_id`). |
 | `KitchenTicketReady` | Consumed (`analytics.operations`) | `kitchen` | `ticket_prep` duration per station via `kitchen::ticket_facts::timing_in`. |
-| `OrderReady` | Consumed (`analytics.operations`) | `commerce` | `order_prep` duration via `commerce::order_facts::timing_in` (skips `counter` and scheduled orders without `preparing_at`). |
+| `OrderReady` | Consumed (`analytics.operations`) | `commerce` | `order_prep` duration via `commerce::order_facts::timing_in` (counter orders count only when moved to `preparing` by the kitchen; counter sales advanced by hand and scheduled orders without `preparing_at` stay out). |
 | `DeliveryCompleted` | Consumed (`analytics.operations`) | `fleet` | `courier_trip` duration per courier via `fleet::delivery_facts::timing_in` (last attempt). |
 | `CashRegisterClosed` | Consumed (`analytics.operations`) | `pos` | Closed cash session reconciliation snapshot via `pos::session_facts::closed_session_in`. |
 | `PosSaleRegistered` | Implemented by QR POS, not consumed | `pos` | Counter sales count through `OrderCreated` and `PaymentConfirmed`; consuming it would count them twice. |
@@ -188,7 +188,7 @@ Consumer rules: registered as consumer `analytics` in `src/application/commerce/
 
 ## 16. HTTP contracts
 
-All eight routes are implemented behind the `internal_preview` lifecycle gate (`src/http/handlers/analytics/`) and listed in [contracts/modules/analytics.json](../../contracts/modules/analytics.json). All responses carry `Cache-Control: no-store`.
+All routes below are implemented behind the `internal_preview` lifecycle gate (`src/http/handlers/analytics/` and `src/http/handlers/connect/api_reports.rs`) and listed in [contracts/modules/analytics.json](../../contracts/modules/analytics.json). All responses carry `Cache-Control: no-store`.
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
@@ -212,7 +212,7 @@ Denials map to distinct i18n error keys (`error.module_unavailable`, `error.esta
 - **Event consumer.** Registered in `src/application/commerce/worker.rs` as consumer `analytics` with its own checkpoint in `event_consumer_checkpoints`; processing follows section 15.
 - **Commerce Core read port.** `application::commerce::order_facts` gives the products of a completed order, the channel of an order and the channel and method of a payment. Every query is scoped by `establishment_id` and exposes no customer data. `application::loyalty::ledger_facts` tells whether a ledger entry granted points.
 - **In-process menu views (ADR-015).** `GET /c/{slug}` and `GET /c/{slug}/index.html` increment `MenuViews` in memory per UTC hour and published slug when the request is `GET` and `is_reader` accepts the headers (non-empty `User-Agent`, not matching automated/preview substrings, not `prefetch`). No cookie, IP or user agent is stored, and zero SQLite queries execute on the public path. The background job (`src/application/analytics/jobs.rs`) flushes totals to `analytics_menu_views` every 60 seconds in batches of 500 (restoring unwritten entries on failure) and again on graceful shutdown. At most 60 seconds of counts are lost on an ungraceful kill. The VPS Caddy config already proxies `/c/*` to the app; the Docker Compose `Caddyfile` proxies `/c/*` HTML to `app:8080`, serves `media/*` and `theme-*.css` directly from disk, and falls back to `/srv/published` with `200` on `5xx` errors.
-- **QR Connect.** Future read scope over aggregates only, never raw events. Not part of contract version 1.
+- **QR Connect.** Read scope `analytics.read` (table `connect_credential_analytics_scopes`, unchecked by default) exposes `GET /api/v1/reports/{sales,channels,products,times}` over aggregates only, with double authorization (`connect.api.call` + `analytics.report.read`) and no courier, operator, register, cash session or consumer data ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)).
 - **Other modules.** Analytics never calls them synchronously and never blocks their writes.
 
 ## 18. Conceptual persistence model
@@ -231,10 +231,10 @@ Migration: `migrations/20261225000031_qr_analytics_foundation.sql` (expand-only,
 | `analytics_import_rows` | `(import_id, row_no)` | Includes `establishment_id`; kept while `preview`/`applied` to allow exact revert, deleted on revert. |
 | `analytics_export_jobs` | `id` | `kind`, `source`, `period_from`, `period_to`, `row_count`, `created_by`, `created_at`, `expires_at`. CSV files live in `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` via `resolve_safe_subpath`. |
 | `analytics_duration_aggregates` | `(establishment_id, local_date, hour, kind, subject_id)` | Migration `20261227000046`; `samples`, `total_seconds`, `max_seconds`, 4 histogram counters (`b_le_15m`, `b_15_30m`, `b_30_45m`, `b_gt_45m`). |
-| `analytics_cash_sessions` | `(establishment_id, cash_session_id)` | Migration `20261227000046`; closing reconciliation snapshot (expected/counted/diff per tender, sales/gross/discount/refunds). Indexed on `(establishment_id, business_date DESC, closed_at DESC)`. |
+| `analytics_cash_sessions` | `(establishment_id, cash_session_id)` | Migration `20261227000046`; closing reconciliation snapshot (expected/counted/diff per tender, sales/gross/discount/refunds). `business_date` is the establishment's local opening day. Indexed on `(establishment_id, business_date DESC, closed_at DESC)`. |
 | `analytics_goals` | `(establishment_id, month, metric)` | Migration `20261227000046`; monthly `net_sales` (centavos) or `orders` targets (`CHECK > 0`). Preserved on rebuild. |
 
-Applied events are tracked by the shared dispatcher table `event_consumer_receipts` (`(consumer, event_id)`), not a separate Analytics table. Queries live in `src/infrastructure/database/queries/analytics_{aggregates,exports,imports,menu_views,reports}.rs`.
+Applied events are tracked by the shared dispatcher table `event_consumer_receipts` (`(consumer, event_id)`), not a separate Analytics table. Queries live in `src/infrastructure/database/queries/analytics_{aggregates,exports,goals,import_aggregates,imports,menu_views,operations,reports}.rs`.
 
 ## 19. Security requirements
 
@@ -284,7 +284,7 @@ Analytics works standalone. With no other commercial module, the establishment c
 ## 24. Behavior after suspension or cancellation
 
 - **Expiry or cancellation of Analytics**: advanced reports, exports and imports stop; basic operational reports inside each module and the QR Core `data.export` operation remain (contracted `after_expiry`).
-- **Aggregation continues without a contract (ADR-015)**: the `analytics` consumer keeps updating derived non-personal counters for every establishment regardless of contract status, expiry or suspension, so history is complete on activation or renewal. This exception is recorded in `contracts/entitlements/authorization-rules.json` under the `system` role.
+- **Aggregation continues without a contract (ADR-015, ADR-030)**: the `analytics` and `analytics.operations` consumers keep updating derived non-personal counters (and closed cash session snapshots with opaque ids) for every establishment regardless of contract status, expiry or suspension, so history is complete on activation or renewal. This exception is recorded in `contracts/entitlements/authorization-rules.json` under the `system` role.
 - **Payment grace**: `payment_grace_days` is `0`; access ends on the first uncovered day.
 - **Administrative or security suspension**: the contract `suspension` rule blocks only `after_expiry: deny` operations (`OperationalStatus::blocks`), so `analytics.report.advanced` and `analytics.import.run` are refused while `data.export` (`allow`) stays available.
 - **Module retirement**: `retired` grants nothing; exports of aggregates must be offered before retirement.

@@ -90,9 +90,10 @@ async fn scope_storage_unchecked_default_and_double_authorization() {
     grant_module(&pool, &est_a, "analytics", &owner_a.account.id).await;
     grant_connect(&pool, &est_b, &owner_b.account.id, 30).await; // Connect ONLY (no Analytics)
 
-    // Unchecked by default in credential creation form.
+    // Unchecked by default in credential creation form, with the Requires QR Analytics hint shown.
     let form_html = body_text(get(&app, &owner_a, CREDENTIALS).await).await;
     assert!(form_html.contains("value=\"analytics.read\""));
+    assert!(form_html.contains("connect.scope.analytics_read_hint"));
     assert!(
         !form_html.contains("value=\"analytics.read\" checked"),
         "analytics.read must be unchecked by default"
@@ -247,6 +248,27 @@ async fn scope_storage_unchecked_default_and_double_authorization() {
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "{path}{bad}"
             );
+        }
+    }
+
+    // OpenAPI must not advertise default=30 for days alongside from/to.
+    let openapi = body_json(api_get(&app, "/api/v1/openapi.json", Some(&tok_a)).await).await;
+    for path in REPORT_PATHS {
+        let params = openapi["paths"][path]["get"]["parameters"]
+            .as_array()
+            .unwrap();
+        let days_param = params.iter().find(|p| p["name"] == "days").unwrap();
+        assert!(
+            days_param["schema"].get("default").is_none(),
+            "{path} days must not declare default alongside from/to"
+        );
+        let days_desc = days_param["description"].as_str().unwrap_or("");
+        assert!(days_desc.contains("from/to"), "{path}");
+        for name in ["from", "to"] {
+            let p = params.iter().find(|p| p["name"] == name).unwrap();
+            let desc = p["description"].as_str().unwrap_or("");
+            assert!(desc.contains("366"), "{path} {name}");
+            assert!(desc.contains("without days"), "{path} {name}");
         }
     }
 

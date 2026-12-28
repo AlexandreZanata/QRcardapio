@@ -4,7 +4,7 @@ use chrono::{Datelike, NaiveDate};
 
 use super::metrics::ratio_bps;
 use super::period::Period;
-use crate::domain::product::parse_price_centavos;
+use crate::domain::product::MAX_PRICE_CENTAVOS;
 use crate::error::{AppError, AppResult};
 
 pub const MAX_GOAL_ORDERS: i64 = 1_000_000;
@@ -62,6 +62,14 @@ impl GoalMonth {
             return Err(AppError::Validation("analytics.error.invalid_goal_month"));
         }
         Ok(Self { year, month })
+    }
+
+    pub const fn year(self) -> i32 {
+        self.year
+    }
+
+    pub const fn month(self) -> u32 {
+        self.month
     }
 
     pub fn as_string(self) -> String {
@@ -135,17 +143,16 @@ pub fn parse_goal_target(metric: GoalMetric, raw: &str) -> AppResult<Option<i64>
         return Ok(None);
     }
     let value = match metric {
-        GoalMetric::NetSales => parse_price_centavos(trimmed)
-            .map_err(|_| AppError::Validation("analytics.error.invalid_goal"))?,
+        GoalMetric::NetSales => parse_goal_money(trimmed)?,
         GoalMetric::Orders => {
             if !trimmed.bytes().all(|b| b.is_ascii_digit()) {
                 return Err(AppError::Validation("analytics.error.invalid_goal"));
             }
             let parsed: i64 = trimmed
                 .parse()
-                .map_err(|_| AppError::Validation("analytics.error.invalid_goal"))?;
+                .map_err(|_| AppError::Validation("analytics.error.goal_too_high"))?;
             if parsed > MAX_GOAL_ORDERS {
-                return Err(AppError::Validation("analytics.error.invalid_goal"));
+                return Err(AppError::Validation("analytics.error.goal_too_high"));
             }
             parsed
         }
@@ -154,6 +161,103 @@ pub fn parse_goal_target(metric: GoalMetric, raw: &str) -> AppResult<Option<i64>
         return Err(AppError::Validation("analytics.error.invalid_goal"));
     }
     Ok(Some(value))
+}
+
+fn parse_goal_money(raw: &str) -> AppResult<i64> {
+    let cleaned = raw
+        .trim()
+        .trim_start_matches("R$")
+        .trim_start_matches("r$")
+        .trim();
+    if cleaned.is_empty()
+        || cleaned.starts_with('-')
+        || !cleaned
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b',' || b == b'.')
+    {
+        return Err(AppError::Validation("analytics.error.invalid_goal"));
+    }
+    let normalized = strip_thousands_only_separators(cleaned);
+    let source = normalized.as_deref().unwrap_or(cleaned);
+    let (last_comma, last_dot) = (source.rfind(','), source.rfind('.'));
+    let decimal_pos = match (last_comma, last_dot) {
+        (Some(c), Some(d)) => {
+            let sep = c.max(d);
+            if source.len() - sep - 1 > 2 {
+                return Err(AppError::Validation("analytics.error.invalid_goal"));
+            }
+            Some(sep)
+        }
+        (Some(c), None)
+            if source.matches(',').count() == 1 && (1..=2).contains(&(source.len() - c - 1)) =>
+        {
+            Some(c)
+        }
+        (None, Some(d))
+            if source.matches('.').count() == 1 && (1..=2).contains(&(source.len() - d - 1)) =>
+        {
+            Some(d)
+        }
+        (None, None) => None,
+        _ => return Err(AppError::Validation("analytics.error.invalid_goal")),
+    };
+    let (int_raw, frac_raw) =
+        decimal_pos.map_or((source, ""), |pos| (&source[..pos], &source[pos + 1..]));
+    let int_digits: String = int_raw.chars().filter(char::is_ascii_digit).collect();
+    if int_digits.is_empty() || frac_raw.len() > 2 || !frac_raw.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(AppError::Validation("analytics.error.invalid_goal"));
+    }
+    let cents: i64 = match frac_raw.len() {
+        0 => 0,
+        1 => {
+            frac_raw
+                .parse::<i64>()
+                .map_err(|_| AppError::Validation("analytics.error.invalid_goal"))?
+                * 10
+        }
+        _ => frac_raw
+            .parse::<i64>()
+            .map_err(|_| AppError::Validation("analytics.error.invalid_goal"))?,
+    };
+    let whole = int_digits
+        .parse::<i64>()
+        .map_err(|_| AppError::Validation("analytics.error.goal_too_high"))?;
+    let total = whole
+        .checked_mul(100)
+        .and_then(|v| v.checked_add(cents))
+        .ok_or(AppError::Validation("analytics.error.goal_too_high"))?;
+    if total > MAX_PRICE_CENTAVOS {
+        return Err(AppError::Validation("analytics.error.goal_too_high"));
+    }
+    Ok(total)
+}
+
+/// Strips separators only for strict integer thousands groups (`15.000`, `1.234.567`, `15,000`).
+fn strip_thousands_only_separators(s: &str) -> Option<String> {
+    let sep = match (s.contains('.'), s.contains(',')) {
+        (true, false) => '.',
+        (false, true) => ',',
+        _ => return None,
+    };
+    let mut parts = s.split(sep);
+    let first = parts.next()?;
+    if !(1..=3).contains(&first.len())
+        || first.starts_with('0')
+        || !first.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let mut out = String::from(first);
+    let mut groups = 0usize;
+    for group in parts {
+        if group.len() != 3 || !group.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        out.push_str(group);
+        groups += 1;
+    }
+    (groups >= 1).then_some(out)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,15 +317,68 @@ mod tests {
             parse_goal_target(GoalMetric::NetSales, "12.500,50").unwrap(),
             Some(1_250_050)
         );
-        assert!(parse_goal_target(GoalMetric::NetSales, "0").is_err());
-        assert!(parse_goal_target(GoalMetric::NetSales, "-10").is_err());
+        assert_eq!(
+            parse_goal_target(GoalMetric::NetSales, "12,500.50").unwrap(),
+            Some(1_250_050)
+        );
+        assert_eq!(
+            parse_goal_target(GoalMetric::NetSales, "15.000").unwrap(),
+            Some(1_500_000)
+        );
+        assert_eq!(
+            parse_goal_target(GoalMetric::NetSales, "R$ 15.000").unwrap(),
+            Some(1_500_000)
+        );
+        assert_eq!(
+            parse_goal_target(GoalMetric::NetSales, "15,000").unwrap(),
+            Some(1_500_000)
+        );
+        assert_eq!(
+            parse_goal_target(GoalMetric::NetSales, "999.999,99").unwrap(),
+            Some(99_999_999)
+        );
+        for (input, expected_key) in [
+            ("0", "analytics.error.invalid_goal"),
+            ("-10", "analytics.error.invalid_goal"),
+            ("0.000", "analytics.error.invalid_goal"),
+            ("1000.000", "analytics.error.invalid_goal"),
+            ("15.00.000", "analytics.error.invalid_goal"),
+            ("1000000,00", "analytics.error.goal_too_high"),
+            ("1.000.000", "analytics.error.goal_too_high"),
+            ("1.234.567", "analytics.error.goal_too_high"),
+            ("99999999999999999999999", "analytics.error.goal_too_high"),
+        ] {
+            let err = parse_goal_target(GoalMetric::NetSales, input).unwrap_err();
+            assert_eq!(err.i18n_key(), expected_key, "input={input}");
+        }
         assert_eq!(
             parse_goal_target(GoalMetric::Orders, "350").unwrap(),
             Some(350)
         );
-        assert!(parse_goal_target(GoalMetric::Orders, "0").is_err());
-        assert!(parse_goal_target(GoalMetric::Orders, "12.5").is_err());
-        assert!(parse_goal_target(GoalMetric::Orders, "1000001").is_err());
+        assert_eq!(
+            parse_goal_target(GoalMetric::Orders, "0")
+                .unwrap_err()
+                .i18n_key(),
+            "analytics.error.invalid_goal"
+        );
+        assert_eq!(
+            parse_goal_target(GoalMetric::Orders, "12.5")
+                .unwrap_err()
+                .i18n_key(),
+            "analytics.error.invalid_goal"
+        );
+        assert_eq!(
+            parse_goal_target(GoalMetric::Orders, "1000001")
+                .unwrap_err()
+                .i18n_key(),
+            "analytics.error.goal_too_high"
+        );
+        assert_eq!(
+            parse_goal_target(GoalMetric::Orders, "99999999999999999999999")
+                .unwrap_err()
+                .i18n_key(),
+            "analytics.error.goal_too_high"
+        );
     }
 
     #[test]

@@ -84,6 +84,16 @@ function formatDates(locale) {
     const [year, month, day] = time.dateTime.split("-");
     time.textContent = iso ? time.dateTime : `${day}/${month}/${year}`;
   }
+  for (const time of document.querySelectorAll("[data-analytics-month]")) {
+    const [year, month] = time.dateTime.split("-");
+    time.textContent = iso ? time.dateTime : `${month}/${year}`;
+  }
+  for (const time of document.querySelectorAll("[data-analytics-datetime]")) {
+    const [datePart, timePart] = time.dateTime.split("T");
+    if (!datePart || !timePart) continue;
+    const [year, month, day] = datePart.split("-");
+    time.textContent = iso ? `${datePart} ${timePart}` : `${day}/${month}/${year} ${timePart}`;
+  }
   for (const label of document.querySelectorAll("[data-analytics-day]")) {
     const [, month, day] = label.dataset.analyticsDay.split("-");
     label.textContent = iso ? `${month}-${day}` : `${day}/${month}`;

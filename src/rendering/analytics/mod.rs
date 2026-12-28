@@ -7,6 +7,7 @@ use askama::Template;
 use chrono::NaiveDate;
 
 use super::PageMeta;
+use crate::domain::analytics::goals::GoalMonth;
 use crate::domain::analytics::metrics::div_round_half_up;
 use crate::i18n::Locale;
 use crate::infrastructure::database::queries::analytics_imports::{ImportJob, StagedRow};
@@ -24,6 +25,14 @@ pub fn format_day(date: NaiveDate, locale: Locale) -> String {
     match locale {
         Locale::En => date.format("%m-%d").to_string(),
         Locale::PtBr | Locale::Es => date.format("%d/%m").to_string(),
+    }
+}
+
+/// Portuguese and Spanish read `12/2026`. English keeps the unambiguous ISO `2026-12`.
+pub fn format_month(month: GoalMonth, locale: Locale) -> String {
+    match locale {
+        Locale::En => month.as_string(),
+        Locale::PtBr | Locale::Es => format!("{:02}/{:04}", month.month(), month.year()),
     }
 }
 
@@ -89,9 +98,13 @@ mod tests {
     #[test]
     fn formats_follow_the_locale() {
         let date = "2026-12-05".parse().unwrap();
+        let month = GoalMonth::from_date(date);
         assert_eq!(format_date(date, Locale::PtBr), "05/12/2026");
         assert_eq!(format_date(date, Locale::En), "2026-12-05");
         assert_eq!(format_day(date, Locale::Es), "05/12");
+        assert_eq!(format_month(month, Locale::PtBr), "12/2026");
+        assert_eq!(format_month(month, Locale::Es), "12/2026");
+        assert_eq!(format_month(month, Locale::En), "2026-12");
         assert_eq!(format_percent(1_250, Locale::PtBr), "12,5%");
         assert_eq!(format_percent(-5, Locale::En), "-0.1%");
         assert_eq!(format_percent(0, Locale::En), "0.0%");

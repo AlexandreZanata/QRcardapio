@@ -154,7 +154,7 @@ Applied events are tracked by the shared dispatcher table `event_consumer_receip
 
 Migration `20261227000046_analytics_operations_goals.sql` (expand-only, idempotent, `STRICT`, tenant cascade, [ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)) adds:
 - `analytics_duration_aggregates` (`PK (establishment_id, local_date, hour, kind, subject_id)`, `WITHOUT ROWID`): `ticket_prep`, `order_prep`, `order_delivery`, `courier_trip`, `samples`, `total_seconds`, `max_seconds`, and 4 histogram counters.
-- `analytics_cash_sessions` (`PK (establishment_id, cash_session_id)`, `WITHOUT ROWID`, indexed on `(establishment_id, business_date DESC, closed_at DESC)`): closed POS reconciliation snapshot.
+- `analytics_cash_sessions` (`PK (establishment_id, cash_session_id)`, `WITHOUT ROWID`, indexed on `(establishment_id, business_date DESC, closed_at DESC)`): closed POS reconciliation snapshot. `business_date` is the establishment's local opening day.
 - `analytics_goals` (`PK (establishment_id, month, metric)`, `WITHOUT ROWID`): monthly `net_sales`/`orders` targets (`> 0`).
 - `connect_credential_analytics_scopes` (`PK (credential_id, scope)`, composite FK to `connect_credentials(id, establishment_id)`): stores `analytics.read` separately from `connect_credential_scopes`.
 

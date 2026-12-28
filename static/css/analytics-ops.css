@@ -111,8 +111,13 @@
 }
 
 .analytics-heat-low {
-  opacity: 0.7;
   font-style: italic;
+  outline: 2px dashed currentColor;
+  outline-offset: -3px;
+}
+
+#analytics-cash .btn {
+  min-height: 44px;
 }
 
 @media (max-width: 820px) {

@@ -380,7 +380,7 @@ async fn consumes_timings_and_cash_sessions_with_tz_idempotency_and_rebuild() {
         Some(&end_iso),
     )
     .await;
-    let ev_tk = emit_event(
+    emit_event(
         &s.pool,
         &s.est,
         "KitchenTicketReady",
@@ -390,8 +390,6 @@ async fn consumes_timings_and_cash_sessions_with_tz_idempotency_and_rebuild() {
         json!({ "ticket_id": "tk-1", "order_id": null }),
     )
     .await;
-    // Redelivered event with different id? Also test exact same receipt won't double count.
-    let _ = ev_tk;
 
     // Discarded negative & outlier (> 12h) tickets.
     insert_station_and_ticket(
@@ -474,7 +472,7 @@ async fn consumes_timings_and_cash_sessions_with_tz_idempotency_and_rebuild() {
     )
     .await;
 
-    // 2) Counter order: MUST be skipped for order_prep.
+    // 2) Counter order without preparing_at: MUST be skipped for order_prep.
     insert_order(
         &s.pool,
         &s.est,
@@ -496,6 +494,32 @@ async fn consumes_timings_and_cash_sessions_with_tz_idempotency_and_rebuild() {
         "o-counter",
         &end_iso,
         json!({ "order_id": "o-counter", "fulfillment": "in_venue" }),
+    )
+    .await;
+
+    // 2b) Counter order prepared by the kitchen (preparing_at set): MUST count (12 min).
+    let counter_prep_start = (today_utc - Duration::minutes(12)).to_rfc3339();
+    insert_order(
+        &s.pool,
+        &s.est,
+        "o-counter-kitchen",
+        "counter",
+        "in_venue",
+        Some(&too_old),
+        Some(&counter_prep_start),
+        Some(&end_iso),
+        Some(&end_iso),
+        None,
+    )
+    .await;
+    emit_event(
+        &s.pool,
+        &s.est,
+        "OrderReady",
+        "order",
+        "o-counter-kitchen",
+        &end_iso,
+        json!({ "order_id": "o-counter-kitchen", "fulfillment": "in_venue" }),
     )
     .await;
 
@@ -643,7 +667,8 @@ async fn consumes_timings_and_cash_sessions_with_tz_idempotency_and_rebuild() {
     .unwrap();
     assert_eq!(failures, 1);
 
-    // Verify local_date bucketing used America/Sao_Paulo (2026-12-25, hour 23), and skipped counter/scheduled/negative/outlier.
+    // Verify local_date bucketing used America/Sao_Paulo (2026-12-25, hour 23), counted
+    // kitchen-prepared counter order (o-counter-kitchen), and skipped o-counter/scheduled/negative/outlier.
     let rows: Vec<(String, String, i64, i64)> = sqlx::query_as(
         "SELECT local_date, kind, hour, samples FROM analytics_duration_aggregates
          WHERE establishment_id = ? ORDER BY kind",
@@ -652,17 +677,41 @@ async fn consumes_timings_and_cash_sessions_with_tz_idempotency_and_rebuild() {
     .fetch_all(&s.pool)
     .await
     .unwrap();
-    assert_eq!(
-        rows,
-        vec![
-            (local_day.into(), "courier_trip".into(), 23, 1),
-            (local_day.into(), "order_delivery".into(), 23, 1),
-            (local_day.into(), "order_prep".into(), 23, 1),
-            (local_day.into(), "ticket_prep".into(), 23, 1),
-        ]
-    );
+    let expected_rows = vec![
+        (local_day.into(), "courier_trip".into(), 23, 1),
+        (local_day.into(), "order_delivery".into(), 23, 1),
+        (local_day.into(), "order_prep".into(), 23, 2),
+        (local_day.into(), "ticket_prep".into(), 23, 1),
+    ];
+    assert_eq!(rows, expected_rows);
 
-    // Page renders durations in minutes/hours, low data badge, station & courier, cash session diff (-3,00 total), no style= and no leak.
+    // Receipt idempotency: rewind only the checkpoint to 0 while keeping receipts and re-dispatch.
+    // (DELETE would ON DELETE CASCADE receipts.)
+    sqlx::query("UPDATE event_consumer_checkpoints SET last_seq = 0 WHERE consumer = 'analytics.operations'")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    dispatch_analytics(&s.pool, Duration::zero()).await;
+    let replayed_rows: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT local_date, kind, hour, samples FROM analytics_duration_aggregates
+         WHERE establishment_id = ? ORDER BY kind",
+    )
+    .bind(&s.est)
+    .fetch_all(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!(replayed_rows, expected_rows);
+    let replayed_cash: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM analytics_cash_sessions WHERE establishment_id = ?",
+    )
+    .bind(&s.est)
+    .fetch_one(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!(replayed_cash, 1);
+
+    // Page renders durations in minutes/hours (order_prep avg (65m+12m)/2 = 39m, slowest 1 h 05),
+    // per-kind count labels, low data badge, station & courier, cash session diff (-3,00 total), no style= and no leak.
     let page_url = "/dashboard/analytics/operations?from=2026-12-25&to=2026-12-26";
     let res = support::get(&s.app, &s.owner, page_url).await;
     assert_eq!(res.status(), StatusCode::OK);
@@ -670,13 +719,21 @@ async fn consumes_timings_and_cash_sessions_with_tz_idempotency_and_rebuild() {
     let html = body_str(res).await;
     assert!(!html.contains("style=\""), "strict CSP violated");
     assert!(html.contains("18 min"));
+    assert!(html.contains("39 min"));
     assert!(html.contains("1 h 05"));
     assert!(html.contains("20 min"));
     assert!(html.contains("25 min"));
+    assert!(html.contains("data-i18n=\"analytics.ops.tickets_count\">Tickets</span>"));
+    assert!(html.contains("data-i18n=\"analytics.ops.orders_count\">Pedidos</span>"));
+    assert!(html.contains("data-i18n=\"analytics.ops.deliveries_count\">Entregas</span>"));
     assert!(html.contains("Poucos dados"));
     assert!(html.contains("Ana Motoboy"));
     assert!(!html.contains("Secret Courier"));
     assert!(html.contains("Caixa Principal"));
+    assert!(html.contains("Vendas no balcão"));
+    assert!(html.contains("Diferença"));
+    assert!(html.contains("data-analytics-datetime"));
+    assert!(html.contains("datetime=\"2026-12-25T23:30\""));
     assert!(html.contains("25/12/2026 23:30"));
     assert!(html.contains("-R$ 3,00"));
 
@@ -756,6 +813,12 @@ async fn cash_section_hidden_without_sessions_and_denials_separated() {
     let html =
         body_str(support::get(&s.app, &s.owner, "/dashboard/analytics/operations").await).await;
     assert!(!html.contains("id=\"analytics-cash\""));
+    assert!(html.contains("telas da cozinha"));
+    assert!(html.contains("em preparo e prontos"));
+    assert!(html.contains("prontos e concluídos"));
+    assert!(html.contains("seus entregadores"));
+    assert!(!html.contains("QR Cozinha"));
+    assert!(!html.contains("QR Frota"));
 
     let bad = support::get(
         &s.app,
@@ -780,4 +843,131 @@ async fn cash_section_hidden_without_sessions_and_denials_separated() {
             .status(),
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn cash_difference_totals_include_sessions_beyond_display_limit() {
+    let s = setup("analytics-ops-many-cash", Lifecycle::InternalPreview).await;
+    let base: chrono::NaiveDate = "2026-05-01".parse().unwrap();
+    // 201 sessions: only the oldest one (idx 0) carries differences.
+    for i in 0..201_i64 {
+        let day = base + Duration::days(i);
+        let opened = format!("{day}T12:00:00Z");
+        let closed = format!("{day}T20:00:00Z");
+        let (diff_cash, diff_pix) = if i == 0 { (-15_000, 5_000) } else { (0, 0) };
+        let session_id = format!("cs-many-{i:03}");
+        insert_closed_cash_session(
+            &s.pool,
+            &s.est,
+            &s.owner.account.id,
+            "reg-many",
+            "Caixa Geral",
+            &session_id,
+            &day.to_string(),
+            &opened,
+            &closed,
+            diff_cash,
+            diff_pix,
+        )
+        .await;
+        sqlx::query(
+            "INSERT INTO analytics_cash_sessions (
+                establishment_id, cash_session_id, business_date, cash_register_id,
+                opened_at, closed_at,
+                expected_cash_centavos, counted_cash_centavos, difference_cash_centavos,
+                expected_pix_centavos, counted_pix_centavos, difference_pix_centavos,
+                expected_card_centavos, counted_card_centavos, difference_card_centavos,
+                sales_count, gross_sales_centavos, discount_total_centavos, refunds_total_centavos
+             ) VALUES (?, ?, ?, 'reg-many', ?, ?, 20000, ?, ?, 5000, ?, ?, 3000, 3000, 0, 1, 28000, 0, 0)",
+        )
+        .bind(&s.est)
+        .bind(&session_id)
+        .bind(day)
+        .bind(&opened)
+        .bind(&closed)
+        .bind(20_000 + diff_cash)
+        .bind(diff_cash)
+        .bind(5_000 + diff_pix)
+        .bind(diff_pix)
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    }
+
+    let end = base + Duration::days(200);
+    let url = format!("/dashboard/analytics/operations?from={base}&to={end}");
+    let html = body_str(support::get(&s.app, &s.owner, &url).await).await;
+    assert!(html.contains("Mostrando os 200 caixas mais recentes"));
+    assert!(!html.contains("/dashboard/pos/sessions/cs-many-000/report"));
+    assert!(html.contains("-R$ 150,00"));
+    assert!(html.contains("R$ 50,00"));
+    assert!(html.contains("-R$ 100,00"));
+}
+
+#[tokio::test]
+async fn cash_session_uses_establishment_local_opening_date() {
+    let s = setup("analytics-ops-rio-branco", Lifecycle::InternalPreview).await;
+    set_timezone(&s.pool, &s.est, "America/Rio_Branco").await;
+
+    // 2026-12-27T03:30:00Z is 2026-12-26 22:30 in America/Rio_Branco (UTC-5),
+    // but 2026-12-27 00:30 in America/Sao_Paulo (UTC-3).
+    insert_closed_cash_session(
+        &s.pool,
+        &s.est,
+        &s.owner.account.id,
+        "reg-rb",
+        "Caixa Acre",
+        "cs-rb-1",
+        "2026-12-27", // São Paulo business_date stored by POS
+        "2026-12-27T03:30:00Z",
+        "2026-12-27T04:40:00Z",
+        0,
+        0,
+    )
+    .await;
+    emit_event(
+        &s.pool,
+        &s.est,
+        "CashRegisterClosed",
+        "cash_session",
+        "cs-rb-1",
+        "2026-12-27T04:40:00Z",
+        json!({ "cash_session_id": "cs-rb-1", "expected_centavos": 20000, "counted_centavos": 20000 }),
+    )
+    .await;
+    dispatch_analytics(&s.pool, Duration::zero()).await;
+
+    let stored_date: String = sqlx::query_scalar(
+        "SELECT business_date FROM analytics_cash_sessions
+         WHERE establishment_id = ? AND cash_session_id = 'cs-rb-1'",
+    )
+    .bind(&s.est)
+    .fetch_one(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!(stored_date, "2026-12-26");
+
+    let on_26 = body_str(
+        support::get(
+            &s.app,
+            &s.owner,
+            "/dashboard/analytics/operations?from=2026-12-26&to=2026-12-26",
+        )
+        .await,
+    )
+    .await;
+    assert!(on_26.contains("Caixa Acre"));
+    assert!(on_26.contains("26/12/2026 22:30"));
+    assert!(on_26.contains("datetime=\"2026-12-26T22:30\""));
+
+    let on_27 = body_str(
+        support::get(
+            &s.app,
+            &s.owner,
+            "/dashboard/analytics/operations?from=2026-12-27&to=2026-12-27",
+        )
+        .await,
+    )
+    .await;
+    assert!(!on_27.contains("id=\"analytics-cash\""));
 }

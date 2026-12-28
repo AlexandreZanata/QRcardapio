@@ -22,7 +22,7 @@ QR Analytics Stage 4 adds five operational capabilities on top of the Phase 9 fo
 
 3. **Time definitions, bucketing and integer math.**
    - `ticket_prep`: `kitchen_tickets.started_at` to `ready_at` (per station).
-   - `order_prep`: `orders.preparing_at` (else `accepted_at`) to `ready_at`; skips channel `counter` (same-instant completion) and skips scheduled orders without `preparing_at`.
+   - `order_prep`: `orders.preparing_at` (else `accepted_at`) to `ready_at`; counter orders count only when the kitchen moved them to `preparing` (same-instant counter sales and those advanced by hand without `preparing_at` stay out), and scheduled orders without `preparing_at` are skipped.
    - `order_delivery`: `orders.ready_at` to `completed_at` for `fulfillment = 'delivery'` (works with or without Fleet).
    - `courier_trip`: last `fleet_deliveries.picked_up_at` to `delivered_at` (per courier).
    - Bucketed by the END instant in `commercial_settings.time_zone`. Negative durations and durations above 12 hours (`43_200 s`) are discarded. Four mutually exclusive histogram bands (`<= 15 min`, `15–30 min`, `30–45 min`, `> 45 min`) avoid storing raw samples. Averages use `div_round_half_up(SUM(total_seconds), SUM(samples))`. Samples below `5` are flagged as low data.

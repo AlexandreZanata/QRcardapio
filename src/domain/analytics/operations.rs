@@ -51,6 +51,23 @@ impl DurationKind {
             Self::CourierTrip => "analytics.ops.kind_courier_trip",
         }
     }
+
+    pub const fn count_label_key(self) -> &'static str {
+        match self {
+            Self::TicketPrep => "analytics.ops.tickets_count",
+            Self::OrderPrep | Self::OrderDelivery => "analytics.ops.orders_count",
+            Self::CourierTrip => "analytics.ops.deliveries_count",
+        }
+    }
+
+    pub const fn empty_key(self) -> &'static str {
+        match self {
+            Self::TicketPrep => "analytics.ops.empty_ticket_prep",
+            Self::OrderPrep => "analytics.ops.empty_order_prep",
+            Self::OrderDelivery => "analytics.ops.empty_order_delivery",
+            Self::CourierTrip => "analytics.ops.empty_courier_trip",
+        }
+    }
 }
 
 /// Inclusive non-negative elapsed seconds, discarding negatives and outliers above 12 h.
@@ -171,6 +188,42 @@ mod tests {
         DateTime::parse_from_rfc3339(raw)
             .unwrap()
             .with_timezone(&Utc)
+    }
+
+    #[test]
+    fn duration_kind_keys_match_what_is_counted() {
+        assert_eq!(
+            DurationKind::TicketPrep.count_label_key(),
+            "analytics.ops.tickets_count"
+        );
+        assert_eq!(
+            DurationKind::OrderPrep.count_label_key(),
+            "analytics.ops.orders_count"
+        );
+        assert_eq!(
+            DurationKind::OrderDelivery.count_label_key(),
+            "analytics.ops.orders_count"
+        );
+        assert_eq!(
+            DurationKind::CourierTrip.count_label_key(),
+            "analytics.ops.deliveries_count"
+        );
+        assert_eq!(
+            DurationKind::TicketPrep.empty_key(),
+            "analytics.ops.empty_ticket_prep"
+        );
+        assert_eq!(
+            DurationKind::OrderPrep.empty_key(),
+            "analytics.ops.empty_order_prep"
+        );
+        assert_eq!(
+            DurationKind::OrderDelivery.empty_key(),
+            "analytics.ops.empty_order_delivery"
+        );
+        assert_eq!(
+            DurationKind::CourierTrip.empty_key(),
+            "analytics.ops.empty_courier_trip"
+        );
     }
 
     #[test]

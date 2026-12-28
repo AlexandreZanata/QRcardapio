@@ -90,11 +90,9 @@ pub async fn handle(tx: &mut Transaction<'_, Sqlite>, event: &StoredEvent) -> Ap
             let timing = order_facts::timing_in(tx, est, &p.order_id)
                 .await?
                 .ok_or_else(|| missing("order"))?;
-            // Counter sales accept, ready and complete on the same instant.
-            if timing.channel == "counter" {
-                return Ok(());
-            }
-            let start = if timing.is_scheduled {
+            // Counter and scheduled orders count only when the kitchen moved them to preparing.
+            // Same-instant counter sales and those advanced by hand without preparing_at stay out.
+            let start = if timing.is_scheduled || timing.channel == "counter" {
                 timing.preparing_at
             } else {
                 timing.preparing_at.or(timing.accepted_at)
@@ -161,7 +159,11 @@ pub async fn handle(tx: &mut Transaction<'_, Sqlite>, event: &StoredEvent) -> Ap
             let facts = session_facts::closed_session_in(tx, est, &p.cash_session_id)
                 .await?
                 .ok_or_else(|| missing("cash session"))?;
-            ops::record_cash_session_in(tx, est, &facts).await
+            let opened_at = DateTime::parse_from_rfc3339(&facts.opened_at)
+                .map_err(|_| AppError::Internal("invalid cash session opened_at".into()))?
+                .with_timezone(&Utc);
+            let business_date = bucket_at(opened_at, zone.as_deref())?.date;
+            ops::record_cash_session_in(tx, est, business_date, &facts).await
         }
         _ => Err(AppError::Internal(
             "unexpected analytics.operations event type".into(),

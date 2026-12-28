@@ -20,7 +20,7 @@ pub struct GoalCard {
 
 #[derive(Debug, Clone)]
 pub struct PastGoalRow {
-    pub month: String,
+    pub month: GoalMonth,
     pub metric: GoalMetric,
     pub progress: GoalProgress,
 }
@@ -123,7 +123,7 @@ pub async fn load(
         for (metric, actual) in [(GoalMetric::NetSales, net), (GoalMetric::Orders, orders)] {
             if let Some(target) = targets.get(&(key.clone(), metric)).copied() {
                 history.push(PastGoalRow {
-                    month: key.clone(),
+                    month,
                     metric,
                     progress: GoalProgress::compute(month, today, target, actual),
                 });

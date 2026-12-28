@@ -91,6 +91,8 @@ pub async fn load_dashboard(
             .await?;
     let mut session_rows =
         queries::cash_sessions(&mut tx, establishment_id, period, MAX_CASH_SESSIONS + 1).await?;
+    let cash_differences =
+        queries::cash_difference_totals(&mut tx, establishment_id, period).await?;
 
     let station_names = if station_rows.is_empty() {
         HashMap::new()
@@ -114,7 +116,7 @@ pub async fn load_dashboard(
 
     let stations = sort_subjects(station_rows, &station_names);
     let couriers = sort_subjects(courier_rows, &courier_names);
-    let (cash_sessions, cash_differences) = build_sessions(session_rows, &register_names);
+    let cash_sessions = build_sessions(session_rows, &register_names);
 
     Ok(OperationsReport {
         current,
@@ -218,16 +220,10 @@ fn sort_subjects(
 fn build_sessions(
     rows: Vec<CashSessionRow>,
     register_names: &HashMap<String, String>,
-) -> (Vec<CashSessionSummary>, CashDifferenceTotals) {
-    let mut totals = CashDifferenceTotals::default();
+) -> Vec<CashSessionSummary> {
     let mut sessions: Vec<CashSessionSummary> = rows
         .into_iter()
         .map(|row| {
-            totals.add(
-                row.difference_cash_centavos,
-                row.difference_pix_centavos,
-                row.difference_card_centavos,
-            );
             let total_difference_centavos = row
                 .difference_cash_centavos
                 .saturating_add(row.difference_pix_centavos)
@@ -253,7 +249,7 @@ fn build_sessions(
             .cmp(&a.closed_at_utc)
             .then_with(|| b.row.cash_session_id.cmp(&a.row.cash_session_id))
     });
-    (sessions, totals)
+    sessions
 }
 
 fn parse_rfc3339(raw: &str) -> Option<DateTime<Utc>> {

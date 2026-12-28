@@ -99,8 +99,11 @@ async fn goals_save_idempotent_remove_csrf_and_cross_tenant_isolation() {
     let s = setup("analytics-goals-a", Lifecycle::InternalPreview).await;
     let (_owner_b, est_b) = support::owner(&s.pool, "analytics-goals-b").await;
     let today = local_today(&s.pool, &s.est, Utc::now()).await.unwrap();
-    let month = GoalMonth::from_date(today).as_string();
-    let prev_month = GoalMonth::from_date(today).prev().as_string();
+    let month_val = GoalMonth::from_date(today);
+    let prev_month_val = month_val.prev();
+    let month = month_val.as_string();
+    let prev_month = prev_month_val.as_string();
+    let prev_month_br = format!("{:02}/{:04}", prev_month_val.month(), prev_month_val.year());
 
     // Missing CSRF -> 403.
     let no_csrf = post_form(
@@ -161,7 +164,32 @@ async fn goals_save_idempotent_remove_csrf_and_cross_tenant_isolation() {
     assert!(html.contains("50,0%")); // 1000 / 2000
     assert!(html.contains("200,0%")); // 10 / 5 orders exceeded (unclamped text!)
     assert!(html.contains(&prev_month));
+    assert!(html.contains(&prev_month_br));
+    assert!(html.contains("data-analytics-month"));
     assert!(!html.contains("9999"));
+
+    // Thousands-only notation ("15.000") is accepted cleanly.
+    let thousands = format!(
+        "_csrf={}&month={month}&net_sales=15.000&orders=",
+        s.owner.csrf_token
+    );
+    assert_eq!(
+        post_form(&s.app, &s.owner, "/dashboard/analytics/goals", &thousands)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+
+    // Above maximum limit -> 422 with a clear message stating both limits.
+    let too_high = format!(
+        "_csrf={}&month={month}&net_sales=1000000%2C00&orders=",
+        s.owner.csrf_token
+    );
+    let too_high_res = post_form(&s.app, &s.owner, "/dashboard/analytics/goals", &too_high).await;
+    assert_eq!(too_high_res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let too_high_html = body_str(too_high_res).await;
+    assert!(too_high_html.contains("999.999,99"));
+    assert!(too_high_html.contains("1.000.000"));
 
     // Blank removes goals cleanly.
     let clear = format!(
@@ -256,12 +284,15 @@ async fn overview_alerts_and_forecast_respect_history_and_live_source() {
     .execute(&s.pool)
     .await
     .unwrap();
-    // Imported history must NOT affect forecast.
+    // Imported history on yesterday - 7 (which also has a live row) and yesterday - 6 (no live row)
+    // must NOT affect the forecast or the overview alerts.
     sqlx::query(
         "INSERT INTO analytics_daily_aggregates (
             establishment_id, local_date, source, orders_created, gross_centavos
-         ) VALUES (?, ?, 'import', 500, 9999900)",
+         ) VALUES (?, ?, 'import', 500, 9999900), (?, ?, 'import', 400, 8888800)",
     )
+    .bind(&s.est)
+    .bind(yesterday - Duration::days(7))
     .bind(&s.est)
     .bind(yesterday - Duration::days(6))
     .execute(&s.pool)
@@ -294,15 +325,115 @@ async fn overview_alerts_and_forecast_respect_history_and_live_source() {
     .await
     .unwrap();
 
+    // Forecast uses only live rows: (380 + 4 * 1000) / 5 = R$ 876,00, never mixing imported rows.
+    let report = body_str(support::get(&s.app, &s.owner, "/dashboard/analytics").await).await;
+    assert!(report.contains("R$ 876,00"));
+    assert!(!report.contains("R$ 20.875,80"));
+    assert!(!report.contains("R$ 20.675,80"));
+    assert!(!report.contains("R$ 22.222,00"));
+
+    // Overview alerts carry data-i18n + data-i18n-args, whole rejection %, and "praça".
     let overview = body_str(support::get(&s.app, &s.owner, "/dashboard").await).await;
     assert!(overview.contains("analytics-alerts-list"));
+    assert!(overview.contains("data-i18n=\"analytics.alert.weak_sales."));
+    assert!(overview.contains("data-i18n=\"analytics.alert.high_rejections\""));
+    assert!(overview.contains("data-i18n=\"analytics.alert.slow_kitchen\""));
+    assert!(overview.contains("data-i18n-args="));
     assert!(overview.contains("38%"));
-    assert!(overview.contains("30,0%"));
-    assert!(overview.contains("Forno"));
+    assert!(overview.contains("30%"));
+    assert!(overview.contains("praça Forno"));
     assert!(overview.contains("25 min"));
 
     // Owner without Analytics grant sees zero alerts.
     let other_overview = body_str(support::get(&s.app, &no_grant_owner, "/dashboard").await).await;
     assert!(!other_overview.contains("analytics-alerts-list"));
     assert!(!other_overview.contains("Forno"));
+}
+
+#[test]
+fn report_template_uses_singular_day_left_and_singular_export_row() {
+    use askama::Template;
+    use qrcardapio::application::analytics::goals::{GoalCard, GoalsReport};
+    use qrcardapio::application::analytics::reports::{Report, Totals};
+    use qrcardapio::domain::analytics::SourceFilter;
+    use qrcardapio::domain::analytics::goals::{GoalMetric, GoalProgress};
+    use qrcardapio::domain::analytics::period::{Compare, Period};
+    use qrcardapio::domain::entitlements::MemberRole;
+    use qrcardapio::i18n::Locale;
+    use qrcardapio::infrastructure::database::queries::analytics_exports::ExportJob;
+    use qrcardapio::rendering::PageMeta;
+    use qrcardapio::rendering::analytics::report::{ReportTemplate, ReportView};
+
+    let render_for = |today_str: &str, row_count: i64| {
+        let today: chrono::NaiveDate = today_str.parse().unwrap();
+        let month = GoalMonth::from_date(today);
+        let progress = GoalProgress::compute(month, today, 1000, 100);
+        let tpl = ReportTemplate {
+            page: PageMeta::new(Locale::PtBr, "analytics.report.heading", None)
+                .with_member_role(MemberRole::Owner),
+            brand_name: "Casa Teste".into(),
+            has_establishment: true,
+            has_theme: true,
+            is_admin: false,
+            active_nav: "analytics",
+            csrf_token: "csrf".into(),
+            can_import: true,
+            period: Period::trailing(today, 7),
+            compare: Compare::None,
+            source: SourceFilter::Live,
+            view: ReportView::new(
+                Period::trailing(today, 7),
+                Report {
+                    current: Totals::default(),
+                    previous: None,
+                    channels: Vec::new(),
+                    weekday_hours: Vec::new(),
+                    products: Vec::new(),
+                    publications: Vec::new(),
+                    menu_views: Vec::new(),
+                    has_live: false,
+                    has_imports: false,
+                },
+            ),
+            exports: vec![ExportJob {
+                id: "exp-1".into(),
+                kind: "daily".into(),
+                source: "live".into(),
+                period_from: today,
+                period_to: today,
+                row_count,
+                created_at: "2026-12-31T00:00:00Z".into(),
+                expires_at: "2027-01-10T00:00:00Z".into(),
+            }],
+            goals: GoalsReport {
+                month,
+                current: [
+                    GoalCard {
+                        metric: GoalMetric::NetSales,
+                        target: Some(1000),
+                        actual: 100,
+                        progress: Some(progress),
+                    },
+                    GoalCard {
+                        metric: GoalMetric::Orders,
+                        target: None,
+                        actual: 0,
+                        progress: None,
+                    },
+                ],
+                history: Vec::new(),
+            },
+            forecast: Vec::new(),
+        };
+        tpl.render().unwrap()
+    };
+
+    let last_day = render_for("2026-12-31", 1);
+    assert!(last_day.contains("data-i18n=\"analytics.goals.day_left\">dia restante</span>"));
+    assert!(!last_day.contains("dias restantes"));
+    assert!(last_day.contains("data-i18n=\"analytics.export.row\">linha</span>"));
+
+    let two_days = render_for("2026-12-30", 2);
+    assert!(two_days.contains("data-i18n=\"analytics.goals.days_left\">dias restantes</span>"));
+    assert!(two_days.contains("data-i18n=\"analytics.export.rows\">linhas</span>"));
 }

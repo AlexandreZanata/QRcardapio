@@ -300,19 +300,22 @@ pub fn generate_openapi(base_url: &str) -> Value {
                 "name": "from",
                 "in": "query",
                 "required": false,
+                "description": "Local date, inclusive (YYYY-MM-DD). Send both from and to together, at most 366 days, without days.",
                 "schema": { "type": "string", "format": "date" }
             }));
             params.push(json!({
                 "name": "to",
                 "in": "query",
                 "required": false,
+                "description": "Local date, inclusive (YYYY-MM-DD). Send both from and to together, at most 366 days, without days.",
                 "schema": { "type": "string", "format": "date" }
             }));
             params.push(json!({
                 "name": "days",
                 "in": "query",
                 "required": false,
-                "schema": { "type": "integer", "minimum": 1, "maximum": 366, "default": 30 }
+                "description": "Trailing local days ending today. Do not combine with from/to. When days, from and to are all absent, the last 30 days are used.",
+                "schema": { "type": "integer", "minimum": 1, "maximum": 366 }
             }));
             if spec.path != "/api/v1/reports/times" {
                 params.push(json!({
