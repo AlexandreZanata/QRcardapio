@@ -263,12 +263,14 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
     if (typeof view.proof_code === "string" && /^[0-9]{4}$/.test(view.proof_code)) {
       const codeLabel = safeT("storefront.delivery_proof_code_label");
       if (codeLabel) {
-        const p = document.createElement("p");
-        p.append(document.createTextNode(codeLabel + ": "));
+        const card = document.createElement("div");
+        card.className = "sf-proof-card";
+        const label = document.createElement("p");
+        label.textContent = codeLabel;
         const codeEl = document.createElement("code");
         codeEl.textContent = view.proof_code;
-        p.append(codeEl);
-        content.append(p);
+        card.append(label, codeEl);
+        content.append(card);
       }
     }
     const items = document.createElement("ul");

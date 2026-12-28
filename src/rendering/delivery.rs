@@ -62,6 +62,22 @@ pub struct CouponView {
     pub schedule_pt: String,
     pub schedule_en: String,
     pub schedule_es: String,
+    /// Fixed discount of an amount coupon; zero for the other kinds.
+    pub amount_centavos: i64,
+}
+
+impl CouponView {
+    /// `"10%"` or `"12,5%"`, with the decimal mark of the language.
+    pub fn percent(&self, english: bool) -> String {
+        let bps = self.coupon.percent_bps.unwrap_or(0).max(0);
+        let (whole, hundredths) = (bps / 100, bps % 100);
+        if hundredths == 0 {
+            return format!("{whole}%");
+        }
+        let mark = if english { '.' } else { ',' };
+        let fraction = format!("{hundredths:02}");
+        format!("{whole}{mark}{}%", fraction.trim_end_matches('0'))
+    }
 }
 
 #[derive(Template)]
@@ -85,6 +101,8 @@ pub struct DeliverySettingsTemplate {
     pub zones: Vec<DeliveryZone>,
     pub coupons: Vec<CouponView>,
     pub new_coupon: CouponFormDraft,
+    /// A refused new coupon keeps its form open with what was typed.
+    pub new_coupon_open: bool,
     pub can_edit: bool,
 }
 

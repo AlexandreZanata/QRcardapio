@@ -1,0 +1,37 @@
+<section class="card fleet-section" aria-labelledby="fleet-register-heading">
+  {{ controls::section_heading("fleet-register-heading", "fleet.register.heading", "add", "yellow") }}
+  <form method="post" action="/dashboard/fleet/deliveries" class="fleet-form-grid">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label class="dashboard-field">
+      <span data-i18n="fleet.register.source">{{ page.t("fleet.register.source") }}</span>
+      <select class="dashboard-control" name="source">
+        <option value="manual" data-i18n="fleet.source.manual">{{ page.t("fleet.source.manual") }}</option>
+        <option value="external" data-i18n="fleet.source.external">{{ page.t("fleet.source.external") }}</option>
+      </select>
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.placeholder.external_ref">{{ page.t("fleet.placeholder.external_ref") }}</span>
+      <input class="dashboard-control" name="external_reference" maxlength="40">
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.placeholder.recipient">{{ page.t("fleet.placeholder.recipient") }}</span>
+      <input class="dashboard-control" name="recipient_label" maxlength="40">
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.placeholder.address">{{ page.t("fleet.placeholder.address") }}</span>
+      <input class="dashboard-control" name="dropoff_address" maxlength="240" required aria-describedby="fleet-address-hint">
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.register.collect">{{ page.t("fleet.register.collect") }}</span>
+      <input class="dashboard-control" name="collect" type="text" inputmode="decimal" maxlength="16" pattern="\s*(R\$\s*)?[0-9][0-9.,]*\s*" value="0,00">
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.placeholder.notes">{{ page.t("fleet.placeholder.notes") }}</span>
+      <input class="dashboard-control" name="notes" maxlength="240">
+    </label>
+    <p id="fleet-address-hint" class="field-hint fleet-form-wide" data-i18n="fleet.register.address_hint">{{ page.t("fleet.register.address_hint") }}</p>
+    <div class="fleet-form-wide">
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.register.submit">{{ page.t("fleet.register.submit") }}</button>
+    </div>
+  </form>
+</section>

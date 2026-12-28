@@ -1,6 +1,7 @@
 {% extends "layouts/dashboard.html" %}
 {% import "components/panel_controls.html" as controls %}
 {% import "dashboard/fleet/delivery_actions.html" as fleet_actions %}
+{% import "fleet/move_label.html" as moves %}
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/fleet.css">
@@ -23,110 +24,16 @@
   </svg>
 </header>
 
-{% if let Some(code) = last_proof_code %}
-<div class="fleet-code-banner" role="status">
-  <span data-i18n="fleet.proof.share_code">{{ page.t("fleet.proof.share_code") }}</span>: <code>{{ code }}</code>
-</div>
-{% endif %}
-
 {% if can_register %}
-<section class="card fleet-section" aria-labelledby="fleet-register-heading">
-  {{ controls::section_heading("fleet-register-heading", "fleet.register.heading", "add", "yellow") }}
-  <form method="post" action="/dashboard/fleet/deliveries" class="fleet-inline-form">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    <label class="dashboard-field">
-      <span data-i18n="fleet.register.source">{{ page.t("fleet.register.source") }}</span>
-      <select class="dashboard-control" name="source">
-        <option value="manual" data-i18n="fleet.source.manual">{{ page.t("fleet.source.manual") }}</option>
-        <option value="external" data-i18n="fleet.source.external">{{ page.t("fleet.source.external") }}</option>
-      </select>
-    </label>
-    <label class="dashboard-field">
-      <span data-i18n="fleet.placeholder.external_ref">{{ page.t("fleet.placeholder.external_ref") }}</span>
-      <input class="dashboard-control" name="external_reference" maxlength="40" placeholder="{{ page.t("fleet.placeholder.external_ref") }}" data-i18n-placeholder="fleet.placeholder.external_ref">
-    </label>
-    <label class="dashboard-field">
-      <span data-i18n="fleet.placeholder.recipient">{{ page.t("fleet.placeholder.recipient") }}</span>
-      <input class="dashboard-control" name="recipient_label" maxlength="40" placeholder="{{ page.t("fleet.placeholder.recipient") }}" data-i18n-placeholder="fleet.placeholder.recipient">
-    </label>
-    <label class="dashboard-field">
-      <span data-i18n="fleet.placeholder.address">{{ page.t("fleet.placeholder.address") }}</span>
-      <input class="dashboard-control" name="dropoff_address" maxlength="240" required placeholder="{{ page.t("fleet.placeholder.address") }}" data-i18n-placeholder="fleet.placeholder.address">
-      <span class="field-hint" data-i18n="fleet.register.address_hint">{{ page.t("fleet.register.address_hint") }}</span>
-    </label>
-    <label class="dashboard-field">
-      <span data-i18n="fleet.register.collect_centavos">{{ page.t("fleet.register.collect_centavos") }}</span>
-      <input class="dashboard-control" name="collect_centavos" type="number" min="0" value="0">
-    </label>
-    <label class="dashboard-field">
-      <span data-i18n="fleet.placeholder.notes">{{ page.t("fleet.placeholder.notes") }}</span>
-      <input class="dashboard-control" name="notes" maxlength="240" placeholder="{{ page.t("fleet.placeholder.notes") }}" data-i18n-placeholder="fleet.placeholder.notes">
-    </label>
-    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.register.submit">{{ page.t("fleet.register.submit") }}</button>
-  </form>
-</section>
+{% include "dashboard/fleet/register.html" %}
 {% endif %}
 
 {% if !active_trips.is_empty() %}
 <section class="fleet-section" aria-labelledby="fleet-trips-heading">
   <h2 id="fleet-trips-heading" data-i18n="fleet.trip.heading">{{ page.t("fleet.trip.heading") }}</h2>
-  <div class="fleet-grid">
+  <div class="fleet-stack">
     {% for trip in active_trips %}
-    <article class="card fleet-card fleet-trip-card fleet-card-{{ trip.state }}">
-      <div class="fleet-card-head">
-        <div>
-          <h3>{{ trip.courier_name }}</h3>
-          <span class="badge {% if trip.state == "in_progress" %}badge-success{% else if trip.state == "failed" %}badge-danger{% else %}badge-warn{% endif %}" data-i18n="fleet.trip_state.{{ trip.state }}">{{ page.t_ns("fleet.trip_state", trip.state) }}</span>
-        </div>
-        <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
-          <use href="/static/icons/fleet-scenes.svg#fleet-pin"></use>
-        </svg>
-      </div>
-      <ol class="fleet-trip-stops">
-        {% for stop in trip.stops %}
-        <li class="fleet-trip-stop{% if stop.is_next_stop %} is-next-stop{% endif %}">
-          <div class="fleet-stop-head">
-            <strong>{{ stop.position }}. {% if let Some(num) = stop.delivery.order_number %}<span data-i18n="fleet.label.order_number">{{ page.t("fleet.label.order_number") }}</span> #{{ num }}{% else if !stop.delivery.external_reference.is_empty() %}{{ stop.delivery.external_reference }}{% else if !stop.delivery.recipient_label.is_empty() %}{{ stop.delivery.recipient_label }}{% else %}<span data-i18n="fleet.source.{{ stop.delivery.source }}">{{ page.t_ns("fleet.source", stop.delivery.source) }}</span>{% endif %}</strong>
-            <span class="badge {% if stop.delivery.state == "failed" %}badge-danger{% else if stop.delivery.state == "picked_up" %}badge-success{% else if stop.delivery.state == "assigned" %}badge-warn{% else %}badge-neutral{% endif %}" data-i18n="fleet.state.{{ stop.delivery.state }}">{{ page.t_ns("fleet.state", stop.delivery.state) }}</span>
-            {% if stop.is_next_stop %}
-            <span class="badge badge-primary" data-i18n="fleet.trip.next_stop">{{ page.t("fleet.trip.next_stop") }}</span>
-            {% endif %}
-          </div>
-          <p class="field-hint">{{ stop.delivery.dropoff_address }}</p>
-          {% if !stop.delivery.complement.is_empty() %}<p class="field-hint"><span data-i18n="fleet.label.complement">{{ page.t("fleet.label.complement") }}</span>: {{ stop.delivery.complement }}</p>{% endif %}
-          {% if !stop.delivery.reference.is_empty() %}<p class="field-hint"><span data-i18n="fleet.label.reference">{{ page.t("fleet.label.reference") }}</span>: {{ stop.delivery.reference }}</p>{% endif %}
-          {% if let Some(when) = stop.delivery.scheduled_label %}<p class="field-hint"><span data-i18n="fleet.label.scheduled">{{ page.t("fleet.label.scheduled") }}</span>: {{ when }}</p>{% endif %}
-          {% if !stop.delivery.notes.is_empty() %}<p class="field-hint">{{ stop.delivery.notes }}</p>{% endif %}
-          {% if let Some(code) = stop.delivery.proof_code %}<p class="field-hint"><span data-i18n="fleet.label.proof_code">{{ page.t("fleet.label.proof_code") }}</span>: <code>{{ code }}</code></p>{% endif %}
-          <p class="field-hint"><span data-i18n="fleet.label.collect">{{ page.t("fleet.label.collect") }}</span>: <strong>{{ stop.delivery.collect_formatted }}</strong> ({{ stop.delivery.courier_fee_formatted }})</p>
-          {% if let Some(loc) = stop.delivery.location_text %}
-          <p class="field-hint"><span data-i18n="courier_location.last_position">{{ page.t("courier_location.last_position") }}</span>: <code>{{ loc }}</code></p>
-          {% endif %}
-          {% if can_assign && trip.can_reorder && (!stop.move_up_ids.is_empty() || !stop.move_down_ids.is_empty()) %}
-          <div class="inline-actions">
-            {% if !stop.move_up_ids.is_empty() %}
-            <form method="post" action="/dashboard/fleet/trips/{{ trip.id }}/stops" data-submit-once>
-              <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-              <input type="hidden" name="version" value="{{ trip.version }}">
-              {% for did in stop.move_up_ids %}<input type="hidden" name="delivery_id" value="{{ did }}">{% endfor %}
-              <button class="btn btn-secondary" type="submit" data-i18n="fleet.trip.move_up">{{ page.t("fleet.trip.move_up") }}</button>
-            </form>
-            {% endif %}
-            {% if !stop.move_down_ids.is_empty() %}
-            <form method="post" action="/dashboard/fleet/trips/{{ trip.id }}/stops" data-submit-once>
-              <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-              <input type="hidden" name="version" value="{{ trip.version }}">
-              {% for did in stop.move_down_ids %}<input type="hidden" name="delivery_id" value="{{ did }}">{% endfor %}
-              <button class="btn btn-secondary" type="submit" data-i18n="fleet.trip.move_down">{{ page.t("fleet.trip.move_down") }}</button>
-            </form>
-            {% endif %}
-          </div>
-          {% endif %}
-          {{ fleet_actions::card_actions(stop.delivery, csrf_token, can_assign, couriers) }}
-        </li>
-        {% endfor %}
-      </ol>
-    </article>
+    {% include "dashboard/fleet/trip.html" %}
     {% endfor %}
   </div>
 </section>
@@ -136,7 +43,7 @@
 <section class="card fleet-section" aria-labelledby="fleet-trip-create-heading">
   {{ controls::section_heading("fleet-trip-create-heading", "fleet.trip.create_heading", "add", "blue") }}
   <p class="field-hint" data-i18n="fleet.trip.create_desc">{{ page.t("fleet.trip.create_desc") }}</p>
-  <form id="fleet-create-trip-form" method="post" action="/dashboard/fleet/trips" class="fleet-inline-form" data-trip-create-form data-submit-once>
+  <form id="fleet-create-trip-form" method="post" action="/dashboard/fleet/trips" class="fleet-inline-form fleet-form-bottom" data-trip-create-form data-submit-once>
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="trip_id" value="{{ new_trip_id }}">
     <div data-trip-ordered-inputs></div>
@@ -148,7 +55,11 @@
         {% endfor %}
       </select>
     </label>
-    <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.trip.create_submit">{{ page.t("fleet.trip.create_submit") }}</button>
+    <button class="btn panel-action panel-action-primary" type="submit" data-trip-submit data-i18n="fleet.trip.create_submit">{{ page.t("fleet.trip.create_submit") }}</button>
+    <p class="fleet-trip-summary" role="status" data-trip-summary hidden></p>
+    <span data-trip-template="nth" data-i18n="fleet.trip.nth_stop" hidden>{{ page.t("fleet.trip.nth_stop") }}</span>
+    <span data-trip-template="one" data-i18n="fleet.trip.chosen_one" hidden>{{ page.t("fleet.trip.chosen_one") }}</span>
+    <span data-trip-template="other" data-i18n="fleet.trip.chosen_other" hidden>{{ page.t("fleet.trip.chosen_other") }}</span>
   </form>
 </section>
 {% endif %}
@@ -178,6 +89,7 @@
       <label class="fleet-trip-check">
         <input type="checkbox" name="stop" value="{{ d.id }}:{{ d.version }}" form="fleet-create-trip-form" data-trip-stop>
         <span data-i18n="fleet.trip.include">{{ page.t("fleet.trip.include") }}</span>
+        <span class="badge badge-primary" data-trip-order hidden></span>
       </label>
       {% endif %}
       {% if let Some(offer_name) = d.open_offer_courier_name %}
@@ -188,6 +100,8 @@
         {% endif %}
       {% else if let Some(notice_key) = d.no_courier_notice_key %}
       <p class="fleet-offer-warning" role="status" data-i18n="{{ notice_key }}">{{ page.t(notice_key) }}</p>
+      {% else if d.offer_waiting %}
+      <span data-board-offer-waiting hidden></span>
       {% endif %}
       <p>{{ d.dropoff_address }}</p>
       {% if !d.complement.is_empty() %}<p class="field-hint"><span data-i18n="fleet.label.complement">{{ page.t("fleet.label.complement") }}</span>: {{ d.complement }}</p>{% endif %}
@@ -196,9 +110,12 @@
       {% if !d.notes.is_empty() %}<p class="field-hint">{{ d.notes }}</p>{% endif %}
       {% if let Some(code) = d.proof_code %}<p class="field-hint"><span data-i18n="fleet.label.proof_code">{{ page.t("fleet.label.proof_code") }}</span>: <code>{{ code }}</code></p>{% endif %}
       <p class="field-hint">
-        <span data-i18n="fleet.label.collect">{{ page.t("fleet.label.collect") }}</span>: <strong>{{ d.collect_formatted }}</strong>
-        {% if !d.courier_name.is_empty() %} · <strong>{{ d.courier_name }}</strong> ({{ d.courier_fee_formatted }}){% endif %}
+        <span data-i18n="fleet.label.collect">{{ page.t("fleet.label.collect") }}</span>: <strong class="fleet-nowrap">{{ d.collect_formatted }}</strong>
       </p>
+      {% if !d.courier_name.is_empty() %}
+      <p class="field-hint"><strong>{{ d.courier_name }}</strong></p>
+      <p class="field-hint"><span data-i18n="fleet.label.courier_fee">{{ page.t("fleet.label.courier_fee") }}</span>: <span class="fleet-nowrap">{{ d.courier_fee_formatted }}</span></p>
+      {% endif %}
       {% if let Some(loc) = d.location_text %}
       <p class="field-hint">
         <span data-i18n="courier_location.last_position">{{ page.t("courier_location.last_position") }}</span>: <code>{{ loc }}</code>

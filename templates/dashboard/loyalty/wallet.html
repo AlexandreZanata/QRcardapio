@@ -1,5 +1,6 @@
 {% extends "layouts/dashboard.html" %}
 {% import "components/icons.html" as icons %}
+{% import "loyalty/month_options.html" as months %}
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/loyalty.css">
@@ -78,14 +79,16 @@
     <form class="form-stack mb-2" method="post" action="/dashboard/loyalty/wallets/{{ wallet.id }}/birthday">
       <input type="hidden" name="_csrf" value="{{ csrf_token }}">
       <input type="hidden" name="action" value="save">
-      <div class="dashboard-field-pair">
+      <div class="loyalty-bday-row">
         <div class="dashboard-field">
           <label class="dashboard-field-label" for="wb-day" data-i18n="loyalty.birthday.day_label">{{ page.t("loyalty.birthday.day_label") }}</label>
-          <input class="dashboard-control" id="wb-day" name="birth_day" type="number" min="1" max="31" value="{% if let Some(b) = birthday %}{{ b.day }}{% endif %}" required>
+          <input class="dashboard-control" id="wb-day" name="birth_day" type="number" inputmode="numeric" min="1" max="31" value="{% if let Some(b) = birthday %}{{ b.day }}{% endif %}" required>
         </div>
         <div class="dashboard-field">
           <label class="dashboard-field-label" for="wb-month" data-i18n="loyalty.birthday.month_label">{{ page.t("loyalty.birthday.month_label") }}</label>
-          <input class="dashboard-control" id="wb-month" name="birth_month" type="number" min="1" max="12" value="{% if let Some(b) = birthday %}{{ b.month }}{% endif %}" required>
+          <select class="dashboard-control" id="wb-month" name="birth_month" required>
+            {% if let Some(b) = birthday %}{{ months::options(b.month) }}{% else %}{{ months::options(0) }}{% endif %}
+          </select>
         </div>
       </div>
       <label class="checkbox-row">

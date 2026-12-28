@@ -1,5 +1,9 @@
 // Progressive enhancement for QR Fleet board: preserves trip checkbox order (including
-// boxes already checked before the script runs) and ticks open-offer countdowns using server time.
+// boxes already checked before the script runs), shows that order, ticks open-offer countdowns
+// using server time and refreshes the board while an offer can still appear.
+const OFFER_EXPIRY_GRACE_MS = 2500; // the worker needs a tick to make the next offer
+const WAITING_STORE = "qr-fleet-board-waiting";
+const WAITING_TRIES = 6;
 const form = document.querySelector("[data-trip-create-form]");
 const orderedHost = form?.querySelector("[data-trip-ordered-inputs]");
 
@@ -7,7 +11,29 @@ if (form && orderedHost) {
   const order = [];
   const boxes = Array.from(document.querySelectorAll("input[data-trip-stop]"));
 
+  const submit = form.querySelector("[data-trip-submit]");
+  const summary = form.querySelector("[data-trip-summary]");
+  const template = (name) => form.querySelector(`[data-trip-template="${name}"]`)?.textContent || "";
+
+  // Texts come from hidden elements that the language switcher translates.
+  function renderOrder() {
+    for (const box of boxes) {
+      const tag = box.parentElement?.querySelector("[data-trip-order]");
+      if (!tag) continue;
+      const position = order.indexOf(box.value) + 1;
+      tag.hidden = position === 0;
+      tag.textContent = position ? template("nth").replace("{number}", String(position)) : "";
+    }
+    const count = order.length;
+    if (summary) {
+      summary.hidden = false;
+      summary.textContent = template(count === 1 ? "one" : "other").replace("{count}", String(count));
+    }
+    if (submit) submit.disabled = count < 2 || count > 10;
+  }
+
   function syncHiddenInputs() {
+    renderOrder();
     orderedHost.replaceChildren();
     for (const value of order) {
       const input = document.createElement("input");
@@ -42,44 +68,77 @@ if (form && orderedHost) {
   });
 
   window.addEventListener("pageshow", syncFromChecked);
+  window.addEventListener("qr:langchange", renderOrder);
   syncFromChecked();
 }
 
 const offerNodes = Array.from(document.querySelectorAll("[data-board-offer-expires]"));
+const waiting = document.querySelector("[data-board-offer-waiting]");
+
+let reloading = false;
+let reloadTimer = null;
+
+function changedSelect(select) {
+  const options = Array.from(select.options || []);
+  const initial = Math.max(0, options.findIndex((o) => o.defaultSelected));
+  return select.selectedIndex !== initial;
+}
+
+function isFormInUse() {
+  const active = document.activeElement;
+  if (active && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)) return true;
+  if (document.querySelector("input[data-trip-stop]:checked")) return true;
+  for (const el of document.querySelectorAll("input, textarea")) {
+    if (el.type === "hidden" || el.type === "checkbox" || el.type === "radio") continue;
+    if (el.value !== el.defaultValue) return true;
+  }
+  return Array.from(document.querySelectorAll("select")).some(changedSelect);
+}
+
+function tryReload() {
+  if (reloading) return;
+  if (!isFormInUse()) {
+    reloading = true;
+    window.location.reload();
+  } else if (reloadTimer === null) {
+    reloadTimer = window.setInterval(() => {
+      if (!reloading && !isFormInUse()) {
+        window.clearInterval(reloadTimer);
+        reloadTimer = null;
+        reloading = true;
+        window.location.reload();
+      }
+    }, 2000);
+  }
+}
+
+function storedTries(value) {
+  try {
+    if (value === undefined) return Number(sessionStorage.getItem(WAITING_STORE)) || 0;
+    sessionStorage.setItem(WAITING_STORE, String(value));
+  } catch {
+    // Without storage the page refreshes only once per load, which is still bounded by the server.
+  }
+  return value ?? 0;
+}
+
+// A delivery that can still be offered: look again, a few times, ever further apart.
+if (waiting && offerNodes.length === 0) {
+  const tries = storedTries();
+  if (tries < WAITING_TRIES) {
+    window.setTimeout(() => {
+      storedTries(tries + 1);
+      tryReload();
+    }, 4000 * (tries + 1));
+  }
+} else {
+  storedTries(0);
+}
+
 if (offerNodes.length > 0) {
   const serverNow = Number(offerNodes[0].dataset.serverNow || 0);
   const serverOffsetSecs = serverNow > 0 ? serverNow - Math.floor(Date.now() / 1000) : 0;
-  let reloading = false;
   let pendingReload = false;
-  let reloadTimer = null;
-
-  function isFormInUse() {
-    const active = document.activeElement;
-    if (active && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)) return true;
-    if (document.querySelector("input[data-trip-stop]:checked")) return true;
-    for (const el of document.querySelectorAll("input, textarea")) {
-      if (el.type === "hidden" || el.type === "checkbox" || el.type === "radio") continue;
-      if (el.value !== el.defaultValue) return true;
-    }
-    return false;
-  }
-
-  function tryReload() {
-    if (reloading) return;
-    if (!isFormInUse()) {
-      reloading = true;
-      window.location.reload();
-    } else if (reloadTimer === null) {
-      reloadTimer = window.setInterval(() => {
-        if (!reloading && !isFormInUse()) {
-          window.clearInterval(reloadTimer);
-          reloadTimer = null;
-          reloading = true;
-          window.location.reload();
-        }
-      }, 2000);
-    }
-  }
 
   function formatOffer(name, seconds, fallbackTpl) {
     const dictTpl = window.QRI18n && window.QRI18n.t("fleet.offers.offered_to");
@@ -115,7 +174,7 @@ if (offerNodes.length > 0) {
     }
     if (expired && !pendingReload) {
       pendingReload = true;
-      tryReload();
+      window.setTimeout(tryReload, OFFER_EXPIRY_GRACE_MS);
     }
   }
 

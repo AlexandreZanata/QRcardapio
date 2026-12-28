@@ -63,6 +63,8 @@ pub struct CourierDeliveryRow {
     pub courier_fee_centavos: i64,
     pub state: String,
     pub proof_required: i64,
+    /// Whether the customer holds a confirmation code for this delivery.
+    pub has_proof_code: i64,
     pub version: i64,
     pub created_at: String,
 }
@@ -121,7 +123,7 @@ pub async fn list_courier_deliveries(
                 so.scheduled_for, cs.time_zone,
                 d.notes, d.collect_centavos,
                 COALESCE(c.display_name, '') AS courier_name,
-                d.courier_fee_centavos, d.state, d.proof_required,
+                d.courier_fee_centavos, d.state, d.proof_required, d.proof_code_hash IS NOT NULL AS has_proof_code,
                 d.version, d.created_at
          FROM fleet_deliveries d
          LEFT JOIN fleet_couriers c

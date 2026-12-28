@@ -77,3 +77,8 @@ fn fleet_offers_poll_safely_and_tracking_tolerates_legacy_bundles() {
 fn storefront_coupon_schedules_and_order_ratings_work_safely() {
     run("storefront_growth.mjs");
 }
+
+#[test]
+fn fleet_board_numbers_the_chosen_stops_and_refreshes_while_offers_can_appear() {
+    run("fleet_board_trips.mjs");
+}

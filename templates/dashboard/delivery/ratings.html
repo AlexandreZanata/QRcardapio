@@ -31,10 +31,6 @@
       <span class="field-hint" data-i18n="delivery.ratings.last_90">{{ page.t("delivery.ratings.last_90") }}</span>
       <strong class="rating-stat-value">{{ avg_90_display }}</strong>
       <span class="field-hint" data-i18n="{{ count_90_key }}" data-i18n-args="{{ count_90_args }}">{{ count_90_text }}</span>
-    </article>
-    <article class="commerce-card rating-stat{% if low_unanswered_count > 0 %} rating-stat-alert{% endif %}">
-      <span class="field-hint" data-i18n="delivery.ratings.low_unanswered">{{ page.t("delivery.ratings.low_unanswered") }}</span>
-      <strong class="rating-stat-value">{{ low_unanswered_count }}</strong>
       <span class="field-hint">
         {% if show_average %}
         <span data-i18n="delivery.ratings.storefront_on">{{ page.t("delivery.ratings.storefront_on") }}</span>
@@ -42,6 +38,13 @@
         <span data-i18n="delivery.ratings.storefront_off">{{ page.t("delivery.ratings.storefront_off") }}</span>
         {% endif %}
       </span>
+    </article>
+    <article class="commerce-card rating-stat{% if low_unanswered_count > 0 %} rating-stat-alert{% endif %}">
+      <span class="field-hint" data-i18n="delivery.ratings.low_unanswered">{{ page.t("delivery.ratings.low_unanswered") }}</span>
+      <strong class="rating-stat-value">{{ low_unanswered_count }}</strong>
+      {% if low_unanswered_count > 0 %}
+      <a class="btn btn-secondary btn-sm rating-stat-link" href="/dashboard/delivery/ratings?filter=unanswered" data-i18n="delivery.ratings.view_and_reply">{{ page.t("delivery.ratings.view_and_reply") }}</a>
+      {% endif %}
     </article>
   </section>
 

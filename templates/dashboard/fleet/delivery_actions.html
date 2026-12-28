@@ -28,8 +28,14 @@
     <input type="hidden" name="version" value="{{ d.version }}">
     <input type="hidden" name="to" value="delivered">
     {% if d.proof_required %}
-    <input class="dashboard-control" name="proof_code" maxlength="8" placeholder="{{ page.t("fleet.placeholder.proof_code") }}" data-i18n-placeholder="fleet.placeholder.proof_code">
-    <input class="dashboard-control" name="proof_note" maxlength="120" placeholder="{{ page.t("fleet.placeholder.proof_note") }}" data-i18n-placeholder="fleet.placeholder.proof_note">
+    <label class="dashboard-field">
+      <span data-i18n="fleet.placeholder.proof_code">{{ page.t("fleet.placeholder.proof_code") }}</span>
+      <input class="dashboard-control" name="proof_code" maxlength="8" inputmode="numeric" autocomplete="off">
+    </label>
+    <label class="dashboard-field">
+      <span data-i18n="fleet.placeholder.note_instead_of_code">{{ page.t("fleet.placeholder.note_instead_of_code") }}</span>
+      <input class="dashboard-control" name="proof_note" maxlength="120">
+    </label>
     {% endif %}
     <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.action.deliver">{{ page.t("fleet.action.deliver") }}</button>
   </form>

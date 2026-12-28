@@ -1,9 +1,10 @@
 pub mod board;
 pub mod courier;
+pub mod form_amounts;
 pub mod offers;
 pub mod payouts;
 pub mod trips;
-pub mod view_helpers;
+mod view_helpers;
 
 use axum::Router;
 use axum::middleware::from_fn;

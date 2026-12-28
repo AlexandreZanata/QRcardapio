@@ -1,0 +1,74 @@
+  <section class="loyalty-card" aria-labelledby="loyalty-rewards-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+      <h2 id="loyalty-rewards-heading" data-i18n="loyalty.rewards.heading">{{ page.t("loyalty.rewards.heading") }}</h2>
+    </div>
+    <div class="loyalty-wallet-list">
+      {% for r in rewards %}
+      <div class="loyalty-wallet-item">
+        <div>
+          <strong>{{ r.name }}</strong>
+          <div class="field-hint">{{ r.kind }} · {{ r.cost_points }} pts{% if let Some(label) = r.coupon_label %} · {{ label }}{% endif %}</div>
+        </div>
+        <form method="post" action="/dashboard/loyalty/rewards/{{ r.id }}/toggle">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button class="btn btn-secondary btn-sm" type="submit">
+            {% if r.is_active %}<span data-i18n="loyalty.action.pause">{{ page.t("loyalty.action.pause") }}</span>{% else %}<span data-i18n="loyalty.action.activate">{{ page.t("loyalty.action.activate") }}</span>{% endif %}
+          </button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+    <details class="loyalty-add"{% if rewards.is_empty() %} open{% endif %}>
+      <summary class="btn btn-secondary" data-i18n="loyalty.reward.create">{{ page.t("loyalty.reward.create") }}</summary>
+    <form class="form-stack mb-4" method="post" action="/dashboard/loyalty/rewards">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-kind" data-i18n="loyalty.reward.kind_label">{{ page.t("loyalty.reward.kind_label") }}</label>
+          <select class="dashboard-control" id="rw-kind" name="kind">
+            <option value="custom" data-i18n="loyalty.reward.kind_custom">{{ page.t("loyalty.reward.kind_custom") }}</option>
+            <option value="product" data-i18n="loyalty.reward.kind_product">{{ page.t("loyalty.reward.kind_product") }}</option>
+            <option value="coupon" data-i18n="loyalty.reward.kind_coupon">{{ page.t("loyalty.reward.kind_coupon") }}</option>
+          </select>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-cost" data-i18n="loyalty.reward.cost_label">{{ page.t("loyalty.reward.cost_label") }}</label>
+          <input class="dashboard-control" id="rw-cost" name="cost_points" type="number" min="1" max="1000000" required>
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="rw-name" data-i18n="loyalty.reward.name_label">{{ page.t("loyalty.reward.name_label") }}</label>
+        <input class="dashboard-control" id="rw-name" name="name" type="text" maxlength="80" required>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-en" data-i18n="loyalty.reward.name_en">{{ page.t("loyalty.reward.name_en") }}</label>
+          <input class="dashboard-control" id="rw-en" name="name_en" type="text" maxlength="80">
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-es" data-i18n="loyalty.reward.name_es">{{ page.t("loyalty.reward.name_es") }}</label>
+          <input class="dashboard-control" id="rw-es" name="name_es" type="text" maxlength="80">
+        </div>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-coupon-kind" data-i18n="loyalty_card.reward.coupon_kind_label">{{ page.t("loyalty_card.reward.coupon_kind_label") }}</label>
+          <select class="dashboard-control" id="rw-coupon-kind" name="coupon_discount_kind">
+            <option value="amount_centavos" data-i18n="delivery.coupons.kind_amount">{{ page.t("delivery.coupons.kind_amount") }}</option>
+            <option value="percent_bps" data-i18n="delivery.coupons.kind_percent">{{ page.t("delivery.coupons.kind_percent") }}</option>
+          </select>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="rw-coupon-val" data-i18n="loyalty_card.reward.coupon_value_label">{{ page.t("loyalty_card.reward.coupon_value_label") }}</label>
+          <input class="dashboard-control" id="rw-coupon-val" name="coupon_discount_value" type="text" placeholder="10,00">
+        </div>
+      </div>
+      <div class="dashboard-field">
+        <label class="dashboard-field-label" for="rw-valid-days" data-i18n="loyalty_card.reward.valid_days_label">{{ page.t("loyalty_card.reward.valid_days_label") }}</label>
+        <input class="dashboard-control" id="rw-valid-days" name="coupon_valid_days" type="number" min="1" max="365" value="30" required>
+      </div>
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="loyalty.reward.create">{{ page.t("loyalty.reward.create") }}</button>
+    </form>
+    </details>
+  </section>

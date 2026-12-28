@@ -145,10 +145,11 @@ pub async fn pwa_page(
         Vec::new()
     };
 
+    let proof_mode = couriers::get_proof_mode(&state.pool, &tenant.establishment.id).await?;
     let mut ids = Vec::with_capacity(rows.len());
     let mut cards_by_id = HashMap::with_capacity(rows.len());
     for d in rows {
-        let card = courier_delivery_card(d, locale);
+        let card = courier_delivery_card(d, locale, proof_mode);
         ids.push(card.id.clone());
         cards_by_id.insert(card.id.clone(), card);
     }
