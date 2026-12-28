@@ -49,6 +49,10 @@
   color: #161721;
 }
 
+.auto-card-head h2 [data-price-centavos] {
+  white-space: nowrap;
+}
+
 .auto-actions {
   display: flex;
   flex-wrap: wrap;
