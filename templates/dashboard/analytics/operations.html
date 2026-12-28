@@ -5,6 +5,10 @@
 {% macro money(centavos) %}<span data-price-centavos="{{ centavos }}">{{ page.price(*centavos) }}</span>{% endmacro %}
 {% macro dur(seconds) %}<span data-seconds="{{ seconds }}">{{ self.duration(seconds) }}</span>{% endmacro %}
 
+{% macro diff(centavos) %}<span class="analytics-amount{% if centavos < 0 %} analytics-diff-bad{% elif centavos > 0 %} analytics-diff-good{% endif %}">{% if centavos > 0 %}+{% endif %}{{ money(centavos) }}</span>{% endmacro %}
+
+{% macro moment(iso, shown) %}{% if let Some(iso) = iso %}<time datetime="{{ iso }}" data-analytics-datetime>{{ shown }}</time>{% else %}<span>{{ shown }}</span>{% endif %}{% endmacro %}
+
 {% macro heading(id, key, scene) %}
 <div class="analytics-card-head">
   <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/analytics-scenes.svg#{{ scene }}"></use></svg>
@@ -118,7 +122,7 @@
         <li>
           <span data-i18n="{{ band.label_key }}">{{ page.t(band.label_key) }}</span>
           <span><strong>{{ band.count }}</strong>{% if let Some(bps) = band.share_bps %} · <span data-bps="{{ bps }}">{{ self.percent(bps) }}</span>{% endif %}</span>
-          <progress class="analytics-bar" max="{{ kpi.max_band_count }}" value="{{ band.count }}" aria-hidden="true"></progress>
+          <progress class="analytics-bar" max="10000" value="{% if let Some(bps) = band.share_bps %}{{ bps }}{% else %}0{% endif %}" aria-hidden="true"></progress>
         </li>
         {% endfor %}
       </ul>
@@ -140,11 +144,11 @@
   {% else %}
   <p class="field-hint" data-i18n="analytics.ops.heatmap_hint">{{ page.t("analytics.ops.heatmap_hint") }}</p>
   <div class="analytics-heat-scroll" tabindex="0" role="region" aria-labelledby="analytics-ops-heat-title">
-    <table class="analytics-heat">
+    <table class="analytics-heat analytics-heat-ranged">
       <thead>
         <tr>
           <td></td>
-          {% for hour in (0..24) %}<th scope="col">{{ hour }}h</th>{% endfor %}
+          {% for hour in view.heatmap.hours %}<th scope="col">{{ hour }}h</th>{% endfor %}
         </tr>
       </thead>
       <tbody>
@@ -153,7 +157,7 @@
         {% let key = format!("analytics.weekday.{}", weekday) %}
         <tr>
           <th scope="row" data-i18n="{{ key }}">{{ page.t(key) }}</th>
-          {% for cell in row %}<td class="analytics-heat-{{ cell.level }}{% if cell.low_sample %} analytics-heat-low{% endif %}">{% if cell.samples > 0 %}{{ dur(cell.avg_seconds) }}{% endif %}</td>{% endfor %}
+          {% for hour in view.heatmap.hours %}{% let cell = row[*hour] %}<td class="analytics-heat-{{ cell.level }}{% if cell.low_sample %} analytics-heat-low{% endif %}">{% if cell.samples > 0 %}{{ dur(cell.avg_seconds) }}{% endif %}</td>{% endfor %}
         </tr>
         {% endfor %}
       </tbody>
@@ -228,46 +232,75 @@
   {{ heading("analytics-cash-title", "analytics.cash.heading", "analytics-coins") }}
   <p class="field-hint" data-i18n="analytics.cash.hint">{{ page.t("analytics.cash.hint") }}</p>
   <dl class="analytics-cash-totals">
-    <div><dt data-i18n="analytics.cash.diff_cash">{{ page.t("analytics.cash.diff_cash") }}</dt><dd{% if view.cash_differences.cash_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(view.cash_differences.cash_centavos) }}</dd></div>
-    <div><dt data-i18n="analytics.cash.diff_pix">{{ page.t("analytics.cash.diff_pix") }}</dt><dd{% if view.cash_differences.pix_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(view.cash_differences.pix_centavos) }}</dd></div>
-    <div><dt data-i18n="analytics.cash.diff_card">{{ page.t("analytics.cash.diff_card") }}</dt><dd{% if view.cash_differences.card_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(view.cash_differences.card_centavos) }}</dd></div>
-    <div><dt data-i18n="analytics.cash.diff_total">{{ page.t("analytics.cash.diff_total") }}</dt><dd{% if view.cash_differences.total_centavos() != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(view.cash_differences.total_centavos()) }}</dd></div>
+    <div><dt data-i18n="analytics.cash.diff_cash">{{ page.t("analytics.cash.diff_cash") }}</dt><dd>{{ diff(view.cash_differences.cash_centavos) }}</dd></div>
+    <div><dt data-i18n="analytics.cash.diff_pix">{{ page.t("analytics.cash.diff_pix") }}</dt><dd>{{ diff(view.cash_differences.pix_centavos) }}</dd></div>
+    <div><dt data-i18n="analytics.cash.diff_card">{{ page.t("analytics.cash.diff_card") }}</dt><dd>{{ diff(view.cash_differences.card_centavos) }}</dd></div>
+    <div><dt data-i18n="analytics.cash.diff_total">{{ page.t("analytics.cash.diff_total") }}</dt><dd>{{ diff(view.cash_differences.total_centavos()) }}</dd></div>
   </dl>
   {% if view.cash_truncated %}
   <p class="field-hint" data-i18n="analytics.cash.truncated">{{ page.t("analytics.cash.truncated") }}</p>
   {% endif %}
-  <div class="table-wrap">
-    <table class="mobile-table" role="table">
-      <thead>
-        <tr>
-          <th scope="col" data-i18n="analytics.cash.col_register">{{ page.t("analytics.cash.col_register") }}</th>
-          <th scope="col" data-i18n="analytics.cash.col_period">{{ page.t("analytics.cash.col_period") }}</th>
-          <th scope="col" data-i18n="analytics.cash.col_sales">{{ page.t("analytics.cash.col_sales") }}</th>
-          <th scope="col" data-i18n="analytics.cash.col_cash">{{ page.t("analytics.cash.col_cash") }}</th>
-          <th scope="col" data-i18n="analytics.cash.col_pix">{{ page.t("analytics.cash.col_pix") }}</th>
-          <th scope="col" data-i18n="analytics.cash.col_card">{{ page.t("analytics.cash.col_card") }}</th>
-          <th scope="col" data-i18n="analytics.cash.col_total_diff">{{ page.t("analytics.cash.col_total_diff") }}</th>
-          {% if can_open_pos_report %}<th scope="col" data-i18n="analytics.cash.col_report">{{ page.t("analytics.cash.col_report") }}</th>{% endif %}
-        </tr>
-      </thead>
-      <tbody>
-        {% for s in view.cash_sessions %}
-        <tr role="row">
-          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_register") }}<div class="mobile-table-value"><strong>{% if s.has_register_name %}{{ s.register_name }}{% else %}<span data-i18n="analytics.cash.removed_register">{{ page.t("analytics.cash.removed_register") }}</span>{% endif %}</strong></div></td>
-          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_period") }}<div class="mobile-table-value">{% if let Some(iso) = s.opened_iso %}<time datetime="{{ iso }}" data-analytics-datetime>{{ s.opened_display }}</time>{% else %}{{ s.opened_display }}{% endif %}<br>{% if let Some(iso) = s.closed_iso %}<time datetime="{{ iso }}" data-analytics-datetime>{{ s.closed_display }}</time>{% else %}{{ s.closed_display }}{% endif %}</div></td>
-          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_sales") }}<div class="mobile-table-value">{{ s.sales_count }} · {{ money(s.gross_centavos) }}{% if s.discount_centavos > 0 %}<br><small><span data-i18n="analytics.cash.discounts">{{ page.t("analytics.cash.discounts") }}</span>: {{ money(s.discount_centavos) }}</small>{% endif %}{% if s.refunds_centavos > 0 %}<br><small><span data-i18n="analytics.metric.refunds">{{ page.t("analytics.metric.refunds") }}</span>: {{ money(s.refunds_centavos) }}</small>{% endif %}</div></td>
-          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_cash") }}<div class="mobile-table-value"><small><span data-i18n="analytics.cash.expected">{{ page.t("analytics.cash.expected") }}</span>: {{ money(s.expected_cash_centavos) }}</small><br><small><span data-i18n="analytics.cash.counted">{{ page.t("analytics.cash.counted") }}</span>: {{ money(s.counted_cash_centavos) }}</small><br><small><span data-i18n="analytics.cash.difference">{{ page.t("analytics.cash.difference") }}</span>: <span{% if s.difference_cash_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(s.difference_cash_centavos) }}</span></small></div></td>
-          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_pix") }}<div class="mobile-table-value"><small><span data-i18n="analytics.cash.expected">{{ page.t("analytics.cash.expected") }}</span>: {{ money(s.expected_pix_centavos) }}</small><br><small><span data-i18n="analytics.cash.counted">{{ page.t("analytics.cash.counted") }}</span>: {{ money(s.counted_pix_centavos) }}</small><br><small><span data-i18n="analytics.cash.difference">{{ page.t("analytics.cash.difference") }}</span>: <span{% if s.difference_pix_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(s.difference_pix_centavos) }}</span></small></div></td>
-          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_card") }}<div class="mobile-table-value"><small><span data-i18n="analytics.cash.expected">{{ page.t("analytics.cash.expected") }}</span>: {{ money(s.expected_card_centavos) }}</small><br><small><span data-i18n="analytics.cash.counted">{{ page.t("analytics.cash.counted") }}</span>: {{ money(s.counted_card_centavos) }}</small><br><small><span data-i18n="analytics.cash.difference">{{ page.t("analytics.cash.difference") }}</span>: <span{% if s.difference_card_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(s.difference_card_centavos) }}</span></small></div></td>
-          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_total_diff") }}<div class="mobile-table-value"><span{% if s.total_difference_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(s.total_difference_centavos) }}</span></div></td>
-          {% if can_open_pos_report %}
-          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_report") }}<div class="mobile-table-value"><a class="btn btn-secondary btn-sm" href="/dashboard/pos/sessions/{{ s.cash_session_id }}/report" data-i18n="analytics.cash.open_report">{{ page.t("analytics.cash.open_report") }}</a></div></td>
-          {% endif %}
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <ul class="analytics-cash-list">
+    {% for s in view.cash_sessions %}
+    <li class="analytics-cash-card">
+      <p class="analytics-cash-head">
+        <strong>{% if s.has_register_name %}{{ s.register_name }}{% else %}<span data-i18n="analytics.cash.removed_register">{{ page.t("analytics.cash.removed_register") }}</span>{% endif %}</strong>
+        {{ moment(s.closed_iso, s.closed_display) }}
+      </p>
+      <p>
+        {% if s.sales_count == 1 %}<span data-i18n="analytics.cash.sales_one">{{ page.t("analytics.cash.sales_one") }}</span>{% else %}<span data-i18n="analytics.cash.sales_many" data-i18n-args='{"count":{{ s.sales_count }}}'>{{ page.t("analytics.cash.sales_many").replace("{count}", s.sales_count.to_string().as_str()) }}</span>{% endif %}
+        · <strong class="analytics-amount">{{ money(s.gross_centavos) }}</strong>
+      </p>
+      {% if s.difference_cash_centavos != 0 || s.difference_pix_centavos != 0 || s.difference_card_centavos != 0 %}
+      <ul class="analytics-cash-diffs">
+        {% if s.difference_cash_centavos != 0 %}<li><span data-i18n="analytics.cash.col_cash">{{ page.t("analytics.cash.col_cash") }}</span> {{ diff(s.difference_cash_centavos) }}</li>{% endif %}
+        {% if s.difference_pix_centavos != 0 %}<li><span data-i18n="analytics.cash.col_pix">{{ page.t("analytics.cash.col_pix") }}</span> {{ diff(s.difference_pix_centavos) }}</li>{% endif %}
+        {% if s.difference_card_centavos != 0 %}<li><span data-i18n="analytics.cash.col_card">{{ page.t("analytics.cash.col_card") }}</span> {{ diff(s.difference_card_centavos) }}</li>{% endif %}
+      </ul>
+      {% endif %}
+      <p class="analytics-cash-total"><span data-i18n="analytics.cash.col_total_diff">{{ page.t("analytics.cash.col_total_diff") }}</span> {{ diff(s.total_difference_centavos) }}</p>
+      <details class="analytics-data">
+        <summary data-i18n="analytics.cash.details">{{ page.t("analytics.cash.details") }}</summary>
+        <p><span data-i18n="analytics.cash.opened_at">{{ page.t("analytics.cash.opened_at") }}</span>: {{ moment(s.opened_iso, s.opened_display) }}</p>
+        {% if s.discount_centavos > 0 %}<p><span data-i18n="analytics.cash.discounts">{{ page.t("analytics.cash.discounts") }}</span>: <span class="analytics-amount">{{ money(s.discount_centavos) }}</span></p>{% endif %}
+        {% if s.refunds_centavos > 0 %}<p><span data-i18n="analytics.metric.refunds">{{ page.t("analytics.metric.refunds") }}</span>: <span class="analytics-amount">{{ money(s.refunds_centavos) }}</span></p>{% endif %}
+        <table class="analytics-cash-table">
+          <thead>
+            <tr>
+              <td></td>
+              <th scope="col" data-i18n="analytics.cash.col_cash">{{ page.t("analytics.cash.col_cash") }}</th>
+              <th scope="col" data-i18n="analytics.cash.col_pix">{{ page.t("analytics.cash.col_pix") }}</th>
+              <th scope="col" data-i18n="analytics.cash.col_card">{{ page.t("analytics.cash.col_card") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row" data-i18n="analytics.cash.expected">{{ page.t("analytics.cash.expected") }}</th>
+              <td>{{ money(s.expected_cash_centavos) }}</td>
+              <td>{{ money(s.expected_pix_centavos) }}</td>
+              <td>{{ money(s.expected_card_centavos) }}</td>
+            </tr>
+            <tr>
+              <th scope="row" data-i18n="analytics.cash.counted">{{ page.t("analytics.cash.counted") }}</th>
+              <td>{{ money(s.counted_cash_centavos) }}</td>
+              <td>{{ money(s.counted_pix_centavos) }}</td>
+              <td>{{ money(s.counted_card_centavos) }}</td>
+            </tr>
+            <tr>
+              <th scope="row" data-i18n="analytics.cash.difference">{{ page.t("analytics.cash.difference") }}</th>
+              <td>{{ diff(s.difference_cash_centavos) }}</td>
+              <td>{{ diff(s.difference_pix_centavos) }}</td>
+              <td>{{ diff(s.difference_card_centavos) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </details>
+      {% if can_open_pos_report %}
+      <a class="btn btn-secondary btn-sm" href="/dashboard/pos/sessions/{{ s.cash_session_id }}/report" data-i18n="analytics.cash.open_report">{{ page.t("analytics.cash.open_report") }}</a>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
 </section>
 {% endif %}
 

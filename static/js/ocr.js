@@ -9,6 +9,7 @@
     uploadForm.addEventListener("submit", () => {
       if (!submitBtn) return;
       submitBtn.disabled = true;
+      submitBtn.setAttribute("aria-busy", "true");
       const processing = window.QRI18n?.t("ocr.processing") || uploadForm.dataset.processingCopy;
       const span = submitBtn.querySelector("[data-i18n]") || submitBtn;
       span.setAttribute("data-i18n", "ocr.processing");

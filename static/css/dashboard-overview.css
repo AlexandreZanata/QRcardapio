@@ -81,3 +81,18 @@
   .dashboard-overview-metrics .dashboard-metric { min-height: 4.9rem; padding: 0.65rem 0.85rem; }
   .dashboard-overview-metrics .dashboard-metric-icon { width: 2.9rem; }
 }
+
+/* Module cards: one column, two on wider screens. An odd last card keeps its own column. */
+.dashboard-modules {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.dashboard-modules > .card { min-width: 0; margin: 0; }
+.dashboard-modules:not(:has(> *)) { display: none; }
+
+@media (min-width: 900px) {
+  .dashboard-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -75,7 +75,18 @@ pub struct ReportTemplate {
     pub view: ReportView,
     pub exports: Vec<ExportJob>,
     pub goals: GoalsReport,
+    /// Set when the goals form was refused: what was typed and why.
+    pub goal_problem: Option<GoalProblem>,
     pub forecast: Vec<ForecastDay>,
+}
+
+#[derive(Default)]
+pub struct GoalProblem {
+    pub net_sales: String,
+    pub orders: String,
+    pub month_error: Option<&'static str>,
+    pub net_sales_error: Option<&'static str>,
+    pub orders_error: Option<&'static str>,
 }
 
 pub struct ReportView {
@@ -206,6 +217,9 @@ impl ReportTemplate {
     }
 
     fn goal_net_input(&self) -> String {
+        if let Some(problem) = &self.goal_problem {
+            return problem.net_sales.clone();
+        }
         self.goals.current[0]
             .target
             .map(|c| format_goal_money_input(c, self.page.locale))
@@ -213,10 +227,25 @@ impl ReportTemplate {
     }
 
     fn goal_orders_input(&self) -> String {
+        if let Some(problem) = &self.goal_problem {
+            return problem.orders.clone();
+        }
         self.goals.current[1]
             .target
             .map(|n| n.to_string())
             .unwrap_or_default()
+    }
+
+    fn goal_month_error(&self) -> Option<&'static str> {
+        self.goal_problem.as_ref().and_then(|p| p.month_error)
+    }
+
+    fn goal_net_error(&self) -> Option<&'static str> {
+        self.goal_problem.as_ref().and_then(|p| p.net_sales_error)
+    }
+
+    fn goal_orders_error(&self) -> Option<&'static str> {
+        self.goal_problem.as_ref().and_then(|p| p.orders_error)
     }
 
     fn is_net_goal(&self, metric: &GoalMetric) -> bool {

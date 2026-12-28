@@ -730,12 +730,34 @@ async fn consumes_timings_and_cash_sessions_with_tz_idempotency_and_rebuild() {
     assert!(html.contains("Ana Motoboy"));
     assert!(!html.contains("Secret Courier"));
     assert!(html.contains("Caixa Principal"));
-    assert!(html.contains("Vendas no balcão"));
-    assert!(html.contains("Diferença"));
+    assert!(html.contains("data-i18n=\"analytics.cash.sales_"));
+    // The folded table names its three rows; the totals above also say "Diferença".
+    for (key, label) in [
+        ("expected", "Esperado"),
+        ("counted", "Contado"),
+        ("difference", "Diferença"),
+    ] {
+        let header = format!("<th scope=\"row\" data-i18n=\"analytics.cash.{key}\">{label}</th>");
+        assert_eq!(html.matches(&header).count(), 1, "{header}");
+    }
     assert!(html.contains("data-analytics-datetime"));
     assert!(html.contains("datetime=\"2026-12-25T23:30\""));
     assert!(html.contains("25/12/2026 23:30"));
     assert!(html.contains("-R$ 3,00"));
+    // The one ticket was ready at 23h: eight columns ending there, not the whole day.
+    assert!(html.contains("<th scope=\"col\">16h</th>"));
+    assert!(html.contains("<th scope=\"col\">23h</th>"));
+    assert!(!html.contains("<th scope=\"col\">15h</th>"));
+    // Each bar is its own share of the whole: two orders in two bands are half a track each.
+    assert!(html.contains("max=\"10000\" value=\"5000\""));
+    assert!(html.contains("max=\"10000\" value=\"10000\""));
+    // A closed drawer is a card: the difference is signed, the full count is folded away.
+    assert!(html.contains("class=\"analytics-cash-card\""));
+    assert!(html.contains(
+        "<span class=\"analytics-amount analytics-diff-bad\">\
+         <span data-price-centavos=\"-300\">-R$ 3,00</span></span>"
+    ));
+    assert!(html.contains("data-i18n=\"analytics.cash.details\""));
 
     // Owner-only CSV download neutralizes formulas. Manager is forbidden.
     let csv_url = "/dashboard/analytics/operations.csv?from=2026-12-25&to=2026-12-26";
@@ -854,7 +876,7 @@ async fn cash_difference_totals_include_sessions_beyond_display_limit() {
         let day = base + Duration::days(i);
         let opened = format!("{day}T12:00:00Z");
         let closed = format!("{day}T20:00:00Z");
-        let (diff_cash, diff_pix) = if i == 0 { (-15_000, 5_000) } else { (0, 0) };
+        let (diff_cash, diff_pix) = if i == 0 { (-15_000, 4_321) } else { (0, 0) };
         let session_id = format!("cs-many-{i:03}");
         insert_closed_cash_session(
             &s.pool,
@@ -900,8 +922,9 @@ async fn cash_difference_totals_include_sessions_beyond_display_limit() {
     assert!(html.contains("Mostrando os 200 caixas mais recentes"));
     assert!(!html.contains("/dashboard/pos/sessions/cs-many-000/report"));
     assert!(html.contains("-R$ 150,00"));
-    assert!(html.contains("R$ 50,00"));
-    assert!(html.contains("-R$ 100,00"));
+    // Amounts that no listed card shows: the Pix difference and the total of the oldest drawer.
+    assert!(html.contains("R$ 43,21"));
+    assert!(html.contains("-R$ 106,79"));
 }
 
 #[tokio::test]

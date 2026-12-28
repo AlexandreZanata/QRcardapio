@@ -708,4 +708,19 @@ async fn tables_guest_and_staff_order_complete_items_with_halves_pricing_rule_an
     .unwrap_err();
     assert_eq!(bad_half.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(bad_half.i18n_key(), "tables.error.invalid_half");
+
+    // The staff form explains each group in words and marks the required one.
+    let session_page = format!("/dashboard/tables/sessions/{}", session.id);
+    let staff_page = body_text(get(&app, &owner_sess, &session_page).await).await;
+    assert!(staff_page.contains(
+        "data-i18n=\"storefront.option_exact_one\" data-i18n-args='{\"min\":1,\"max\":1}'>\
+         Escolha 1 opção.</p>"
+    ));
+    assert!(staff_page.contains("data-i18n=\"storefront.required_badge\">Obrigatório</span>"));
+    assert!(!staff_page.contains("(1–1)"));
+    // i18n.js replaces the whole text of `data-price-centavos` elements: never on a choice.
+    assert!(!staff_page.contains("data-price-centavos"));
+    assert!(staff_page.contains("data-unit-price="));
+    let overview = body_text(get(&app, &owner_sess, "/dashboard").await).await;
+    assert!(overview.contains("class=\"dashboard-modules\""));
 }

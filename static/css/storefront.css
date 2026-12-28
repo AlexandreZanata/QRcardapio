@@ -253,7 +253,22 @@ button[id^="sf-"],
   min-height: 44px;
 }
 
-.sf-option input[type="number"] { width: 4rem; }
+.sf-option input[type="number"] {
+  flex: 0 0 4.5rem;
+  width: 4.5rem;
+  min-height: 44px;
+  margin-block: 0.2rem;
+  padding: 0 0.5rem;
+  border: 1px solid #d8d2c4;
+  border-radius: 10px;
+  font: inherit;
+}
+.sf-option input[type="checkbox"],
+.sf-option input[type="radio"] {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+}
 .sf-when {
   display: grid;
   gap: 0.75rem;
@@ -479,4 +494,16 @@ button[id^="sf-"],
 
 .sf-history-list .sf-btn-secondary {
   min-height: 44px;
+}
+
+.choice-badge {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border: 2px solid #161721;
+  border-radius: 999px;
+  background: #ffdc38;
+  color: #161721;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
 }

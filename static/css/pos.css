@@ -140,6 +140,25 @@
   display: none;
 }
 
+.pos-addon-group .choice-rule {
+  flex-basis: 100%;
+  margin: 0;
+  color: #3f3d4d;
+  font-size: 0.88rem;
+}
+
+.choice-badge {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border: 2px solid #161721;
+  border-radius: 999px;
+  background: #ffdc38;
+  color: #161721;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .pos-addon {
   display: inline-flex;
   align-items: center;

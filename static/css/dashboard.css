@@ -273,3 +273,11 @@
   .dashboard-metric-icon { width: 2rem; height: 2rem; }
   .dashboard-metric-icon .panel-icon { width: 1.15rem; height: 1.15rem; }
 }
+
+/* A button that cannot be used looks like it. Busy buttons (saving, sending) keep their own look. */
+.dashboard-shell .btn:disabled:not(.panel-action, [aria-busy="true"]) {
+  opacity: 0.45;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}

@@ -109,8 +109,29 @@ export function validHalfCandidates(product, selectedVariation, categoryProducts
   return out;
 }
 
+// The same choice as `choice_rule_key` on the server.
+function choiceRuleKey(min, max) {
+  if (max <= 0) return null;
+  if (min >= max) return max === 1 ? "storefront.option_exact_one" : "storefront.option_exact_many";
+  if (min <= 0) return max === 1 ? "storefront.option_upto_one" : "storefront.option_upto_many";
+  return "storefront.option_range";
+}
+
+// In a group that accepts one option, choosing another one replaces the first.
+export function keepSingleChoice(group, chosen) {
+  const selected = chosen.type === "checkbox" ? chosen.checked : Number(chosen.value) > 0;
+  if (!selected) return;
+  for (const input of group.querySelectorAll("input")) {
+    if (input === chosen) continue;
+    if (input.type === "checkbox") input.checked = false;
+    else if (input.type === "number") input.value = "0";
+  }
+}
+
 export function showProductOptions(dialog, product, labels, onAdd, catalogContext = {}) {
   const { t, localized, money } = labels;
+  // A menu published before a key existed renders nothing for it instead of an error text.
+  const optional = labels.optional || t;
   const { categoryProducts = [], halfPricingRule = "highest" } = catalogContext;
   const form = dialog.querySelector("form");
   const options = dialog.querySelector("#sf-modal-options");
@@ -194,11 +215,21 @@ export function showProductOptions(dialog, product, labels, onAdd, catalogContex
   }
   product.addon_groups.forEach(group => {
     const set = fieldset(localized(group));
-    const hint = document.createElement("small");
-    hint.textContent = t("storefront.option_range")
-      .replace("{min}", group.min_select)
-      .replace("{max}", group.max_select);
-    set.append(hint);
+    if (group.min_select > 0 && optional("storefront.required_badge")) {
+      const badge = document.createElement("span");
+      badge.className = "choice-badge";
+      badge.textContent = optional("storefront.required_badge");
+      set.children[0].append(" ", badge);
+    }
+    const ruleKey = choiceRuleKey(group.min_select, group.max_select);
+    const rule = ruleKey && (optional(ruleKey) || optional("storefront.option_range"));
+    if (rule) {
+      const hint = document.createElement("small");
+      hint.textContent = rule
+        .replace("{min}", group.min_select)
+        .replace("{max}", group.max_select);
+      set.append(hint);
+    }
     group.options.filter(option => option.is_available).forEach(option => {
       const field = document.createElement("input");
       field.type = option.max_quantity > 1 ? "number" : "checkbox";
@@ -208,7 +239,11 @@ export function showProductOptions(dialog, product, labels, onAdd, catalogContex
         field.value = 0;
       }
       field.dataset.optionId = option.id;
-      addField(set, localized(option) + " · +" + money(option.price_centavos), field);
+      if (group.max_select === 1) {
+        field.addEventListener(field.type === "number" ? "input" : "change", () => keepSingleChoice(set, field));
+      }
+      const extra = option.price_centavos > 0 ? " · +" + money(option.price_centavos) : "";
+      addField(set, localized(option) + extra, field);
     });
   });
   form.onsubmit = event => {

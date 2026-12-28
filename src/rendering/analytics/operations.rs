@@ -91,7 +91,6 @@ pub struct DurationKpiView {
     /// `good` when faster, `bad` when slower, `flat` when equal.
     pub change_tone: &'static str,
     pub bands: Vec<DurationBandView>,
-    pub max_band_count: i64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -102,8 +101,25 @@ pub struct DurationHeatCell {
     pub low_sample: bool,
 }
 
+/// Fewest hour columns shown, so a single busy hour still reads as part of a day.
+const MIN_HEAT_HOURS: usize = 8;
+
 pub struct DurationHeatmap {
     pub rows: Vec<Vec<DurationHeatCell>>,
+    /// Hours of the day shown as columns: from the first to the last one with a record.
+    pub hours: Vec<usize>,
+}
+
+/// Widens `first..=last` to at least `MIN_HEAT_HOURS`, later hours first, within the day.
+fn hour_columns(rows: &[Vec<DurationHeatCell>]) -> Vec<usize> {
+    let used = |hour: usize| rows.iter().any(|row| row[hour].samples > 0);
+    let Some(first) = (0..24).find(|&h| used(h)) else {
+        return Vec::new();
+    };
+    let last = (0..24).rfind(|&h| used(h)).unwrap_or(first);
+    let end = last.max(first + MIN_HEAT_HOURS - 1).min(23);
+    let start = first.min(end + 1 - MIN_HEAT_HOURS);
+    (start..=end).collect()
 }
 
 impl DurationHeatmap {
@@ -147,7 +163,8 @@ impl DurationHeatmap {
                 }
             }
         }
-        Self { rows }
+        let hours = hour_columns(&rows);
+        Self { rows, hours }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -228,7 +245,6 @@ impl OperationsView {
                         share_bps,
                     })
                     .collect();
-                let max_band_count = bands.iter().map(|b| b.count).max().unwrap_or(0).max(1);
                 DurationKpiView {
                     kind,
                     label_key: kind.label_key(),
@@ -238,7 +254,6 @@ impl OperationsView {
                     change_bps: delta,
                     change_tone,
                     bands,
-                    max_band_count,
                 }
             })
             .collect();
@@ -415,5 +430,17 @@ mod tests {
         assert_eq!(map.rows[0][13].avg_seconds, 1_200);
         assert_eq!(map.rows[0][13].level, 5);
         assert!(map.rows[0][13].low_sample);
+    }
+
+    #[test]
+    fn heatmap_shows_only_the_hours_with_data_and_at_least_eight() {
+        let hours =
+            |cells: &[i64]| DurationHeatmap::new(cells.iter().map(|&h| (1, h, 1, 60))).hours;
+        assert_eq!(hours(&[]), Vec::<usize>::new());
+        assert_eq!(hours(&[11, 22]), (11..=22).collect::<Vec<_>>());
+        assert_eq!(hours(&[12]), (12..=19).collect::<Vec<_>>());
+        assert_eq!(hours(&[22]), (16..=23).collect::<Vec<_>>());
+        assert_eq!(hours(&[0]), (0..=7).collect::<Vec<_>>());
+        assert_eq!(hours(&[0, 23]).len(), 24);
     }
 }

@@ -40,7 +40,7 @@ keyInput.value = "initial-server-key";
 
 const prodOpt = new El("option");
 prodOpt.value = "p1";
-prodOpt.dataset = { priceCentavos: "4000", addonGroups: "g-req" };
+prodOpt.dataset = { unitPrice: "4000", addonGroups: "g-req" };
 
 const productSelect = new El("select");
 productSelect.value = "p1";
@@ -56,18 +56,25 @@ halfSelect.selectedOptions = [];
 
 const reqCheck = new El("input");
 reqCheck.type = "checkbox";
-reqCheck.dataset = { priceCentavos: "500" };
+reqCheck.dataset = { unitPrice: "500" };
 const reqErr = new El("p");
 reqErr.hidden = true;
 const reqGroup = new El("fieldset");
 reqGroup.dataset = { tableAddonGroup: "g-req", minSelect: "1", maxSelect: "1" };
-reqGroup.map = { "[data-table-addon-error]": reqErr, input: reqCheck };
-reqGroup.allMap = { input: [reqCheck] };
+const reqRule = new El("p");
+reqRule.textContent = "Escolha 1 opção.";
+reqRule.dataset = { i18n: "storefront.option_exact_one", i18nArgs: '{"min":1,"max":1}' };
+const otherCheck = new El("input");
+otherCheck.type = "checkbox";
+otherCheck.dataset = { unitPrice: "700" };
+otherCheck.group = reqGroup;
+reqGroup.map = { "[data-table-addon-error]": reqErr, "[data-choice-rule]": reqRule, input: reqCheck };
+reqGroup.allMap = { input: [reqCheck, otherCheck] };
 reqCheck.group = reqGroup;
 
 const hiddenCheck = new El("input");
 hiddenCheck.type = "checkbox";
-hiddenCheck.dataset = { priceCentavos: "900" };
+hiddenCheck.dataset = { unitPrice: "900" };
 const hiddenErr = new El("p");
 hiddenErr.hidden = true;
 const hiddenGroup = new El("fieldset");
@@ -79,16 +86,13 @@ hiddenCheck.group = hiddenGroup;
 const addonsBox = new El("details");
 addonsBox.allMap = {
   "[data-table-addon-group]": [reqGroup, hiddenGroup],
-  input: [reqCheck, hiddenCheck],
+  input: [reqCheck, otherCheck, hiddenCheck],
 };
 
 const totalOut = new El("span");
 
 const form = new El("form");
-form.attrs = {
-  "data-whole-label": "Inteira",
-  "data-addon-range-msg": "Escolha entre {min} e {max}.",
-};
+form.attrs = { "data-whole-label": "Inteira" };
 form.map = {
   "[data-table-staff-product]": productSelect,
   "[data-table-staff-qty]": qtyInput,
@@ -112,6 +116,9 @@ catalogEl.textContent = JSON.stringify({
   }],
 });
 
+const windowListeners = {};
+globalThis.window = { addEventListener: (type, fn) => { windowListeners[type] = fn; } };
+
 globalThis.document = {
   createElement: (tag) => new El(tag),
   getElementById: (id) => (id === "tables-staff-catalog" ? catalogEl : null),
@@ -129,7 +136,10 @@ let blocked = false;
 form.fire("submit", { preventDefault() { blocked = true; } });
 assert.equal(blocked, true);
 assert.equal(reqErr.hidden, false);
-assert.equal(reqErr.textContent, "Escolha entre 1 e 1.");
+assert.equal(reqErr.textContent, "Escolha 1 opção.");
+// The message carries its key and numbers, so i18n.js can translate it without a reload.
+assert.equal(reqErr.dataset.i18n, "storefront.option_exact_one");
+assert.equal(reqErr.dataset.i18nArgs, '{"min":1,"max":1}');
 assert.equal(hiddenErr.hidden, true);
 assert.equal(reqCheck.focused, true);
 
@@ -152,3 +162,15 @@ qtyInput.value = "2";
 form.fire("input", { target: qtyInput });
 assert.notEqual(keyInput.value, "initial-server-key");
 assert.equal(totalOut.textContent, "R$ 90,00");
+
+// A group that takes one option: choosing another one replaces the first.
+otherCheck.checked = true;
+form.fire("change", { target: otherCheck });
+assert.equal(reqCheck.checked, false);
+assert.equal(otherCheck.checked, true);
+assert.equal(totalOut.textContent, "R$ 94,00");
+
+// Switching the language rewrites what the script built: the half choice and the preview.
+windowListeners["qr:langchange"]({ detail: { locale: "en", dict: { "storefront.whole_item": "Whole" } } });
+assert.equal(halfSelect.options[0].textContent, "Whole · R$ 40.00");
+assert.equal(totalOut.textContent, "R$ 94.00");

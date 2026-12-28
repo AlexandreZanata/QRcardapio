@@ -191,6 +191,20 @@ async fn goals_save_idempotent_remove_csrf_and_cross_tenant_isolation() {
     assert!(too_high_html.contains("999.999,99"));
     assert!(too_high_html.contains("1.000.000"));
 
+    // The refusal comes back on the goals form, beside the field, with both values as typed.
+    let mixed = format!(
+        "_csrf={}&month={month}&net_sales=1000000%2C00&orders=350",
+        s.owner.csrf_token
+    );
+    let res = post_form(&s.app, &s.owner, "/dashboard/analytics/goals", &mixed).await;
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let page = body_str(res).await;
+    assert!(page.contains("id=\"analytics-goals\""));
+    assert!(page.contains("id=\"goal-net-sales-error\""));
+    assert!(!page.contains("id=\"goal-orders-error\""));
+    assert!(page.contains("value=\"1000000,00\""));
+    assert!(page.contains("value=\"350\""));
+
     // Blank removes goals cleanly.
     let clear = format!(
         "_csrf={}&month={month}&net_sales=&orders=",
@@ -423,6 +437,7 @@ fn report_template_uses_singular_day_left_and_singular_export_row() {
                 ],
                 history: Vec::new(),
             },
+            goal_problem: None,
             forecast: Vec::new(),
         };
         tpl.render().unwrap()
@@ -432,6 +447,15 @@ fn report_template_uses_singular_day_left_and_singular_export_row() {
     assert!(last_day.contains("data-i18n=\"analytics.goals.day_left\">dia restante</span>"));
     assert!(!last_day.contains("dias restantes"));
     assert!(last_day.contains("data-i18n=\"analytics.export.row\">linha</span>"));
+
+    // The goal sits right after the summary, and reads "amount de target".
+    let position = |needle: &str| last_day.find(needle).unwrap();
+    assert!(position("analytics-summary-title") < position("id=\"analytics-goals\""));
+    assert!(position("id=\"analytics-goals\"") < position("id=\"analytics-sales-title\""));
+    assert!(last_day.contains(
+        "</span></span> <span data-i18n=\"analytics.goals.of\">de</span> \
+         <span class=\"analytics-amount\">"
+    ));
 
     let two_days = render_for("2026-12-30", 2);
     assert!(two_days.contains("data-i18n=\"analytics.goals.days_left\">dias restantes</span>"));

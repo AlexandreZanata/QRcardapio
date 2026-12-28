@@ -4,6 +4,7 @@ pub mod analytics;
 pub mod assets;
 pub mod auth;
 pub mod billing;
+pub mod choice_rule;
 pub mod connect;
 pub mod custom_domains;
 pub mod dashboard;
@@ -129,6 +130,15 @@ impl PageMeta {
             .description_override
             .as_deref()
             .unwrap_or_else(|| self.t(self.seo.description_key))
+    }
+
+    /// A calendar date (`YYYY-MM-DD`) as the reader writes it. `i18n.js` formats the same way
+    /// for elements with `data-local-date`.
+    pub fn local_date(&self, iso: &str) -> String {
+        chrono::NaiveDate::parse_from_str(iso, "%Y-%m-%d").map_or_else(
+            |_| iso.to_owned(),
+            |date| analytics::format_date(date, self.locale),
+        )
     }
 
     pub fn timestamp(&self, timestamp: &str) -> String {

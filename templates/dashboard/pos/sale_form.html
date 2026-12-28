@@ -17,7 +17,7 @@
       <label class="dashboard-field-label" for="sale-session" data-i18n="pos.sale.session_label">{{ page.t("pos.sale.session_label") }}</label>
       <select class="dashboard-control pos-touch" id="sale-session" name="cash_session_id" required>
         {% for s in open_sessions %}
-        <option value="{{ s.id }}">{{ s.register_name }} — {{ s.opened_by_code }} ({{ s.business_date }})</option>
+        <option value="{{ s.id }}" data-local-date="{{ s.business_date }}" data-date-prefix="{{ s.register_name }} — {{ s.opened_by_code }} (" data-date-suffix=")">{{ s.register_name }} — {{ s.opened_by_code }} ({{ page.local_date(&s.business_date) }})</option>
         {% endfor %}
       </select>
     </div>

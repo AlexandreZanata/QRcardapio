@@ -39,8 +39,9 @@
   <details class="pos-addons" data-pos-addons>
     <summary class="pos-touch" data-i18n="pos.sale.addons">{{ page.t("pos.sale.addons") }}</summary>
     {% for g in addon_groups %}
-    <fieldset class="pos-addon-group" data-pos-group="{{ g.id }}">
-      <legend>{{ g.name }} ({{ g.min_select }}–{{ g.max_select }})</legend>
+    <fieldset class="pos-addon-group" data-pos-group="{{ g.id }}" data-max-select="{{ g.max_select }}">
+      <legend>{{ g.name }}{{ choice::badge(g.min_select) }}</legend>
+      {{ choice::hint(g.rule_key, g.min_select, g.max_select) }}
       {% for o in g.options %}
       <label class="pos-addon pos-touch">
         <input type="checkbox" name="addon" value="{{ o.id }}" data-pos-price="{{ o.price_centavos }}">

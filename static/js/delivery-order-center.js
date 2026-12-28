@@ -148,6 +148,7 @@ if (pushButton && "serviceWorker" in navigator && "PushManager" in window && "No
   }
   pushButton.addEventListener("click", async () => {
     pushButton.disabled = true;
+    pushButton.setAttribute("aria-busy", "true");
     try {
       const registeredId = localStorage.getItem(localKey);
       if (registeredId) {
@@ -190,6 +191,7 @@ if (pushButton && "serviceWorker" in navigator && "PushManager" in window && "No
       showStatus("error");
     } finally {
       pushButton.disabled = false;
+      pushButton.removeAttribute("aria-busy");
     }
   });
 }

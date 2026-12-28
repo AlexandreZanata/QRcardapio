@@ -10,6 +10,7 @@ use crate::domain::commerce::order::{OrderAddonSelection, OrderHalfSelection};
 use crate::domain::commerce::pricing::MAX_LINE_QUANTITY;
 use crate::error::{AppError, AppResult};
 use crate::i18n::{Catalog, Locale, format_price};
+use crate::rendering::choice_rule::choice_rule_key;
 use crate::rendering::tables::{
     PublicTableProduct, TableStaffAddonGroup, TableStaffAddonOption, TableStaffHalfOption,
     TableStaffProductOption,
@@ -170,7 +171,12 @@ pub(super) fn build_guest_catalog(
     let i18n = Catalog::global();
     let keys = [
         "commerce.catalog.variations",
+        "storefront.option_exact_one",
+        "storefront.option_exact_many",
+        "storefront.option_upto_one",
+        "storefront.option_upto_many",
         "storefront.option_range",
+        "storefront.required_badge",
         "storefront.invalid_options",
         "storefront.whole_item",
         "storefront.half_and_half_label",
@@ -242,6 +248,7 @@ pub(super) fn build_staff_catalog(
                         name: localized(locale, &g.name, &g.name_en, &g.name_es).to_owned(),
                         min_select: g.min_select,
                         max_select: g.max_select,
+                        rule_key: choice_rule_key(g.min_select, g.max_select),
                         options: g
                             .options
                             .iter()

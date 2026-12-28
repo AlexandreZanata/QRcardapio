@@ -159,6 +159,7 @@ pub struct TableStaffAddonGroup {
     pub name: String,
     pub min_select: i64,
     pub max_select: i64,
+    pub rule_key: Option<&'static str>,
     pub options: Vec<TableStaffAddonOption>,
 }
 
