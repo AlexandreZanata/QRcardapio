@@ -182,13 +182,14 @@ pub async fn create_password_reset_token(pool: &SqlitePool, email_raw: &str) -> 
     Ok(raw_token)
 }
 
+/// `true` when phone notices of the account stopped with the previous password.
 pub async fn redeem_password_reset(
     pool: &SqlitePool,
     passwords: &PasswordService,
     raw_token: &str,
     new_password: &str,
     confirm_password: &str,
-) -> AppResult<()> {
+) -> AppResult<bool> {
     let trimmed = raw_token.trim();
     if trimmed.is_empty() {
         return Err(AppError::Validation("error.invalid_reset_token"));

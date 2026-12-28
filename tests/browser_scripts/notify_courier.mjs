@@ -10,7 +10,7 @@ const TEXTS = {
   activate: "Turn on", disable: "Turn off", active: "On", inactive: "Off", blocked: "Blocked", unsupported: "None",
 };
 
-function buildPage(ids) {
+function buildPage(ids, knownIds) {
   const hidden = (dataset) => Object.assign(new FakeEl(dataset), { hidden: true });
   const button = hidden();
   const status = new FakeEl();
@@ -22,7 +22,7 @@ function buildPage(ids) {
   const bottom = new FakeEl();
   const whenOff = new FakeEl({ courierNotifyWhen: "off" });
   const whenOn = hidden({ courierNotifyWhen: "on" });
-  const root = new FakeEl({ unit: "unit1", account: "ana", csrf: "csrf", publicKey: KEY }, {
+  const root = new FakeEl({ unit: "unit1", account: "ana", csrf: "csrf", publicKey: KEY, knownIds }, {
     "[data-courier-notify-toggle]": [button],
     "[data-courier-notify-others]": [others],
     "[data-courier-notify-others-done]": [othersDone],
@@ -43,8 +43,8 @@ function buildPage(ids) {
   };
 }
 
-async function visit(browser, ids = "") {
-  const page = buildPage(ids);
+async function visit(browser, ids = "", knownIds = "d1 d8 d9") {
+  const page = buildPage(ids, knownIds);
   await browser.visit(jsDir, "notify-courier.js", page.document);
   return page;
 }
@@ -191,6 +191,15 @@ for (const answer of [{ id: "d2" }, { offline: true }]) {
   fresh.answer({ status: 204 });
   await freshPage.others.tap();
   assert.equal(fresh.posts("/others/revoke")[0].body.device_id, null);
+}
+
+// 8. This phone was turned off from another one: it shows "off" and sends nothing on its own.
+{
+  const browser = activeBrowser();
+  const page = await visit(browser, "d8", "d8");
+  assert.equal(page.status.textContent, TEXTS.inactive);
+  assert.equal(page.button.textContent, TEXTS.activate);
+  assert.deepEqual(browser.log, []);
 }
 
 console.log("notify courier: ok");

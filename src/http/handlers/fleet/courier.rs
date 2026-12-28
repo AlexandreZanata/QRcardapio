@@ -188,8 +188,8 @@ pub async fn pwa_page(
     .to_string()
     .replace("</", "<\\/");
     let notify_public_key = state.staff_push_public_key.clone().filter(|_| can_accept);
-    let notify_device_ids = if notify_public_key.is_some() {
-        notification_devices::list_for_account(
+    let (notify_device_ids, notify_known_ids) = if notify_public_key.is_some() {
+        let ringing = notification_devices::list_for_account(
             &state.pool,
             &tenant.establishment.id,
             &tenant.auth.account.id,
@@ -199,9 +199,17 @@ pub async fn pwa_page(
         .into_iter()
         .map(|device| device.id)
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+        let known = notification_devices::known_ids_for_account(
+            &state.pool,
+            &tenant.establishment.id,
+            &tenant.auth.account.id,
+            Surface::Courier,
+        )
+        .await?;
+        (ringing, known)
     } else {
-        String::new()
+        (String::new(), String::new())
     };
     let has_other_units =
         units::works_in_several_units(&state.pool, &tenant.auth.account.id).await?;
@@ -216,6 +224,7 @@ pub async fn pwa_page(
         offer_i18n_json,
         notify_public_key,
         notify_device_ids,
+        notify_known_ids,
         account_id: tenant.auth.account.id,
         notify_i18n_json,
         location_opted_in,

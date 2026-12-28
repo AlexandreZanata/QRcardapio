@@ -99,7 +99,9 @@ async fn kinds_that_were_off_stay_off_after_the_address_was_reported_gone() {
 
     // For the person it is no device any more: not on the page, and its forms find nothing.
     let page = html(get(&f.app, &waiter, "/dashboard/notifications").await).await;
-    assert!(!page.contains(&device));
+    // No card, but the page knows the row, so the browser may give a new address on its own.
+    assert!(!page.contains(&format!("data-notify-device=\"{device}\"")));
+    assert!(page.contains(&format!("data-known-ids=\"{device}\"")));
     let test_url = format!("{TEAM_URL}/{device}/test");
     for url in [&kinds_url, &test_url] {
         let answer = post_form(&f.app, &waiter, url, choice.clone()).await;

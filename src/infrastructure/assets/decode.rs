@@ -2,7 +2,8 @@
 
 use std::io::Cursor;
 
-use image::{DynamicImage, ImageFormat, ImageReader, ImageResult, Limits};
+use image::error::{LimitError, LimitErrorKind};
+use image::{DynamicImage, ImageError, ImageFormat, ImageReader, ImageResult, Limits};
 
 /// Decodes an image of at most `max_edge` pixels per side and `max_bytes` of decoded pixels. A tiny
 /// file can announce enormous dimensions, so anything beyond is refused from the header alone.
@@ -12,6 +13,11 @@ pub fn decode_bounded(
     max_edge: u32,
     max_bytes: u64,
 ) -> ImageResult<DynamicImage> {
+    if format == ImageFormat::WebP && webp_frame_exceeds(raw_bytes, max_edge) {
+        return Err(ImageError::Limits(LimitError::from_kind(
+            LimitErrorKind::DimensionError,
+        )));
+    }
     let mut limits = Limits::default();
     limits.max_image_width = Some(max_edge);
     limits.max_image_height = Some(max_edge);
@@ -21,9 +27,21 @@ pub fn decode_bounded(
     reader.decode()
 }
 
+/// An extended WebP announces the size of its canvas, and the decoder reserves memory for the lossy
+/// frame inside before it compares the two sizes. Every such frame starts with this chunk header and
+/// start code, wherever the file puts it.
+fn webp_frame_exceeds(raw_bytes: &[u8], max_edge: u32) -> bool {
+    raw_bytes.windows(18).any(|chunk| {
+        let edge = |at: usize| u32::from(u16::from_le_bytes([chunk[at], chunk[at + 1]]) & 0x3FFF);
+        chunk.starts_with(b"VP8 ")
+            && chunk[11..14] == [0x9D, 0x01, 0x2A]
+            && (edge(14) > max_edge || edge(16) > max_edge)
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use image::{ImageError, RgbImage};
+    use image::RgbImage;
 
     use super::*;
 
@@ -69,6 +87,31 @@ mod tests {
             decode_bounded(&raw, ImageFormat::Png, 6_000, 160 * MIB),
             Err(ImageError::Limits(_))
         ));
+    }
+
+    #[test]
+    fn a_webp_frame_larger_than_its_canvas_is_refused() {
+        let chunk = |name: &[u8; 4], data: &[u8]| {
+            let size = u32::try_from(data.len()).unwrap().to_le_bytes();
+            [&name[..], &size, data].concat()
+        };
+        let webp = |edge: u16| {
+            let canvas = [0, 0, 0, 0, 99, 0, 0, 99, 0, 0];
+            let size = edge.to_le_bytes();
+            let frame = [&[0x10, 0, 0, 0x9D, 0x01, 0x2A][..], &size, &size, &[0; 20]].concat();
+            let body = [
+                &b"WEBP"[..],
+                &chunk(b"VP8X", &canvas),
+                &chunk(b"VP8 ", &frame),
+            ]
+            .concat();
+            chunk(b"RIFF", &body)
+        };
+        let refused = |edge| decode_bounded(&webp(edge), ImageFormat::WebP, 6_000, 160 * MIB);
+        assert!(matches!(refused(16_383), Err(ImageError::Limits(_))));
+        assert!(matches!(refused(6_001), Err(ImageError::Limits(_))));
+        // Within the limit the decoder itself finds the wrong size.
+        assert!(matches!(refused(100), Err(ImageError::Decoding(_))));
     }
 
     fn crc32(bytes: &[u8]) -> u32 {

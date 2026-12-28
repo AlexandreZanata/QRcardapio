@@ -20,7 +20,7 @@ function initCourierNotify() {
   const statusEl = root.querySelector("[data-courier-notify-status]");
   const replacedEl = root.querySelector("[data-courier-notify-replaced]");
   const errorEl = root.querySelector("[data-courier-notify-error]");
-  const { unit, account, csrf, publicKey } = root.dataset;
+  const { unit, account, csrf, publicKey, knownIds } = root.dataset;
   const memory = deviceMemory("qrc-courier-notify-", unit, account);
 
   // Phones that this courier no longer has: the server names them, and this one stays as it is.
@@ -88,7 +88,8 @@ function initCourierNotify() {
       return;
     }
     let subscription = null;
-    if (Notification.permission === "granted" && memory.id()) {
+    // A phone that was turned off from another one stays off until somebody turns it on here.
+    if (Notification.permission === "granted" && memory.isIn(knownIds)) {
       subscription = await device.current().catch(() => null);
     }
     if (!subscription) {

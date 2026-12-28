@@ -181,6 +181,8 @@ pub struct CourierPwaTemplate {
     pub notify_public_key: Option<String>,
     /// Ids of the phones of this courier that receive notices, separated by spaces.
     pub notify_device_ids: String,
+    /// The same phones and those that lost their address and may give it again.
+    pub notify_known_ids: String,
     pub account_id: String,
     pub notify_i18n_json: String,
     pub location_opted_in: bool,

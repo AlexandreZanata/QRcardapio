@@ -9,7 +9,7 @@ const ID_KEY = "qrc-notify-unit1-ana";
 const LEGACY_KEY = "qrc-delivery-push-unit1-ana";
 const REGISTER = "/dashboard/notifications/devices";
 
-function buildPage(deviceIds) {
+function buildPage(deviceIds, knownIds) {
   const badge = () => Object.assign(new FakeEl(), { hidden: true });
   const cards = deviceIds.map((id) => new FakeEl({ notifyDevice: id }, {
     "[data-device-current-badge]": [badge()],
@@ -24,7 +24,7 @@ function buildPage(deviceIds) {
   const error = Object.assign(new FakeEl(), { hidden: true });
   const blockedHelp = new FakeEl();
   const iphoneHelp = new FakeEl();
-  const root = new FakeEl({ unit: "unit1", account: "ana", csrf: "csrf", publicKey: KEY }, {
+  const root = new FakeEl({ unit: "unit1", account: "ana", csrf: "csrf", publicKey: KEY, knownIds: knownIds.join(" ") }, {
     "[data-notify-activate]": [button],
     "[data-notify-error]": [error],
     "[data-notify-state]": states,
@@ -40,8 +40,8 @@ function buildPage(deviceIds) {
   };
 }
 
-async function visit(browser, deviceIds = []) {
-  const page = buildPage(deviceIds);
+async function visit(browser, deviceIds = [], knownIds = deviceIds) {
+  const page = buildPage(deviceIds, knownIds);
   await browser.visit(jsDir, "notify-page.js", page.document);
   return page;
 }
@@ -91,6 +91,25 @@ for (const [permission, listed] of [["default", ["d1"]], ["granted", []]]) {
   assert.deepEqual(page.shown(), ["inactive"]);
   await page.button.tap();
   assert.equal(browser.posts(REGISTER)[0].body.device_id, "d1");
+}
+
+// 3b. The server lost the address, after a new password for example, and kept the row: the page gives
+//     it again and opens once more. When that fails, the button is there. A removed row stays off.
+for (const [knownIds, answer, assigned, shown] of [
+  [["d1"], { id: "d1" }, "/dashboard/notifications", []],
+  [["d1"], { status: 500 }, null, ["inactive"]],
+  [["d1"], { offline: true }, null, ["inactive"]],
+  [[], {}, null, ["inactive"]],
+]) {
+  const browser = new FakeBrowser();
+  browser.permission = "granted";
+  browser.subscribe();
+  browser.storage.set(ID_KEY, "d1");
+  browser.answer(answer);
+  const page = await visit(browser, [], knownIds);
+  assert.equal(browser.posts(REGISTER).length, knownIds.length);
+  assert.equal(browser.assigned, assigned);
+  assert.deepEqual(page.shown(), shown);
 }
 
 // 4. Blocked and unsupported browsers open the right help and offer no button.

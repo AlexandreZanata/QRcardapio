@@ -8,7 +8,7 @@ function initNotifyPage() {
 
   const activateBtn = root.querySelector("[data-notify-activate]");
   const errorBox = root.querySelector("[data-notify-error]");
-  const { unit, account, csrf, publicKey } = root.dataset;
+  const { unit, account, csrf, publicKey, knownIds } = root.dataset;
   const memory = deviceMemory("qrc-notify-", unit, account);
   const legacyKey = `qrc-delivery-push-${unit}-${account}`;
 
@@ -81,8 +81,17 @@ function initNotifyPage() {
       return;
     }
     let subscription = null;
-    if (Notification.permission === "granted" && currentCard) {
+    if (Notification.permission === "granted" && memory.isIn(knownIds)) {
       subscription = await device.current().catch(() => null);
+    }
+    // The server lost the address, after a new password for example, and kept the choices.
+    if (subscription && !currentCard) {
+      const given = await device.refresh(subscription).catch(() => null);
+      if (given) {
+        window.location.assign("/dashboard/notifications");
+        return;
+      }
+      subscription = null;
     }
     if (!subscription) {
       show("inactive");

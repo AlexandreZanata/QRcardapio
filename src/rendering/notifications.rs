@@ -34,5 +34,7 @@ pub struct NotificationsPageTemplate {
     pub establishment_id: String,
     pub account_id: String,
     pub replaced_oldest: bool,
+    /// Every row of this person here, also those that lost their address and may give it again.
+    pub known_ids: String,
     pub devices: Vec<NotificationDeviceView>,
 }

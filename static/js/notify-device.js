@@ -66,6 +66,8 @@ export function deviceMemory(prefix, unit, account) {
   }
   return {
     id: () => current,
+    // `true` when the id is one of `ids`, separated by spaces: the server still has this browser.
+    isIn: (ids) => Boolean(current) && ids.split(" ").includes(current),
     save(id) {
       current = id;
       try {

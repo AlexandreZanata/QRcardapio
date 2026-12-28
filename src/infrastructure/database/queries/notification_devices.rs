@@ -79,6 +79,28 @@ pub async fn list_for_account(
     }
 }
 
+/// Ids of every row of a person on one page, separated by spaces, also of those without address.
+/// A browser that kept one of them may give its address again without a tap. The id of a device that
+/// was removed is not here, so that browser stays off until somebody turns the notices on in it.
+pub async fn known_ids_for_account(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    account_id: &str,
+    surface: Surface,
+) -> AppResult<String> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM notification_devices
+         WHERE establishment_id = ?1 AND account_id = ?2 AND surface = ?3
+         ORDER BY id",
+    )
+    .bind(establishment_id)
+    .bind(account_id)
+    .bind(surface.as_str())
+    .fetch_all(pool)
+    .await?;
+    Ok(ids.join(" "))
+}
+
 pub async fn list_kinds_for_account(
     pool: &SqlitePool,
     establishment_id: &str,
@@ -248,21 +270,21 @@ pub async fn clear_address_if_matching_keys_in(
     Ok(())
 }
 
-/// Stops every device of an account, in all its units. The rows keep the choices, and only a browser
-/// that is signed in can give its address back.
+/// Stops every device of an account, in all its units, and returns how many. The rows keep the
+/// choices, and only a browser that is signed in can give its address back.
 pub async fn clear_addresses_of_account_in(
     tx: &mut Transaction<'_, Sqlite>,
     account_id: &str,
-) -> AppResult<()> {
-    sqlx::query(
+) -> AppResult<u64> {
+    Ok(sqlx::query(
         "UPDATE notification_devices
          SET endpoint = NULL, p256dh = NULL, auth_secret = NULL
          WHERE account_id = ?1 AND endpoint IS NOT NULL",
     )
     .bind(account_id)
     .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .await?
+    .rows_affected())
 }
 
 /// Deletes the courier devices of a person except the one in their hand. `None` deletes them all.

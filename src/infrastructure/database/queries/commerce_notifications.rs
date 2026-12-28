@@ -58,12 +58,14 @@ pub(crate) async fn revoke(
 pub(crate) async fn revoke_all_of_account_in(
     tx: &mut Transaction<'_, Sqlite>,
     account_id: &str,
-) -> AppResult<()> {
-    sqlx::query("DELETE FROM commerce_push_subscriptions WHERE account_id = ?")
-        .bind(account_id)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+) -> AppResult<u64> {
+    Ok(
+        sqlx::query("DELETE FROM commerce_push_subscriptions WHERE account_id = ?")
+            .bind(account_id)
+            .execute(&mut **tx)
+            .await?
+            .rows_affected(),
+    )
 }
 
 pub(crate) async fn enqueue(

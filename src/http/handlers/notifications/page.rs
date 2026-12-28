@@ -69,6 +69,13 @@ pub async fn notifications_page(
         Some(Surface::Team),
     )
     .await?;
+    let known_ids = notification_devices::known_ids_for_account(
+        &state.pool,
+        &tenant.establishment.id,
+        &tenant.auth.account.id,
+        Surface::Team,
+    )
+    .await?;
     let raw_kinds = notification_devices::list_kinds_for_account(
         &state.pool,
         &tenant.establishment.id,
@@ -125,6 +132,7 @@ pub async fn notifications_page(
         establishment_id: tenant.establishment.id,
         account_id: tenant.auth.account.id,
         replaced_oldest: query.replaced.as_deref() == Some("1"),
+        known_ids,
         devices,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())

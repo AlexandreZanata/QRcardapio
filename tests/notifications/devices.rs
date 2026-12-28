@@ -434,9 +434,11 @@ async fn a_new_password_stops_every_device_of_the_account_and_keeps_its_choices(
         .await
         .unwrap();
     let passwords = PasswordService::new();
-    redeem_password_reset(&f.pool, &passwords, &token, "NovaSenha456", "NovaSenha456")
-        .await
-        .unwrap();
+    let notices_stopped =
+        redeem_password_reset(&f.pool, &passwords, &token, "NovaSenha456", "NovaSenha456")
+            .await
+            .unwrap();
+    assert!(notices_stopped);
     let addresses: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT account_id, endpoint FROM notification_devices ORDER BY endpoint")
             .fetch_all(&f.pool)
@@ -456,6 +458,9 @@ async fn a_new_password_stops_every_device_of_the_account_and_keeps_its_choices(
     let login = login(&f.pool, &passwords, &f.owner.account.email, "NovaSenha456")
         .await
         .unwrap();
+    let page = html(get(&f.app, &login, "/dashboard/notifications").await).await;
+    assert!(page.contains(&format!("data-known-ids=\"{device}\"")));
+    assert!(!page.contains("data-notify-device=\""));
     let body = registration(&login, &own, Some(&device));
     let again = registered_id(register(&f, TEAM_URL, &login, body).await).await;
     assert_eq!(again, device);
