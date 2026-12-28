@@ -10,18 +10,22 @@ const TEXTS = {
   activate: "Turn on", disable: "Turn off", active: "On", inactive: "Off", blocked: "Blocked", unsupported: "None",
 };
 
-function buildPage() {
+function buildPage(ids) {
   const hidden = (dataset) => Object.assign(new FakeEl(dataset), { hidden: true });
   const button = hidden();
   const status = new FakeEl();
   const error = hidden();
   const replaced = hidden();
   const blockedHelp = new FakeEl();
+  const others = hidden({ ids });
+  const othersDone = hidden();
   const bottom = new FakeEl();
   const whenOff = new FakeEl({ courierNotifyWhen: "off" });
   const whenOn = hidden({ courierNotifyWhen: "on" });
   const root = new FakeEl({ unit: "unit1", account: "ana", csrf: "csrf", publicKey: KEY }, {
     "[data-courier-notify-toggle]": [button],
+    "[data-courier-notify-others]": [others],
+    "[data-courier-notify-others-done]": [othersDone],
     "[data-courier-notify-status]": [status],
     "[data-courier-notify-replaced]": [replaced],
     "[data-courier-notify-error]": [error],
@@ -29,7 +33,7 @@ function buildPage() {
     "[data-courier-notify-iphone]": [new FakeEl()],
   });
   return {
-    root, button, status, error, bottom, blockedHelp,
+    root, button, status, error, bottom, blockedHelp, others, othersDone,
     hints: () => [whenOff, whenOn].filter((el) => !el.hidden).map((el) => el.dataset.courierNotifyWhen),
     document: {
       querySelector: (selector) => ({ "[data-courier-notify]": root, "[data-courier-notify-bottom]": bottom })[selector] ?? null,
@@ -39,8 +43,8 @@ function buildPage() {
   };
 }
 
-async function visit(browser) {
-  const page = buildPage();
+async function visit(browser, ids = "") {
+  const page = buildPage(ids);
   await browser.visit(jsDir, "notify-courier.js", page.document);
   return page;
 }
@@ -153,6 +157,40 @@ for (const answer of [{ id: "d2" }, { offline: true }]) {
   assert.equal(browser.storage.has(ID_KEY), false);
   assert.equal(page.status.textContent, TEXTS.inactive);
   assert.equal(page.button.disabled, false);
+}
+
+// 7. Phones no longer in hand: the button shows only when the server knows another one, keeps this
+//    phone as it is, and stays with a message when the server did not confirm.
+{
+  const alone = await visit(activeBrowser(), "d1");
+  assert.equal(alone.others.hidden, true);
+
+  const browser = activeBrowser();
+  const page = await visit(browser, "d1 d8 d9");
+  assert.equal(page.others.hidden, false);
+  browser.answer({ status: 200, redirected: true });
+  await page.others.tap();
+  assert.equal(page.error.hidden, false);
+  assert.equal(page.others.hidden, false);
+  assert.equal(page.othersDone.hidden, true);
+
+  browser.answer({ status: 204 });
+  await page.others.tap();
+  const sent = browser.posts(`${REGISTER}/others/revoke`);
+  assert.deepEqual(sent.map((post) => post.body), Array(2).fill({ _csrf: "csrf", device_id: "d1" }));
+  assert.equal(page.error.hidden, true);
+  assert.equal(page.others.hidden, true);
+  assert.equal(page.othersDone.hidden, false);
+  assert.equal(page.status.textContent, TEXTS.active);
+  assert.equal(browser.storage.get(ID_KEY), "d1");
+
+  // A phone that never turned the notices on stops all of them.
+  const fresh = new FakeBrowser();
+  const freshPage = await visit(fresh, "d1 d8");
+  assert.equal(freshPage.others.hidden, false);
+  fresh.answer({ status: 204 });
+  await freshPage.others.tap();
+  assert.equal(fresh.posts("/others/revoke")[0].body.device_id, null);
 }
 
 console.log("notify courier: ok");
