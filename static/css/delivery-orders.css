@@ -36,8 +36,14 @@
 
 .rating-summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.9rem;
+}
+.rating-summary-grid > :last-child { grid-column: 1 / -1; }
+.rating-stat-link { min-height: 44px; justify-self: start; }
+@media (min-width: 40rem) {
+  .rating-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rating-summary-grid > :last-child { grid-column: auto; }
 }
 
 .rating-stat {

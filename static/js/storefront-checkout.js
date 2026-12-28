@@ -71,6 +71,9 @@ export function setupCheckout({
   const error = $id("sf-checkout-error");
   const coupon = $id("sf-coupon-input");
   const couponBanner = $id("sf-coupon-banner");
+  // A store published before these lines keeps the message at the end of the form.
+  const couponError = $id("sf-coupon-feedback");
+  const couponApplied = $id("sf-coupon-applied");
   const loyaltyWrap = $id("sf-loyalty-opt-in");
   const loyaltyCheck = $id("sf-loyalty-opt-in-input");
   const mismatchNotice = $id("sf-idempotency-warning");
@@ -151,6 +154,23 @@ export function setupCheckout({
     return tpl ? tpl.replace("{schedule}", label) : "";
   }
 
+  /** Says beside the code field whether it was accepted. */
+  function renderCouponResult(result) {
+    if (!couponError || !couponApplied) return;
+    let refused = "";
+    if (result?.status === "invalid") refused = couponScheduleDetail(result) || t("storefront.invalid_coupon");
+    couponError.textContent = refused;
+    couponError.hidden = !refused;
+    let accepted = "";
+    if (result?.status === "applied") {
+      accepted = result.free_delivery
+        ? textOr("storefront.coupon_applied_free", "")
+        : textOr("storefront.coupon_applied", "").replace("{amount}", money(result.discount));
+    }
+    couponApplied.textContent = accepted;
+    couponApplied.hidden = !accepted;
+  }
+
   function updateButton() {
     place.disabled = !quote || !online() || busy || mismatchedAttempt;
     form.inert = busy;
@@ -170,6 +190,7 @@ export function setupCheckout({
     box.replaceChildren();
     if (quoteData && Number.isSafeInteger(quoteData.total_centavos)) {
       TOTAL_FIELDS.forEach((key, index) => {
+        if (key === "discount_centavos" && quoteData[key] === 0) return;
         const row = document.createElement("div");
         row.className = "sf-cart-row";
         const label = document.createElement("span");
@@ -213,7 +234,12 @@ export function setupCheckout({
     const couponForSchedule = chosenKey === "storefront.invalid_coupon" && quoteData?.coupon?.status === "invalid"
       ? quoteData.coupon
       : null;
-    setError(chosenKey, couponForSchedule);
+    renderCouponResult(quoteData?.coupon
+      ? { ...quoteData.coupon, discount: quoteData.discount_centavos }
+      : null);
+    // The message is already beside the code; after an order is refused it also stays by the button.
+    const shownAtField = couponError && !failure && chosenKey === "storefront.invalid_coupon";
+    setError(shownAtField ? "" : chosenKey, couponForSchedule);
     updateButton();
   }
 

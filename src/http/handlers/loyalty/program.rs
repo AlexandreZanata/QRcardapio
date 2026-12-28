@@ -19,7 +19,7 @@ use crate::domain::loyalty::growth::{
     MAX_LOYALTY_TIERS, format_multiplier_bps, format_multiplier_input,
 };
 use crate::domain::loyalty::{DEFAULT_DAILY_MANUAL_CAP, DEFAULT_EXPIRATION_DAYS};
-use crate::domain::product::parse_price_centavos;
+use crate::domain::product::{format_price_input, parse_price_centavos};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
@@ -33,7 +33,9 @@ use crate::rendering::{PageMeta, render_html};
 pub struct ProgramForm {
     _csrf: String,
     points_per_real: i64,
-    min_eligible_centavos: i64,
+    min_eligible: Option<String>,
+    /// Older name, in centavos; accepted while open pages may still send it.
+    min_eligible_centavos: Option<i64>,
     expiration_days: i64,
     daily_manual_cap_points: i64,
     status: String,
@@ -63,9 +65,12 @@ pub struct CampaignForm {
     name: String,
     kind: String,
     #[serde(default)]
-    multiplier_bps: Option<i64>,
+    multiplier: Option<String>,
+    /// Older name, in basis points; accepted while open pages may still send it.
     #[serde(default)]
-    bonus_points: Option<i64>,
+    multiplier_bps: Option<String>,
+    #[serde(default)]
+    bonus_points: Option<String>,
     starts_on: String,
     ends_on: String,
     #[serde(default)]
@@ -146,7 +151,9 @@ pub async fn program_page(
         can_configure: access.configure,
         rule_version: program.as_ref().map_or(0, |p| p.rule_version),
         points_per_real: program.as_ref().map_or(1, |p| p.points_per_real),
-        min_eligible_centavos: program.as_ref().map_or(0, |p| p.min_eligible_centavos),
+        min_eligible_input: format_price_input(
+            program.as_ref().map_or(0, |p| p.min_eligible_centavos),
+        ),
         expiration_days: program
             .as_ref()
             .map_or(DEFAULT_EXPIRATION_DAYS, |p| p.expiration_days),
@@ -179,9 +186,21 @@ pub async fn program_page(
         campaigns: campaigns_db
             .into_iter()
             .map(|c| {
-                let benefit_label = match c.kind.as_str() {
-                    "multiplier" => format!("{}%", c.multiplier_bps.unwrap_or(10_000) / 100),
-                    _ => format!("+{} pts", c.bonus_points.unwrap_or(0)),
+                let (benefit_comma, benefit_dot) = match c.kind.as_str() {
+                    "multiplier" => {
+                        let comma =
+                            format_price_input(c.multiplier_bps.unwrap_or(10_000) / 100) + "×";
+                        let dot = comma.replace(',', ".");
+                        (comma, dot)
+                    }
+                    _ => {
+                        let points = format!("+{} pts", c.bonus_points.unwrap_or(0));
+                        (points.clone(), points)
+                    }
+                };
+                let benefit_label = match locale {
+                    crate::i18n::Locale::En => benefit_dot.clone(),
+                    _ => benefit_comma.clone(),
                 };
                 let (weekdays_pt, weekdays_en, weekdays_es) = if c.weekdays_mask == 127 {
                     (String::new(), String::new(), String::new())
@@ -202,6 +221,8 @@ pub async fn program_page(
                     name: c.name,
                     kind: c.kind,
                     benefit_label,
+                    benefit_comma,
+                    benefit_dot,
                     weekdays_label,
                     weekdays_pt,
                     weekdays_en,
@@ -235,12 +256,21 @@ pub async fn save_program_submit(
     .await?
     .map_err(|d| d.into_error())?;
 
+    let min_eligible = match (form.min_eligible.as_deref(), form.min_eligible_centavos) {
+        (Some(reais), _) if reais.trim().is_empty() => Some(0),
+        (Some(reais), _) => parse_price_centavos(reais).ok(),
+        (None, legacy) => legacy,
+    };
+    let Some(min_eligible_centavos) = min_eligible else {
+        return Ok(program_error(&state, jar, "loyalty.error.invalid_amount"));
+    };
+
     match programs::save_program(
         &state.pool,
         SaveProgramInput {
             establishment_id: &tenant.establishment.id,
             points_per_real: form.points_per_real,
-            min_eligible_centavos: form.min_eligible_centavos,
+            min_eligible_centavos,
             expiration_days: form.expiration_days,
             daily_manual_cap_points: form.daily_manual_cap_points,
             status: &form.status,
@@ -390,14 +420,18 @@ pub async fn create_campaign_submit(
     )
     .await?
     .map_err(|d| d.into_error())?;
+    let (multiplier_bps, bonus_points) = match parse_campaign_benefit(&form) {
+        Ok(pair) => pair,
+        Err(key) => return Ok(program_error(&state, jar, key)),
+    };
     match programs::create_campaign(
         &state.pool,
         CreateCampaignInput {
             establishment_id: &tenant.establishment.id,
             name: &form.name,
             kind: &form.kind,
-            multiplier_bps: form.multiplier_bps,
-            bonus_points: form.bonus_points,
+            multiplier_bps,
+            bonus_points,
             starts_on: &form.starts_on,
             ends_on: &form.ends_on,
             weekdays_mask: if form.has_weekdays.is_some() {
@@ -465,6 +499,45 @@ pub async fn toggle_campaign_submit(
         "loyalty.flash.campaign_updated",
         state.config.cookie_secure,
     ))
+}
+
+fn program_error(state: &AppState, jar: CookieJar, key: &'static str) -> Response {
+    with_flash_redirect(
+        jar,
+        "/dashboard/loyalty/program",
+        true,
+        key,
+        state.config.cookie_secure,
+    )
+    .into_response()
+}
+
+/// Only the field of the chosen kind counts; without JavaScript both arrive, one may be empty.
+fn parse_campaign_benefit(form: &CampaignForm) -> Result<(Option<i64>, Option<i64>), &'static str> {
+    const INVALID: &str = "loyalty.error.invalid_campaign";
+    let filled = |raw: &Option<String>| {
+        raw.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let integer = |raw: Option<String>| {
+        raw.map(|s| s.parse::<i64>())
+            .transpose()
+            .map_err(|_| INVALID)
+    };
+    if form.kind == "multiplier" {
+        let bps = match filled(&form.multiplier) {
+            // "1,50" reads like a price (150 hundredths); the campaign range is checked later.
+            Some(typed) => parse_price_centavos(typed.trim_end_matches(['x', 'X']))
+                .map_err(|_| INVALID)?
+                .checked_mul(100),
+            None => integer(filled(&form.multiplier_bps))?,
+        };
+        Ok((bps, None))
+    } else {
+        Ok((None, integer(filled(&form.bonus_points))?))
+    }
 }
 
 fn parse_coupon_discount(

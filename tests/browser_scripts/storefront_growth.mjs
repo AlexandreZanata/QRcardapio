@@ -248,7 +248,7 @@ assert.equal(legacyEls.get("sf-track-title").textContent, "#42 · Concluído");
 {
   let curLocale = "pt-BR";
   const textMap = {
-    "pt-BR": { ...WD_PT, "storefront.coupon_schedule_only": "Este cupom vale só para pedidos feitos em: {schedule}." },
+    "pt-BR": { ...WD_PT, "storefront.coupon_applied": "Cupom aplicado: − {amount}", "storefront.coupon_schedule_only": "Este cupom vale só para pedidos feitos em: {schedule}." },
     en: { ...WD_EN, "storefront.coupon_schedule_only": "This coupon only applies to orders placed on: {schedule}." },
   };
   const cEls = new Map();
@@ -286,10 +286,10 @@ assert.equal(legacyEls.get("sf-track-title").textContent, "#42 · Concluído");
       issues: quoteIssues,
       lines: [{ available: true }],
       items_subtotal_centavos: 3000,
-      discount_centavos: 0,
+      discount_centavos: payload.coupon_code === "BOM" ? 300 : 0,
       delivery_fee_centavos: 500,
       total_centavos: 3500,
-      ...(payload.coupon_code ? { coupon: { status: "invalid", reason: "schedule", schedule: sched } } : {}),
+      ...(payload.coupon_code === "BOM" ? { coupon: { status: "applied" } } : payload.coupon_code ? { coupon: { status: "invalid", reason: "schedule", schedule: sched } } : {}),
     };
     if (path === "/quotes") return { response: { ok: true, status: 200 }, body: q };
     sentOrders.push(payload);
@@ -369,10 +369,18 @@ assert.equal(legacyEls.get("sf-track-title").textContent, "#42 · Concluído");
   // Without other blockers, schedule text is shown, localizes on language switch, and 409 drops coupon.
   quoteIssues = [];
   await checkout.refreshQuote();
-  assert.equal(c$id("sf-checkout-error").textContent, "Este cupom vale só para pedidos feitos em: Seg a qui, 18h às 22h.");
+  // The message sits beside the code field and is not repeated by the order button.
+  assert.equal(c$id("sf-coupon-feedback").textContent, "Este cupom vale só para pedidos feitos em: Seg a qui, 18h às 22h.");
+  assert.equal(c$id("sf-coupon-feedback").hidden, false);
+  assert.equal(c$id("sf-checkout-error").textContent, "");
+  assert.equal(c$id("sf-coupon-applied").hidden, true);
   curLocale = "en";
   checkout.localize();
-  assert.equal(c$id("sf-checkout-error").textContent, "This coupon only applies to orders placed on: Mon to Thu, 18:00 to 22:00.");
+  assert.equal(c$id("sf-coupon-feedback").textContent, "This coupon only applies to orders placed on: Mon to Thu, 18:00 to 22:00.");
+  // Typing another code removes the old answer.
+  c$id("sf-coupon-input").fire("input");
+  assert.equal(c$id("sf-coupon-feedback").hidden, true);
+  await checkout.refreshQuote();
 
   // Invalid cash change is NOT overwritten by coupon schedule text on localize().
   form.elements.namedItem("change_for").value = "1,00";
@@ -390,6 +398,20 @@ assert.equal(legacyEls.get("sf-track-title").textContent, "#42 · Concluído");
   await form.fire("submit");
   assert.equal(sentOrders.length, 2);
   assert.equal(sentOrders[1].coupon_code, null);
+
+  // An accepted code says what it takes off, beside the field.
+  curLocale = "pt-BR";
+  form.elements.namedItem("coupon_code").value = "BOM";
+  form.elements.namedItem("payment_method").value = "cash";
+  form.elements.namedItem("zone_id").value = "z1";
+  cart.lines = [{ product_id: "p1", variation_id: null, quantity: 1, options: [] }];
+  c$id("sf-checkout-section").hidden = false;
+  checkout.open();
+  await checkout.refreshQuote();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(c$id("sf-coupon-applied").textContent, "Cupom aplicado: − 300");
+  assert.equal(c$id("sf-coupon-applied").hidden, false);
+  assert.equal(c$id("sf-coupon-feedback").hidden, true);
 }
 
 console.log("storefront_growth.mjs OK");

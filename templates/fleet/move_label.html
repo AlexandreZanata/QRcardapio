@@ -1,0 +1,1 @@
+{% macro label(key, arrow, position) %}<span aria-hidden="true">{{ arrow }}</span> <span data-i18n="{{ key }}">{{ page.t(key) }}</span> <span class="fleet-sr" data-i18n="fleet.trip.stop_number" data-i18n-args='{"number":{{ position }}}'>{{ page.t("fleet.trip.stop_number").replace("{number}", position.to_string().as_str()) }}</span>{% endmacro %}

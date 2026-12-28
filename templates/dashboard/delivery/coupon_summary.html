@@ -1,0 +1,24 @@
+<strong class="coupon-code">{{ c.coupon.code }}</strong> —
+<span class="coupon-gives">
+  {% if c.rules.free_delivery %}
+  <span data-i18n="delivery.coupons.rule_free_delivery">{{ page.t("delivery.coupons.rule_free_delivery") }}</span>
+  {% else if c.coupon.kind.as_str() == "percent_bps" %}
+  <span data-i18n-text-pt="{{ c.percent(false) }}" data-i18n-text-en="{{ c.percent(true) }}" data-i18n-text-es="{{ c.percent(false) }}">{{ c.percent(false) }}</span>
+  <span data-i18n="delivery.coupons.summary_discount">{{ page.t("delivery.coupons.summary_discount") }}</span>
+  {% else %}
+  <span data-price-centavos="{{ c.amount_centavos }}">{{ page.price(*c.amount_centavos) }}</span>
+  <span data-i18n="delivery.coupons.summary_discount">{{ page.t("delivery.coupons.summary_discount") }}</span>
+  {% endif %}
+</span>
+<span class="coupon-tags">
+  {% if !c.real_is_active %}<span class="badge badge-warn" data-i18n="delivery.coupons.inactive_badge">{{ page.t("delivery.coupons.inactive_badge") }}</span>{% endif %}
+  {% if c.rules.first_order_only %}<span class="badge" data-i18n="delivery.coupons.rule_first_order_short">{{ page.t("delivery.coupons.rule_first_order_short") }}</span>{% endif %}
+  {% if !c.schedule_label.is_empty() %}<span class="badge" data-i18n-text-pt="{{ c.schedule_pt }}" data-i18n-text-en="{{ c.schedule_en }}" data-i18n-text-es="{{ c.schedule_es }}">{{ c.schedule_label }}</span>{% endif %}
+  {% if c.coupon.min_subtotal_centavos > 0 %}<span class="badge"><span data-i18n="delivery.coupons.summary_min">{{ page.t("delivery.coupons.summary_min") }}</span> <span data-price-centavos="{{ c.coupon.min_subtotal_centavos }}">{{ page.price(*c.coupon.min_subtotal_centavos) }}</span></span>{% endif %}
+  {% if let Some(n) = c.coupon.max_redemptions %}
+  {% if c.coupon.max_redemptions == Some(1) %}<span class="badge" data-i18n="delivery.coupons.summary_uses_one">{{ page.t("delivery.coupons.summary_uses_one") }}</span>{% else %}<span class="badge" data-i18n="delivery.coupons.summary_uses_other" data-i18n-args='{"count":{{ n }}}'>{{ page.t("delivery.coupons.summary_uses_other").replace("{count}", n.to_string().as_str()) }}</span>{% endif %}
+  {% endif %}
+  {% if let Some(n) = c.coupon.max_per_customer %}
+  {% if c.coupon.max_per_customer == Some(1) %}<span class="badge" data-i18n="delivery.coupons.summary_per_customer_one">{{ page.t("delivery.coupons.summary_per_customer_one") }}</span>{% else %}<span class="badge" data-i18n="delivery.coupons.summary_per_customer_other" data-i18n-args='{"count":{{ n }}}'>{{ page.t("delivery.coupons.summary_per_customer_other").replace("{count}", n.to_string().as_str()) }}</span>{% endif %}
+  {% endif %}
+</span>

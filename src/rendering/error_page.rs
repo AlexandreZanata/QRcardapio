@@ -56,7 +56,9 @@ pub fn error_page_for_path(
             "status.home",
         ),
     };
-    if path == "/courier" || path.starts_with("/courier/") {
+    // A 401 or 403 on the courier page itself would only offer a button back to the same error.
+    let refused_home = path == "/courier" && matches!(status.as_u16(), 401 | 403);
+    if !refused_home && (path == "/courier" || path.starts_with("/courier/")) {
         action_path = "/courier";
         action_key = "status.courier";
     }

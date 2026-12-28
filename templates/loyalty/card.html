@@ -1,3 +1,4 @@
+{% import "loyalty/month_options.html" as months %}
 {% import "components/lang_switcher.html" as lang_switcher %}
 <!doctype html>
 <html lang="{{ page.locale_code }}">
@@ -112,11 +113,11 @@
           <div class="lcard-bday-row">
             <label class="lcard-field">
               <span data-i18n="loyalty.birthday.day_label">{{ page.t("loyalty.birthday.day_label") }}</span>
-              <input type="number" name="birth_day" min="1" max="31" required>
+              <input type="number" name="birth_day" inputmode="numeric" min="1" max="31" required>
             </label>
             <label class="lcard-field">
               <span data-i18n="loyalty.birthday.month_label">{{ page.t("loyalty.birthday.month_label") }}</span>
-              <input type="number" name="birth_month" min="1" max="12" required>
+              <select name="birth_month" required>{{ months::options(0) }}</select>
             </label>
           </div>
           <label class="lcard-confirm">

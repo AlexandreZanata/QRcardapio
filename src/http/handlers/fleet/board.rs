@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
@@ -9,6 +9,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::form_amounts::{optional_amount, signed_amount};
 use super::view_helpers::{board_delivery_card, build_trip_views, history_delivery_card};
 use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
@@ -38,12 +39,6 @@ use crate::rendering::fleet::{
 use crate::rendering::{PageMeta, render_html};
 
 #[derive(Deserialize)]
-pub struct BoardQuery {
-    #[serde(default)]
-    proof_code: Option<String>,
-}
-
-#[derive(Deserialize)]
 pub struct RegisterDeliveryForm {
     _csrf: String,
     #[serde(default)]
@@ -55,6 +50,8 @@ pub struct RegisterDeliveryForm {
     dropoff_address: String,
     #[serde(default)]
     notes: String,
+    collect: Option<String>,
+    /// Older name, in centavos; accepted while open pages may still send it.
     #[serde(default)]
     collect_centavos: String,
 }
@@ -85,6 +82,8 @@ pub struct CourierForm {
     phone: String,
     #[serde(default = "default_vehicle")]
     vehicle_kind: String,
+    fee_per_delivery: Option<String>,
+    /// Older name, in centavos; accepted while open pages may still send it.
     #[serde(default)]
     fee_per_delivery_centavos: String,
 }
@@ -120,6 +119,8 @@ pub struct PayoutForm {
     _csrf: String,
     courier_id: String,
     kind: String,
+    amount: Option<String>,
+    /// Older name, in centavos; accepted while open pages may still send it.
     #[serde(default)]
     amount_centavos: String,
     #[serde(default)]
@@ -128,14 +129,8 @@ pub struct PayoutForm {
     note: String,
 }
 
-fn parse_optional_i64(raw: &str, err_key: &'static str) -> AppResult<i64> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(0);
-    }
-    trimmed
-        .parse::<i64>()
-        .map_err(|_| AppError::Validation(err_key))
+fn form_error(state: &AppState, jar: CookieJar, back: &str, key: &'static str) -> Response {
+    with_flash_redirect(jar, back, true, key, state.config.cookie_secure).into_response()
 }
 
 fn manager_actor(role: MemberRole) -> AppResult<Actor> {
@@ -193,7 +188,6 @@ pub async fn board_page(
     State(state): State<AppState>,
     RequestLocale(locale): RequestLocale,
     tenant: TenantContext,
-    Query(query): Query<BoardQuery>,
     jar: CookieJar,
 ) -> AppResult<Response> {
     let est_id = &tenant.establishment.id;
@@ -272,7 +266,8 @@ pub async fn board_page(
         } else {
             None
         };
-        let card = board_delivery_card(
+        let waiting = access.assign && eligible_for_offers && no_courier_notice_key.is_none();
+        let mut card = board_delivery_card(
             d,
             locale,
             loc,
@@ -281,6 +276,7 @@ pub async fn board_page(
             open_expires_at,
             no_courier_notice_key,
         );
+        card.offer_waiting = waiting;
         cards.push(card.id.clone());
         cards_by_id.insert(card.id.clone(), card);
     }
@@ -327,9 +323,6 @@ pub async fn board_page(
                 account_linked: c.account_id.is_some(),
             })
             .collect(),
-        last_proof_code: query
-            .proof_code
-            .filter(|c| c.len() == 4 && c.chars().all(|ch| ch.is_ascii_digit())),
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
@@ -342,13 +335,16 @@ pub async fn register_delivery_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     ensure_op(&state, &tenant, Operation::FleetDeliveryRegister).await?;
-    let collect_centavos =
-        parse_optional_i64(&form.collect_centavos, "fleet.error.invalid_delivery")?;
+    let collect_centavos = match optional_amount(form.collect.as_deref(), &form.collect_centavos) {
+        Ok(value) => value,
+        Err(key) => return Ok(form_error(&state, jar, "/dashboard/fleet", key)),
+    };
     let source = match form.source.as_str() {
         "external" => DeliverySource::External,
         _ => DeliverySource::Manual,
     };
-    let (_id, proof_code) = deliveries::register_delivery(
+    // The confirmation code shows on the delivery card; it never goes into a URL.
+    deliveries::register_delivery(
         &state.pool,
         RegisterDeliveryInput {
             establishment_id: &tenant.establishment.id,
@@ -361,13 +357,9 @@ pub async fn register_delivery_submit(
         },
     )
     .await?;
-    let target = match proof_code {
-        Some(code) => format!("/dashboard/fleet?proof_code={code}"),
-        None => "/dashboard/fleet".to_owned(),
-    };
     Ok(with_flash_redirect(
         jar,
-        &target,
+        "/dashboard/fleet",
         false,
         "fleet.flash.delivery_created",
         state.config.cookie_secure,
@@ -483,10 +475,13 @@ pub async fn create_courier_submit(
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
     ensure_op(&state, &tenant, Operation::FleetCourierManage).await?;
-    let fee_per_delivery_centavos = parse_optional_i64(
+    let fee_per_delivery_centavos = match optional_amount(
+        form.fee_per_delivery.as_deref(),
         &form.fee_per_delivery_centavos,
-        "fleet.error.invalid_courier",
-    )?;
+    ) {
+        Ok(value) => value,
+        Err(key) => return Ok(form_error(&state, jar, "/dashboard/fleet/couriers", key)),
+    };
     couriers::create_courier(
         &state.pool,
         CourierInput {
@@ -590,12 +585,17 @@ pub async fn record_payout_submit(
     let _ = manager_actor(tenant.role)?;
     let kind =
         PayoutKind::parse(&form.kind).ok_or(AppError::Validation("fleet.error.invalid_payout"))?;
-    let amount_centavos = if kind == PayoutKind::Reversal && form.amount_centavos.trim().is_empty()
-    {
+    let typed = form.amount.as_deref().map(str::trim);
+    let legacy = form.amount_centavos.trim();
+    let amount_centavos = if kind == PayoutKind::Reversal && typed.unwrap_or(legacy).is_empty() {
         0
+    } else if let Some(reais) = typed {
+        match signed_amount(reais) {
+            Ok(value) => value,
+            Err(key) => return Ok(form_error(&state, jar, "/dashboard/fleet/payouts", key)),
+        }
     } else {
-        form.amount_centavos
-            .trim()
+        legacy
             .parse::<i64>()
             .map_err(|_| AppError::Validation("fleet.error.invalid_payout"))?
     };

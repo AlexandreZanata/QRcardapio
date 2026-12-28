@@ -1,0 +1,8 @@
+{% macro address(d) %}
+<p><strong>{{ d.dropoff_address }}</strong></p>
+{% if !d.complement.is_empty() %}<p class="field-hint"><span data-i18n="fleet.label.complement">{{ page.t("fleet.label.complement") }}</span>: {{ d.complement }}</p>{% endif %}
+{% if !d.reference.is_empty() %}<p class="field-hint"><span data-i18n="fleet.label.reference">{{ page.t("fleet.label.reference") }}</span>: {{ d.reference }}</p>{% endif %}
+{% if let Some(when) = d.scheduled_label %}<p class="field-hint"><span data-i18n="fleet.label.scheduled">{{ page.t("fleet.label.scheduled") }}</span>: {{ when }}</p>{% endif %}
+{% if !d.notes.is_empty() %}<p class="field-hint">{{ d.notes }}</p>{% endif %}
+<p class="field-hint"><span data-i18n="fleet.label.collect">{{ page.t("fleet.label.collect") }}</span>: <strong class="fleet-nowrap">{{ d.collect_formatted }}</strong></p>
+{% endmacro %}

@@ -219,14 +219,14 @@
             </div>
           </div>
 
-          <div class="sf-field-row">
-            <label class="sf-field">
-              <span data-i18n="delivery.coupons.code">{{ self.t("delivery.coupons.code") }}</span>
-              <input type="text" name="coupon_code" id="sf-coupon-input" maxlength="20">
-            </label>
-            <div class="sf-field-action">
+          <div class="sf-field sf-coupon">
+            <label for="sf-coupon-input" data-i18n="delivery.coupons.code">{{ self.t("delivery.coupons.code") }}</label>
+            <div class="sf-coupon-row">
+              <input type="text" name="coupon_code" id="sf-coupon-input" maxlength="20" aria-describedby="sf-coupon-feedback sf-coupon-applied">
               <button type="button" id="sf-apply-coupon" class="sf-btn-secondary" data-i18n="commerce.action.apply">{{ self.t("commerce.action.apply") }}</button>
             </div>
+            <p id="sf-coupon-feedback" class="sf-error" role="alert" hidden></p>
+            <p id="sf-coupon-applied" class="sf-coupon-applied" role="status" hidden></p>
           </div>
 
           <div id="sf-loyalty-opt-in" class="sf-loyalty-opt-in" hidden>

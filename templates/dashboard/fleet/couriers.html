@@ -15,13 +15,15 @@
 </div>
 
 <section class="card fleet-section" aria-labelledby="fleet-proof-settings">
-  {{ controls::section_heading("fleet-proof-settings", "fleet.settings.proof_heading", "settings", "blue") }}
+  {{ controls::section_heading("fleet-proof-settings", "fleet.settings.rules_heading", "settings", "blue") }}
   <form method="post" action="/dashboard/fleet/settings" class="fleet-stack">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="has_dispatch_settings" value="1">
-    <div class="fleet-inline-form">
+    <fieldset class="fleet-fieldset">
+      <legend data-i18n="fleet.settings.proof_heading">{{ page.t("fleet.settings.proof_heading") }}</legend>
+      <p class="field-hint" data-i18n="fleet.settings.proof_desc">{{ page.t("fleet.settings.proof_desc") }}</p>
       <label class="dashboard-field">
-        <span data-i18n="fleet.settings.proof_heading">{{ page.t("fleet.settings.proof_heading") }}</span>
+        <span data-i18n="fleet.settings.proof_label">{{ page.t("fleet.settings.proof_label") }}</span>
         <select class="dashboard-control" name="proof_mode">
           <option value="none"{% if proof_mode == "none" %} selected{% endif %} data-i18n="fleet.proof_mode.none">{{ page.t("fleet.proof_mode.none") }}</option>
           <option value="code"{% if proof_mode == "code" %} selected{% endif %} data-i18n="fleet.proof_mode.code">{{ page.t("fleet.proof_mode.code") }}</option>
@@ -29,7 +31,7 @@
           <option value="any"{% if proof_mode == "any" %} selected{% endif %} data-i18n="fleet.proof_mode.any">{{ page.t("fleet.proof_mode.any") }}</option>
         </select>
       </label>
-    </div>
+    </fieldset>
 
     <fieldset class="fleet-fieldset">
       <legend data-i18n="fleet.settings.auto_assign_heading">{{ page.t("fleet.settings.auto_assign_heading") }}</legend>
@@ -87,8 +89,8 @@
       </select>
     </label>
     <label class="dashboard-field">
-      <span data-i18n="fleet.couriers.fee_centavos">{{ page.t("fleet.couriers.fee_centavos") }}</span>
-      <input class="dashboard-control" name="fee_per_delivery_centavos" type="number" min="0" value="800">
+      <span data-i18n="fleet.couriers.fee">{{ page.t("fleet.couriers.fee") }}</span>
+      <input class="dashboard-control" name="fee_per_delivery" type="text" inputmode="decimal" maxlength="16" pattern="\s*(R\$\s*)?[0-9][0-9.,]*\s*" value="8,00">
     </label>
     <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.couriers.add_submit">{{ page.t("fleet.couriers.add_submit") }}</button>
   </form>

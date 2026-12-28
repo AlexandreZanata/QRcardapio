@@ -176,10 +176,19 @@ async fn restricted_and_free_delivery_coupons_fail_closed_and_render_plain_summa
         "<span class=\"badge\" data-i18n=\"delivery.coupons.rule_first_order_short\">Só no primeiro pedido</span>"
     ));
     assert!(settings_html.contains("data-i18n-text-pt=\"Seg a qui, 18h às 22h\""));
+    // The summary says what each coupon gives; the add form stays folded once coupons exist.
+    let gives_start = settings_html.find(">PRIMEIRO10</strong>").unwrap();
+    let gives_end = settings_html[gives_start..].find("</summary>").unwrap();
+    let gives = &settings_html[gives_start..gives_start + gives_end];
+    assert!(gives.contains(">10%</span>"), "{gives}");
+    assert!(gives.contains("de desconto"));
+    assert!(!gives.contains('·'));
+    assert!(settings_html.contains("<details class=\"commerce-add\">"));
+    assert!(settings_html.contains("No fuso da loja"));
     assert!(settings_html.contains("Dias da semana"));
     assert!(settings_html.contains("Vale o dia e a hora em que o cliente faz o pedido"));
     assert!(!settings_html.contains("value=\"0,01\""));
-    let frete_start = settings_html.find("FRETEZERO ·").unwrap();
+    let frete_start = settings_html.find(">FRETEZERO</strong>").unwrap();
     let frete_end = settings_html[frete_start..].find("</summary>").unwrap();
     let frete_summary = &settings_html[frete_start..frete_start + frete_end];
     assert_eq!(frete_summary.matches("Entrega grátis").count(), 1);

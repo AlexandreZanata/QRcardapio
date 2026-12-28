@@ -72,24 +72,6 @@
   border-bottom: 1px solid var(--border-subtle, #e7e0d5);
 }
 
-.fleet-code-banner {
-  padding: 0.9rem 1.1rem;
-  margin-bottom: 1rem;
-  background: #ffdc38;
-  color: #161721;
-  border: 2px solid #161721;
-  border-radius: 0.85rem;
-  font-weight: 600;
-}
-.fleet-code-banner code {
-  font-family: var(--font-mono, monospace);
-  font-size: 1.25rem;
-  letter-spacing: 0.16em;
-  padding: 0.1rem 0.45rem;
-  background: #fff9ee;
-  border: 1.5px solid #161721;
-  border-radius: 0.4rem;
-}
 
 .fleet-empty {
   display: grid;
@@ -118,6 +100,7 @@
 .courier-body [hidden] { display: none !important; }
 .courier-body .fleet-card { padding: 1rem; }
 .courier-body .btn {
+  text-align: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -343,3 +326,60 @@
   0%, 100% { box-shadow: 4px 4px 0 #161721; }
   50% { box-shadow: 4px 4px 0 #ff5596; }
 }
+
+/* Text for screen readers only (works without app.css on the courier page). */
+.fleet-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.fleet-nowrap { white-space: nowrap; }
+.fleet-hero-banner > div { flex: 1 1 18rem; min-width: 0; }
+
+/* Courier: equal columns, full-width main actions, long text folded. */
+.courier-body .courier-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.courier-body .courier-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.courier-body .courier-actions .btn,
+.courier-body .courier-outcome .btn { width: 100%; }
+.courier-body .courier-reorder .btn { border-width: 1px; font-weight: 600; font-size: 0.82rem; padding-inline: 0.4rem; }
+.courier-outcome { display: grid; gap: 0.5rem; }
+.courier-field { display: grid; gap: 0.25rem; font-weight: 700; font-size: 0.9rem; }
+.courier-field .dashboard-control { width: 100%; }
+.courier-body .courier-confirm { min-height: 52px; font-size: 1.05rem; }
+.courier-fail > summary,
+.courier-how > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 700; }
+.courier-fail > summary { color: #991b1b; }
+.courier-location-item { display: grid; gap: 0.35rem; padding-top: 0.75rem; border-top: 1.5px solid #161721; }
+.courier-body h3 { margin: 0; font-size: 0.98rem; }
+.courier-body summary:focus-visible { outline: 3px solid #263be8; outline-offset: 2px; }
+
+/* Dashboard forms: aligned grid, hints and buttons on their own row. */
+.fleet-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.85rem;
+  align-items: end;
+}
+.fleet-form-wide { grid-column: 1 / -1; margin: 0; }
+.fleet-form-bottom { align-items: flex-end; }
+.fleet-trip-summary { flex-basis: 100%; margin: 0; font-weight: 700; }
+.fleet-section .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.fleet-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 750; }
+.fleet-balances h3 { margin: 0; font-size: 1.05rem; }
+.fleet-balance-value { font-size: 1.8rem; white-space: nowrap; }
+
+/* A trip stop: who and where, money, actions. Cards on phones, one row on wide screens. */
+.fleet-stop-row > div { display: grid; gap: 0.3rem; align-content: start; min-width: 0; }
+.fleet-stop-row p { margin: 0; }
+.fleet-reorder { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.fleet-reorder .btn { min-height: 44px; }
+@media (min-width: 64rem) {
+  .fleet-stop-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 1rem; }
+}
+
+/* Classes with a `display` rule must not defeat the `hidden` attribute. */
+.fleet-section [hidden],
+.fleet-card [hidden] { display: none !important; }

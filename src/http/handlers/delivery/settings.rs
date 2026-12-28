@@ -184,6 +184,7 @@ async fn render_settings_page(
         Some((id, draft)) => (id, Some(draft)),
         None => (None, None),
     };
+    let new_coupon_open = failed_id.is_none() && failed_form.is_some();
     let mut new_coupon = CouponFormDraft::default();
     if failed_id.is_none()
         && let Some(draft) = failed_form.clone()
@@ -259,6 +260,7 @@ async fn render_settings_page(
                 crate::i18n::Locale::Es => schedule_es.clone(),
             };
             CouponView {
+                amount_centavos: coupon.amount_centavos.unwrap_or(0),
                 coupon,
                 rules,
                 real_is_active,
@@ -291,6 +293,7 @@ async fn render_settings_page(
         zones: view.zones,
         coupons,
         new_coupon,
+        new_coupon_open,
         can_edit: access.settings,
     };
     Ok((jar, render_html(&tpl, status)?).into_response())

@@ -1,0 +1,51 @@
+<section class="card fleet-card" aria-labelledby="courier-location-heading">
+  <h2 id="courier-location-heading" data-i18n="courier_location.card_heading">{{ page.t("courier_location.card_heading") }}</h2>
+  {% if shares_location %}
+  <p class="alert alert-error" role="alert" data-location-message="blocked" data-i18n="courier_location.blocked" hidden>{{ page.t("courier_location.blocked") }}</p>
+  <p class="alert alert-error" role="alert" data-location-message="stopped" data-i18n="courier_location.stopped" hidden>{{ page.t("courier_location.stopped") }}</p>
+  {% endif %}
+  <div class="courier-location-item">
+    <div class="fleet-card-head">
+      <h3 data-i18n="courier_location.heading">{{ page.t("courier_location.heading") }}</h3>
+      <span class="badge {% if location_opted_in %}badge-success{% else %}badge-neutral{% endif %}" data-i18n="{% if location_opted_in %}courier_location.status_on{% else %}courier_location.status_off{% endif %}">
+        {% if location_opted_in %}{{ page.t("courier_location.status_on") }}{% else %}{{ page.t("courier_location.status_off") }}{% endif %}
+      </span>
+    </div>
+    <details class="courier-how">
+      <summary data-i18n="courier_location.how_it_works">{{ page.t("courier_location.how_it_works") }}</summary>
+      <p class="field-hint" data-i18n="courier_location.notice">{{ page.t("courier_location.notice") }}</p>
+    </details>
+    <form method="post" action="/courier/location/consent" class="courier-outcome">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      {% if location_opted_in %}
+      <input type="hidden" name="enabled" value="0">
+      <button class="btn btn-secondary" type="submit" data-i18n="courier_location.disable">{{ page.t("courier_location.disable") }}</button>
+      {% else %}
+      <input type="hidden" name="enabled" value="1">
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="courier_location.enable">{{ page.t("courier_location.enable") }}</button>
+      {% endif %}
+    </form>
+  </div>
+  <div class="courier-location-item">
+    <div class="fleet-card-head">
+      <h3 data-i18n="fleet.customer_location.heading">{{ page.t("fleet.customer_location.heading") }}</h3>
+      <span class="badge {% if customer_location_opted_in %}badge-success{% else %}badge-neutral{% endif %}" data-i18n="{% if customer_location_opted_in %}fleet.customer_location.status_on{% else %}fleet.customer_location.status_off{% endif %}">
+        {% if customer_location_opted_in %}{{ page.t("fleet.customer_location.status_on") }}{% else %}{{ page.t("fleet.customer_location.status_off") }}{% endif %}
+      </span>
+    </div>
+    <details class="courier-how">
+      <summary data-i18n="courier_location.how_it_works">{{ page.t("courier_location.how_it_works") }}</summary>
+      <p class="field-hint" data-i18n="fleet.customer_location.notice">{{ page.t("fleet.customer_location.notice") }}</p>
+    </details>
+    <form method="post" action="/courier/location/customer-consent" class="courier-outcome">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      {% if customer_location_opted_in %}
+      <input type="hidden" name="enabled" value="0">
+      <button class="btn btn-secondary" type="submit" data-i18n="fleet.customer_location.disable">{{ page.t("fleet.customer_location.disable") }}</button>
+      {% else %}
+      <input type="hidden" name="enabled" value="1">
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="fleet.customer_location.enable">{{ page.t("fleet.customer_location.enable") }}</button>
+      {% endif %}
+    </form>
+  </div>
+</section>

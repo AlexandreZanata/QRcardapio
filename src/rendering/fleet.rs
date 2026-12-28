@@ -39,6 +39,11 @@ pub struct DeliveryCardView {
     pub open_offer_expires_at: Option<i64>,
     pub open_offer_args_json: String,
     pub no_courier_notice_key: Option<&'static str>,
+    /// Automatic distribution should offer it soon; the board refreshes itself meanwhile.
+    pub offer_waiting: bool,
+    pub has_proof_code: bool,
+    /// Courier page label of the note: whether it is optional depends on the proof rule.
+    pub proof_note_key: &'static str,
 }
 
 pub struct TripStopView {
@@ -97,7 +102,6 @@ pub struct FleetBoardTemplate {
     pub server_now_unix: i64,
     pub history: Vec<DeliveryCardView>,
     pub couriers: Vec<CourierOptionView>,
-    pub last_proof_code: Option<String>,
 }
 
 #[derive(Template)]

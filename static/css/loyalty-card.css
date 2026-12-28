@@ -433,7 +433,8 @@
   font-weight: 700;
 }
 
-.lcard-field input {
+.lcard-field input,
+.lcard-field select {
   min-height: 44px;
   width: 100%;
   padding: 0.5rem 0.65rem;
@@ -444,7 +445,8 @@
   font: inherit;
 }
 
-.lcard-field input:focus-visible {
+.lcard-field input:focus-visible,
+.lcard-field select:focus-visible {
   outline: 3px solid var(--lcard-cobalt);
   outline-offset: 2px;
 }

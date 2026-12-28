@@ -1,0 +1,19 @@
+<article class="card fleet-card fleet-card-{{ d.state }}">
+  <div class="fleet-card-head">
+    <div>
+      <h2>{% if let Some(num) = d.order_number %}<span data-i18n="fleet.label.order_number">{{ page.t("fleet.label.order_number") }}</span> #{{ num }}{% else if !d.recipient_label.is_empty() %}{{ d.recipient_label }}{% else %}{{ d.external_reference }}{% endif %}</h2>
+      <span class="badge {% if d.state == "picked_up" %}badge-success{% else if d.state == "failed" %}badge-danger{% else %}badge-warn{% endif %}" data-i18n="fleet.state.{{ d.state }}">{{ page.t_ns("fleet.state", d.state) }}</span>
+    </div>
+    <svg class="fleet-icon" viewBox="0 0 64 64" aria-hidden="true">
+      <use href="/static/icons/fleet-scenes.svg#fleet-pin"></use>
+    </svg>
+  </div>
+  {{ details::address(d) }}
+  <div class="courier-actions">
+    {% if let Some(url) = d.map_url %}
+    <a class="btn btn-secondary" href="{{ url }}" target="_blank" rel="noopener noreferrer" data-i18n="fleet.action.open_map">{{ page.t("fleet.action.open_map") }}</a>
+    {% endif %}
+    {% if d.state == "assigned" %}{{ actions::assigned(d, csrf_token) }}{% else if d.state == "failed" %}{{ actions::returned(d, csrf_token) }}{% endif %}
+  </div>
+  {% if d.state == "picked_up" %}{{ actions::outcome(d, csrf_token) }}{% endif %}
+</article>

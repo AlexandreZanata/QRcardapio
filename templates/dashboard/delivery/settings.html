@@ -205,7 +205,8 @@
     </details>
     {% endfor %}
 
-    <h3 data-i18n="delivery.zones.add_new">{{ page.t("delivery.zones.add_new") }}</h3>
+    <details class="commerce-add"{% if zones.is_empty() %} open{% endif %}>
+      <summary class="btn btn-secondary" data-i18n="delivery.zones.add_new">{{ page.t("delivery.zones.add_new") }}</summary>
     <form method="post" action="/dashboard/delivery/zones" class="commerce-stack">
       {{ fields::csrf() }}
       <div class="commerce-form-grid">
@@ -250,48 +251,15 @@
         <button type="submit" class="btn btn-primary" data-i18n="delivery.zones.add_new">{{ page.t("delivery.zones.add_new") }}</button>
       </div>
     </form>
-  </section>
-
-  <section class="commerce-card commerce-stack">
-    <h2 data-i18n="delivery.blocks.heading">{{ page.t("delivery.blocks.heading") }}</h2>
-    <form method="post" action="/dashboard/delivery/customers/block" class="commerce-stack">
-      {{ fields::csrf() }}
-      <div class="commerce-form-grid">
-        <label class="commerce-field">
-          <span data-i18n="commerce.customer.phone">{{ page.t("commerce.customer.phone") }}</span>
-          <input type="tel" name="phone" autocomplete="off" maxlength="32" required>
-        </label>
-        <label class="commerce-field">
-          <span data-i18n="delivery.blocks.action">{{ page.t("delivery.blocks.action") }}</span>
-          <select name="block">
-            <option value="1" data-i18n="delivery.blocks.block">{{ page.t("delivery.blocks.block") }}</option>
-            <option value="0" data-i18n="delivery.blocks.unblock">{{ page.t("delivery.blocks.unblock") }}</option>
-          </select>
-        </label>
-        <label class="commerce-field">
-          <span data-i18n="delivery.blocks.reason">{{ page.t("delivery.blocks.reason") }}</span>
-          <input name="reason" maxlength="100">
-        </label>
-      </div>
-      <div>{{ fields::submit("commerce.action.save") }}</div>
-    </form>
+    </details>
   </section>
 
   <section class="commerce-card commerce-stack">
     <h2 data-i18n="delivery.coupons.heading">{{ page.t("delivery.coupons.heading") }}</h2>
     {% for c in coupons %}
     <details class="commerce-entry"{% if c.is_open %} open{% endif %}>
-      <summary>{{ c.coupon.code }} ·
-        {% if c.rules.free_delivery %}
-        <span data-i18n="delivery.coupons.rule_free_delivery">{{ page.t("delivery.coupons.rule_free_delivery") }}</span>
-        {% else if c.coupon.kind.as_str() == "percent_bps" %}
-        <span data-i18n="delivery.coupons.kind_percent">{{ page.t("delivery.coupons.kind_percent") }}</span>
-        {% else %}
-        <span data-i18n="delivery.coupons.kind_amount">{{ page.t("delivery.coupons.kind_amount") }}</span>
-        {% endif %}
-        {% if !c.real_is_active %} · <span class="badge" data-i18n="delivery.coupons.inactive_badge">{{ page.t("delivery.coupons.inactive_badge") }}</span>{% endif %}
-        {% if c.rules.first_order_only %} · <span class="badge" data-i18n="delivery.coupons.rule_first_order_short">{{ page.t("delivery.coupons.rule_first_order_short") }}</span>{% endif %}
-        {% if !c.schedule_label.is_empty() %} · <span class="badge" data-i18n-text-pt="{{ c.schedule_pt }}" data-i18n-text-en="{{ c.schedule_en }}" data-i18n-text-es="{{ c.schedule_es }}">{{ c.schedule_label }}</span>{% endif %}
+      <summary class="coupon-summary">
+        {% include "dashboard/delivery/coupon_summary.html" %}
       </summary>
       <form method="post" action="/dashboard/delivery/coupons/{{ c.coupon.id }}" class="commerce-stack">
         {{ fields::csrf() }}
@@ -317,11 +285,11 @@
             <input type="text" name="min_subtotal" value="{{ c.draft.min_subtotal }}">
           </label>
           <label class="commerce-field">
-            <span data-i18n="delivery.coupons.starts">{{ page.t("delivery.coupons.starts") }}</span><small>{{ commercial.time_zone }}</small>
+            <span data-i18n="delivery.coupons.starts">{{ page.t("delivery.coupons.starts") }}</span><small><span data-i18n="delivery.coupons.store_zone">{{ page.t("delivery.coupons.store_zone") }}</span>: {{ commercial.time_zone }}</small>
             <input type="datetime-local" name="valid_from" step="1" value="{{ c.draft.valid_from }}">
           </label>
           <label class="commerce-field">
-            <span data-i18n="delivery.coupons.ends">{{ page.t("delivery.coupons.ends") }}</span><small>{{ commercial.time_zone }}</small>
+            <span data-i18n="delivery.coupons.ends">{{ page.t("delivery.coupons.ends") }}</span><small><span data-i18n="delivery.coupons.store_zone">{{ page.t("delivery.coupons.store_zone") }}</span>: {{ commercial.time_zone }}</small>
             <input type="datetime-local" name="valid_until" step="1" value="{{ c.draft.valid_until }}">
           </label>
           <label class="commerce-field">
@@ -359,11 +327,11 @@
           </fieldset>
           <div class="commerce-form-grid">
             <label class="commerce-field">
-              <span data-i18n="delivery.coupons.start_time">{{ page.t("delivery.coupons.start_time") }}</span><small>{{ commercial.time_zone }}</small>
+              <span data-i18n="delivery.coupons.start_time">{{ page.t("delivery.coupons.start_time") }}</span><small><span data-i18n="delivery.coupons.store_zone">{{ page.t("delivery.coupons.store_zone") }}</span>: {{ commercial.time_zone }}</small>
               <input type="time" name="start_time" value="{{ c.draft.start_time }}">
             </label>
             <label class="commerce-field">
-              <span data-i18n="delivery.coupons.end_time">{{ page.t("delivery.coupons.end_time") }}</span><small>{{ commercial.time_zone }}</small>
+              <span data-i18n="delivery.coupons.end_time">{{ page.t("delivery.coupons.end_time") }}</span><small><span data-i18n="delivery.coupons.store_zone">{{ page.t("delivery.coupons.store_zone") }}</span>: {{ commercial.time_zone }}</small>
               <input type="time" name="end_time" value="{{ c.draft.end_time }}">
             </label>
           </div>
@@ -392,7 +360,8 @@
     </details>
     {% endfor %}
 
-    <h3 data-i18n="delivery.coupons.add_new">{{ page.t("delivery.coupons.add_new") }}</h3>
+    <details class="commerce-add"{% if coupons.is_empty() || new_coupon_open %} open{% endif %}>
+      <summary class="btn btn-secondary" data-i18n="delivery.coupons.add_new">{{ page.t("delivery.coupons.add_new") }}</summary>
     <form method="post" action="/dashboard/delivery/coupons" class="commerce-stack">
       {{ fields::csrf() }}
       <input type="hidden" name="has_rule_fields" value="1">
@@ -417,11 +386,11 @@
           <input type="text" name="min_subtotal" value="{{ new_coupon.min_subtotal }}">
         </label>
         <label class="commerce-field">
-          <span data-i18n="delivery.coupons.starts">{{ page.t("delivery.coupons.starts") }}</span><small>{{ commercial.time_zone }}</small>
+          <span data-i18n="delivery.coupons.starts">{{ page.t("delivery.coupons.starts") }}</span><small><span data-i18n="delivery.coupons.store_zone">{{ page.t("delivery.coupons.store_zone") }}</span>: {{ commercial.time_zone }}</small>
           <input type="datetime-local" name="valid_from" step="1" value="{{ new_coupon.valid_from }}">
         </label>
         <label class="commerce-field">
-          <span data-i18n="delivery.coupons.ends">{{ page.t("delivery.coupons.ends") }}</span><small>{{ commercial.time_zone }}</small>
+          <span data-i18n="delivery.coupons.ends">{{ page.t("delivery.coupons.ends") }}</span><small><span data-i18n="delivery.coupons.store_zone">{{ page.t("delivery.coupons.store_zone") }}</span>: {{ commercial.time_zone }}</small>
           <input type="datetime-local" name="valid_until" step="1" value="{{ new_coupon.valid_until }}">
         </label>
         <label class="commerce-field">
@@ -459,11 +428,11 @@
         </fieldset>
         <div class="commerce-form-grid">
           <label class="commerce-field">
-            <span data-i18n="delivery.coupons.start_time">{{ page.t("delivery.coupons.start_time") }}</span><small>{{ commercial.time_zone }}</small>
+            <span data-i18n="delivery.coupons.start_time">{{ page.t("delivery.coupons.start_time") }}</span><small><span data-i18n="delivery.coupons.store_zone">{{ page.t("delivery.coupons.store_zone") }}</span>: {{ commercial.time_zone }}</small>
             <input type="time" name="start_time" value="{{ new_coupon.start_time }}">
           </label>
           <label class="commerce-field">
-            <span data-i18n="delivery.coupons.end_time">{{ page.t("delivery.coupons.end_time") }}</span><small>{{ commercial.time_zone }}</small>
+            <span data-i18n="delivery.coupons.end_time">{{ page.t("delivery.coupons.end_time") }}</span><small><span data-i18n="delivery.coupons.store_zone">{{ page.t("delivery.coupons.store_zone") }}</span>: {{ commercial.time_zone }}</small>
             <input type="time" name="end_time" value="{{ new_coupon.end_time }}">
           </label>
         </div>
@@ -485,6 +454,7 @@
         <button type="submit" class="btn btn-primary" data-i18n="delivery.coupons.add_new">{{ page.t("delivery.coupons.add_new") }}</button>
       </div>
     </form>
+    </details>
   </section>
 
   <section class="commerce-card commerce-stack">

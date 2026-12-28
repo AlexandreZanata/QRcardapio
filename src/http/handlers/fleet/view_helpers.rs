@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use crate::domain::delivery::schedule::format_scheduled_local;
+use crate::domain::fleet::ProofMode;
 use crate::domain::fleet::dispatch::{
     derive_trip_state, map_search_url, next_stop_delivery_id, parse_timestamp_utc,
 };
@@ -123,6 +124,19 @@ pub fn board_delivery_card(
         open_offer_expires_at,
         open_offer_args_json,
         no_courier_notice_key,
+        offer_waiting: false,
+        has_proof_code: false,
+        proof_note_key: "fleet.placeholder.proof_note",
+    }
+}
+
+/// The note is optional unless it is the only way, or the other way, to confirm the delivery.
+fn courier_note_key(required: bool, has_code: bool, mode: ProofMode) -> &'static str {
+    match (required, has_code) {
+        (false, _) => "fleet.placeholder.proof_note",
+        (true, true) if mode == ProofMode::Code => "fleet.placeholder.proof_note",
+        (true, true) => "fleet.placeholder.note_instead_of_code",
+        (true, false) => "fleet.placeholder.note_required",
     }
 }
 
@@ -130,7 +144,10 @@ pub fn board_delivery_card(
 pub fn courier_delivery_card(
     d: fleet_views::CourierDeliveryRow,
     locale: Locale,
+    proof_mode: ProofMode,
 ) -> DeliveryCardView {
+    let has_proof_code = d.has_proof_code != 0;
+    let proof_note_key = courier_note_key(d.proof_required != 0, has_proof_code, proof_mode);
     let (display_addr, map_query) = compose_address(
         &d.odd_street,
         &d.odd_street_number,
@@ -169,6 +186,9 @@ pub fn courier_delivery_card(
         open_offer_expires_at: None,
         open_offer_args_json: String::new(),
         no_courier_notice_key: None,
+        offer_waiting: false,
+        has_proof_code,
+        proof_note_key,
     }
 }
 
@@ -272,5 +292,8 @@ pub fn history_delivery_card(
         open_offer_expires_at: None,
         open_offer_args_json: String::new(),
         no_courier_notice_key: None,
+        offer_waiting: false,
+        has_proof_code: false,
+        proof_note_key: "fleet.placeholder.proof_note",
     }
 }
