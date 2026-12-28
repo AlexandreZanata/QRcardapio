@@ -35,7 +35,7 @@ Phase 12 defines an optional, privacy-minimized location sharing feature for QR 
    - A sweep every 60 s removes expired entries and those whose delivery ended, whose courier opted out or was deactivated, including changes made by outbox consumers, without anybody reading the board.
 4. **Scoped `Permissions-Policy`**:
    - `security_headers_middleware` emits `camera=(), microphone=(), geolocation=(self)` exclusively for exact path `/courier`; every other route (including `/dashboard/fleet`, `/c/{slug}`, and `/courier/manifest.webmanifest`) keeps `geolocation=()`.
-   - **The reverse proxy must not overwrite this header.** `Caddyfile` and `deploy/vps/qrcardapio.caddy.example` set `geolocation=()` for every path, which blocks the feature behind them. They are unchanged for existing hosts in this phase; the required change is in the runbook and is an open gate.
+   - **The reverse proxy must not overwrite this header.** `Caddyfile` and `deploy/vps/qrcardapio.caddy.example` set `geolocation=()` for every path except `/courier`, and production does the same since 2026-12-28. A host with an older file blocks the feature until the change in the runbook is applied (fails closed).
 5. **Visibility**:
    - Visible only to `owner` and `manager` of the establishment via `/dashboard/fleet` and `GET /dashboard/fleet/locations` (both `Cache-Control: no-store`). No consumer-facing tracking link exposes courier coordinates.
 
