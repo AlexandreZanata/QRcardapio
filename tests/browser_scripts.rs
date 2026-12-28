@@ -47,3 +47,8 @@ fn order_center_refresh_preserves_edited_form_values() {
 fn storefront_supports_legacy_bundles_and_skips_empty_half_dialog() {
     run("storefront_legacy_and_halves.mjs");
 }
+
+#[test]
+fn storefront_coupon_schedules_and_order_ratings_work_safely() {
+    run("storefront_growth.mjs");
+}

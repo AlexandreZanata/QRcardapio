@@ -270,3 +270,37 @@
     grid-template-columns: 1fr;
   }
 }
+
+.loyalty-weekdays {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  border: 2px solid #161721;
+  border-radius: 10px;
+}
+
+.loyalty-weekdays legend {
+  padding: 0 0.35rem;
+}
+
+.loyalty-weekday-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+}
+
+.loyalty-weekday-grid .checkbox-row {
+  min-height: 44px;
+}
+
+.loyalty-tier-entry {
+  padding: 0.8rem 0.95rem;
+  background: #ffffff;
+  border: 2.5px solid #161721;
+  border-radius: 12px;
+}
+
+.loyalty-tier-entry summary {
+  cursor: pointer;
+  min-height: 36px;
+  display: list-item;
+}

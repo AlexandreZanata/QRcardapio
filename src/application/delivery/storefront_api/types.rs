@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::commerce::pricing::OrderTotal;
+use crate::domain::delivery::coupon_rules::ScheduleCondition;
 use crate::domain::delivery::schedule::ScheduleSlot;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -126,6 +127,46 @@ pub struct StorefrontQuoteLine {
 #[derive(Debug, Serialize)]
 pub struct StorefrontCouponResult {
     pub status: &'static str,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free_delivery: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_order_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<ScheduleCondition>,
+}
+
+impl StorefrontCouponResult {
+    pub const fn applied() -> Self {
+        Self {
+            status: "applied",
+            free_delivery: false,
+            first_order_only: false,
+            reason: None,
+            schedule: None,
+        }
+    }
+
+    pub const fn invalid() -> Self {
+        Self {
+            status: "invalid",
+            free_delivery: false,
+            first_order_only: false,
+            reason: None,
+            schedule: None,
+        }
+    }
+
+    pub const fn schedule_invalid(schedule: ScheduleCondition) -> Self {
+        Self {
+            status: "invalid",
+            free_delivery: false,
+            first_order_only: false,
+            reason: Some("schedule"),
+            schedule: Some(schedule),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -206,6 +247,17 @@ pub struct TrackingTotals {
 }
 
 #[derive(Debug, Serialize)]
+pub struct TrackingRatingView {
+    pub stars: i64,
+    pub comment: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replied_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize)]
 pub struct StorefrontTrackingView {
     pub order_id: String,
     pub order_number: i64,
@@ -232,6 +284,10 @@ pub struct StorefrontTrackingView {
     pub items: Vec<TrackingItem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimated_loyalty_points: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_rate: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<TrackingRatingView>,
 }
 
 #[cfg(test)]

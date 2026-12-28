@@ -117,6 +117,8 @@ pub enum Operation {
     DeliveryOrderRefund,
     DeliverySettingsUpdate,
     DeliveryOrderCancel,
+    DeliveryOrderRate,
+    DeliveryRatingModerate,
     TablesSessionOpen,
     TablesOrderPlace,
     TablesWaiterCall,
@@ -230,7 +232,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 63] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -247,6 +249,8 @@ impl Operation {
         Self::DeliveryOrderRefund,
         Self::DeliverySettingsUpdate,
         Self::DeliveryOrderCancel,
+        Self::DeliveryOrderRate,
+        Self::DeliveryRatingModerate,
         Self::TablesSessionOpen,
         Self::TablesOrderPlace,
         Self::TablesWaiterCall,
@@ -312,6 +316,8 @@ impl Operation {
             Self::DeliveryOrderRefund => "delivery.order.refund",
             Self::DeliverySettingsUpdate => "delivery.settings.update",
             Self::DeliveryOrderCancel => "delivery.order.cancel",
+            Self::DeliveryOrderRate => "delivery.order.rate",
+            Self::DeliveryRatingModerate => "delivery.rating.moderate",
             Self::TablesSessionOpen => "tables.session.open",
             Self::TablesOrderPlace => "tables.order.place",
             Self::TablesWaiterCall => "tables.waiter.call",
@@ -379,6 +385,7 @@ impl Operation {
             | Self::DeliveryStorefrontPublish
             | Self::DeliveryStorefrontUnpublish
             | Self::DeliveryOrderRefund
+            | Self::DeliveryRatingModerate
             | Self::ConnectOrderRefund
             | Self::DeliverySettingsUpdate
             | Self::TablesSettingsManage
@@ -419,9 +426,10 @@ impl Operation {
                 TABLES_SESSION_STAFF
             }
             Self::TablesOrderPlace => TABLES_ORDER_ACTORS,
-            Self::DeliveryOrderPlace | Self::DeliveryOrderCancel | Self::TablesWaiterCall => {
-                CONSUMER_ONLY
-            }
+            Self::DeliveryOrderPlace
+            | Self::DeliveryOrderCancel
+            | Self::DeliveryOrderRate
+            | Self::TablesWaiterCall => CONSUMER_ONLY,
         }
     }
 

@@ -1,6 +1,7 @@
 use chrono::{DateTime, NaiveDateTime, Utc};
 
-use crate::domain::commerce::business_hours::{ServiceMode, zone};
+use super::coupon_rules::{CouponRules, ScheduleCondition, local_naive_for_tz};
+use crate::domain::commerce::business_hours::ServiceMode;
 use crate::domain::commerce::discount::Discount;
 use crate::domain::commerce::pricing::MAX_ORDER_TOTAL_CENTAVOS;
 use crate::error::{AppError, AppResult};
@@ -50,7 +51,9 @@ pub struct Coupon {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CouponEvaluation {
     Applied(Discount),
+    AppliedFreeDelivery,
     Rejected,
+    RejectedSchedule(ScheduleCondition),
 }
 
 impl Coupon {
@@ -63,12 +66,39 @@ impl Coupon {
         time_zone: &str,
         customer_redemptions: i64,
     ) -> CouponEvaluation {
-        if !self.is_active || items_subtotal_centavos < self.min_subtotal_centavos {
+        self.evaluate_with_rules(
+            mode,
+            items_subtotal_centavos,
+            now,
+            time_zone,
+            customer_redemptions,
+            None,
+            false,
+        )
+    }
+
+    /// Evaluates a coupon together with optional side-table rules.
+    /// Day/hour rejections return `RejectedSchedule` (public store rule); first-order and
+    /// per-customer rejections stay generic `Rejected` so phone history is never revealed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn evaluate_with_rules(
+        &self,
+        mode: ServiceMode,
+        items_subtotal_centavos: i64,
+        now: DateTime<Utc>,
+        time_zone: &str,
+        customer_redemptions: i64,
+        rules: Option<&CouponRules>,
+        has_prior_order: bool,
+    ) -> CouponEvaluation {
+        let effective_active = rules.map_or(self.is_active, |r| r.is_active);
+        let free_delivery = rules.is_some_and(|r| r.free_delivery);
+        if !effective_active || items_subtotal_centavos < self.min_subtotal_centavos {
             return CouponEvaluation::Rejected;
         }
         let mode_allowed = match mode {
             ServiceMode::Delivery => self.allow_delivery,
-            ServiceMode::Pickup => self.allow_pickup,
+            ServiceMode::Pickup => self.allow_pickup && !free_delivery,
         };
         if !mode_allowed {
             return CouponEvaluation::Rejected;
@@ -83,15 +113,29 @@ impl Coupon {
         {
             return CouponEvaluation::Rejected;
         }
-        if let Some(local_now) = local_naive(now, time_zone) {
-            if self.valid_from.is_some_and(|start| local_now < start) {
-                return CouponEvaluation::Rejected;
-            }
-            if self.valid_until.is_some_and(|end| local_now > end) {
-                return CouponEvaluation::Rejected;
-            }
-        } else if self.valid_from.is_some() || self.valid_until.is_some() {
+        if rules.is_some_and(|r| r.first_order_only) && has_prior_order {
             return CouponEvaluation::Rejected;
+        }
+        let needs_local_time = self.valid_from.is_some()
+            || self.valid_until.is_some()
+            || rules.is_some_and(|r| r.weekdays_mask != 127 || r.start_minute.is_some());
+        if needs_local_time {
+            let Some(local_now) = local_naive_for_tz(now, time_zone) else {
+                return CouponEvaluation::Rejected;
+            };
+            if self.valid_from.is_some_and(|start| local_now < start)
+                || self.valid_until.is_some_and(|end| local_now > end)
+            {
+                return CouponEvaluation::Rejected;
+            }
+            if let Some(r) = rules
+                && !r.check_schedule(local_now)
+            {
+                return CouponEvaluation::RejectedSchedule(r.schedule_condition());
+            }
+        }
+        if free_delivery {
+            return CouponEvaluation::AppliedFreeDelivery;
         }
         let discount = match (self.kind, self.percent_bps, self.amount_centavos) {
             (CouponKind::PercentBps, Some(bps), None) => Discount::BasisPoints(bps),
@@ -100,27 +144,6 @@ impl Coupon {
         };
         CouponEvaluation::Applied(discount)
     }
-}
-
-fn local_naive(now: DateTime<Utc>, time_zone: &str) -> Option<NaiveDateTime> {
-    let tz = zone(time_zone)?;
-    let ts = jiff::Timestamp::new(
-        now.timestamp(),
-        i32::try_from(now.timestamp_subsec_nanos()).ok()?,
-    )
-    .ok()?;
-    let dt = ts.to_zoned_datetime(tz).datetime();
-    let date = chrono::NaiveDate::from_ymd_opt(
-        i32::from(dt.year()),
-        u32::try_from(dt.month()).ok()?,
-        u32::try_from(dt.day()).ok()?,
-    )?;
-    let time = chrono::NaiveTime::from_hms_opt(
-        u32::try_from(dt.hour()).ok()?,
-        u32::try_from(dt.minute()).ok()?,
-        u32::try_from(dt.second()).ok()?,
-    )?;
-    Some(NaiveDateTime::new(date, time))
 }
 
 pub fn validate_coupon_code(raw: &str) -> AppResult<String> {

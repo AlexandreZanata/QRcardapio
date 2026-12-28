@@ -4,9 +4,21 @@ use super::PageMeta;
 use crate::domain::commerce::business_hours::CommercialSettings;
 use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
 use crate::domain::delivery::coupon::Coupon;
+use crate::domain::delivery::coupon_rules::CouponRules;
 use crate::domain::delivery::schedule::DeliveryScheduleSettings;
 use crate::domain::delivery::storefront::StorefrontSettings;
 use crate::domain::delivery::zone::DeliveryZone;
+
+pub struct CouponView {
+    pub coupon: Coupon,
+    pub rules: CouponRules,
+    pub real_is_active: bool,
+    pub value_input: String,
+    pub start_time_input: String,
+    pub end_time_input: String,
+    pub weekday_checked: [bool; 7],
+    pub rule_summaries: Vec<String>,
+}
 
 #[derive(Template)]
 #[template(path = "dashboard/delivery/settings.html")]
@@ -23,9 +35,11 @@ pub struct DeliverySettingsTemplate {
     pub storefront: StorefrontSettings,
     pub schedule_settings: DeliveryScheduleSettings,
     pub half_and_half_pricing: HalfAndHalfPricingRule,
+    pub show_average: bool,
+    pub low_unanswered_ratings_count: i64,
     pub commercial: CommercialSettings,
     pub zones: Vec<DeliveryZone>,
-    pub coupons: Vec<Coupon>,
+    pub coupons: Vec<CouponView>,
     pub can_edit: bool,
 }
 
@@ -93,6 +107,8 @@ pub struct DeliveryOrdersTemplate {
     pub state_filter: String,
     pub date_filter: String,
     pub can_settings: bool,
+    pub can_moderate_ratings: bool,
+    pub low_unanswered_ratings_count: i64,
     pub push_key: Option<String>,
     pub push_scope: String,
     pub scheduled_orders: Vec<OrderCenterCardView>,

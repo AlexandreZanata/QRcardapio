@@ -135,6 +135,28 @@
   {% endif %}
 </section>
 
+<section class="loyalty-card mb-4" aria-labelledby="loyalty-birthdays-heading">
+  <div class="loyalty-card-head">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+    <h2 id="loyalty-birthdays-heading" data-i18n="loyalty.birthdays.heading">{{ page.t("loyalty.birthdays.heading") }}</h2>
+  </div>
+  {% if upcoming_birthdays.is_empty() %}
+  <p class="field-hint" data-i18n="loyalty.birthdays.empty">{{ page.t("loyalty.birthdays.empty") }}</p>
+  {% else %}
+  <div class="loyalty-wallet-list">
+    {% for b in upcoming_birthdays %}
+    <a class="loyalty-wallet-item" href="/dashboard/loyalty/wallets/{{ b.wallet_id }}">
+      <div>
+        <strong>{{ b.customer_name }}</strong>
+        <div class="field-hint">{{ b.customer_phone }}</div>
+      </div>
+      <span class="loyalty-pill">{{ b.date_display }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
 <section class="loyalty-card" aria-labelledby="loyalty-recent-heading">
   <div class="loyalty-card-head">
     {{ icons::panel("history") }}

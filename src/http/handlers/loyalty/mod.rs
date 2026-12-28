@@ -1,6 +1,7 @@
 pub mod board;
 pub mod card;
 pub mod card_links;
+pub mod growth;
 pub mod program;
 
 use axum::Router;
@@ -61,6 +62,23 @@ pub fn router() -> Router<AppState> {
             "/dashboard/loyalty/campaigns/{id}/toggle",
             post(program::toggle_campaign_submit),
         )
+        .route(
+            "/dashboard/loyalty/growth",
+            post(growth::save_growth_settings_submit),
+        )
+        .route("/dashboard/loyalty/tiers", post(growth::create_tier_submit))
+        .route(
+            "/dashboard/loyalty/tiers/{id}",
+            post(growth::update_tier_submit),
+        )
+        .route(
+            "/dashboard/loyalty/tiers/{id}/delete",
+            post(growth::delete_tier_submit),
+        )
+        .route(
+            "/dashboard/loyalty/wallets/{id}/birthday",
+            post(growth::wallet_birthday_submit),
+        )
         .layer(from_fn(no_store));
 
     let public_card = Router::new()
@@ -69,6 +87,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/f/{token}/redeem",
             get(card::redeem_get_redirect).post(card::redeem_submit),
+        )
+        .route(
+            "/f/{token}/birthday",
+            get(growth::card_birthday_get_redirect).post(growth::card_birthday_submit),
         )
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(from_fn(card::card_headers));

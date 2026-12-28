@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 ## Current Status — MVP Complete
 
@@ -21,6 +21,16 @@ Implemented under [ADR-026](../decisions/ADR-026-scheduled-orders-and-halves.md)
 - Scheduled orders: settings in `/dashboard/delivery/settings` (saved atomically with storefront and half-and-half rules in one `BEGIN IMMEDIATE`), `GET /api/storefront/v1/{slug}/slots?mode=` (`no-store`, `delivery_quote_ip` rate limit, returning `today` and `open_now`), storefront scheduling extracted to `static/js/storefront-schedule.js` (versioned in `STATIC_SHELL`), closed/bounded-pause storefront scheduling with `Schedule::business_date_at(now)` (local 04:00 cutoff), `BEGIN IMMEDIATE` capacity enforcement (`delivery.slot_unavailable`), acceptance deadline clamping, "Agendados" order-center group (newest 100 union up to 500 open scheduled orders; main list sorted by `min(release_at, preparing_at, ready_at, completed_at, rejected_at, cancelled_at)` for scheduled orders, `CROSS JOIN` release lookup), CSV `scheduled_for` column, scheduled push notification copy (no PII), tracking display + pre-acceptance cancel, Connect read API nullable `scheduled_for`, OpenAPI `contracts/openapi/delivery.v1.json` updated (5 consumer operations), and kitchen release-aware ETags with `max(scheduled_for - prep, now truncated to minute)`, `kitchen.tickets.started_early` consumer for `OrderPreparing`/`OrderReady` (listed in `contracts/modules/kitchen.json` and checked bidirectionally in `commercial_contracts`), `list_all_ticket_releases` filtered by `release_at > now` via `idx_kitchen_ticket_releases_at`, `COALESCE(promised_at, release_at, created_at)` active sort, scheduled badge with day/time, and "Mais tarde" list.
 - Half-and-half items: `POST /dashboard/products/{id}/half-and-half` on `/dashboard/products/{id}/options`, copied by `copy_menu_between_units`, `highest`/`average` (integer half-up) snapshot rule, rollback-safe serde defaults, storefront options modal (`label.sf-field`, all-sold-out variation guard) + cart separation + localized bag count (`{count} item` / `{count} itens`), analytics keeping the first half's name via `order_item_halves` position 1, kitchen half-and-half sold-out chooser (exact `data-half-product-id` focus restore), and explicit rejection of `half` in QR Tables (guest + staff form), QR POS, and Connect external orders.
 - Tests: `tests/delivery_schedule.rs`, `tests/delivery_halves.rs`, and `tests/browser_scripts/storefront_checkout.mjs`.
+
+## Order ratings, coupon rules, loyalty tiers and birthday bonus — Stage 2 (2026-12-27)
+
+Implemented under [ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalty-tiers.md) (referral bonuses explicitly out of scope):
+
+- Expand-only migration `migrations/20261227000044_ratings_coupons_loyalty_growth.sql`: `order_ratings`, `delivery_rating_settings`, `delivery_rating_audit`, `delivery_coupon_rules`, `loyalty_growth_settings`, `loyalty_tiers`, append-only `loyalty_bonus_entries`, `loyalty_birthdays`, and erasure trigger `growth_erase_customer_data`.
+- Delivery ratings: `delivery.order.rate` and `delivery.rating.moderate` (with explicit lifecycle checks), `POST /api/storefront/v1/{slug}/orders/{order_id}/rating` (`delivery_rating_ip` 10/min/IP), `/dashboard/delivery/ratings` inbox (30/90d averages, breakdown, filters, reply/edit/hide with text-free audit, low-unanswered badge), opt-in public average (≥5 ratings, hidden included, never comments, daily batch refresh without bumping `published_version`), tracking ETag hashing rating state.
+- Delivery coupon rules: first order only (rechecked inside `consume_in`), weekdays and start/end minute windows (overnight belonging to opening day, judged at `now`), free delivery (`amount_centavos = 1` placeholder, no pickup, no item discount), fail-closed `coupons.is_active = 0` when rules exist, schedule condition shown on storefront while first-order/per-customer stay generic.
+- Loyalty growth & LGPD export: campaign weekday checkboxes, up to 4 rolling-period tiers (`90`/`180`/`365` days, computed from ledger excluding bonuses/reversals, non-stacking on campaigns, proportional refund reversal), day/month birthday bonus (consent, set-once/remove on `/f/{token}`, staff edit, 30-day cooldown, hourly sweep with 7-day catch-up and Feb 29→28), localized ledger/CSV labels from immutable snapshots, and `customer_privacy::export` updated with `ratings` and `loyalty`.
+- Tests: `tests/delivery_ratings.rs`, `tests/delivery_coupon_rules.rs`, `tests/loyalty_tiers.rs`, and `tests/browser_scripts/storefront_growth.mjs`.
 
 ## Modular Platform Foundation — Phases 0, 1 and technical part of 2 (2026-11-24)
 

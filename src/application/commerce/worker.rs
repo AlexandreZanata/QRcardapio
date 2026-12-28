@@ -253,10 +253,23 @@ async fn process_events(
                 }
             }
             _ = loyalty_expiry.tick() => {
-                match crate::application::loyalty::ledger::expire_due_lots(pool, Utc::now()).await {
+                let now = Utc::now();
+                match crate::application::loyalty::ledger::expire_due_lots(pool, now).await {
                     Ok(0) => (),
                     Ok(count) => tracing::info!(expired_lots = count, "QR Loyalty expiration sweep completed"),
                     Err(error) => tracing::warn!(%error, "QR Loyalty expiration sweep failed"),
+                }
+                match crate::application::loyalty::growth::grant_due_birthdays(
+                    pool,
+                    crate::domain::commercial::catalog(),
+                    Some("production"),
+                    now,
+                )
+                .await
+                {
+                    Ok(0) => (),
+                    Ok(count) => tracing::info!(granted = count, "QR Loyalty birthday sweep completed"),
+                    Err(error) => tracing::warn!(%error, "QR Loyalty birthday sweep failed"),
                 }
             }
         }

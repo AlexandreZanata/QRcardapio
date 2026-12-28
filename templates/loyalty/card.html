@@ -72,6 +72,62 @@
       </section>
       {% endif %}
 
+      {% if let Some(tier) = tier_summary %}
+      <section class="lcard-card" aria-labelledby="lcard-tier-heading">
+        <div class="lcard-card-head">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-trophy"></use></svg>
+          <h2 id="lcard-tier-heading" data-i18n="loyalty.tiers.wallet_heading">{{ page.t("loyalty.tiers.wallet_heading") }}</h2>
+        </div>
+        {% if let (Some(name), Some(mult)) = (tier.current_name.as_deref(), tier.current_multiplier.as_deref()) %}
+        <p class="lcard-tier-line"><strong>{{ name }}</strong> <span class="lcard-pill lcard-pill-cobalt">{{ mult }}</span></p>
+        {% else %}
+        <p class="lcard-hint" data-i18n="loyalty.tiers.none_yet">{{ page.t("loyalty.tiers.none_yet") }}</p>
+        {% endif %}
+        <p class="lcard-meta">{{ tier.period_points }} pts · {{ tier.period_days }} <span data-i18n="loyalty_card.days">{{ page.t("loyalty_card.days") }}</span></p>
+        {% if let (Some(next), Some(nmult)) = (tier.next_name.as_deref(), tier.next_multiplier.as_deref()) %}
+        <p class="lcard-missing"><span data-i18n="loyalty.tiers.missing_prefix">{{ page.t("loyalty.tiers.missing_prefix") }}</span> <strong>{{ tier.missing_for_next }} pts</strong> → {{ next }} ({{ nmult }})</p>
+        {% else if tier.is_top_tier %}
+        <p class="lcard-ready" data-i18n="loyalty.tiers.top_reached">{{ page.t("loyalty.tiers.top_reached") }}</p>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      <section class="lcard-card" aria-labelledby="lcard-birthday-heading">
+        <div class="lcard-card-head">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+          <h2 id="lcard-birthday-heading" data-i18n="loyalty.birthday.heading">{{ page.t("loyalty.birthday.heading") }}</h2>
+        </div>
+        {% if birthday_bonus_points > 0 %}
+        <p class="lcard-meta"><span data-i18n="loyalty.birthday.bonus_hint">{{ page.t("loyalty.birthday.bonus_hint") }}</span> <strong>{{ birthday_bonus_points }} pts</strong></p>
+        {% endif %}
+        {% if let Some(bday) = birthday_display.as_deref() %}
+        <p class="lcard-tier-line"><span data-i18n="loyalty.birthday.saved_label">{{ page.t("loyalty.birthday.saved_label") }}</span>: <span class="lcard-pill lcard-pill-yellow">{{ bday }}</span></p>
+        <form class="lcard-redeem-form" method="post" action="/f/{{ card_token }}/birthday?lang={{ page.locale_code }}">
+          <input type="hidden" name="action" value="remove">
+          <button class="lcard-btn" type="submit" data-i18n="loyalty.birthday.remove">{{ page.t("loyalty.birthday.remove") }}</button>
+        </form>
+        {% else %}
+        <form class="lcard-redeem-form" method="post" action="/f/{{ card_token }}/birthday?lang={{ page.locale_code }}">
+          <input type="hidden" name="action" value="save">
+          <div class="lcard-bday-row">
+            <label class="lcard-field">
+              <span data-i18n="loyalty.birthday.day_label">{{ page.t("loyalty.birthday.day_label") }}</span>
+              <input type="number" name="birth_day" min="1" max="31" required>
+            </label>
+            <label class="lcard-field">
+              <span data-i18n="loyalty.birthday.month_label">{{ page.t("loyalty.birthday.month_label") }}</span>
+              <input type="number" name="birth_month" min="1" max="12" required>
+            </label>
+          </div>
+          <label class="lcard-confirm">
+            <input type="checkbox" name="consent" value="1" required>
+            <span data-i18n="loyalty.birthday.consent_label">{{ page.t("loyalty.birthday.consent_label") }}</span>
+          </label>
+          <button class="lcard-btn lcard-btn-primary" type="submit" data-i18n="loyalty.birthday.save">{{ page.t("loyalty.birthday.save") }}</button>
+        </form>
+        {% endif %}
+      </section>
+
       <section class="lcard-card" aria-labelledby="lcard-coupons-heading">
         <div class="lcard-card-head">
           <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
@@ -168,7 +224,11 @@
           {% for e in entries %}
           <li class="lcard-item">
             <div>
+              {% if let Some(label) = e.label.as_deref() %}
+              <strong>{{ label }}</strong>
+              {% else %}
               <strong data-i18n="{{ e.kind_key }}">{{ page.t(e.kind_key) }}</strong>
+              {% endif %}
               <div class="lcard-meta">
                 #{{ e.seq }} · {{ e.occurred_at }}
                 {% if let Some(exp) = e.expires_on %}

@@ -504,3 +504,9 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
   2. Warn those stores that the previous release ignores `kitchen_ticket_releases` and `scheduled_orders`, so those orders appear immediately on active kitchen boards and in the order center without a scheduled time (and accepting a waiting scheduled order promises `now + prep + eta`).
   3. After switching the symlink and restarting the service, run `republish-all` with the previous binary so published store pages revert to the old scripts and catalog JSON.
   4. Republishing does not clear carts saved in visitors' `localStorage`. The previous checkout sends `cart.lines` unchanged without rejecting the unknown `half` field, so any half-and-half line still in a customer's cart is charged and prepared as the whole first product.
+
+## Order ratings, coupon rules, loyalty tiers and birthday bonus (ADR-028)
+
+- **Storefront rating average refresh**: runs on publish, when toggling "Mostrar a nota na loja" in `/dashboard/delivery/settings`, and in a bounded daily batch (`refresh_storefront_ratings_batch`, limit 100, every 24 hourly maintenance ticks) without creating a new `catalog_snapshots` version or repricing open carts.
+- **Birthday bonus sweep**: runs hourly inside the commerce worker (`grant_due_birthdays`) with a 7-day catch-up window, Feb 29 → Feb 28 mapping in non-leap years, and a 30-day cooldown after `loyalty_birthdays.updated_at`.
+- **Rollback**: migration `20261227000044_ratings_coupons_loyalty_growth.sql` is expand-only (`ignore_missing = true`). Coupons with rules keep `coupons.is_active = 0`, so rolling back to an older binary fails closed instead of applying unrestricted discounts. Bonus ledger rows use existing `order_credit` with `NULL` `source_event_id` and `source_order_id`. Trigger `growth_erase_customer_data` keeps working during rollback.

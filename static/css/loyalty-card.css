@@ -411,3 +411,40 @@
     to { opacity: 1; transform: translateY(0); }
   }
 }
+
+.lcard-tier-line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.lcard-bday-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.lcard-field {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.lcard-field input {
+  min-height: 44px;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 2px solid var(--lcard-ink);
+  border-radius: 10px;
+  background: #fff9ee;
+  color: var(--lcard-ink);
+  font: inherit;
+}
+
+.lcard-field input:focus-visible {
+  outline: 3px solid var(--lcard-cobalt);
+  outline-offset: 2px;
+}

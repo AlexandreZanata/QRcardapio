@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use super::growth_consumers;
 use crate::domain::commercial::{CommercialCatalog, GrantPolicy, catalog};
 use crate::domain::entitlements::{
     AccessSource, Capability, CoveragePeriod, GrantKind, OperationalStatus, resolve,
@@ -114,6 +115,14 @@ pub async fn evaluate_order_credit_with_catalog(
     let eligible = (view.items_subtotal_centavos - view.discount_centavos)
         .max(0)
         .min(net_confirmed);
+    let current_tier =
+        growth_consumers::current_tier_before_credit_in(tx, est_id, &wallet.id, event_dt).await?;
+    let base_points = compute_earned_points(
+        eligible,
+        program.points_per_real,
+        program.min_eligible_centavos,
+        None,
+    );
     let campaign = loyalty_programs::active_campaign_on(&mut **tx, est_id, event_date).await?;
     let boost = campaign.as_ref().and_then(|c| c.as_boost());
     let points = compute_earned_points(
@@ -154,14 +163,6 @@ pub async fn evaluate_order_credit_with_catalog(
         },
     )
     .await?;
-    loyalty_wallets::update_wallet_projection_in(
-        tx,
-        est_id,
-        &wallet.id,
-        points,
-        wallet.next_seq + 1,
-    )
-    .await?;
     domain_events::append(
         tx,
         &NewEvent::new(
@@ -178,6 +179,29 @@ pub async fn evaluate_order_credit_with_catalog(
         .deduplicated(format!("loyalty_credit:{}", event.event_id)),
     )
     .await?;
+    let mut total_delta = points;
+    let mut next_seq = wallet.next_seq + 1;
+    if let Some(tier) = current_tier.as_ref() {
+        let bonus = growth_consumers::append_tier_bonus_if_eligible_in(
+            tx,
+            est_id,
+            &wallet.id,
+            order_id,
+            base_points,
+            next_seq,
+            program.rule_version,
+            &expires_on,
+            tier,
+            &now,
+        )
+        .await?;
+        if bonus > 0 {
+            total_delta = total_delta.saturating_add(bonus);
+            next_seq += 1;
+        }
+    }
+    loyalty_wallets::update_wallet_projection_in(tx, est_id, &wallet.id, total_delta, next_seq)
+        .await?;
     Ok(())
 }
 
@@ -231,63 +255,70 @@ pub async fn handle_payment_refunded(
         min_eligible_centavos: min_eligible,
         campaign,
     });
-    if to_reverse <= 0 {
-        return Ok(());
-    }
-
-    let entry_id = Uuid::now_v7().to_string();
     let now = Utc::now().to_rfc3339();
-    loyalty_ledger::insert_entry_in(
-        tx,
-        NewLedgerEntry {
-            id: &entry_id,
-            establishment_id: est_id,
-            wallet_id: &wallet.id,
-            seq: wallet.next_seq,
-            kind: EntryKind::Reversal.as_str(),
-            points: -to_reverse,
-            source_event_id: Some(&event.event_id),
-            idempotency_key: Some(&format!("refund_reversal:{}", event.event_id)),
-            source_order_id: Some(order_id),
-            reverses_entry_id: Some(&credit.id),
-            redemption_id: None,
-            campaign_id: None,
-            rule_version: credit.rule_version,
-            expires_on: None,
-            reason: "payment_refunded",
-            created_by: None,
-            occurred_at: &now,
-        },
-    )
-    .await?;
-    loyalty_wallets::update_wallet_projection_in(
-        tx,
-        est_id,
-        &wallet.id,
-        -to_reverse,
-        wallet.next_seq + 1,
-    )
-    .await?;
-    domain_events::append(
-        tx,
-        &NewEvent::new(
-            EventType::LoyaltyPointsReversed,
+    if to_reverse > 0 {
+        let entry_id = Uuid::now_v7().to_string();
+        loyalty_ledger::insert_entry_in(
+            tx,
+            NewLedgerEntry {
+                id: &entry_id,
+                establishment_id: est_id,
+                wallet_id: &wallet.id,
+                seq: wallet.next_seq,
+                kind: EntryKind::Reversal.as_str(),
+                points: -to_reverse,
+                source_event_id: Some(&event.event_id),
+                idempotency_key: Some(&format!("refund_reversal:{}", event.event_id)),
+                source_order_id: Some(order_id),
+                reverses_entry_id: Some(&credit.id),
+                redemption_id: None,
+                campaign_id: None,
+                rule_version: credit.rule_version,
+                expires_on: None,
+                reason: "payment_refunded",
+                created_by: None,
+                occurred_at: &now,
+            },
+        )
+        .await?;
+        loyalty_wallets::update_wallet_projection_in(
+            tx,
             est_id,
             &wallet.id,
-            json!({
-                "wallet_id": wallet.id,
-                "entry_id": entry_id,
-                "reverses_entry_id": credit.id,
-                "points": to_reverse,
-            }),
+            -to_reverse,
+            wallet.next_seq + 1,
         )
-        .deduplicated(format!("loyalty_reversal:{}", event.event_id)),
+        .await?;
+        domain_events::append(
+            tx,
+            &NewEvent::new(
+                EventType::LoyaltyPointsReversed,
+                est_id,
+                &wallet.id,
+                json!({
+                    "wallet_id": wallet.id,
+                    "entry_id": entry_id,
+                    "reverses_entry_id": credit.id,
+                    "points": to_reverse,
+                }),
+            )
+            .deduplicated(format!("loyalty_reversal:{}", event.event_id)),
+        )
+        .await?;
+    }
+    growth_consumers::reverse_tier_bonus_on_refund_in(
+        tx,
+        est_id,
+        order_id,
+        &event.event_id,
+        &view,
+        &now,
     )
     .await?;
     Ok(())
 }
 
-async fn has_credit_entitlement(
+pub(crate) async fn has_credit_entitlement(
     tx: &mut Transaction<'_, Sqlite>,
     commercial_catalog: &CommercialCatalog,
     billing_env: Option<&str>,

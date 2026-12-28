@@ -55,9 +55,45 @@ pub struct CampaignView {
     pub name: String,
     pub kind: String,
     pub benefit_label: String,
+    pub weekdays_label: String,
     pub starts_on: String,
     pub ends_on: String,
     pub is_active: bool,
+}
+
+pub struct TierView {
+    pub id: String,
+    pub name_pt: String,
+    pub name_en: String,
+    pub name_es: String,
+    pub display_name: String,
+    pub min_points: i64,
+    pub multiplier_display: String,
+    pub multiplier_input: String,
+}
+
+pub struct WalletTierSummaryView {
+    pub current_name: Option<String>,
+    pub current_multiplier: Option<String>,
+    pub period_points: i64,
+    pub period_days: i64,
+    pub next_name: Option<String>,
+    pub next_multiplier: Option<String>,
+    pub missing_for_next: i64,
+    pub is_top_tier: bool,
+}
+
+pub struct BirthdayView {
+    pub day: i64,
+    pub month: i64,
+    pub display: String,
+}
+
+pub struct UpcomingBirthdayView {
+    pub wallet_id: String,
+    pub customer_name: String,
+    pub customer_phone: String,
+    pub date_display: String,
 }
 
 pub struct RedemptionView {
@@ -96,6 +132,7 @@ pub struct LoyaltyBoardTemplate {
     pub reward_count: usize,
     pub wallets: Vec<WalletCardView>,
     pub customers: Vec<CustomerOptionView>,
+    pub upcoming_birthdays: Vec<UpcomingBirthdayView>,
     pub recent_entries: Vec<LedgerEntryView>,
 }
 
@@ -118,6 +155,8 @@ pub struct LoyaltyWalletTemplate {
     pub one_time_code: Option<String>,
     pub active_card_link: Option<ActiveCardLinkView>,
     pub issued_card_link: Option<IssuedCardLinkView>,
+    pub tier_summary: Option<WalletTierSummaryView>,
+    pub birthday: Option<BirthdayView>,
     pub entries: Vec<LedgerEntryView>,
     pub rewards: Vec<RewardView>,
     pub redemptions: Vec<RedemptionView>,
@@ -140,6 +179,10 @@ pub struct LoyaltyProgramTemplate {
     pub expiration_days: i64,
     pub daily_manual_cap_points: i64,
     pub status: String,
+    pub tier_period_days: i64,
+    pub birthday_bonus_points: i64,
+    pub can_add_tier: bool,
+    pub tiers: Vec<TierView>,
     pub rewards: Vec<RewardView>,
     pub campaigns: Vec<CampaignView>,
 }

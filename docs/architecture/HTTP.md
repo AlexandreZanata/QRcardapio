@@ -222,3 +222,18 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `POST` | `/dashboard/products/{id}/half-and-half` | `TenantContext` + `menu.draft.edit` + CSRF | Toggles `product_half_and_half` for the product and marks the draft as unpublished. |
 
 `POST /api/storefront/v1/{slug}/quotes` and `POST /api/storefront/v1/{slug}/orders` accept optional `scheduled_for` (RFC 3339) and optional line `half` (`{product_id, variation_id}`). `GET /api/storefront/v1/{slug}/orders/{order_id}` and Connect `GET /api/v1/orders*` expose nullable `scheduled_for`. `GET /dashboard/delivery/orders.csv` appends `scheduled_for` as the last column.
+
+## Order ratings, coupon rules, loyalty tiers and birthday bonus (ADR-028)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/rating` | Public (`delivery.order.rate`), `delivery_rating_ip` (10/min/IP) | Submits 1–5 stars + optional 500-char comment once within 30 days of `completed` using cancel token. |
+| `GET` | `/dashboard/delivery/ratings` | `TenantContext` + `delivery.rating.moderate` | Moderation inbox (30/90d averages, breakdown, filters `all`/`low`/`unanswered`/`hidden`, low-unanswered badge). |
+| `POST` | `/dashboard/delivery/ratings/{order_id}/reply` | `TenantContext` + `delivery.rating.moderate` + CSRF | Saves or edits a reply (≤500 chars) and logs text-free audit row. |
+| `POST` | `/dashboard/delivery/ratings/{order_id}/hide` | `TenantContext` + `delivery.rating.moderate` + CSRF | Hides or unhides a rating (hidden ratings still count toward averages) and logs text-free audit row. |
+| `POST` | `/f/{token}/birthday` | IP limit + same-origin | Saves birthday day/month once with consent, or removes (`action=remove`). |
+| `POST` | `/dashboard/loyalty/growth` | `TenantContext` + `loyalty.reward.configure` + CSRF | Saves rolling tier period (`90`/`180`/`365`) and birthday bonus points (`0` off). |
+| `POST` | `/dashboard/loyalty/tiers`, `/tiers/{id}`, `/tiers/{id}/delete` | `TenantContext` + `loyalty.reward.configure` + CSRF | Manages up to 4 rolling tiers with localized names and multipliers. |
+| `POST` | `/dashboard/loyalty/wallets/{id}/birthday` | `TenantContext` + CSRF | Staff set/correct/remove birthday day/month (removal allowed after expiry). |
+
+`GET /api/storefront/v1/{slug}/orders/{order_id}` adds optional `can_rate` and `rating` and hashes rating state into its ETag. `POST /api/storefront/v1/{slug}/quotes` adds optional `free_delivery`, `first_order_only`, `reason`, and `schedule` fields inside `coupon`.

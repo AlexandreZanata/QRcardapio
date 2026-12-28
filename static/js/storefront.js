@@ -164,6 +164,15 @@ if (dataEl && i18nEl) {
       el.setAttribute("aria-current", String(active));
     });
     $id("sf-privacy-notice").textContent = t("storefront.privacy_notice").replace("{establishment}", data.name);
+    const storeRating = $id("sf-store-rating");
+    if (storeRating && data.rating && Number.isSafeInteger(data.rating.average_tenths) && Number.isSafeInteger(data.rating.count)) {
+      const avg = (data.rating.average_tenths / 10).toFixed(1).replace(".", locale === "en" ? "." : ",");
+      storeRating.textContent = "★ " + avg + " · " + data.rating.count;
+      const summary = textOr("storefront.rating_summary", "");
+      if (summary) {
+        storeRating.setAttribute("aria-label", summary.replace("{average}", avg).replace("{count}", String(data.rating.count)));
+      }
+    }
     window.dispatchEvent(new CustomEvent("qr:langchange", { detail: { locale, dict: bundle[locale] } }));
     refreshCartUi();
     checkout.localize();

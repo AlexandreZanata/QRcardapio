@@ -9,6 +9,9 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::application::loyalty::card as card_app;
+use crate::domain::loyalty::growth::{
+    format_day_month, format_multiplier_bps, format_statement_reason,
+};
 use crate::domain::loyalty::{EntryKind, RewardKind, is_valid_card_token};
 use crate::error::{AppError, AppResult};
 use crate::http::handlers::delivery::api::enforce_same_origin;
@@ -44,7 +47,7 @@ pub struct CardRedeemForm {
 #[derive(Deserialize)]
 pub struct CardLangQuery {
     #[serde(default)]
-    lang: Option<String>,
+    pub(super) lang: Option<String>,
 }
 
 /// Redirects accidental GET requests on `/f/{token}/redeem` back to the card page.
@@ -65,7 +68,10 @@ pub async fn redeem_get_redirect(
 /// Allows literal `Origin: null` from our `no-referrer` card form when `Sec-Fetch-Site` is
 /// `same-origin` or absent (older browsers), while refusing `cross-site`, `same-site` and any
 /// other value. All other origins go through the strict `enforce_same_origin` check.
-fn enforce_card_same_origin(headers: &HeaderMap, public_base_url: &str) -> Result<(), AppError> {
+pub(super) fn enforce_card_same_origin(
+    headers: &HeaderMap,
+    public_base_url: &str,
+) -> Result<(), AppError> {
     if headers.get_all(ORIGIN).iter().count() > 1
         || headers.get_all("sec-fetch-site").iter().count() > 1
     {
@@ -210,7 +216,7 @@ pub async fn redeem_submit(
     }
 }
 
-async fn render_card(
+pub(super) async fn render_card(
     state: &AppState,
     locale: crate::i18n::Locale,
     token: &str,
@@ -283,9 +289,14 @@ async fn render_card(
         .map(|e| {
             let kind = EntryKind::parse(&e.kind).unwrap_or(EntryKind::ManualCredit);
             let is_positive = e.points > 0;
+            let label = data
+                .entry_bonus_labels
+                .get(&e.id)
+                .map(|info| format_statement_reason(locale, &e.reason, Some(info)));
             CardEntryView {
                 seq: e.seq,
                 kind_key: kind.i18n_key(),
+                label,
                 points_display: if is_positive {
                     format!("+{}", e.points)
                 } else {
@@ -297,6 +308,36 @@ async fn render_card(
             }
         })
         .collect();
+
+    let tier_summary = data.tier_status.map(|s| {
+        let current_name = s
+            .current
+            .as_ref()
+            .map(|t| t.localized_name(locale).to_owned());
+        let current_multiplier = s
+            .current
+            .as_ref()
+            .map(|t| format_multiplier_bps(t.multiplier_bps, locale));
+        let next_name = s.next.as_ref().map(|t| t.localized_name(locale).to_owned());
+        let next_multiplier = s
+            .next
+            .as_ref()
+            .map(|t| format_multiplier_bps(t.multiplier_bps, locale));
+        let is_top_tier = s.current.is_some() && s.next.is_none();
+        crate::rendering::loyalty::WalletTierSummaryView {
+            current_name,
+            current_multiplier,
+            period_points: s.period_points,
+            period_days: s.period_days,
+            next_name,
+            next_multiplier,
+            missing_for_next: s.missing_for_next,
+            is_top_tier,
+        }
+    });
+    let birthday_display = data
+        .birthday
+        .map(|(day, month)| format_day_month(day, month, locale));
 
     let tpl = LoyaltyCardTemplate {
         page: PageMeta::new(locale, "loyalty_card.title", None),
@@ -311,6 +352,9 @@ async fn render_card(
         balance_points: data.balance_points,
         next_expiry_date,
         next_expiry_points,
+        tier_summary,
+        birthday_display,
+        birthday_bonus_points: data.birthday_bonus_points,
         can_redeem: data.can_redeem,
         program_active: data.program_active,
         module_redeem_allowed: data.module_redeem_allowed,

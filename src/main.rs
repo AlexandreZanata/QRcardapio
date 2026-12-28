@@ -245,6 +245,9 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     state.staff_push_public_key = push_sender.as_ref().map(|sender| sender.public_key());
 
     let maint_pool = pool.clone();
+    let maint_config = state.config.clone();
+    let maint_catalog = state.commercial_catalog.clone();
+    let maint_locks = state.publish_locks.clone();
     let mcp_enabled = state.config.mcp_enabled;
     let google_enabled = state.google.is_some();
     let maint_limiters = state.rate_limiters.clone();
@@ -253,9 +256,30 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let minute_jobs = tokio::spawn(qrcardapio::jobs::run_every_minute(state.clone()));
     let maintenance = tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
+        let mut tick_count: u64 = 0;
         loop {
             interval.tick().await;
             let _ = cleanup_expired_sessions(&maint_pool).await;
+            if tick_count.is_multiple_of(24) {
+                match qrcardapio::application::delivery::ratings::refresh_storefront_ratings_batch(
+                    &maint_pool,
+                    &maint_config,
+                    &maint_catalog,
+                    &maint_locks,
+                    100,
+                )
+                .await
+                {
+                    Ok(0) => {}
+                    Ok(count) => {
+                        tracing::info!(count, "Storefront average ratings refreshed");
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "Storefront average rating refresh failed");
+                    }
+                }
+            }
+            tick_count = tick_count.wrapping_add(1);
             if let Err(error) =
                 qrcardapio::application::team::cleanup_old_invitations(&maint_pool).await
             {

@@ -146,3 +146,11 @@ All `/dashboard/pos/*` routes require `TenantContext`, `no-store`, `no-referrer`
 - Push notification payloads for scheduled orders carry only the order number and localized slot timestamp (no customer PII).
 - `POST /dashboard/delivery/settings` authorizes `delivery.settings.update` before validating optional scheduling or half-and-half fields; `POST /dashboard/products/{id}/half-and-half` verifies CSRF and `menu.draft.edit` and filters `products` by `establishment_id`.
 - QR Tables, QR POS, and Connect external orders explicitly reject `half` inputs rather than silently ignoring them.
+
+## Order ratings, coupon rules, loyalty tiers and birthday bonus (ADR-028)
+
+- Null-capability operations `delivery.order.rate` and `delivery.rating.moderate` explicitly check that `delivery` lifecycle grants are not `GrantPolicy::Never`. Rating submission verifies establishment, storefront channel, `completed` state, 30-day window, and cancel-token hash in constant time, guarded by `delivery_rating_ip` (10/min/IP).
+- `delivery_rating_audit` stores only `action` and `actor_account_id` — never comment or reply text. Customer text renders via `textContent` only in storefront JS and Askama escaping on server templates.
+- Restricted coupons store `coupons.is_active = 0` so an older binary rolling back fails closed. Storefront quotes keep `first_order_only` and `max_per_customer` failures generic; only day/hour schedule rules reveal their window.
+- `loyalty_birthdays` collects day and month only (never birth year) with explicit consent, enforces a 30-day cooldown after edits against bonus farming, and is deleted automatically on LGPD erasure by `growth_erase_customer_data` (which also blanks rating comments and replies).
+- All new dashboard POSTs authorize before validating input, verify `_csrf`, and scope SQL queries by `establishment_id`.

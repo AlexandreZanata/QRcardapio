@@ -13,6 +13,9 @@ use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::domain::account::AccountRole;
 use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
 use crate::domain::delivery::coupon::{CouponInput, CouponKind};
+use crate::domain::delivery::coupon_rules::{
+    CouponRules, format_coupon_rules_summary, format_minute_hm, parse_time_minute,
+};
 use crate::domain::delivery::schedule::{
     DEFAULT_DAYS_AHEAD, DEFAULT_MIN_NOTICE_MINUTES, DEFAULT_SLOT_INTERVAL_MINUTES,
     DeliveryScheduleSettings,
@@ -25,7 +28,7 @@ use crate::http::handlers::categories::CsrfOnlyForm;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
-use crate::rendering::delivery::DeliverySettingsTemplate;
+use crate::rendering::delivery::{CouponView, DeliverySettingsTemplate};
 use crate::rendering::{PageMeta, render_html};
 
 const SETTINGS_PATH: &str = "/dashboard/delivery/settings";
@@ -61,6 +64,10 @@ pub struct StorefrontSettingsForm {
     pub max_orders_per_slot: Option<String>,
     #[serde(default)]
     pub half_and_half_pricing: Option<String>,
+    #[serde(default)]
+    pub has_rating_fields: Option<String>,
+    #[serde(default)]
+    pub show_average: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +93,7 @@ pub struct CouponForm {
     pub _csrf: String,
     pub code: String,
     pub kind: String,
+    #[serde(default)]
     pub value: String,
     #[serde(default)]
     pub min_subtotal: String,
@@ -103,6 +111,30 @@ pub struct CouponForm {
     pub allow_pickup: Option<String>,
     #[serde(default)]
     pub is_active: Option<String>,
+    #[serde(default)]
+    pub has_rule_fields: Option<String>,
+    #[serde(default)]
+    pub first_order_only: Option<String>,
+    #[serde(default)]
+    pub free_delivery: Option<String>,
+    #[serde(default)]
+    pub start_time: String,
+    #[serde(default)]
+    pub end_time: String,
+    #[serde(default)]
+    pub weekday_0: Option<String>,
+    #[serde(default)]
+    pub weekday_1: Option<String>,
+    #[serde(default)]
+    pub weekday_2: Option<String>,
+    #[serde(default)]
+    pub weekday_3: Option<String>,
+    #[serde(default)]
+    pub weekday_4: Option<String>,
+    #[serde(default)]
+    pub weekday_5: Option<String>,
+    #[serde(default)]
+    pub weekday_6: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +168,38 @@ pub async fn settings_page(
     }
     let view = delivery_settings::load_settings_view(&state.pool, &est.id).await?;
     let (jar, flash) = take_flash(jar);
+    let coupons = view
+        .coupons
+        .into_iter()
+        .map(|(coupon, rules_opt)| {
+            let real_is_active = rules_opt.as_ref().map_or(coupon.is_active, |r| r.is_active);
+            let rules = rules_opt.unwrap_or(CouponRules {
+                is_active: real_is_active,
+                ..CouponRules::default()
+            });
+            let value_input = if rules.free_delivery {
+                String::new()
+            } else {
+                match coupon.percent_bps.or(coupon.amount_centavos) {
+                    Some(v) => format!("{},{:02}", v / 100, v % 100),
+                    None => String::new(),
+                }
+            };
+            let weekday_checked =
+                [0, 1, 2, 3, 4, 5, 6].map(|d| (rules.weekdays_mask & (1 << d)) != 0);
+            let rule_summaries = format_coupon_rules_summary(&rules, locale);
+            CouponView {
+                coupon,
+                rules,
+                real_is_active,
+                value_input,
+                start_time_input: rules.start_minute.map(format_minute_hm).unwrap_or_default(),
+                end_time_input: rules.end_minute.map(format_minute_hm).unwrap_or_default(),
+                weekday_checked,
+                rule_summaries,
+            }
+        })
+        .collect();
     let tpl = DeliverySettingsTemplate {
         page: PageMeta::new(locale, "delivery.settings.page_title", flash)
             .with_member_role(tenant.role),
@@ -150,9 +214,11 @@ pub async fn settings_page(
         storefront: view.storefront,
         schedule_settings: view.schedule_settings,
         half_and_half_pricing: view.half_and_half_pricing,
+        show_average: view.show_average,
+        low_unanswered_ratings_count: view.low_unanswered_ratings_count,
         commercial: view.commercial,
         zones: view.zones,
-        coupons: view.coupons,
+        coupons,
         can_edit: access.settings,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
@@ -185,6 +251,9 @@ pub async fn save_settings_submit(
                 .ok_or(AppError::Validation("commerce.catalog.invalid_options"))
         })
         .transpose()?;
+    let show_average = (form.has_rating_fields.is_some() || form.show_average.is_some()).then_some(
+        matches!(form.show_average.as_deref(), Some("1" | "true" | "on")),
+    );
     delivery_settings::save_settings(
         &state.pool,
         &state.config,
@@ -204,6 +273,7 @@ pub async fn save_settings_submit(
         },
         schedule_settings,
         half_and_half_pricing,
+        show_average,
     )
     .await?;
     Ok(with_flash_redirect(
@@ -332,17 +402,55 @@ async fn save_coupon_inner(
     form: CouponForm,
 ) -> AppResult<Response> {
     verify_csrf(&tenant.auth, &form._csrf)?;
+    // Check role and capability before parsing coupon fields so unauthorized callers always get 403.
+    delivery_settings::authorize_settings_access(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &tenant.establishment.id,
+        tenant.role,
+    )
+    .await?;
+    let free_delivery = form.free_delivery.is_some();
     let kind = CouponKind::parse(form.kind.trim())
         .ok_or(AppError::Validation("delivery.invalid_coupon"))?;
-    let value = parse_price_centavos(&form.value)
-        .map_err(|_| AppError::Validation("delivery.invalid_coupon"))?;
+    let value = if free_delivery && form.value.trim().is_empty() {
+        1
+    } else {
+        parse_price_centavos(&form.value)
+            .map_err(|_| AppError::Validation("delivery.invalid_coupon"))?
+    };
     let min_subtotal_centavos = parse_optional_price(&form.min_subtotal)?.unwrap_or(0);
     let valid_from = parse_optional_datetime(&form.valid_from)?;
     let valid_until = parse_optional_datetime(&form.valid_until)?;
     let max_redemptions = parse_optional_i64(&form.max_redemptions)?;
     let max_per_customer = parse_optional_i64(&form.max_per_customer)?;
+    let weekdays_mask = if form.has_rule_fields.is_some() {
+        [
+            form.weekday_0.is_some(),
+            form.weekday_1.is_some(),
+            form.weekday_2.is_some(),
+            form.weekday_3.is_some(),
+            form.weekday_4.is_some(),
+            form.weekday_5.is_some(),
+            form.weekday_6.is_some(),
+        ]
+        .iter()
+        .enumerate()
+        .fold(0i64, |acc, (i, on)| if *on { acc | (1 << i) } else { acc })
+    } else {
+        127
+    };
+    let rules = CouponRules {
+        first_order_only: form.first_order_only.is_some(),
+        weekdays_mask,
+        start_minute: parse_time_minute(&form.start_time)?,
+        end_minute: parse_time_minute(&form.end_time)?,
+        free_delivery,
+        is_active: form.is_active.is_some(),
+    };
 
-    delivery_settings::save_coupon(
+    delivery_settings::save_coupon_with_rules(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
@@ -362,6 +470,7 @@ async fn save_coupon_inner(
             allow_pickup: form.allow_pickup.is_some(),
             is_active: form.is_active.is_some(),
         },
+        rules,
     )
     .await?;
     Ok(with_flash_redirect(

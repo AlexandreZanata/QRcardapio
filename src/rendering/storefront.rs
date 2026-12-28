@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::domain::commerce::business_hours::Schedule;
 use crate::domain::commerce::catalog_snapshot::CatalogContent;
 use crate::domain::commerce::half_and_half::HalfAndHalfPricingRule;
+use crate::domain::delivery::ratings::PublicRatingAverage;
 use crate::domain::delivery::schedule::DeliveryScheduleSettings;
 use crate::domain::delivery::storefront::StorefrontSettings;
 use crate::domain::delivery::zone::DeliveryZone;
@@ -31,6 +32,8 @@ pub struct StorefrontCatalogJson {
     pub zones: Vec<StorefrontZoneJson>,
     pub schedule: StorefrontScheduleJson,
     pub payments: StorefrontPaymentsJson,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<PublicRatingAverage>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -218,6 +221,9 @@ pub struct StorefrontTemplate {
     pub from_label: String,
     pub cart_open_text: String,
     pub privacy_notice_text: String,
+    pub rating_display: Option<String>,
+    pub rating_count: i64,
+    pub rating_aria_label: String,
     pub categories: Vec<StorefrontCategoryView>,
     pub storefront_data_json: String,
     pub storefront_i18n_json: String,
@@ -258,6 +264,7 @@ pub fn build_storefront_catalog_json(
         zones: zones.iter().map(StorefrontZoneJson::from).collect(),
         schedule: StorefrontScheduleJson::from_parts(schedule, schedule_settings),
         payments: settings.into(),
+        rating: None,
     }
 }
 
@@ -374,6 +381,18 @@ pub fn render_storefront_html(
         .t(locale, "storefront.privacy_notice")
         .replace("{establishment}", &payload.name);
 
+    let (rating_display, rating_count, rating_aria_label) = match payload.rating {
+        Some(avg) => {
+            let formatted = avg.format_average(locale);
+            let label = cat
+                .t(locale, "storefront.rating_summary")
+                .replace("{average}", &formatted)
+                .replace("{count}", &avg.count.to_string());
+            (Some(formatted), avg.count, label)
+        }
+        None => (None, 0, String::new()),
+    };
+
     let tpl = StorefrontTemplate {
         locale_code: locale.code(),
         establishment_name: payload.name.clone(),
@@ -402,6 +421,9 @@ pub fn render_storefront_html(
         from_label: cat.t(locale, "storefront.from_price").to_owned(),
         cart_open_text: cat.t(locale, "storefront.view_cart").to_owned(),
         privacy_notice_text,
+        rating_display,
+        rating_count,
+        rating_aria_label,
         categories,
         storefront_data_json,
         storefront_i18n_json: cat.storefront_embedded_json().to_owned(),

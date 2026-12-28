@@ -2,6 +2,7 @@ pub mod api;
 pub mod orders;
 pub mod public;
 mod push;
+pub mod ratings;
 pub mod settings;
 
 use axum::Router;
@@ -26,6 +27,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/storefront/v1/{slug}/orders/{order_id}/cancel",
             post(api::cancel_order),
+        )
+        .route(
+            "/api/storefront/v1/{slug}/orders/{order_id}/rating",
+            post(ratings::post_rating),
         )
         .layer(DefaultBodyLimit::max(STOREFRONT_API_BODY_LIMIT))
         .layer(from_fn(no_store));
@@ -72,6 +77,15 @@ pub fn router() -> Router<AppState> {
             post(settings::unpublish_submit),
         )
         .route("/dashboard/delivery/orders", get(orders::orders_page))
+        .route("/dashboard/delivery/ratings", get(ratings::ratings_page))
+        .route(
+            "/dashboard/delivery/ratings/{order_id}/reply",
+            post(ratings::reply_submit),
+        )
+        .route(
+            "/dashboard/delivery/ratings/{order_id}/hide",
+            post(ratings::hide_submit),
+        )
         .route(
             "/dashboard/delivery/manifest.webmanifest",
             get(push::manifest),

@@ -218,6 +218,17 @@ impl PreparedFiles {
         prune_catalogs(&self.active);
         Ok(())
     }
+
+    /// Replaces only `sw.js` and `index.html` when refreshing the storefront rating average so
+    /// immutable `catalog.v{version}.json`, manifests, themes and media files stay untouched.
+    pub fn install_rating_only(self) -> AppResult<()> {
+        fs::rename(self.stage.path().join("sw.js"), self.active.join("sw.js"))?;
+        fs::rename(
+            self.stage.path().join("index.html"),
+            self.active.join("index.html"),
+        )?;
+        Ok(())
+    }
 }
 
 fn filename_for<'a>(scope: &str, url: &'a str) -> AppResult<&'a str> {

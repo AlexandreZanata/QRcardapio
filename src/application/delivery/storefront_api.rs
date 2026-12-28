@@ -331,9 +331,10 @@ pub async fn place_order(
         None,
     )
     .await?;
-    let effective_fee = zone_fee(zone.as_ref(), subtotal);
+    let base_fee = zone_fee(zone.as_ref(), subtotal);
+    let free_delivery = coupon.as_ref().is_some_and(|(_, _, free)| *free);
     let no_coupon_target = CheckoutTarget {
-        delivery_fee_centavos: effective_fee,
+        delivery_fee_centavos: base_fee,
         ..base_target
     };
     if coupon.is_none() && coupon_status.is_some() {
@@ -357,7 +358,8 @@ pub async fn place_order(
     }
 
     let target = CheckoutTarget {
-        discount: coupon.as_ref().map(|(_, discount)| *discount),
+        delivery_fee_centavos: if free_delivery { 0 } else { base_fee },
+        discount: coupon.as_ref().map(|(_, discount, _)| *discount),
         ..no_coupon_target
     };
     let request = CheckoutRequest {
@@ -424,7 +426,7 @@ pub async fn place_order(
                     None
                 };
                 let (meta_coupon_id, meta_coupon_code) = match &coupon {
-                    Some((ResolvedCoupon::Delivery(delivery_coupon), _)) => {
+                    Some((ResolvedCoupon::Delivery(delivery_coupon), _, _)) => {
                         let cid = customer_id.as_deref().ok_or_else(|| {
                             AppError::Internal("missing customer on Delivery order".into())
                         })?;
@@ -450,7 +452,7 @@ pub async fn place_order(
                             return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
                                 &fresh,
                                 zone.as_ref(),
-                                Some(StorefrontCouponResult { status: "invalid" }),
+                                Some(StorefrontCouponResult::invalid()),
                                 loyalty_active,
                                 schedule_settings.scheduling_enabled,
                                 scheduled_for,
@@ -461,7 +463,7 @@ pub async fn place_order(
                             Some(delivery_coupon.code.clone()),
                         )
                     }
-                    Some((ResolvedCoupon::Loyalty(code), _)) => {
+                    Some((ResolvedCoupon::Loyalty(code), _, _)) => {
                         let sub = subtotal.unwrap_or(0);
                         let consumed = loyalty_checkout::evaluate_or_consume_coupon_in(
                             &mut tx,
@@ -487,7 +489,7 @@ pub async fn place_order(
                             return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
                                 &fresh,
                                 zone.as_ref(),
-                                Some(StorefrontCouponResult { status: "invalid" }),
+                                Some(StorefrontCouponResult::invalid()),
                                 loyalty_active,
                                 schedule_settings.scheduling_enabled,
                                 scheduled_for,

@@ -1,4 +1,7 @@
 mod files;
+mod rating_refresh;
+
+pub use rating_refresh::refresh_storefront_rating_locked;
 
 use std::collections::HashMap;
 use std::fs;
@@ -23,8 +26,8 @@ use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
 use crate::infrastructure::database::queries::{
-    business_hours, catalog_snapshots, delivery_schedule, delivery_storefronts, delivery_zones,
-    find_establishment_by_id, product_half_and_half,
+    business_hours, catalog_snapshots, delivery_ratings, delivery_schedule, delivery_storefronts,
+    delivery_zones, find_establishment_by_id, product_half_and_half,
 };
 use crate::infrastructure::storage::resolve_safe_subpath;
 use crate::rendering::storefront::{
@@ -114,12 +117,14 @@ pub(crate) async fn publish_storefront_locked(
         return Err(AppError::Validation("delivery.mode_unavailable"));
     }
     let zones = delivery_zones::list_active_for_establishment(&mut *tx, est_id).await?;
+    let show_average = delivery_ratings::show_average_setting(&mut *tx, est_id).await?;
+    let rating = delivery_ratings::public_average(&mut *tx, est_id, show_average).await?;
     let previous = catalog_snapshots::current_in(&mut tx, est_id, CHANNEL).await?;
     let (mut payload, content) = match kind {
         PublicationKind::Manual => {
             let (menu, content) = catalog_snapshots::capture_in(&mut tx, est_id).await?;
             let (logo, cover, photos) = images(&menu, &content);
-            let payload = build_storefront_catalog_json(
+            let mut payload = build_storefront_catalog_json(
                 &menu.establishment,
                 &storefront,
                 &content,
@@ -130,6 +135,7 @@ pub(crate) async fn publish_storefront_locked(
                 cover,
                 &photos,
             );
+            payload.rating = rating;
             (payload, content)
         }
         PublicationKind::Derived => {
@@ -163,6 +169,7 @@ pub(crate) async fn publish_storefront_locked(
             payload.zones = zones.iter().map(StorefrontZoneJson::from).collect();
             payload.schedule = StorefrontScheduleJson::from_parts(&schedule, &schedule_settings);
             payload.payments = (&storefront).into();
+            payload.rating = rating;
             (payload, content)
         }
     };
@@ -261,7 +268,7 @@ fn images(
     (logo, cover, photos)
 }
 
-fn decode_payload(json: &str) -> AppResult<StorefrontCatalogJson> {
+pub(super) fn decode_payload(json: &str) -> AppResult<StorefrontCatalogJson> {
     serde_json::from_str(json)
         .map_err(|error| AppError::Internal(format!("storefront recovery payload: {error}")))
 }

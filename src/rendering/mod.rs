@@ -8,6 +8,7 @@ pub mod connect;
 pub mod custom_domains;
 pub mod dashboard;
 pub mod delivery;
+pub mod delivery_ratings;
 pub mod error_page;
 pub mod fleet;
 pub mod google;
