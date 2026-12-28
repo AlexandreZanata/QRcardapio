@@ -7,10 +7,11 @@ use super::audit;
 use super::business_hours;
 use super::establishments::mark_menu_draft_changed;
 use super::mappers::row_to_media;
+use super::media::{delete_media_asset_in, insert_replacement_in, take_media_asset_in};
 use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::menu_profile::{MenuPlace, PublicMenuProfile};
-use crate::domain::publication::MenuSnapshot;
-use crate::error::{AppError, AppResult};
+use crate::domain::publication::{MediaAsset, MenuSnapshot};
+use crate::error::AppResult;
 use crate::infrastructure::database::begin_immediate;
 
 #[derive(sqlx::FromRow)]
@@ -149,15 +150,18 @@ pub async fn save_menu_info(
     let mut tx = begin_immediate(pool).await?;
     let old = load_in(&mut tx, scope.est_id).await?;
 
-    let mut toggle_fields = Vec::new();
-    if old.show_hours != next.show_hours {
-        toggle_fields.push("show_hours");
-    }
-    if old.show_service_modes != next.show_service_modes {
-        toggle_fields.push("show_service_modes");
-    }
-    let address_changed = old.show_address != next.show_address
-        || old.street != next.street
+    let switches: Vec<&str> = [
+        ("show_hours", old.show_hours != next.show_hours),
+        (
+            "show_service_modes",
+            old.show_service_modes != next.show_service_modes,
+        ),
+        ("show_address", old.show_address != next.show_address),
+    ]
+    .into_iter()
+    .filter_map(|(field, changed)| changed.then_some(field))
+    .collect();
+    let address_changed = old.street != next.street
         || old.street_number != next.street_number
         || old.complement != next.complement
         || old.neighborhood != next.neighborhood
@@ -165,7 +169,7 @@ pub async fn save_menu_info(
         || old.uf != next.uf
         || old.cep != next.cep;
 
-    if toggle_fields.is_empty() && !address_changed {
+    if switches.is_empty() && !address_changed {
         tx.commit().await?;
         return Ok(false);
     }
@@ -204,12 +208,11 @@ pub async fn save_menu_info(
     .await?;
 
     mark_menu_draft_changed(&mut tx, scope.est_id, now).await?;
-    if !toggle_fields.is_empty() {
+    if !switches.is_empty() {
         audit::append_in(
             &mut tx,
             scope,
-            NewAuditEntry::new(AuditAction::SettingsChanged)
-                .details(json!({ "fields": toggle_fields })),
+            NewAuditEntry::new(AuditAction::SettingsChanged).details(json!({ "fields": switches })),
         )
         .await?;
     }
@@ -217,9 +220,7 @@ pub async fn save_menu_info(
         audit::append_in(
             &mut tx,
             scope,
-            NewAuditEntry::new(AuditAction::AddressChanged).details(json!({
-                "visible": next.show_address
-            })),
+            NewAuditEntry::new(AuditAction::AddressChanged),
         )
         .await?;
     }
@@ -227,38 +228,24 @@ pub async fn save_menu_info(
     Ok(true)
 }
 
-/// Replaces or clears `cover_asset_id` inside an existing write transaction, validating ownership.
-/// Returns the previous `cover_asset_id` so the caller can remove unreferenced files after commit.
-pub(crate) async fn set_cover_in(
-    conn: &mut SqliteConnection,
+/// Stores `cover` in place of the present cover, or removes it when `None`. The image is inserted here
+/// with the id of its establishment, so a cover never points to an image of another one. Returns the
+/// cover that lost its place: remove its files.
+pub(crate) async fn set_cover_with_scope(
+    pool: &SqlitePool,
     scope: AuditScope<'_>,
-    asset_id: Option<&str>,
+    cover: Option<&MediaAsset>,
     now: &str,
-) -> AppResult<Option<String>> {
-    if let Some(id) = asset_id {
-        let owns: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM media_assets WHERE id = ? AND establishment_id = ?)",
-        )
-        .bind(id)
-        .bind(scope.est_id)
-        .fetch_one(&mut *conn)
-        .await?;
-        if !owns {
-            return Err(AppError::Forbidden("error.forbidden"));
-        }
-    }
-    let old: Option<String> = sqlx::query_scalar(
-        "SELECT cover_asset_id FROM public_menu_profiles WHERE establishment_id = ?",
-    )
-    .bind(scope.est_id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .flatten();
-
-    if old.as_deref() == asset_id {
+) -> AppResult<Option<MediaAsset>> {
+    let mut tx = begin_immediate(pool).await?;
+    let old_id = load_in(&mut tx, scope.est_id).await?.cover_asset_id;
+    if cover.is_none() && old_id.is_none() {
         return Ok(None);
     }
-
+    let replaced = match cover {
+        Some(cover) => insert_replacement_in(&mut tx, cover, old_id.as_deref()).await?,
+        None => take_media_asset_in(&mut tx, scope.est_id, old_id.as_deref()).await?,
+    };
     sqlx::query(
         "INSERT INTO public_menu_profiles (establishment_id, cover_asset_id, updated_at)
          VALUES (?, ?, ?)
@@ -267,22 +254,26 @@ pub(crate) async fn set_cover_in(
             updated_at = excluded.updated_at",
     )
     .bind(scope.est_id)
-    .bind(asset_id)
+    .bind(cover.map(|cover| &cover.id))
     .bind(now)
-    .execute(&mut *conn)
+    .execute(&mut *tx)
     .await?;
+    if let Some(old) = &replaced {
+        delete_media_asset_in(&mut tx, scope.est_id, &old.id).await?;
+    }
 
-    mark_menu_draft_changed(&mut *conn, scope.est_id, now).await?;
-    let action_kind = if asset_id.is_some() {
+    mark_menu_draft_changed(&mut tx, scope.est_id, now).await?;
+    let action = if cover.is_some() {
         "updated"
     } else {
         "removed"
     };
     audit::append_in(
-        &mut *conn,
+        &mut tx,
         scope,
-        NewAuditEntry::new(AuditAction::CoverChanged).details(json!({ "action": action_kind })),
+        NewAuditEntry::new(AuditAction::CoverChanged).details(json!({ "action": action })),
     )
     .await?;
-    Ok(old)
+    tx.commit().await?;
+    Ok(replaced)
 }

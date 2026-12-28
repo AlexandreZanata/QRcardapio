@@ -4,7 +4,7 @@ pub mod preprocess;
 use std::sync::Arc;
 
 use image::ImageFormat;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::domain::ocr::OcrSourceKind;
 use crate::error::{AppError, AppResult};
@@ -12,6 +12,8 @@ use crate::error::{AppError, AppResult};
 pub const MAX_OCR_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_OCR_PDF_BYTES: usize = 15 * 1024 * 1024;
 pub const MAX_OCR_PDF_PAGES: u32 = 8;
+/// Refusal of a page that would need OCR when the month has no pages left.
+pub const OCR_LIMIT_REACHED: AppError = AppError::Validation("settings.ocr_limit_reached");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OcrUploadKind {
@@ -77,17 +79,37 @@ impl OcrService {
         }
     }
 
-    pub async fn extract_file(&self, raw_bytes: Vec<u8>) -> AppResult<OcrExtractionResult> {
-        let kind = detect_upload_kind(&raw_bytes)?;
-        let _permit = self
+    /// Waits for the single place where a file is read.
+    pub async fn turn(&self) -> AppResult<OcrTurn> {
+        let permit = self
             .semaphore
-            .acquire()
+            .clone()
+            .acquire_owned()
             .await
             .map_err(|_| AppError::Internal("ocr semaphore closed".into()))?;
+        Ok(OcrTurn { _permit: permit })
+    }
+}
 
+/// The right to read one file. Hold it until the import is stored: the next reading then finds
+/// its pages in the monthly sum.
+pub struct OcrTurn {
+    _permit: OwnedSemaphorePermit,
+}
+
+impl OcrTurn {
+    /// With `scan_allowed = false` only a PDF that carries its own text is read. An image or a
+    /// scanned PDF is refused before the slow part.
+    pub async fn extract(
+        &self,
+        kind: OcrUploadKind,
+        raw_bytes: Vec<u8>,
+        scan_allowed: bool,
+    ) -> AppResult<OcrExtractionResult> {
         match kind {
+            OcrUploadKind::Image if !scan_allowed => Err(OCR_LIMIT_REACHED),
             OcrUploadKind::Image => local_engine::extract_from_image(raw_bytes).await,
-            OcrUploadKind::Pdf => local_engine::extract_from_pdf(raw_bytes).await,
+            OcrUploadKind::Pdf => local_engine::extract_from_pdf(raw_bytes, scan_allowed).await,
         }
     }
 }

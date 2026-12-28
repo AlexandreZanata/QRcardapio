@@ -161,6 +161,7 @@ pub struct AuditEntryRow {
     pub resolved_product_name: Option<String>,
     pub resolved_category_name: Option<String>,
     pub resolved_variation_name: Option<String>,
+    pub resolved_group_name: Option<String>,
     pub resolved_option_name: Option<String>,
     pub resolved_member_email: Option<String>,
     pub resolved_member_label: Option<String>,
@@ -185,6 +186,8 @@ pub struct AuditQuery<'a> {
     pub cutoff_ms: i64,
 }
 
+/// One page of the history. The accounts are joined without asking for a membership of today: the
+/// rows belong to this establishment, and a person who left keeps the name that the owner knows.
 pub async fn list_page(
     pool: &SqlitePool,
     est_id: &str,
@@ -199,9 +202,10 @@ pub async fn list_page(
                    AND i.accepted_at IS NOT NULL
                  ORDER BY i.accepted_at DESC LIMIT 1) AS actor_label,
                 e.action, e.subject_kind, e.subject_id, e.subject_name,
-                p.name AS resolved_product_name,
+                COALESCE(p.name, vp.name) AS resolved_product_name,
                 c.name AS resolved_category_name,
                 v.name AS resolved_variation_name,
+                g.name AS resolved_group_name,
                 o.name AS resolved_option_name,
                 ma.email AS resolved_member_email,
                 (SELECT NULLIF(TRIM(mi.label), '') FROM member_invitations mi
@@ -218,15 +222,14 @@ pub async fn list_page(
            ON e.subject_kind = 'category' AND c.id = e.subject_id AND c.establishment_id = e.establishment_id
          LEFT JOIN product_variations v
            ON e.subject_kind = 'variation' AND v.id = e.subject_id AND v.establishment_id = e.establishment_id
+         LEFT JOIN products vp
+           ON vp.id = v.product_id AND vp.establishment_id = v.establishment_id
          LEFT JOIN addon_options o
            ON e.subject_kind = 'addon_option' AND o.id = e.subject_id AND o.establishment_id = e.establishment_id
+         LEFT JOIN addon_groups g
+           ON g.id = o.group_id AND g.establishment_id = o.establishment_id
          LEFT JOIN accounts ma
            ON e.subject_kind = 'member' AND ma.id = e.subject_id
-              AND (EXISTS (SELECT 1 FROM establishment_members em
-                           WHERE em.establishment_id = e.establishment_id AND em.account_id = e.subject_id)
-                   OR EXISTS (SELECT 1 FROM establishment_member_roles er
-                              WHERE er.establishment_id = e.establishment_id AND er.account_id = e.subject_id)
-                   OR e.actor_account_id = e.subject_id)
          WHERE e.establishment_id = ",
     );
     qb.push_bind(est_id);

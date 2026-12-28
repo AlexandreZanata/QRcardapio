@@ -305,14 +305,7 @@ async fn build_index_template(
         active_nav: "ocr",
         csrf_token: tenant.auth.csrf_token.clone(),
         imports,
-        ocr_used: meter.used,
-        ocr_limit: meter.limit,
-        ocr_percent: meter.percent(),
-        ocr_progress: meter.progress_value(),
-        ocr_warning: meter.is_warning(),
-        ocr_at_limit: meter.is_at_limit(),
-        ocr_reset_iso: reset_on.to_string(),
-        ocr_reset_label: crate::rendering::analytics::format_date(reset_on, locale),
+        ocr: crate::rendering::usage::OcrMeterView::new(meter, reset_on, locale),
         error_key: err_key,
     })
 }

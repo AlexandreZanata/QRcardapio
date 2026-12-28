@@ -2,9 +2,11 @@ use sqlx::{Row, SqliteConnection, SqlitePool};
 
 use super::audit;
 use super::mappers::row_to_category;
+use super::media::take_media_asset_in;
 use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::category::Category;
-use crate::error::AppResult;
+use crate::domain::publication::MediaAsset;
+use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 
 pub async fn list_categories_for_est(pool: &SqlitePool, est_id: &str) -> AppResult<Vec<Category>> {
@@ -146,21 +148,14 @@ pub async fn update_category_for_est(
     Ok(true)
 }
 
-pub async fn delete_category_for_est(
-    pool: &SqlitePool,
-    est_id: &str,
-    cat_id: &str,
-    now: &str,
-) -> AppResult<bool> {
-    delete_category_with_scope(pool, AuditScope::system(est_id), cat_id, now).await
-}
-
+/// Deletes a category with its products and the rows of their photos, which are returned: remove
+/// their files.
 pub async fn delete_category_with_scope(
     pool: &SqlitePool,
     scope: AuditScope<'_>,
     cat_id: &str,
     now: &str,
-) -> AppResult<bool> {
+) -> AppResult<Vec<MediaAsset>> {
     let est_id = scope.est_id;
     let mut tx = begin_immediate(pool).await?;
     let name: Option<String> =
@@ -170,22 +165,23 @@ pub async fn delete_category_with_scope(
             .fetch_optional(&mut *tx)
             .await?;
     let Some(name) = name else {
-        return Ok(false);
+        return Err(AppError::NotFound("error.not_found"));
     };
-    let product_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM products WHERE establishment_id = ? AND category_id = ?",
+    let photo_ids: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT image_asset_id FROM products WHERE establishment_id = ? AND category_id = ?",
     )
     .bind(est_id)
     .bind(cat_id)
-    .fetch_one(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
-    let res = sqlx::query("DELETE FROM categories WHERE id = ? AND establishment_id = ?")
+    sqlx::query("DELETE FROM categories WHERE id = ? AND establishment_id = ?")
         .bind(cat_id)
         .bind(est_id)
         .execute(&mut *tx)
         .await?;
-    if res.rows_affected() == 0 {
-        return Ok(false);
+    let mut photos = Vec::new();
+    for photo_id in &photo_ids {
+        photos.extend(take_media_asset_in(&mut tx, est_id, photo_id.as_deref()).await?);
     }
 
     sqlx::query(
@@ -201,12 +197,12 @@ pub async fn delete_category_with_scope(
         NewAuditEntry::new(AuditAction::CategoryRemoved)
             .subject("category", cat_id)
             .removed_name(&name)
-            .quantity(product_count),
+            .quantity(photo_ids.len() as i64),
     )
     .await?;
 
     tx.commit().await?;
-    Ok(true)
+    Ok(photos)
 }
 
 pub async fn move_category_for_est(

@@ -2,21 +2,19 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use super::images::{ensure_storage_left, remove_unused_files};
 use crate::domain::audit::AuditScope;
 use crate::domain::category::Category;
 use crate::domain::establishment::{sanitize_optional_text, validate_non_empty_name};
 use crate::domain::product::{Product, parse_price_centavos};
 use crate::domain::publication::MediaKind;
-use crate::domain::usage::media_upload_allowed;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::assets::AssetProcessor;
 use crate::infrastructure::database::queries::{
-    delete_category_with_scope, delete_media_asset_for_est, delete_product_with_scope,
-    find_category_for_est, find_media_asset_for_est, find_product_for_est,
-    insert_category_with_scope, insert_media_asset_within_limit, insert_product_with_scope,
-    list_products_for_est, move_category_for_est, move_product_for_est, remove_files_if_unused,
+    PhotoChange, delete_category_with_scope, delete_product_with_scope, find_category_for_est,
+    find_product_for_est, insert_category_with_scope, insert_product_with_scope,
+    move_category_for_est, move_product_for_est, remove_files_if_unused,
     toggle_product_availability_with_scope, update_category_for_est, update_product_with_scope,
-    usage,
 };
 
 pub struct CategoryInput<'a> {
@@ -108,23 +106,8 @@ pub async fn delete_category<'a>(
 ) -> AppResult<()> {
     let scope = est_id.into();
     let est_id = scope.est_id;
-    let products = list_products_for_est(pool, est_id).await?;
-    let mut orphaned_assets = Vec::new();
-    for p in products.into_iter().filter(|p| p.category_id == cat_id) {
-        if let Some(asset_id) = p.image_asset_id
-            && let Some(asset) = find_media_asset_for_est(pool, est_id, &asset_id).await?
-        {
-            orphaned_assets.push(asset);
-        }
-    }
-
     let now = Utc::now().to_rfc3339();
-    if !delete_category_with_scope(pool, scope, cat_id, &now).await? {
-        return Err(AppError::NotFound("error.not_found"));
-    }
-
-    for asset in orphaned_assets {
-        let _ = delete_media_asset_for_est(pool, est_id, &asset.id).await;
+    for asset in delete_category_with_scope(pool, scope, cat_id, &now).await? {
         remove_files_if_unused(pool, assets, est_id, &asset).await;
     }
     Ok(())
@@ -164,17 +147,10 @@ pub async fn create_product<'a>(
 
     let image_asset = match image_bytes {
         Some(bytes) if !bytes.is_empty() => {
-            let used_before = usage::media_bytes_used(pool, est_id).await?;
-            if !media_upload_allowed(used_before, 0, 1) {
-                return Err(AppError::Validation("settings.storage_limit_reached"));
-            }
+            ensure_storage_left(pool, est_id).await?;
             let (asset, _, _) = assets
                 .process_and_store(est_id, MediaKind::ProductImage, bytes)
                 .await?;
-            if let Err(err) = insert_media_asset_within_limit(pool, &asset, 0).await {
-                remove_files_if_unused(pool, assets, est_id, &asset).await;
-                return Err(err);
-            }
             Some(asset)
         }
         _ => None,
@@ -200,13 +176,9 @@ pub async fn create_product<'a>(
         updated_at: now,
     };
 
-    if let Err(err) = insert_product_with_scope(pool, scope, &prod).await {
-        if let Some(asset) = image_asset {
-            let _ = delete_media_asset_for_est(pool, est_id, &asset.id).await;
-            remove_files_if_unused(pool, assets, est_id, &asset).await;
-        }
-        return Err(err);
-    }
+    let photo = image_asset.as_ref();
+    let saved = insert_product_with_scope(pool, scope, &prod, photo).await;
+    remove_unused_files(pool, assets, est_id, photo, saved.map(|()| None)).await?;
 
     find_product_for_est(pool, est_id, &prod.id)
         .await?
@@ -238,84 +210,40 @@ pub async fn update_product<'a>(
         return Err(AppError::Forbidden("error.forbidden"));
     }
 
-    let mut next_asset_id = existing.image_asset_id.clone();
-    let mut asset_to_cleanup: Option<String> = None;
-    let mut inserted_new_asset = None;
-
-    if let Some(bytes) = new_image
-        && !bytes.is_empty()
-    {
-        let replaced_bytes = match existing.image_asset_id.as_deref() {
-            Some(old_id) => find_media_asset_for_est(pool, est_id, old_id)
-                .await?
-                .map_or(0, |a| a.byte_size),
-            None => 0,
-        };
-        let used_before = usage::media_bytes_used(pool, est_id).await?;
-        if replaced_bytes == 0 && !media_upload_allowed(used_before, 0, 1) {
-            return Err(AppError::Validation("settings.storage_limit_reached"));
-        }
-        let (new_asset, _, _) = assets
-            .process_and_store(est_id, MediaKind::ProductImage, bytes)
-            .await?;
-        if let Err(err) = insert_media_asset_within_limit(pool, &new_asset, replaced_bytes).await {
-            remove_files_if_unused(pool, assets, est_id, &new_asset).await;
-            return Err(err);
-        }
-        asset_to_cleanup = existing.image_asset_id.clone();
-        next_asset_id = Some(new_asset.id.clone());
-        inserted_new_asset = Some(new_asset);
-    } else if remove_image {
-        asset_to_cleanup = existing.image_asset_id.clone();
-        next_asset_id = None;
-    }
-
-    let now = Utc::now().to_rfc3339();
-    let update_res = update_product_with_scope(
-        pool,
-        scope,
-        prod_id,
-        input.category_id,
-        &name,
-        &sanitize_optional_text(input.name_en, 100),
-        &sanitize_optional_text(input.name_es, 100),
-        &sanitize_optional_text(input.description, 320),
-        &sanitize_optional_text(input.description_en, 320),
-        &sanitize_optional_text(input.description_es, 320),
-        price_centavos,
-        next_asset_id.as_deref(),
-        input.is_available,
-        input.is_visible,
-        &now,
-    )
-    .await;
-
-    let ok = match update_res {
-        Ok(ok) => ok,
-        Err(err) => {
-            if let Some(new_asset) = inserted_new_asset {
-                let _ = delete_media_asset_for_est(pool, est_id, &new_asset.id).await;
-                remove_files_if_unused(pool, assets, est_id, &new_asset).await;
+    let new_photo = match new_image {
+        Some(bytes) if !bytes.is_empty() => {
+            if existing.image_asset_id.is_none() {
+                ensure_storage_left(pool, est_id).await?;
             }
-            return Err(err);
+            let (asset, _, _) = assets
+                .process_and_store(est_id, MediaKind::ProductImage, bytes)
+                .await?;
+            Some(asset)
         }
+        _ => None,
     };
-    if !ok {
-        if let Some(new_asset) = inserted_new_asset {
-            let _ = delete_media_asset_for_est(pool, est_id, &new_asset.id).await;
-            remove_files_if_unused(pool, assets, est_id, &new_asset).await;
-        }
-        return Err(AppError::NotFound("error.not_found"));
-    }
+    let photo = match &new_photo {
+        Some(asset) => PhotoChange::Replace(asset),
+        None if remove_image => PhotoChange::Remove,
+        None => PhotoChange::Keep,
+    };
 
-    if let Some(old_id) = asset_to_cleanup
-        && let Some(old_asset) = find_media_asset_for_est(pool, est_id, &old_id).await?
-    {
-        let _ = delete_media_asset_for_est(pool, est_id, &old_asset.id).await;
-        remove_files_if_unused(pool, assets, est_id, &old_asset).await;
-    }
-
-    Ok(())
+    let prod = Product {
+        category_id: input.category_id.to_string(),
+        name,
+        name_en: sanitize_optional_text(input.name_en, 100),
+        name_es: sanitize_optional_text(input.name_es, 100),
+        description: sanitize_optional_text(input.description, 320),
+        description_en: sanitize_optional_text(input.description_en, 320),
+        description_es: sanitize_optional_text(input.description_es, 320),
+        price_centavos,
+        is_available: input.is_available,
+        is_visible: input.is_visible,
+        updated_at: Utc::now().to_rfc3339(),
+        ..existing
+    };
+    let saved = update_product_with_scope(pool, scope, &prod, photo).await;
+    remove_unused_files(pool, assets, est_id, new_photo.as_ref(), saved).await
 }
 
 pub async fn toggle_product_availability<'a>(
@@ -337,23 +265,9 @@ pub async fn delete_product<'a>(
 ) -> AppResult<()> {
     let scope = est_id.into();
     let est_id = scope.est_id;
-    let existing = find_product_for_est(pool, est_id, prod_id)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))?;
-
     let now = Utc::now().to_rfc3339();
-    if !delete_product_with_scope(pool, scope, prod_id, &now).await? {
-        return Err(AppError::NotFound("error.not_found"));
-    }
-
-    if let Some(asset_id) = existing.image_asset_id
-        && let Some(asset) = find_media_asset_for_est(pool, est_id, &asset_id).await?
-    {
-        let _ = delete_media_asset_for_est(pool, est_id, &asset.id).await;
-        remove_files_if_unused(pool, assets, est_id, &asset).await;
-    }
-
-    Ok(())
+    let removed = delete_product_with_scope(pool, scope, prod_id, &now).await;
+    remove_unused_files(pool, assets, est_id, None, removed).await
 }
 
 pub async fn move_product(

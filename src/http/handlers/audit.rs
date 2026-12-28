@@ -64,6 +64,7 @@ pub async fn audit_page(
         format!("/dashboard/audit?{}", params.join("&"))
     });
 
+    let me = &tenant.auth.account.id;
     let tpl = AuditTemplate {
         page: PageMeta::new(locale, "audit.page_title", None).with_member_role(tenant.role),
         brand_name: tenant.establishment.name,
@@ -73,8 +74,13 @@ pub async fn audit_page(
         active_nav: "settings",
         csrf_token: tenant.auth.csrf_token,
         action_options: build_action_options(locale, data.selected_action),
-        actor_options: build_actor_options(&data.actors, data.selected_person.as_deref()),
-        days: group_entries_by_day(&data.rows, &data.time_zone, locale),
+        actor_options: build_actor_options(
+            &data.actors,
+            data.selected_person.as_deref(),
+            me,
+            locale,
+        ),
+        days: group_entries_by_day(&data.rows, &data.time_zone, me, locale),
         selected_action: selected_action_str,
         selected_person: selected_person_str,
         has_filters,

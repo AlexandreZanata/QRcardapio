@@ -66,6 +66,34 @@ impl PublicMenuProfile {
         Ok(Some(normalized))
     }
 
+    /// The message of each address field that has to be corrected, in the order of the form.
+    pub fn address_errors(&self) -> Vec<(&'static str, &'static str)> {
+        if !self.show_address && !self.has_any_address_input() {
+            return Vec::new();
+        }
+        let address = self.postal_address();
+        address
+            .invalid_fields()
+            .into_iter()
+            .map(|field| {
+                let key = match field {
+                    "street" if self.street.trim().is_empty() => "settings.address_error.street",
+                    "street_number" if self.street_number.trim().is_empty() => {
+                        "settings.address_error.street_number"
+                    }
+                    "neighborhood" if self.neighborhood.trim().is_empty() => {
+                        "settings.address_error.neighborhood"
+                    }
+                    "city" if self.city.trim().is_empty() => "settings.address_error.city",
+                    "uf" => "settings.address_error.uf",
+                    "cep" => "settings.address_error.cep",
+                    _ => "settings.address_error.too_long",
+                };
+                (field, key)
+            })
+            .collect()
+    }
+
     pub fn published_address(&self) -> Option<PostalAddress> {
         if !self.show_address {
             return None;

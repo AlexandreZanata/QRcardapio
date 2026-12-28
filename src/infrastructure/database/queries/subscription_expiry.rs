@@ -13,7 +13,13 @@ pub struct ExpiredContractCandidate {
     pub renewing: bool,
 }
 
-/// Lists contracts whose latest effective period ended (after `grace_days` for renewing
+/// Days that a contract with a live subscription waits after its end. The payment of the renewal
+/// may be confirmed on the due day itself, so it waits one day even when the catalog gives no grace.
+fn renewal_wait(grace_days: i64) -> Duration {
+    Duration::days(grace_days.max(1))
+}
+
+/// Lists contracts whose latest effective period ended (after `renewal_wait` for renewing
 /// contracts) within `(today - 7 days, today]` and is not superseded by any replacement contract
 /// with a period ending on the same day or later.
 pub async fn list_expired_candidates(
@@ -33,7 +39,7 @@ pub(crate) async fn list_expired_candidates_in(
     grace_days: i64,
 ) -> AppResult<Vec<ExpiredContractCandidate>> {
     let window_start = today - Duration::days(7);
-    let max_cutoff = window_start - Duration::days(grace_days.max(0));
+    let max_cutoff = window_start - renewal_wait(grace_days);
     let rows: Vec<ExpiredContractCandidate> = sqlx::query_as(
         "WITH contract_ends AS (
              SELECT establishment_id,
@@ -89,8 +95,8 @@ pub(crate) async fn list_expired_candidates_in(
     let effective = rows
         .into_iter()
         .filter(|row| {
-            let effective_end = if row.renewing && grace_days > 0 {
-                row.ended_on + Duration::days(grace_days)
+            let effective_end = if row.renewing {
+                row.ended_on + renewal_wait(grace_days)
             } else {
                 row.ended_on
             };

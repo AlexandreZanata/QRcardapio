@@ -61,7 +61,7 @@ Status: **Implemented and tested** (`tests/entitlements.rs::access_is_granted_by
 | Chargeback dispute won later | A newer confirmation for the same payment is applied by event-date ordering and restores eligible commissions | **Implemented and tested** for commissions (`tests/affiliates.rs`); coverage restoration **Implemented, not homologated** (no dedicated test) |
 | `CHECKOUT_PAID` without subscription link | Owner-triggered reconciliation queries the gateway by checkout session and links the subscription | **Implemented and tested** |
 | Scheduled daily reconciliation against the gateway | Compare gateway payments with local rows and report mismatches without silent adjustment | **Planned** |
-| Expiry event when coverage lapses | `SubscriptionExpired` v1 is emitted daily (enforced mode only) once per contract whose paid coverage (plus grace for renewing contracts) ended in the last 7 days without a replacement ending on or after the same date. No automatic suspension or unpublish | **Implemented and tested** |
+| Expiry event when coverage lapses | `SubscriptionExpired` v1 is emitted daily (enforced mode only) once per contract whose paid coverage (plus the grace, at least one day, for renewing contracts) ended in the last 7 days without a replacement ending on or after the same date. No automatic suspension or unpublish | **Implemented and tested** |
 
 ## 6. Renewal and voluntary cancellation
 

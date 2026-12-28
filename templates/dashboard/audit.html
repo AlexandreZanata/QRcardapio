@@ -1,6 +1,7 @@
 {% extends "layouts/dashboard.html" %}
 {% import "components/icons.html" as icons %}
 {% import "components/panel_controls.html" as controls %}
+{% import "dashboard/audit_part.html" as parts %}
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/panel-pages.css">
@@ -34,7 +35,7 @@
       <select class="dashboard-control" id="audit-person" name="person">
         <option value=""{% if selected_person.is_empty() %} selected{% endif %} data-i18n="audit.filter_all_people">{{ page.t("audit.filter_all_people") }}</option>
         {% for opt in actor_options %}
-        <option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>
+        <option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}{% if let Some(key) = opt.i18n_key %} data-i18n="{{ key }}"{% endif %}>{{ opt.label }}</option>
         {% endfor %}
       </select>
     </div>
@@ -50,7 +51,12 @@
 
 {% if days.is_empty() %}
 <section class="card panel-card audit-empty">
+  {% if has_filters %}
+  <p data-i18n="audit.empty_filtered">{{ page.t("audit.empty_filtered") }}</p>
+  <a class="btn btn-secondary" href="/dashboard/audit" data-i18n="audit.filter_clear">{{ page.t("audit.filter_clear") }}</a>
+  {% else %}
   <p data-i18n="audit.empty">{{ page.t("audit.empty") }}</p>
+  {% endif %}
 </section>
 {% else %}
 <div class="audit-timeline">
@@ -60,11 +66,11 @@
     <ul class="audit-list" role="list">
       {% for entry in day.entries %}
       <li class="audit-row">
-        <time class="audit-time">{{ entry.time_label }}</time>
-        <p class="audit-text">
-          <span data-i18n="{{ entry.prefix_key }}" data-i18n-args="{{ entry.prefix_args }}">{{ entry.prefix_text }}</span>
-          {%- if let Some(price) = entry.price_change %} <span class="audit-price" data-price-centavos="{{ price.old_centavos }}">{{ price.old_display }}</span> <span data-i18n="{{ price.between_key }}">{{ price.between_text }}</span> <span class="audit-price" data-price-centavos="{{ price.new_centavos }}">{{ price.new_display }}</span>{%- endif %}.
-        </p>
+        <span class="audit-mark audit-mark-{{ entry.mark.group }}">{{ icons::panel(entry.mark.icon) }}</span>
+        <div class="audit-copy">
+          <p class="audit-change">{% for part in entry.change %}{{ parts::part(part) }}{% endfor %}</p>
+          <p class="audit-person">{% for part in entry.person %}{{ parts::part(part) }} · {% endfor %}<time>{{ entry.time_label }}</time></p>
+        </div>
       </li>
       {% endfor %}
     </ul>

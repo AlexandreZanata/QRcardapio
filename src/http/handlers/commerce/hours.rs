@@ -25,6 +25,7 @@ use crate::infrastructure::database::queries::{business_hours, menu_profiles};
 use crate::rendering::{PageMeta, render_html};
 
 const PATH: &str = "/dashboard/hours";
+const HOURS_PUBLISH_NOTICE: &str = "settings.hours_publish_notice";
 const INVALID: AppError = AppError::Validation("commerce.hours.invalid");
 
 #[derive(Template)]
@@ -75,8 +76,12 @@ pub async fn page(
     allowed(&state, &tenant, Operation::ManageBusinessHours).await?;
     let (jar, flash) = take_flash(jar);
     let schedule = business_hours::load(&state.pool, &tenant.establishment.id).await?;
-    let show_publish_notice =
-        menu_profiles::needs_hours_publish(&state.pool, &tenant.establishment.id).await?;
+    // The message after saving hours already asks for the publication.
+    let told_by_flash = flash
+        .as_ref()
+        .is_some_and(|flash| flash.key == HOURS_PUBLISH_NOTICE);
+    let show_publish_notice = !told_by_flash
+        && menu_profiles::needs_hours_publish(&state.pool, &tenant.establishment.id).await?;
     let time = Utc::now();
     let paused = schedule.settings.paused_at(time);
     let open = schedule.service_at(time, ServiceMode::Delivery).is_some()
@@ -286,12 +291,23 @@ pub async fn pause(
         _ => return Err(INVALID),
     };
     business_hours::set_pause(&state.pool, &tenant.establishment.id, paused, until).await?;
-    Ok(hours_redirect(jar, false, state.config.cookie_secure))
+    let key = if paused {
+        "commerce.hours.pause_started"
+    } else {
+        "commerce.hours.pause_ended"
+    };
+    Ok(with_flash_redirect(
+        jar,
+        PATH,
+        false,
+        key,
+        state.config.cookie_secure,
+    ))
 }
 
 fn hours_redirect(jar: CookieJar, marked_draft: bool, secure: bool) -> Response {
     let key = if marked_draft {
-        "settings.hours_publish_notice"
+        HOURS_PUBLISH_NOTICE
     } else {
         "settings.hours_saved"
     };

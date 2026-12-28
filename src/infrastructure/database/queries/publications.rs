@@ -298,6 +298,11 @@ pub async fn record_unpublish_with_actor(
     now: &str,
 ) -> AppResult<()> {
     let mut tx = begin_immediate(pool).await?;
+    let was_online: Option<bool> =
+        sqlx::query_scalar("SELECT is_published FROM establishments WHERE id = ?")
+            .bind(est_id)
+            .fetch_optional(&mut *tx)
+            .await?;
     sqlx::query(
         "UPDATE establishments
          SET is_published = 0, has_unpublished_changes = 1, updated_at = ?
@@ -324,14 +329,17 @@ pub async fn record_unpublish_with_actor(
         Some(a) => AuditScope::with_actor(est_id, a),
         None => AuditScope::system(est_id),
     };
-    audit::append_in(
-        &mut tx,
-        scope,
-        NewAuditEntry::new(AuditAction::MenuUnpublished)
-            .subject("menu", est_id)
-            .details(serde_json::json!({ "version": current_version })),
-    )
-    .await?;
+    // A second click, or a menu that was never online, changes nothing for the public.
+    if was_online == Some(true) {
+        audit::append_in(
+            &mut tx,
+            scope,
+            NewAuditEntry::new(AuditAction::MenuUnpublished)
+                .subject("menu", est_id)
+                .details(serde_json::json!({ "version": current_version })),
+        )
+        .await?;
+    }
 
     tx.commit().await?;
     Ok(())

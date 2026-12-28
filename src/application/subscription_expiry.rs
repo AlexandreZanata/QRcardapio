@@ -11,8 +11,9 @@ use crate::error::AppResult;
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::{domain_events, subscription_expiry};
 
-/// Emits `SubscriptionExpired` once per contract whose paid coverage (plus grace for renewing
-/// contracts) ended within the last 7 days without a replacement covering the same day or later.
+/// Emits `SubscriptionExpired` once per contract whose paid coverage (plus the grace, at least one
+/// day, while the subscription renews) ended within the last 7 days without a replacement covering
+/// the same day or later.
 /// Failures on individual contracts are logged and skipped so other contracts continue.
 pub async fn emit_expired_subscriptions(
     pool: &SqlitePool,

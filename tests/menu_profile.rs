@@ -389,24 +389,37 @@ async fn absent_profile_and_all_off_render_identical_clean_bytes() {
     assert!(!before.contains("PostalAddress"));
     assert!(!before.contains("menu-place"));
 
-    save_menu_info(
-        &pool,
-        AuditScope::system(&est.id),
-        MenuInfoInput {
-            show_hours: false,
-            show_service_modes: false,
-            show_address: false,
-            street: "",
-            street_number: "",
-            complement: "",
-            neighborhood: "",
-            city: "",
-            uf: "",
-            cep: "",
-        },
+    // Everything on and off again leaves a row with every option off.
+    for on in [true, false] {
+        let text = |value: &'static str| if on { value } else { "" };
+        save_menu_info(
+            &pool,
+            AuditScope::system(&est.id),
+            MenuInfoInput {
+                show_hours: on,
+                show_service_modes: on,
+                show_address: on,
+                street: text("Rua das Flores"),
+                street_number: text("10"),
+                complement: "",
+                neighborhood: text("Centro"),
+                city: text("Campo Grande"),
+                uf: text("MS"),
+                cep: text("79002-330"),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let all_off: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public_menu_profiles
+         WHERE establishment_id = ? AND show_hours + show_service_modes + show_address = 0",
     )
+    .bind(&est.id)
+    .fetch_one(&pool)
     .await
     .unwrap();
+    assert_eq!(all_off, 1);
     publish_establishment(&pool, &cfg, &locks, &est.id)
         .await
         .unwrap();
@@ -464,6 +477,19 @@ fn each_switch_shows_only_its_section_and_json_ld_maps_times_deterministically()
     assert!(h1.contains("\"closes\":\"00:00\",\"opens\":\"00:00\",\"validFrom\":\"2020-01-01\""));
     assert!(!h1.contains("PostalAddress"));
     assert!(!h1.contains("menu-place-modes"));
+    // The table starts each day with a capital letter, the status sentence does not.
+    let block = &h1[h1.find("id=\"qr-menu-hours\"").unwrap()..];
+    let block = &block[block.find('>').unwrap() + 1..block.find("</script>").unwrap()];
+    let hours: serde_json::Value = serde_json::from_str(block).unwrap();
+    for (locale, thursday, at_one) in [
+        ("pt-BR", "quinta", "à {time}"),
+        ("en", "Thursday", "at {time}"),
+        ("es", "jueves", "a la {time}"),
+    ] {
+        assert_eq!(hours["labels"][locale]["weekdays"][3], thursday);
+        assert_eq!(hours["labels"][locale]["at_one"], at_one);
+    }
+    assert!(h1.contains(">Quinta<"));
 
     let mut only_modes = golden_snapshot();
     only_modes.place = Some(MenuPlace {
@@ -679,7 +705,8 @@ async fn hours_edits_mark_draft_only_when_switch_is_on_and_changed() {
             .to_vec(),
     )
     .unwrap();
-    assert!(body.contains("Publique o cardápio"));
+    assert!(body.contains("Há mudanças no cardápio que ainda não foram publicadas."));
+    assert!(!body.contains("Horários atualizados."));
 }
 
 #[tokio::test]

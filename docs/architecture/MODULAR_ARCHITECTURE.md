@@ -65,10 +65,10 @@ migrations/<date>_<module>_*.sql (expand-contract)
 | `publication_allowed` = "any paid row allows everything" | Replaced by `authorize(Operation::PublishMenu)` and `can_publish_menu`. |
 | Owner check by ad hoc query in billing handlers | `TenantContext.role` + `Operation::ManageBilling`. |
 | Asaas payload computed its own price | Payload built from the contract quote. |
-| `republish-all` re-rendered drafts after every deploy | Skips establishments with unpublished changes. |
+| `republish-all` re-rendered drafts after every deploy | Menus with unpublished changes are rendered from the stored copy of their last publication (`menu_publication_snapshots`), so the draft stays private. Without a usable copy they are skipped. |
 | Old binaries rejected newer migrations on rollback | Rollback-tolerant migrator (ADR-010). |
 
-Remaining known couplings: the static menu re-render after asset upgrades needs persisted per-publication snapshots; MCP OAuth scopes are a CHECK-constrained column (new scopes need an expand migration); `establishment_members.member_role` CHECK limits roles to owner/manager.
+Remaining known couplings: MCP OAuth scopes are a CHECK-constrained column (new scopes need an expand migration); `establishment_members.member_role` CHECK limits roles to owner/manager.
 
 ## Anti-patterns to avoid
 

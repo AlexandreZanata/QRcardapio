@@ -10,11 +10,17 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 use qrcardapio::app::{AppState, build_router};
+use qrcardapio::application::ocr::extract_from_upload;
 use qrcardapio::config::{Config, DbSynchronous, LogFormat};
+use qrcardapio::domain::ocr::OcrSourceKind;
+use qrcardapio::domain::usage::OCR_PAGES_PER_MONTH;
+use qrcardapio::error::AppError;
+use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::database::init_pool;
 use qrcardapio::infrastructure::database::queries::{
-    find_establishment_for_account, list_categories_for_est, list_products_for_est,
+    find_establishment_for_account, list_categories_for_est, list_products_for_est, usage,
 };
+use qrcardapio::infrastructure::ocr::OcrService;
 
 fn test_config(dir: &TempDir) -> Config {
     Config {
@@ -631,4 +637,102 @@ async fn image_ocr_pasted_text_validation_xss_and_tenant_isolation() {
         .await
         .unwrap();
     assert_eq!(discard_ok.status(), StatusCode::SEE_OTHER);
+}
+
+const LIMIT_REACHED: &str = "settings.ocr_limit_reached";
+
+async fn est_with_used_pages(pool: &sqlx::SqlitePool, slug: &str, pages: i64) -> String {
+    let est_id = uuid::Uuid::now_v7().to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    sqlx::query(
+        "INSERT INTO establishments (id, slug, name, description, accent_color, created_at, updated_at)
+         VALUES (?, ?, 'Casa', '', '#263BE8', ?, ?)",
+    )
+    .bind(&est_id)
+    .bind(slug)
+    .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ocr_imports (id, establishment_id, source_filename, source_kind, status, page_count, raw_text, parsed_json, warnings_json, created_at)
+         VALUES (?, ?, 'f.pdf', 'pdf_ocr', 'review', ?, '', '{}', '[]', ?)",
+    )
+    .bind(uuid::Uuid::now_v7().to_string())
+    .bind(&est_id)
+    .bind(pages)
+    .bind(&now)
+    .execute(pool)
+    .await
+    .unwrap();
+    est_id
+}
+
+async fn used_pages(pool: &sqlx::SqlitePool, est_id: &str) -> i64 {
+    usage::ocr_pages_used_in_month(pool, est_id, chrono::Utc::now())
+        .await
+        .unwrap()
+        .0
+}
+
+#[tokio::test]
+async fn at_the_monthly_limit_a_pdf_with_text_is_read_and_scans_are_refused() {
+    let dir = TempDir::new().unwrap();
+    let pool = init_pool(&test_config(&dir)).await.unwrap();
+    let ocr = OcrService::new();
+    let est_id = est_with_used_pages(&pool, "no-limite", OCR_PAGES_PER_MONTH).await;
+    let upload = |name: &'static str, bytes: Vec<u8>| {
+        extract_from_upload(&pool, &ocr, &est_id, name, bytes, Locale::PtBr)
+    };
+
+    let with_text = build_minimal_pdf(&[
+        "PRATOS",
+        "Feijoada completa da casa ........ 45,00",
+        "Moqueca de peixe com arroz ....... 62,00",
+    ]);
+    let import = upload("cardapio.pdf", with_text).await.unwrap();
+    assert_eq!(import.source_kind, OcrSourceKind::PdfText);
+
+    for (name, bytes) in [
+        ("foto.png", sample_menu_png()),
+        ("escaneado.pdf", build_minimal_pdf(&[])),
+    ] {
+        let refused = upload(name, bytes).await;
+        assert!(
+            matches!(refused, Err(AppError::Validation(LIMIT_REACHED))),
+            "{name}: {refused:?}"
+        );
+    }
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT source_filename FROM ocr_imports WHERE establishment_id = ? ORDER BY created_at, id",
+    )
+    .bind(&est_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(names, ["f.pdf", "cardapio.pdf"]);
+    assert_eq!(used_pages(&pool, &est_id).await, OCR_PAGES_PER_MONTH);
+}
+
+#[tokio::test]
+async fn photos_that_wait_for_their_turn_do_not_pass_the_monthly_limit() {
+    let dir = TempDir::new().unwrap();
+    let pool = init_pool(&test_config(&dir)).await.unwrap();
+    let ocr = OcrService::new();
+    let est_id = est_with_used_pages(&pool, "ultima-pagina", OCR_PAGES_PER_MONTH - 1).await;
+    let upload = |name: &'static str| {
+        extract_from_upload(&pool, &ocr, &est_id, name, sample_menu_png(), Locale::PtBr)
+    };
+
+    let (first, second) = tokio::join!(upload("a.png"), upload("b.png"));
+    let refused = [first, second]
+        .into_iter()
+        .filter_map(Result::err)
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(refused.as_slice(), [AppError::Validation(LIMIT_REACHED)]),
+        "{refused:?}"
+    );
+    assert_eq!(used_pages(&pool, &est_id).await, OCR_PAGES_PER_MONTH);
 }

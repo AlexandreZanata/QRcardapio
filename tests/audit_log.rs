@@ -536,6 +536,122 @@ async fn records_actions_from_member_integration_and_platform_without_operator_e
     .await
     .unwrap();
 
+    // Every write above left exactly the rows below, in this order.
+    let recorded: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT actor_kind, action, subject_kind, details_json FROM establishment_audit_entries
+         WHERE establishment_id = ? ORDER BY created_at_ms, id",
+    )
+    .bind(&est.id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let recorded: Vec<(&str, &str, &str, serde_json::Value)> = recorded
+        .iter()
+        .map(|(actor, action, subject, details)| {
+            (
+                actor.as_str(),
+                action.as_str(),
+                subject.as_deref().unwrap_or(""),
+                details.as_deref().map_or(serde_json::Value::Null, |raw| {
+                    serde_json::from_str(raw).unwrap()
+                }),
+            )
+        })
+        .collect();
+    let nothing = serde_json::Value::Null;
+    let grant_details = |action: &str| {
+        serde_json::json!({
+            "action": action, "grant_kind": "internal_preview", "offer": "delivery"
+        })
+    };
+    assert_eq!(
+        recorded,
+        [
+            ("member", "category.created", "category", nothing.clone()),
+            ("member", "product.created", "product", nothing.clone()),
+            ("member", "product.price", "product", nothing.clone()),
+            (
+                "member",
+                "product.availability",
+                "product",
+                serde_json::json!({ "available": false })
+            ),
+            (
+                "member",
+                "product.availability",
+                "product",
+                serde_json::json!({ "available": true })
+            ),
+            (
+                "member",
+                "menu.published",
+                "menu",
+                serde_json::json!({ "version": 1 })
+            ),
+            (
+                "member",
+                "settings.changed",
+                "",
+                serde_json::json!({ "fields": ["name", "description"] })
+            ),
+            (
+                "member",
+                "settings.changed",
+                "",
+                serde_json::json!({ "fields": ["show_hours", "show_address"] })
+            ),
+            ("member", "address.changed", "", nothing.clone()),
+            (
+                "member",
+                "hours.changed",
+                "",
+                serde_json::json!({ "part": "weekly" })
+            ),
+            ("member", "product.price", "variation", nothing.clone()),
+            ("member", "product.price", "addon_option", nothing.clone()),
+            (
+                "kitchen_screen",
+                "product.availability",
+                "product",
+                serde_json::json!({ "available": false })
+            ),
+            ("assistant", "product.created", "product", nothing.clone()),
+            (
+                "member",
+                "product.created",
+                "",
+                serde_json::json!({ "source": "ocr" })
+            ),
+            ("integration", "product.created", "product", nothing.clone()),
+            ("member", "product.removed", "product", nothing.clone()),
+            ("member", "category.removed", "category", nothing.clone()),
+            (
+                "member",
+                "menu.unpublished",
+                "menu",
+                serde_json::json!({ "version": 1 })
+            ),
+            (
+                "platform",
+                "platform.access",
+                "grant",
+                grant_details("granted")
+            ),
+            (
+                "platform",
+                "platform.access",
+                "grant",
+                grant_details("revoked")
+            ),
+            (
+                "platform",
+                "platform.access",
+                "establishment",
+                serde_json::json!({ "action": "suspended", "status": "suspended_admin" }),
+            ),
+        ]
+    );
+
     let integ_created: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM establishment_audit_entries
          WHERE establishment_id = ? AND actor_kind = 'integration' AND action = 'product.created'",
@@ -835,9 +951,9 @@ async fn owner_only_isolation_pagination_retention_unknown_action_and_deleted_ac
             .to_vec(),
     )
     .unwrap();
-    assert!(body1.contains("uma conta excluída"));
+    assert!(body1.contains("Conta excluída"));
     assert!(body1.contains("Ver mais antigas"));
-    assert!(!body1.contains("publicou o cardápio"));
+    assert!(!body1.contains("Publicou o cardápio"));
 
     // Extract cursor link and load page 2.
     let marker = "href=\"/dashboard/audit?before=";
@@ -863,9 +979,9 @@ async fn owner_only_isolation_pagination_retention_unknown_action_and_deleted_ac
             .to_vec(),
     )
     .unwrap();
-    assert!(body2.contains("fez uma alteração"));
-    assert!(body2.contains("alterou o endereço do cardápio"));
-    assert!(!body2.contains("foto de capa"));
+    assert!(body2.contains("Fez uma alteração"));
+    assert!(body2.contains("Alterou o endereço do estabelecimento"));
+    assert!(!body2.contains("Atualizou a foto de capa"));
 
     // Prune deletes the 181-day entry and preserves the 179-day entry.
     let pruned = prune_expired(&pool).await.unwrap();

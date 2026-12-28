@@ -314,19 +314,26 @@
     }
 
     function formatTime(minute, locale) {
-      const norm = minute === 1440 ? 1440 : minute % 1440;
-      const h = Math.floor(norm / 60);
-      const m = norm % 60;
+      const h = Math.floor(minute / 60);
+      const m = minute % 60;
       if (locale === "pt-BR") {
         return m === 0 ? h + "h" : h + "h" + String(m).padStart(2, "0");
       }
       return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
     }
 
+    // The hour with its preposition: "às 18h" and "à 1h", "a las 18:00" and "a la 01:00".
+    function atTime(minute, locale, labels) {
+      const hour = Math.floor(minute / 60);
+      const isOne = hour === 1 || (hour === 0 && locale === "pt-BR");
+      return fillTemplate(isOne ? labels.at_one : labels.at, { time: formatTime(minute, locale) });
+    }
+
     function formatDateShort(dateStr, locale) {
       const [y, m, d] = dateStr.split("-");
-      if (locale === "en") return y + "-" + m + "-" + d;
-      return d + "/" + m;
+      if (locale !== "en") return d + "/" + m;
+      return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" })
+        .format(new Date(Date.UTC(Number(y), Number(m) - 1, Number(d))));
     }
 
     function fillTemplate(tpl, vars) {
@@ -335,48 +342,34 @@
       );
     }
 
-    function findOpenMatch(date, minute) {
-      if (hasException(date)) {
-        const list = exceptions[date] || [];
-        for (const [start, end] of list) {
-          if (minute >= start && (end < start || minute < end)) {
-            return { end, fromYesterday: false };
-          }
-        }
-        return null;
+    // The minute of `date` when the window open at `minute` ends, or null when closed. The order is
+    // the one of Schedule::service_at: an exception of the day replaces also the hours after
+    // midnight of yesterday.
+    function openUntil(date, minute) {
+      if (!hasException(date)) {
+        const tail = windowsFor(addDays(date, -1)).find(([start, end]) => end < start && minute < end);
+        if (tail) return tail[1];
       }
-      const prev = windowsFor(addDays(date, -1));
-      for (const [start, end] of prev) {
-        if (end < start && minute < end) {
-          return { end, fromYesterday: true };
-        }
-      }
-      const today = windowsFor(date);
-      for (const [start, end] of today) {
-        if (minute >= start && (end < start || minute < end)) {
-          return { end, fromYesterday: false };
-        }
-      }
-      return null;
+      const open = windowsFor(date).find(
+        ([start, end]) => minute >= start && (end < start || minute < end)
+      );
+      if (!open) return null;
+      return open[1] < open[0] ? 1440 : open[1];
     }
 
-    function resolveClose(date, match) {
-      if (match.fromYesterday || match.end < 1440) {
-        return { is24h: false, minute: match.end };
+    // Minutes from the start of `date` to the real closing: when the place is still open at the end
+    // of a window, the next window counts too. Null when closed; it stops after one whole day.
+    function closingAfter(date, minute) {
+      let closing = null;
+      let at = minute;
+      while (at - minute < 1440) {
+        const offset = Math.floor(at / 1440);
+        const end = openUntil(addDays(date, offset), at % 1440);
+        if (end === null) break;
+        closing = offset * 1440 + end;
+        at = closing;
       }
-      let cursor = date;
-      for (let step = 1; step <= 7; step++) {
-        cursor = addDays(cursor, 1);
-        const list = windowsFor(cursor);
-        const midnight = list.find(([start]) => start === 0);
-        if (!midnight) {
-          return { is24h: false, minute: 1440 };
-        }
-        if (midnight[1] < 1440) {
-          return { is24h: false, minute: midnight[1] };
-        }
-      }
-      return { is24h: true, minute: 1440 };
+      return closing;
     }
 
     function findNextOpening(date, minute) {
@@ -398,15 +391,17 @@
       const locale = normalizeLocale(localeRaw);
       const labels = (data.labels && (data.labels[locale] || data.labels["pt-BR"])) || {};
       const nowParts = localDateMinute(new Date());
-      const match = findOpenMatch(nowParts.date, nowParts.minute);
+      const closing = closingAfter(nowParts.date, nowParts.minute);
 
       if (statusEl) {
         statusEl.classList.remove("is-open", "is-closed");
-        if (match) {
-          const closing = resolveClose(nowParts.date, match);
-          statusEl.textContent = closing.is24h
+        if (closing !== null) {
+          // An hour of the clock says enough only when it comes in less than one day.
+          statusEl.textContent = closing - nowParts.minute >= 1440
             ? labels.open_24h || ""
-            : fillTemplate(labels.open_until, { time: formatTime(closing.minute, locale) });
+            : fillTemplate(labels.open_until, {
+                at: atTime(closing > 1440 ? closing - 1440 : closing, locale, labels),
+              });
           statusEl.classList.add("is-open");
         } else {
           const next = findNextOpening(nowParts.date, nowParts.minute);
@@ -414,17 +409,17 @@
             statusEl.textContent = labels.closed || "";
           } else if (next.offset === 0) {
             statusEl.textContent = fillTemplate(labels.closed_opens_today, {
-              time: formatTime(next.start, locale),
+              at: atTime(next.start, locale, labels),
             });
           } else if (next.offset === 1) {
             statusEl.textContent = fillTemplate(labels.closed_opens_tomorrow, {
-              time: formatTime(next.start, locale),
+              at: atTime(next.start, locale, labels),
             });
           } else {
             const dayName = (labels.weekdays && labels.weekdays[next.weekday]) || "";
             statusEl.textContent = fillTemplate(labels.closed_opens_day, {
               day: dayName,
-              time: formatTime(next.start, locale),
+              at: atTime(next.start, locale, labels),
             });
           }
           statusEl.classList.add("is-closed");

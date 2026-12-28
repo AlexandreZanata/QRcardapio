@@ -195,15 +195,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await?;
             pool.close().await;
             println!(
-                "Republished {} menu snapshots ({} unchanged, {} failed) and {} storefronts ({} skipped, {} failed).",
+                "Republished {} menu snapshots ({} unchanged, {} skipped, {} failed) and {} storefronts ({} skipped, {} failed).",
                 menu_report.republished,
                 menu_report.unchanged,
+                menu_report.skipped,
                 menu_report.failed,
                 storefront_report.republished,
                 storefront_report.skipped,
                 storefront_report.failed
             );
-            if menu_report.is_fatal() || storefront_report.is_fatal() {
+            if qrcardapio::application::delivery::publishing::republish_failed(
+                menu_report,
+                storefront_report,
+            ) {
                 return Err("republish-all failed for every attempted snapshot".into());
             }
         }

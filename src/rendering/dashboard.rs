@@ -2,6 +2,7 @@ use askama::Template;
 
 use super::PageMeta;
 use super::journey::JourneyPlan;
+use super::usage::{OcrMeterView, StorageMeterView};
 
 #[derive(Template)]
 #[template(path = "dashboard/onboarding.html")]
@@ -52,24 +53,6 @@ pub struct OverviewTemplate {
     pub connect: crate::application::connect::access::ConnectStaffAccess,
 }
 
-pub struct UsageView {
-    pub storage_used_label: String,
-    pub storage_limit_label: String,
-    pub storage_percent: i64,
-    pub storage_progress: i64,
-    pub storage_max: i64,
-    pub storage_warning: bool,
-    pub storage_at_limit: bool,
-    pub ocr_used: i64,
-    pub ocr_limit: i64,
-    pub ocr_percent: i64,
-    pub ocr_progress: i64,
-    pub ocr_warning: bool,
-    pub ocr_at_limit: bool,
-    pub ocr_reset_iso: String,
-    pub ocr_reset_label: String,
-}
-
 #[derive(Template)]
 #[template(path = "dashboard/settings.html")]
 pub struct SettingsTemplate {
@@ -109,7 +92,23 @@ pub struct SettingsTemplate {
     pub federal_units: [&'static str; 27],
     pub has_weekly_hours: bool,
     pub has_service_modes: bool,
+    /// Address field and message of each field to correct, in the order of the form.
+    pub address_errors: Vec<(&'static str, &'static str)>,
     pub menu_info_error_key: Option<String>,
-    pub usage: UsageView,
+    pub storage: StorageMeterView,
+    pub ocr: OcrMeterView,
     pub error_key: Option<String>,
+}
+
+impl SettingsTemplate {
+    pub fn address_error(&self, field: &str) -> Option<&'static str> {
+        let error = self.address_errors.iter().find(|(name, _)| *name == field);
+        error.map(|(_, key)| *key)
+    }
+
+    pub fn is_first_address_error(&self, field: &str) -> bool {
+        self.address_errors
+            .first()
+            .is_some_and(|(name, _)| *name == field)
+    }
 }

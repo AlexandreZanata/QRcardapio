@@ -1,7 +1,9 @@
 mod files;
 mod rating_refresh;
+mod republish;
 
 pub use rating_refresh::refresh_storefront_rating_locked;
+pub use republish::{StorefrontRepublishReport, republish_all, republish_failed, republish_report};
 
 use std::collections::HashMap;
 use std::fs;
@@ -18,9 +20,9 @@ use crate::application::publishing::retired_assets::RetiredAssets;
 use crate::config::Config;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::catalog_snapshot::CatalogContent;
-use crate::domain::commercial::{CommercialCatalog, GrantPolicy};
+use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::storefront::StorefrontStatus;
-use crate::domain::entitlements::{Capability, MemberRole, Operation};
+use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::establishment::Slug;
 use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
@@ -271,73 +273,6 @@ fn images(
 pub(super) fn decode_payload(json: &str) -> AppResult<StorefrontCatalogJson> {
     serde_json::from_str(json)
         .map_err(|error| AppError::Internal(format!("storefront recovery payload: {error}")))
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct StorefrontRepublishReport {
-    pub republished: usize,
-    pub skipped: usize,
-    pub failed: usize,
-}
-
-impl StorefrontRepublishReport {
-    pub const fn is_fatal(self) -> bool {
-        self.failed > 0 && self.republished == 0
-    }
-}
-
-pub async fn republish_all(
-    pool: &SqlitePool,
-    config: &Config,
-    catalog: &CommercialCatalog,
-    locks: &PublishLocks,
-) -> AppResult<usize> {
-    Ok(republish_report(pool, config, catalog, locks)
-        .await?
-        .republished)
-}
-
-/// Rebuilds every published Delivery storefront from its committed payload, isolating errors per
-/// establishment so one broken storefront never aborts a deploy.
-pub async fn republish_report(
-    pool: &SqlitePool,
-    config: &Config,
-    catalog: &CommercialCatalog,
-    locks: &PublishLocks,
-) -> AppResult<StorefrontRepublishReport> {
-    if catalog
-        .capability_lifecycle(Capability::DeliveryStorefrontPublish)
-        .grants()
-        == GrantPolicy::Never
-    {
-        return Ok(StorefrontRepublishReport::default());
-    }
-    let mut report = StorefrontRepublishReport::default();
-    for est_id in delivery_storefronts::published_ids(pool).await? {
-        let outcome: AppResult<bool> = async {
-            let _guard = locks
-                .lock_for_publication(&config.published_tmp_dir(), &est_id)
-                .await?;
-            let Some(json) = delivery_storefronts::published_presentation(pool, &est_id).await?
-            else {
-                tracing::warn!(establishment_id = %est_id, "public storefront has no committed recovery payload");
-                return Ok(false);
-            };
-            let payload = decode_payload(&json)?;
-            PreparedFiles::prepare(config, &payload, &json)?.install()?;
-            Ok(true)
-        }
-        .await;
-        match outcome {
-            Ok(true) => report.republished += 1,
-            Ok(false) => report.skipped += 1,
-            Err(error) => {
-                tracing::error!(establishment_id = %est_id, %error, "storefront republish failed");
-                report.failed += 1;
-            }
-        }
-    }
-    Ok(report)
 }
 
 pub async fn unpublish_storefront(

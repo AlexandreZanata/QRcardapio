@@ -18,8 +18,7 @@ use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::customer::FEDERAL_UNITS;
 use crate::domain::entitlements::Operation;
-use crate::domain::menu_profile::PublicMenuProfile;
-use crate::domain::usage::format_mb;
+use crate::domain::menu_profile::{PublicMenuProfile, format_cep};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::responses::with_flash_redirect;
@@ -28,7 +27,8 @@ use crate::infrastructure::assets::MAX_PRODUCT_UPLOAD_BYTES;
 use crate::infrastructure::database::queries::{
     business_hours, find_media_asset_for_est, is_slug_locked,
 };
-use crate::rendering::dashboard::{SettingsTemplate, UsageView};
+use crate::rendering::dashboard::SettingsTemplate;
+use crate::rendering::usage::{OcrMeterView, StorageMeterView};
 use crate::rendering::{FlashMessage, PageMeta, render_html};
 
 #[derive(Deserialize, Default)]
@@ -98,6 +98,11 @@ pub(crate) async fn build_settings_template(
             .map(|m| format!("/dashboard/media/{}", m.filename_thumb)),
         None => None,
     };
+    let address_errors = overrides
+        .menu_info
+        .as_ref()
+        .map(PublicMenuProfile::address_errors)
+        .unwrap_or_default();
     let profile = overrides.menu_info.unwrap_or(stored_profile);
     let schedule = business_hours::load(&state.pool, &est.id).await?;
     let has_weekly_hours = schedule.weekly.iter().any(|w| !w.intervals().is_empty());
@@ -116,24 +121,6 @@ pub(crate) async fn build_settings_template(
     .is_ok();
     let can_view_audit = Operation::ViewAudit.permits(tenant.role);
     let usage = load_usage(&state.pool, &est.id, Utc::now()).await?;
-    let comma = locale != Locale::En;
-    let usage_view = UsageView {
-        storage_used_label: format_mb(usage.storage.used, comma),
-        storage_limit_label: format_mb(usage.storage.limit, comma),
-        storage_percent: usage.storage.percent(),
-        storage_progress: usage.storage.progress_value(),
-        storage_max: usage.storage.limit,
-        storage_warning: usage.storage.is_warning(),
-        storage_at_limit: usage.storage.is_at_limit(),
-        ocr_used: usage.ocr_pages.used,
-        ocr_limit: usage.ocr_pages.limit,
-        ocr_percent: usage.ocr_pages.percent(),
-        ocr_progress: usage.ocr_pages.progress_value(),
-        ocr_warning: usage.ocr_pages.is_warning(),
-        ocr_at_limit: usage.ocr_pages.is_at_limit(),
-        ocr_reset_iso: usage.ocr_resets_on.to_string(),
-        ocr_reset_label: crate::rendering::analytics::format_date(usage.ocr_resets_on, locale),
-    };
 
     Ok(SettingsTemplate {
         google_enabled: state.google.is_some(),
@@ -182,12 +169,14 @@ pub(crate) async fn build_settings_template(
         neighborhood: profile.neighborhood,
         city: profile.city,
         uf: profile.uf,
-        cep: profile.cep,
+        cep: format_cep(&profile.cep),
         federal_units: FEDERAL_UNITS,
         has_weekly_hours,
         has_service_modes,
+        address_errors,
         menu_info_error_key: overrides.menu_info_error_key,
-        usage: usage_view,
+        storage: StorageMeterView::new(usage.storage, locale),
+        ocr: OcrMeterView::new(usage.ocr_pages, usage.ocr_resets_on, locale),
         error_key: overrides.error_key,
     })
 }
@@ -225,7 +214,7 @@ pub async fn menu_info_submit(
     {
         Ok(_) => Ok(with_flash_redirect(
             jar,
-            "/dashboard/settings#menu-info",
+            "/dashboard/settings",
             false,
             "settings.menu_info_saved",
             state.config.cookie_secure,
@@ -245,6 +234,12 @@ pub async fn menu_info_submit(
                 cover_asset_id: None,
                 updated_at: String::new(),
             };
+            // A wrong address is told beside its fields, everything else above the form.
+            let error_key = if typed.address_errors().is_empty() {
+                err.i18n_key()
+            } else {
+                "settings.address_error.summary"
+            };
             let tpl = build_settings_template(
                 &state,
                 locale,
@@ -252,7 +247,7 @@ pub async fn menu_info_submit(
                 None,
                 SettingsOverrides {
                     menu_info: Some(typed),
-                    menu_info_error_key: Some(err.i18n_key().to_owned()),
+                    menu_info_error_key: Some(error_key.to_owned()),
                     ..SettingsOverrides::default()
                 },
             )
@@ -287,7 +282,7 @@ pub async fn upload_cover_submit(
             if bytes.len() > MAX_PRODUCT_UPLOAD_BYTES {
                 return Ok(with_flash_redirect(
                     jar,
-                    "/dashboard/settings#menu-cover",
+                    "/dashboard/settings",
                     true,
                     "error.image_too_large",
                     state.config.cookie_secure,
@@ -313,14 +308,14 @@ pub async fn upload_cover_submit(
     match upload_cover(&state.pool, &state.assets, tenant.audit_scope(), bytes).await {
         Ok(_) => Ok(with_flash_redirect(
             jar,
-            "/dashboard/settings#menu-cover",
+            "/dashboard/settings",
             false,
             "settings.cover_updated",
             state.config.cookie_secure,
         )),
         Err(err) => Ok(with_flash_redirect(
             jar,
-            "/dashboard/settings#menu-cover",
+            "/dashboard/settings",
             true,
             err.i18n_key(),
             state.config.cookie_secure,
@@ -339,7 +334,7 @@ pub async fn remove_cover_submit(
     remove_cover(&state.pool, &state.assets, tenant.audit_scope()).await?;
     Ok(with_flash_redirect(
         jar,
-        "/dashboard/settings#menu-cover",
+        "/dashboard/settings",
         false,
         "settings.cover_removed",
         state.config.cookie_secure,

@@ -17,14 +17,14 @@
 
   <form class="form-stack" method="post" action="/dashboard/settings/cover" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    {{ fields::file("cover", "settings.cover_file_label", "settings.cover_hint", "guide.logo", required=true, max_image_mb=5) }}
+    {{ fields::file("cover", "settings.cover_file_label", "settings.cover_hint", "guide.cover", required=true, max_image_mb=5) }}
     <button class="btn btn-secondary" type="submit">
       {{ icons::panel("image") }} <span data-i18n="settings.upload_cover">{{ page.t("settings.upload_cover") }}</span>
     </button>
   </form>
 
   {% if cover_url.is_some() %}
-  <form method="post" action="/dashboard/settings/cover/remove">
+  <form method="post" action="/dashboard/settings/cover/remove" data-confirm-key="settings.confirm_remove_cover" data-confirm-fallback="{{ page.t("settings.confirm_remove_cover") }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <button class="btn btn-danger btn-sm" type="submit">
       {{ icons::panel("delete") }} <span data-i18n="settings.remove_cover">{{ page.t("settings.remove_cover") }}</span>

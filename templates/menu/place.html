@@ -2,8 +2,10 @@
   {%- if place.has_hours %}
   <details class="menu-place-hours">
     <summary class="menu-place-hours-summary">
-      <span class="menu-place-hours-title" data-pt="{{ place.pt("menu_place.hours_heading") }}" data-en="{{ place.en("menu_place.hours_heading") }}" data-es="{{ place.es("menu_place.hours_heading") }}">{{ place.t("menu_place.hours_heading") }}</span>
-      <span class="menu-place-hours-status" data-menu-hours-status hidden></span>
+      <span class="menu-place-hours-text">
+        <span class="menu-place-hours-title" data-pt="{{ place.pt("menu_place.hours_heading") }}" data-en="{{ place.en("menu_place.hours_heading") }}" data-es="{{ place.es("menu_place.hours_heading") }}">{{ place.t("menu_place.hours_heading") }}</span>
+        <span class="menu-place-hours-status" data-menu-hours-status hidden></span>
+      </span>
       <span class="menu-place-hours-chevron" aria-hidden="true">{{ icons::panel("down") }}</span>
     </summary>
     <div class="menu-place-hours-body">

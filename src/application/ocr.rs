@@ -17,7 +17,9 @@ use crate::infrastructure::database::queries::{
     apply_ocr_import_tx_with_scope, find_ocr_import_for_est, insert_ocr_import,
     list_ocr_imports_for_est, mark_ocr_import_discarded_for_est, usage,
 };
-use crate::infrastructure::ocr::OcrService;
+use crate::infrastructure::ocr::{
+    OCR_LIMIT_REACHED, OcrService, OcrUploadKind, detect_upload_kind,
+};
 
 const MAX_PASTED_TEXT_CHARS: usize = 60_000;
 const MAX_IMPORT_ITEMS: usize = 400;
@@ -32,11 +34,17 @@ pub async fn extract_from_upload(
     raw_bytes: Vec<u8>,
     locale: Locale,
 ) -> AppResult<OcrImportRecord> {
-    let (used_pages, _) = usage::ocr_pages_used_in_month(pool, est_id, Utc::now()).await?;
-    if used_pages >= OCR_PAGES_PER_MONTH {
-        return Err(AppError::Validation("settings.ocr_limit_reached"));
+    let kind = detect_upload_kind(&raw_bytes)?;
+    // A photo always counts, so it does not have to wait for its turn to be refused. A PDF may
+    // carry its own text, which stays free.
+    if kind == OcrUploadKind::Image && !pages_left(pool, est_id).await? {
+        return Err(OCR_LIMIT_REACHED);
     }
-    let extraction = ocr.extract_file(raw_bytes).await?;
+    // One turn covers the check, the reading and the insert: uploads that wait see the pages of
+    // the ones before them.
+    let turn = ocr.turn().await?;
+    let scan_allowed = pages_left(pool, est_id).await?;
+    let extraction = turn.extract(kind, raw_bytes, scan_allowed).await?;
     let default_cat = Catalog::global().t(locale, "ocr.default_category");
     let draft = parse_menu_text(&extraction.raw_text, default_cat);
 
@@ -66,7 +74,13 @@ pub async fn extract_from_upload(
     };
 
     insert_ocr_import(pool, &rec).await?;
+    drop(turn);
     Ok(rec)
+}
+
+async fn pages_left(pool: &SqlitePool, est_id: &str) -> AppResult<bool> {
+    let (used, _) = usage::ocr_pages_used_in_month(pool, est_id, Utc::now()).await?;
+    Ok(used < OCR_PAGES_PER_MONTH)
 }
 
 /// Runs the exact same menu parser and staging review flow on owner-pasted text.

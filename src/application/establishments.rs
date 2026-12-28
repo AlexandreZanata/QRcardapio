@@ -2,6 +2,7 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use super::images::{ensure_storage_left, remove_unused_files};
 use crate::application::auth::is_unique_violation;
 use crate::application::publishing::PublishLocks;
 use crate::domain::audit::{Actor, AuditScope};
@@ -10,13 +11,11 @@ use crate::domain::establishment::{
 };
 use crate::domain::google_maps::validate_google_maps_link;
 use crate::domain::publication::{MediaAsset, MediaKind};
-use crate::domain::usage::media_upload_allowed;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::assets::AssetProcessor;
 use crate::infrastructure::database::queries::{
-    create_establishment_with_member, delete_media_asset_for_est, find_media_asset_for_est,
-    find_owned_establishment_for_account, insert_media_asset_within_limit, remove_files_if_unused,
-    set_establishment_logo_with_scope, update_establishment_profile_with_scope, usage,
+    create_establishment_with_member, find_owned_establishment_for_account, set_logo_with_scope,
+    update_establishment_profile_with_scope,
 };
 use crate::infrastructure::security::generate_token_32;
 
@@ -176,40 +175,15 @@ pub async fn upload_logo(
     raw_bytes: Vec<u8>,
     actor: Option<Actor<'_>>,
 ) -> AppResult<MediaAsset> {
-    let old_asset = match &est.logo_asset_id {
-        Some(id) => find_media_asset_for_est(pool, &est.id, id).await?,
-        None => None,
-    };
-    let replaced_bytes = old_asset.as_ref().map_or(0, |a| a.byte_size);
-    let used_before = usage::media_bytes_used(pool, &est.id).await?;
-    if replaced_bytes == 0 && !media_upload_allowed(used_before, 0, 1) {
-        return Err(AppError::Validation("settings.storage_limit_reached"));
+    if est.logo_asset_id.is_none() {
+        ensure_storage_left(pool, &est.id).await?;
     }
-
     let (asset, _, _) = assets
         .process_and_store(&est.id, MediaKind::Logo, raw_bytes)
         .await?;
-
-    if let Err(err) = insert_media_asset_within_limit(pool, &asset, replaced_bytes).await {
-        remove_files_if_unused(pool, assets, &est.id, &asset).await;
-        return Err(err);
-    }
-    let scope = match actor {
-        Some(a) => AuditScope::with_actor(&est.id, a),
-        None => AuditScope::system(&est.id),
-    };
     let now = Utc::now().to_rfc3339();
-    if let Err(err) = set_establishment_logo_with_scope(pool, scope, Some(&asset.id), &now).await {
-        let _ = delete_media_asset_for_est(pool, &est.id, &asset.id).await;
-        remove_files_if_unused(pool, assets, &est.id, &asset).await;
-        return Err(err);
-    }
-
-    if let Some(prev) = old_asset {
-        let _ = delete_media_asset_for_est(pool, &est.id, &prev.id).await;
-        remove_files_if_unused(pool, assets, &est.id, &prev).await;
-    }
-
+    let saved = set_logo_with_scope(pool, logo_scope(est, actor), Some(&asset), &now).await;
+    remove_unused_files(pool, assets, &est.id, Some(&asset), saved).await?;
     Ok(asset)
 }
 
@@ -219,20 +193,14 @@ pub async fn remove_logo(
     est: &Establishment,
     actor: Option<Actor<'_>>,
 ) -> AppResult<()> {
-    let old_asset = match &est.logo_asset_id {
-        Some(id) => find_media_asset_for_est(pool, &est.id, id).await?,
-        None => None,
-    };
-    let scope = match actor {
-        Some(a) => AuditScope::with_actor(&est.id, a),
-        None => AuditScope::system(&est.id),
-    };
     let now = Utc::now().to_rfc3339();
-    set_establishment_logo_with_scope(pool, scope, None, &now).await?;
+    let removed = set_logo_with_scope(pool, logo_scope(est, actor), None, &now).await;
+    remove_unused_files(pool, assets, &est.id, None, removed).await
+}
 
-    if let Some(prev) = old_asset {
-        let _ = delete_media_asset_for_est(pool, &est.id, &prev.id).await;
-        remove_files_if_unused(pool, assets, &est.id, &prev).await;
+fn logo_scope<'a>(est: &'a Establishment, actor: Option<Actor<'a>>) -> AuditScope<'a> {
+    match actor {
+        Some(actor) => AuditScope::with_actor(&est.id, actor),
+        None => AuditScope::system(&est.id),
     }
-    Ok(())
 }

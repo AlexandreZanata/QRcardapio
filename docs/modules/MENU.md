@@ -134,7 +134,7 @@ QR Menu does not own these things:
 5. Preview, QR Codes, OCR import and draft editing are always available to members, before publication and after expiry.
 6. OCR results go to a staging table. They reach the draft only after the owner reviews and applies them, and publication is never automatic.
 7. MCP writes only touch the draft. Each edit carries the exact `updated_at` and an idempotent `operation_key` that is kept for 7 days. MCP publication also requires an active owner grant with the `menu.write` scope.
-8. Cover photo: the first visible, available product with a photo, in menu order. Without one, the cover is illustrated in the brand color.
+8. Cover photo: the cover uploaded in the settings. Without one, the first visible, available product with a photo, in menu order. Without both, the cover is illustrated in the brand color. A new or removed cover appears with the next publication. The Delivery storefront always uses the product photo.
 9. Review invitation: the direct review link takes precedence over the Maps profile link. If both are removed, the invitation disappears at the next publication.
 10. Coverage requires a confirmed provider payment of exactly the contracted price. The period starts on the original due date and ends after 1, 6 or 12 months. The end date is exclusive and the calendar is UTC−03:00. Grace is `payment_grace_days: 0`.
 11. Contract items copy the catalog version, monthly price, discount and final price. A later catalog change never changes an existing contract (ADR-007).
@@ -221,7 +221,7 @@ The envelope follows `contracts/events/registry.json`: `event_id`, `event_type`,
 | `html_bytes` | integer ≥ 0 | size of `index.html` |
 | `asset_count` | integer ≥ 0 | number of staged media files |
 
-Unpublishing and failed attempts emit no event. `republish-all` emits one `CatalogPublished` event per establishment whose rendered output changed and none for unchanged or skipped menus. Consumers must not read those events as owner actions. The dispatcher is implemented ([Event Contracts](../architecture/EVENT_CONTRACTS.md)).
+Unpublishing and failed attempts emit no event. `republish-all` always emits one `CatalogPublished` event for each menu without pending changes, because it records a new version for it. A menu with pending changes emits one only when the page rendered from its stored copy differs from the public one. Skipped and failed menus emit none. Consumers must not read those events as owner actions. The dispatcher is implemented ([Event Contracts](../architecture/EVENT_CONTRACTS.md)).
 
 ## 15. Consumed events
 
@@ -253,7 +253,7 @@ These supporting routes are also implemented and documented in [HTTP Routes](../
 
 - **MCP** ([tools](../../contracts/mcp/tools.json), [clients](../../contracts/mcp/clients.json)): `get_account_settings` and `get_menu_draft` use `menu.read`. `update_account_settings`, `apply_menu_changes`, `publish_menu` and `unpublish_menu` use `menu.write`. Prices travel as integer `price_centavos`. `get_account_settings` reports `billing_enabled` and `can_publish`. When `publish_menu` is denied, the response points the owner to `/dashboard/billing`.
 - **Snapshot layout** (consumed by Caddy and by the planned CDN): `published/{slug}/index.html`, `theme-{hash8}.css` and `media/{hash16}_{size}.{jpg|png}`. The layout and the cache headers are a stable contract.
-- **CLI**: `qrcardapio republish-all` re-renders clean published menus from the draft and pending-draft menus from `menu_publication_snapshots` (skipping missing/mismatched snapshots and isolating failures per establishment). It prints counters for republished, unchanged/skipped and failed items, and exits non-zero only when nothing succeeded or stayed unchanged. The deploy agent runs it after each cutover, and `restore.sh` runs it after a restore. `qrcardapio operator grant|revoke|suspend|reinstate` (audited, requires an existing admin account) manages explicit `entitlement_grants` and the operational state, and appends `EntitlementGranted`, `EntitlementRevoked`, `EstablishmentSuspended` or `EstablishmentReinstated`.
+- **CLI**: `qrcardapio republish-all` re-renders clean published menus from the draft and pending-draft menus from `menu_publication_snapshots` (skipping missing/mismatched snapshots and isolating failures per establishment). It prints counters for republished, unchanged, skipped and failed items, and exits non-zero only when every menu it tried to render failed, or when every store failed and no menu was rendered, unchanged or skipped. The deploy agent runs it after each cutover, and `restore.sh` runs it after a restore. `qrcardapio operator grant|revoke|suspend|reinstate` (audited, requires an existing admin account) manages explicit `entitlement_grants` and the operational state, and appends `EntitlementGranted`, `EntitlementRevoked`, `EstablishmentSuspended` or `EstablishmentReinstated`.
 - **Outbox**: `CatalogPublished` is the only integration point for planned consumers (Analytics, Connect).
 - **SaaS billing**: Asaas webhooks update coverage. QR Menu never calls Asaas directly.
 
@@ -272,7 +272,11 @@ These supporting routes are also implemented and documented in [HTTP Routes](../
 | `entitlement_grants`, `establishment_operational_states`, view `commercial_entitlement_periods` | Capability sources and operational state | `establishment_id` |
 | `billing_checkouts`, `billing_payments`, `billing_coverage` | Legacy gateway source of truth, kept under expand-contract (ADR-010) | `establishment_id` |
 | `domain_events` | Outbox | `establishment_id` |
+| `public_menu_profiles` | Switches for hours, service modes and address, the postal address and the uploaded cover. No row means everything off | `establishment_id` |
+| `menu_publication_snapshots` | Stored copy of the last published menu, used by `republish-all` when there are pending changes | `establishment_id` |
+| `establishment_audit_entries` | History of changes, kept for 180 days, read only by the owner | `establishment_id` |
 | `DATA_DIR/media/{establishment_id}/` | Private source media | path |
+| `DATA_DIR/media/{establishment_id}/menu-published/` | Private copy of the media of the last published menu | path |
 | `DATA_DIR/published/{slug}/` | Public static snapshot | path |
 
 ## 19. Security requirements

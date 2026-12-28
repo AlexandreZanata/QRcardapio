@@ -190,11 +190,17 @@ sqlite3 /data/db/qrcardapio.sqlite "SELECT id, origin, cycle_code, total_centavo
 sqlite3 /data/db/qrcardapio.sqlite "SELECT seq, event_type, aggregate_id, occurred_at FROM domain_events WHERE establishment_id = '<id>' ORDER BY seq;"
 ```
 
-`republish-all` (run by the deploy agent) updates clean published menus from the draft and pending-draft menus from `menu_publication_snapshots` (when `publication_version = published_version` and `schema_version` matches), using media from `published/`, `media/{establishment_id}/`, or `media/{establishment_id}/menu-published/` (hard-linked). Menus whose pending draft existed before snapshot storage was added remain skipped until the owner publishes once. Errors are isolated per establishment for both menus and Delivery storefronts: the command prints one summary line with republished, unchanged/skipped and failed counters, and exits non-zero only when nothing succeeded or stayed unchanged. Because the deploy agent discards stdout/stderr on exit 0, inspect partial failures after a deploy with:
+`republish-all` (run by the deploy agent) updates clean published menus from the draft and pending-draft menus from `menu_publication_snapshots` (when `publication_version = published_version` and `schema_version` matches), using media from `published/`, `media/{establishment_id}/`, or `media/{establishment_id}/menu-published/` (hard-linked). Menus whose pending draft existed before snapshot storage was added remain skipped until the owner publishes once. Errors are isolated per establishment for both menus and Delivery storefronts: the command prints one summary line with republished, unchanged, skipped (pending draft without a usable stored copy) and failed counters. It exits non-zero, and the deploy is rolled back, only when every menu it tried to render failed, or when every store failed and no menu was rendered, unchanged or skipped. Because the deploy agent discards stdout/stderr on exit 0, inspect partial failures after a deploy with:
 
 ```sql
 SELECT establishment_id, version, error_message, published_at
 FROM publications
+WHERE status = 'failed'
+  AND published_at >= strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-1 hour')
+ORDER BY published_at DESC;
+
+SELECT establishment_id, version, error_message, published_at
+FROM storefront_publications
 WHERE status = 'failed'
   AND published_at >= strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-1 hour')
 ORDER BY published_at DESC;

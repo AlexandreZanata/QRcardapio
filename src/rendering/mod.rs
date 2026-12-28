@@ -31,6 +31,7 @@ pub mod storefront;
 pub mod tables;
 pub mod team;
 pub mod units;
+pub mod usage;
 
 use askama::Template;
 use axum::http::StatusCode;

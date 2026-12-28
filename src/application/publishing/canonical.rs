@@ -1,6 +1,10 @@
 //! System republications that keep live menus updated after platform releases (ADR-018, ADR-031).
 
+use std::sync::Arc;
+
 use sqlx::SqlitePool;
+use tokio::runtime::Handle;
+use tokio::task::JoinSet;
 
 use super::stored_copy::{StoredRepublishOutcome, republish_stored_locked};
 use super::{PublishLocks, publish_menu, publish_menu_locked};
@@ -13,10 +17,15 @@ use crate::infrastructure::database::queries::{
     custom_domain_canonicals::list_canonical_candidates, list_published_establishment_ids,
 };
 
+/// Fewer than the connections of the pool (5 by default).
+const PARALLEL_MENUS: usize = 4;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RepublishReport {
     pub republished: usize,
     pub unchanged: usize,
+    /// Menus with a pending draft and no usable stored copy: they stay as they are.
+    pub skipped: usize,
     pub failed: usize,
 }
 
@@ -51,7 +60,8 @@ pub async fn republish_all_with_domains(
 }
 
 /// Re-renders every published menu, isolating failures per establishment so one broken menu never
-/// aborts a release.
+/// aborts a release. The deploy agent stops the command after 60 seconds, and most of the time of
+/// a menu is the wait for the disk, so a bounded number of menus runs at the same time.
 pub async fn republish_report(
     pool: &SqlitePool,
     config: &Config,
@@ -59,46 +69,81 @@ pub async fn republish_report(
     catalog: &CommercialCatalog,
     enforcement: Enforcement,
 ) -> AppResult<RepublishReport> {
-    let ids = list_published_establishment_ids(pool).await?;
+    let job = Arc::new(RepublishJob {
+        pool: pool.clone(),
+        config: config.clone(),
+        locks: locks.clone(),
+        catalog: catalog.clone(),
+        enforcement,
+    });
+    let runtime = Handle::current();
+    let mut ids = list_published_establishment_ids(pool).await?.into_iter();
+    let mut running = JoinSet::new();
     let mut report = RepublishReport::default();
-    for id in ids {
-        let canonical = match active_canonical_origin(pool, catalog, enforcement, &id).await {
-            Ok(origin) => origin,
-            Err(error) => {
-                tracing::error!(establishment_id = %id, %error, "menu canonical lookup failed");
-                report.failed += 1;
-                continue;
-            }
-        };
-        let _guard = match locks
-            .lock_for_publication(&config.published_tmp_dir(), &id)
-            .await
+    loop {
+        while running.len() < PARALLEL_MENUS
+            && let Some(id) = ids.next()
         {
-            Ok(guard) => guard,
-            Err(error) => {
-                tracing::error!(establishment_id = %id, %error, "menu publish lock failed");
-                report.failed += 1;
-                continue;
-            }
+            let (job, runtime) = (job.clone(), runtime.clone());
+            // Rendering and file writes block, so each menu has a thread of its own.
+            running.spawn_blocking(move || runtime.block_on(job.republish(&id)));
+        }
+        let Some(outcome) = running.join_next().await else {
+            return Ok(report);
         };
-        match publish_menu_locked(pool, config, &id, true, canonical.as_deref(), None, None).await {
-            Ok(Some(_)) => report.republished += 1,
-            Ok(None) => match republish_stored_locked(pool, config, &id).await {
-                Ok(StoredRepublishOutcome::Republished) => report.republished += 1,
-                Ok(StoredRepublishOutcome::Unchanged) => report.unchanged += 1,
-                Ok(StoredRepublishOutcome::Skipped) => {}
-                Err(error) => {
-                    tracing::error!(establishment_id = %id, %error, "stored menu republish failed");
-                    report.failed += 1;
-                }
-            },
+        match outcome {
+            Ok(Some(StoredRepublishOutcome::Republished)) => report.republished += 1,
+            Ok(Some(StoredRepublishOutcome::Unchanged)) => report.unchanged += 1,
+            Ok(Some(StoredRepublishOutcome::Skipped)) => report.skipped += 1,
+            Ok(None) => report.failed += 1,
             Err(error) => {
-                tracing::error!(establishment_id = %id, %error, "menu republish failed");
+                tracing::error!(%error, "menu republish stopped");
                 report.failed += 1;
             }
         }
     }
-    Ok(report)
+}
+
+struct RepublishJob {
+    pool: SqlitePool,
+    config: Config,
+    locks: PublishLocks,
+    catalog: CommercialCatalog,
+    enforcement: Enforcement,
+}
+
+impl RepublishJob {
+    /// `None` when the menu failed. The error is logged here.
+    async fn republish(&self, id: &str) -> Option<StoredRepublishOutcome> {
+        let result = async {
+            let canonical =
+                active_canonical_origin(&self.pool, &self.catalog, self.enforcement, id).await?;
+            let _guard = self
+                .locks
+                .lock_for_publication(&self.config.published_tmp_dir(), id)
+                .await?;
+            let published = publish_menu_locked(
+                &self.pool,
+                &self.config,
+                id,
+                true,
+                canonical.as_deref(),
+                None,
+                None,
+            )
+            .await?;
+            if published.is_some() {
+                return Ok(StoredRepublishOutcome::Republished);
+            }
+            republish_stored_locked(&self.pool, &self.config, id).await
+        };
+        let outcome: AppResult<StoredRepublishOutcome> = result.await;
+        outcome
+            .inspect_err(
+                |error| tracing::error!(establishment_id = %id, %error, "menu republish failed"),
+            )
+            .ok()
+    }
 }
 
 /// Re-renders the live menus whose canonical origin changed since their last publication: the

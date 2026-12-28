@@ -20,6 +20,7 @@ pub mod entitlements;
 pub mod establishments;
 pub mod fleet;
 pub mod google;
+mod images;
 pub mod kitchen;
 pub mod loyalty;
 pub mod mcp;

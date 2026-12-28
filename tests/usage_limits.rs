@@ -11,20 +11,26 @@ use tower::ServiceExt;
 use qrcardapio::app::{AppState, build_router};
 use qrcardapio::application::auth::register_owner;
 use qrcardapio::application::entitlements::Enforcement;
-use qrcardapio::application::establishments::{CreateEstablishmentInput, create_establishment};
+use qrcardapio::application::establishments::{
+    CreateEstablishmentInput, create_establishment, remove_logo, upload_logo,
+};
+use qrcardapio::application::menu_profile::upload_cover;
 use qrcardapio::application::menus::{
-    CategoryInput, ProductInput, create_category, create_product,
+    CategoryInput, ProductInput, create_category, create_product, delete_product, update_product,
 };
 use qrcardapio::application::ocr::extract_from_pasted_text;
 use qrcardapio::application::subscription_expiry::emit_expired_subscriptions;
 use qrcardapio::config::{Config, DbSynchronous, LogFormat};
+use qrcardapio::domain::audit::AuditScope;
 use qrcardapio::domain::commercial::catalog;
-use qrcardapio::domain::publication::{MediaAsset, MediaKind};
+use qrcardapio::domain::establishment::Establishment;
+use qrcardapio::domain::publication::MediaKind;
 use qrcardapio::domain::usage::{MEDIA_LIMIT_BYTES, OCR_PAGES_PER_MONTH, ocr_month_bounds_rfc3339};
+use qrcardapio::error::{AppError, AppResult};
 use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::assets::AssetProcessor;
 use qrcardapio::infrastructure::database::init_pool;
-use qrcardapio::infrastructure::database::queries::{insert_media_asset_within_limit, usage};
+use qrcardapio::infrastructure::database::queries::{find_product_for_est, usage};
 use qrcardapio::infrastructure::security::PasswordService;
 
 fn test_config(dir: &TempDir) -> Config {
@@ -48,154 +54,320 @@ fn test_config(dir: &TempDir) -> Config {
     }
 }
 
-fn png_bytes() -> Vec<u8> {
-    let mut img = image::RgbaImage::new(64, 64);
+/// A photo whose stored size grows with `side`. Another `shade` gives another file name.
+fn photo(side: u32, shade: u8) -> Vec<u8> {
+    let mut img = image::RgbaImage::new(side, side);
     for (x, y, px) in img.enumerate_pixels_mut() {
-        *px = image::Rgba([80, (x % 255) as u8, (y % 255) as u8, 255]);
+        *px = image::Rgba([shade, (x * 37 % 255) as u8, (y * 53 % 255) as u8, 255]);
     }
     let mut out = Vec::new();
     PngEncoder::new(Cursor::new(&mut out))
-        .write_image(&img, 64, 64, image::ExtendedColorType::Rgba8)
+        .write_image(&img, side, side, image::ExtendedColorType::Rgba8)
         .unwrap();
     out
 }
 
-#[tokio::test]
-async fn storage_limit_enforces_atomically_and_allows_smaller_replacement_when_over_limit() {
-    let dir = TempDir::new().unwrap();
-    let cfg = test_config(&dir);
-    let pool = init_pool(&cfg).await.unwrap();
-    let assets = AssetProcessor::new(cfg.media_dir());
-    let passwords = PasswordService::new();
+fn dish<'a>(category_id: &'a str, name: &'a str) -> ProductInput<'a> {
+    ProductInput {
+        category_id,
+        name,
+        name_en: "",
+        name_es: "",
+        description: "",
+        description_en: "",
+        description_es: "",
+        price_raw: "10,00",
+        is_available: true,
+        is_visible: true,
+    }
+}
 
-    let owner = register_owner(
-        &pool,
-        &passwords,
-        "quota@example.com",
-        "StrongPass!123",
-        "StrongPass!123",
-        Locale::PtBr,
-    )
-    .await
-    .unwrap();
-    let est = create_establishment(
-        &pool,
-        &owner.account.id,
-        CreateEstablishmentInput {
-            name: "Quota Bistro",
-            slug: "quota-bistro",
-            description: "",
-            accent_color: "#263BE8",
-        },
-    )
-    .await
-    .unwrap();
-    let cat = create_category(
-        &pool,
-        &est.id,
-        CategoryInput {
-            name: "Pratos",
-            name_en: "",
-            name_es: "",
-            description: "",
-            description_en: "",
-            description_es: "",
-            is_visible: true,
-        },
-    )
-    .await
-    .unwrap();
+struct Shop {
+    _dir: TempDir,
+    cfg: Config,
+    pool: sqlx::SqlitePool,
+    assets: AssetProcessor,
+    est: Establishment,
+    category_id: String,
+    session: String,
+}
 
-    // Seed storage right below 500 MB (leaving 1000 bytes).
-    sqlx::query(
-        "INSERT INTO media_assets (id, establishment_id, kind, content_hash, mime_type, width, height, byte_size, filename_large, filename_thumb, created_at)
-         VALUES ('seed-big', ?, 'product_image', 'aaaaaaaaaaaaaaaa', 'image/jpeg', 800, 600, ?, 'seed_800.jpg', 'seed_400.jpg', '2026-12-01T00:00:00+00:00')",
-    )
-    .bind(&est.id)
-    .bind(MEDIA_LIMIT_BYTES - 1000)
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    // Two concurrent inserts of 800 bytes: only ONE can fit.
-    let mk = |id: &str| MediaAsset {
-        id: id.into(),
-        establishment_id: est.id.clone(),
-        kind: MediaKind::ProductImage,
-        content_hash: id.into(),
-        mime_type: "image/jpeg".into(),
-        width: 100,
-        height: 100,
-        byte_size: 800,
-        filename_large: format!("{id}_800.jpg"),
-        filename_thumb: format!("{id}_400.jpg"),
-        created_at: "2026-12-01T00:00:00+00:00".into(),
-    };
-    let a1 = mk("race-1");
-    let a2 = mk("race-2");
-    let (r1, r2) = tokio::join!(
-        insert_media_asset_within_limit(&pool, &a1, 0),
-        insert_media_asset_within_limit(&pool, &a2, 0),
-    );
-    assert_eq!(usize::from(r1.is_ok()) + usize::from(r2.is_ok()), 1);
-
-    // Push tenant above the limit: new product with photo is refused, no extra file left.
-    sqlx::query("UPDATE media_assets SET byte_size = ? WHERE id = 'seed-big'")
-        .bind(MEDIA_LIMIT_BYTES + 1000)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let refused = create_product(
-        &pool,
-        &assets,
-        &est.id,
-        ProductInput {
-            category_id: &cat.id,
-            name: "Bloqueado",
-            name_en: "",
-            name_es: "",
-            description: "",
-            description_en: "",
-            description_es: "",
-            price_raw: "10,00",
-            is_available: true,
-            is_visible: true,
-        },
-        Some(png_bytes()),
-    )
-    .await;
-    assert!(refused.is_err());
-
-    // Smaller replacement is still allowed even above the limit.
-    let smaller = mk("smaller");
-    insert_media_asset_within_limit(&pool, &smaller, 5000)
-        .await
-        .unwrap();
-
-    // Settings page renders the storage meter and warning at 80%+.
-    let app = build_router(AppState::new(cfg, pool.clone()));
-    let settings_resp = app
-        .oneshot(
-            Request::get("/dashboard/settings")
-                .header(
-                    header::COOKIE,
-                    format!("qr_session={}", owner.raw_session_token),
-                )
-                .body(Body::empty())
-                .unwrap(),
+impl Shop {
+    async fn open(slug: &str) -> Self {
+        let dir = TempDir::new().unwrap();
+        let cfg = test_config(&dir);
+        let pool = init_pool(&cfg).await.unwrap();
+        let assets = AssetProcessor::new(cfg.media_dir());
+        let owner = register_owner(
+            &pool,
+            &PasswordService::new(),
+            &format!("{slug}@example.com"),
+            "StrongPass!123",
+            "StrongPass!123",
+            Locale::PtBr,
         )
         .await
         .unwrap();
-    assert_eq!(settings_resp.status(), StatusCode::OK);
-    let body = String::from_utf8(
-        to_bytes(settings_resp.into_body(), 2 * 1024 * 1024)
+        let est = create_establishment(
+            &pool,
+            &owner.account.id,
+            CreateEstablishmentInput {
+                name: "Quota Bistro",
+                slug,
+                description: "",
+                accent_color: "#263BE8",
+            },
+        )
+        .await
+        .unwrap();
+        let category = create_category(
+            &pool,
+            &est.id,
+            CategoryInput {
+                name: "Pratos",
+                name_en: "",
+                name_es: "",
+                description: "",
+                description_en: "",
+                description_es: "",
+                is_visible: true,
+            },
+        )
+        .await
+        .unwrap();
+        // One large image that fills the storage as far as a test needs.
+        sqlx::query(
+            "INSERT INTO media_assets (id, establishment_id, kind, content_hash, mime_type, width, height, byte_size, filename_large, filename_thumb, created_at)
+             VALUES ('filler', ?, 'product_image', 'aaaaaaaaaaaaaaaa', 'image/jpeg', 800, 600, 1, 'filler_800.jpg', 'filler_400.jpg', '2026-12-01T00:00:00+00:00')",
+        )
+        .bind(&est.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        Self {
+            _dir: dir,
+            cfg,
+            pool,
+            assets,
+            est,
+            category_id: category.id,
+            session: owner.raw_session_token,
+        }
+    }
+
+    /// Sets the filler so that exactly `bytes` are left (negative: above the limit).
+    async fn leave(&self, bytes: i64) {
+        sqlx::query(
+            "UPDATE media_assets SET byte_size = ?1 - (
+                 SELECT COALESCE(SUM(byte_size), 0) FROM media_assets
+                 WHERE establishment_id = ?2 AND id <> 'filler'
+             ) WHERE id = 'filler'",
+        )
+        .bind(MEDIA_LIMIT_BYTES - bytes)
+        .bind(&self.est.id)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        let used = usage::media_bytes_used(&self.pool, &self.est.id)
+            .await
+            .unwrap();
+        assert_eq!(MEDIA_LIMIT_BYTES - used, bytes);
+    }
+
+    /// The images that the database counts and the files on the disk.
+    async fn stored(&self) -> (Vec<String>, Vec<String>) {
+        let rows = sqlx::query_scalar(
+            "SELECT id FROM media_assets WHERE establishment_id = ? AND id <> 'filler' ORDER BY id",
+        )
+        .bind(&self.est.id)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap();
+        let mut files: Vec<String> = std::fs::read_dir(self.cfg.media_dir().join(&self.est.id))
+            .map(|entries| {
+                entries
+                    .map(|entry| entry.unwrap())
+                    .filter(|entry| entry.file_type().unwrap().is_file())
+                    .map(|entry| entry.file_name().into_string().unwrap())
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        (rows, files)
+    }
+
+    async fn size_of(&self, bytes: Vec<u8>) -> i64 {
+        self.assets
+            .process_and_store("size-probe", MediaKind::ProductImage, bytes)
             .await
             .unwrap()
-            .to_vec(),
+            .0
+            .byte_size
+    }
+
+    async fn page(&self, path: &str) -> String {
+        let response = build_router(AppState::new(self.cfg.clone(), self.pool.clone()))
+            .oneshot(
+                Request::get(path)
+                    .header(header::COOKIE, format!("qr_session={}", self.session))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 2 * 1024 * 1024)
+            .await
+            .unwrap();
+        String::from_utf8(body.to_vec()).unwrap()
+    }
+}
+
+fn is_storage_refusal<T: std::fmt::Debug>(result: &AppResult<T>) -> bool {
+    matches!(
+        result,
+        Err(AppError::Validation("settings.storage_limit_reached"))
     )
+}
+
+#[tokio::test]
+async fn a_photo_refused_at_the_storage_limit_leaves_no_file_and_no_row() {
+    let shop = Shop::open("limite").await;
+    let (first, second) = (photo(64, 10), photo(64, 200));
+    let largest = shop
+        .size_of(first.clone())
+        .await
+        .max(shop.size_of(second.clone()).await);
+
+    // Two photos at the same time and room for only one of them.
+    shop.leave(largest).await;
+    let (a, b) = tokio::join!(
+        create_product(
+            &shop.pool,
+            &shop.assets,
+            &shop.est.id,
+            dish(&shop.category_id, "A"),
+            Some(first),
+        ),
+        create_product(
+            &shop.pool,
+            &shop.assets,
+            &shop.est.id,
+            dish(&shop.category_id, "B"),
+            Some(second),
+        ),
+    );
+    let results = [a, b];
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    assert_eq!(results.iter().filter(|r| is_storage_refusal(r)).count(), 1);
+    let after_race = shop.stored().await;
+    assert_eq!((after_race.0.len(), after_race.1.len()), (1, 2));
+
+    // A few bytes are left: the check before the work passes and the exact one refuses.
+    shop.leave(5).await;
+    let refused = create_product(
+        &shop.pool,
+        &shop.assets,
+        &shop.est.id,
+        dish(&shop.category_id, "C"),
+        Some(photo(64, 90)),
+    )
+    .await;
+    assert!(is_storage_refusal(&refused), "{refused:?}");
+    let scope = AuditScope::system(&shop.est.id);
+    let refused = upload_cover(&shop.pool, &shop.assets, scope, photo(300, 90)).await;
+    assert!(is_storage_refusal(&refused), "{refused:?}");
+    let refused = upload_logo(&shop.pool, &shop.assets, &shop.est, photo(64, 91), None).await;
+    assert!(is_storage_refusal(&refused), "{refused:?}");
+    assert_eq!(shop.stored().await, after_race);
+}
+
+#[tokio::test]
+async fn above_the_storage_limit_only_a_smaller_photo_takes_the_place_of_another() {
+    let shop = Shop::open("troca").await;
+    let product = create_product(
+        &shop.pool,
+        &shop.assets,
+        &shop.est.id,
+        dish(&shop.category_id, "A"),
+        Some(photo(200, 10)),
+    )
+    .await
     .unwrap();
-    assert!(body.contains("<progress"));
-    assert!(body.contains("settings-usage"));
+    shop.leave(-1000).await;
+    let replace = |bytes: Vec<u8>| {
+        update_product(
+            &shop.pool,
+            &shop.assets,
+            &shop.est.id,
+            &product.id,
+            dish(&shop.category_id, "A"),
+            Some(bytes),
+            false,
+        )
+    };
+    let before = shop.stored().await;
+    let larger = replace(photo(400, 20)).await;
+    assert!(is_storage_refusal(&larger), "{larger:?}");
+    assert_eq!(shop.stored().await, before);
+
+    replace(photo(32, 30)).await.unwrap();
+    let after = shop.stored().await;
+    assert_eq!((after.0.len(), after.1.len()), (1, 2));
+    assert_ne!(after, before);
+}
+
+#[tokio::test]
+async fn photos_replaced_at_the_same_time_leave_only_the_one_that_is_shown() {
+    let shop = Shop::open("clique-duplo").await;
+    let product = create_product(
+        &shop.pool,
+        &shop.assets,
+        &shop.est.id,
+        dish(&shop.category_id, "A"),
+        Some(photo(64, 10)),
+    )
+    .await
+    .unwrap();
+    let replace = |shade: u8| {
+        update_product(
+            &shop.pool,
+            &shop.assets,
+            &shop.est.id,
+            &product.id,
+            dish(&shop.category_id, "A"),
+            Some(photo(64, shade)),
+            false,
+        )
+    };
+    let (a, b) = tokio::join!(replace(20), replace(30));
+    a.unwrap();
+    b.unwrap();
+    let shown = find_product_for_est(&shop.pool, &shop.est.id, &product.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .image_asset_id
+        .unwrap();
+    let (rows, files) = shop.stored().await;
+    assert_eq!(rows, [shown]);
+    assert_eq!(files.len(), 2);
+
+    // The same for the logo: both requests start from a page without a logo.
+    let logo = |shade: u8| upload_logo(&shop.pool, &shop.assets, &shop.est, photo(64, shade), None);
+    let (a, b) = tokio::join!(logo(40), logo(50));
+    a.unwrap();
+    b.unwrap();
+    let (rows, files) = shop.stored().await;
+    assert_eq!((rows.len(), files.len()), (2, 4));
+
+    delete_product(&shop.pool, &shop.assets, &shop.est.id, &product.id)
+        .await
+        .unwrap();
+    remove_logo(&shop.pool, &shop.assets, &shop.est, None)
+        .await
+        .unwrap();
+    assert_eq!(shop.stored().await, (Vec::new(), Vec::new()));
 }
 
 #[tokio::test]
@@ -577,4 +749,103 @@ async fn subscription_expired_emits_once_respects_grace_supersessions_refunds_an
             .unwrap(),
         1
     );
+}
+
+#[tokio::test]
+async fn a_live_subscription_is_not_expired_on_the_day_of_its_renewal_payment() {
+    let shop = Shop::open("renova").await;
+    let day = |d: u32| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+    let enforced = Enforcement::Enforced {
+        environment: "sandbox",
+    };
+    assert_eq!(catalog().payment_grace_days, 0);
+    // Both end on 2026-12-18: one renews on that day, the other was cancelled.
+    for (id, status) in [("renews", "active"), ("cancelled", "inactive")] {
+        let paid_on = NaiveDate::from_ymd_opt(2026, 11, 18).unwrap();
+        seed_contract(&shop.pool, &shop.est.id, id, id, paid_on, day(18), status).await;
+    }
+    let emit = |today: NaiveDate| {
+        let pool = shop.pool.clone();
+        async move {
+            emit_expired_subscriptions(&pool, catalog(), enforced, today)
+                .await
+                .unwrap();
+            sqlx::query_scalar::<_, String>(
+                "SELECT aggregate_id FROM domain_events
+                 WHERE event_type = 'SubscriptionExpired' ORDER BY aggregate_id",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(emit(day(18)).await, ["cancelled"]);
+    assert_eq!(emit(day(19)).await, ["cancelled", "renews"]);
+
+    // The window of 7 days starts after the wait, so its last day still finds the contract.
+    sqlx::query("DELETE FROM domain_events")
+        .execute(&shop.pool)
+        .await
+        .unwrap();
+    assert_eq!(emit(day(25)).await, ["renews"]);
+}
+
+#[tokio::test]
+async fn the_meters_warn_from_80_percent_and_say_when_the_limit_is_reached() {
+    const PHOTOS_WARN: &str = "Você passou de 80% do limite de fotos.";
+    const PHOTOS_FULL: &str = "Limite de fotos atingido.";
+    const PAGES_WARN: &str = "Você passou de 80% das páginas de leitura";
+    const PAGES_FULL: &str = "Limite mensal atingido para fotos e PDFs escaneados.";
+    let shop = Shop::open("medidores").await;
+    let read_pages = |pages: i64| {
+        let pool = shop.pool.clone();
+        let est = shop.est.id.clone();
+        async move {
+            sqlx::query("DELETE FROM ocr_imports")
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO ocr_imports (id, establishment_id, source_filename, source_kind, status, page_count, parsed_json, created_at)
+                 VALUES ('scan', ?, 'menu.pdf', 'pdf_ocr', 'review', ?, '{}', ?)",
+            )
+            .bind(est)
+            .bind(pages)
+            .bind(Utc::now().to_rfc3339())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    let told = |page: &str| {
+        [PHOTOS_WARN, PHOTOS_FULL, PAGES_WARN, PAGES_FULL].map(|text| page.contains(text))
+    };
+    const MB: i64 = 1024 * 1024;
+
+    shop.leave(100 * MB + MB / 2).await;
+    read_pages(47).await;
+    let page = shop.page("/dashboard/settings").await;
+    assert_eq!(told(&page), [false; 4]);
+    // The value changes its language with the page: decimal mark, words and unit.
+    assert!(page.contains(
+        "data-i18n-text-pt=\"399,5 MB de 500 MB (79%)\" data-i18n-text-en=\"399.5 MB of 500 MB (79%)\""
+    ));
+    assert!(page.contains(">47 de 60 páginas (78%)</span>"));
+
+    shop.leave(100 * MB).await;
+    read_pages(48).await;
+    let page = shop.page("/dashboard/settings").await;
+    assert_eq!(told(&page), [true, false, true, false]);
+
+    shop.leave(0).await;
+    read_pages(OCR_PAGES_PER_MONTH).await;
+    let page = shop.page("/dashboard/settings").await;
+    assert_eq!(told(&page), [false, true, false, true]);
+    assert!(page.contains(">60 de 60 páginas (100%)</span>"));
+
+    let import_page = shop.page("/dashboard/ocr").await;
+    assert_eq!(told(&import_page), [false, false, false, true]);
+    // The upload comes first; the meter stands inside its card.
+    let meter = import_page.find("settings-meter").unwrap();
+    assert!(import_page.find("name=\"menu_file\"").unwrap() < meter);
 }

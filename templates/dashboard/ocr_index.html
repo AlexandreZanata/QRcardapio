@@ -5,6 +5,7 @@
 {% import "components/panel_empty.html" as empty %}
 
 {% block page_styles %}
+<link rel="stylesheet" href="/static/css/usage-meter.css">
 <link rel="stylesheet" href="/static/css/ocr-intake.css">
 {% endblock %}
 
@@ -25,30 +26,6 @@
 <div class="alert alert-error" role="alert" data-i18n="{{ err }}">{{ page.t(err) }}</div>
 {% endif %}
 
-<section class="card ocr-usage-card" aria-labelledby="ocr-usage-title">
-  <div class="ocr-usage-head">
-    <strong id="ocr-usage-title" data-i18n="settings.ocr_label">{{ page.t("settings.ocr_label") }}</strong>
-    <span>{{ ocr_used }} / {{ ocr_limit }} ({{ ocr_percent }}%)</span>
-  </div>
-  <progress class="ocr-usage-progress{% if ocr_at_limit %} is-limit{% else if ocr_warning %} is-warning{% endif %}" value="{{ ocr_progress }}" max="{{ ocr_limit }}"></progress>
-  {% if ocr_at_limit %}
-  <p class="ocr-usage-note is-limit" role="status">
-    <span data-i18n="settings.ocr_limit_note">{{ page.t("settings.ocr_limit_note") }}</span>
-    <span data-local-date="{{ ocr_reset_iso }}">{{ ocr_reset_label }}</span>.
-  </p>
-  {% else if ocr_warning %}
-  <p class="ocr-usage-note is-warning" role="status">
-    <span data-i18n="settings.ocr_warning_note">{{ page.t("settings.ocr_warning_note") }}</span>
-    <span data-local-date="{{ ocr_reset_iso }}">{{ ocr_reset_label }}</span>.
-  </p>
-  {% else %}
-  <p class="field-hint">
-    <span data-i18n="settings.ocr_reset_hint">{{ page.t("settings.ocr_reset_hint") }}</span>
-    <span data-local-date="{{ ocr_reset_iso }}">{{ ocr_reset_label }}</span>.
-  </p>
-  {% endif %}
-</section>
-
 <div class="ocr-intake">
   <div class="ocr-entry-methods">
     <section class="card ocr-upload" aria-labelledby="ocr-upload-title">
@@ -64,6 +41,7 @@
           {{ controls::submit("ocr.submit_extract", "scan", primary=true) }}
         </div>
       </form>
+      {% include "components/ocr_usage.html" %}
     </section>
 
     <details class="card ocr-paste">

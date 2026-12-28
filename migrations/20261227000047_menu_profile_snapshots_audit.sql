@@ -13,8 +13,8 @@ CREATE TABLE IF NOT EXISTS public_menu_profiles (
     uf TEXT NOT NULL DEFAULT '' CHECK (length(uf) <= 2),
     cep TEXT NOT NULL DEFAULT '' CHECK (length(cep) <= 8),
     -- Single-column FK intentionally: media_assets has no UNIQUE (id, establishment_id), and a
-    -- composite ON DELETE SET NULL would also null establishment_id. Ownership is verified inside
-    -- the write transaction when saving cover_asset_id.
+    -- composite ON DELETE SET NULL would also null establishment_id. The image row is inserted with
+    -- the same establishment_id in the transaction that sets cover_asset_id.
     cover_asset_id TEXT REFERENCES media_assets(id) ON DELETE SET NULL,
     updated_at TEXT NOT NULL
 ) STRICT;

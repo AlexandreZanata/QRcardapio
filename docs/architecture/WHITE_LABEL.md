@@ -27,11 +27,11 @@ White-label means that each establishment's public experience looks like its own
 | Logo | Implemented | `media_assets` (`kind = 'logo'`, PNG 512/192, EXIF stripped) | Snapshot `media/`, QR sheet, (planned) app icons |
 | Brand color | Implemented | `establishments.accent_color` (`#RRGGBB`) | `theme-{hash8}.css`, `/dashboard/theme.css`, (planned) manifest `theme_color` |
 | Icon | Planned | Derived from the logo: 192, 512 and maskable 512 PNG with safe-zone padding | Per-establishment manifest, `apple-touch-icon` |
-| Cover image | Implemented (automatic) / planned (explicit) | First visible, available product photo (JPEG 800), or an illustrated cover in the brand color. An explicit cover upload is planned. | Snapshot header |
+| Cover image | Implemented | The cover uploaded in the settings (`public_menu_profiles.cover_asset_id`, JPEG 1600/800). Without one, the first visible, available product photo (JPEG 800), or an illustrated cover in the brand color. The Delivery storefront keeps the product photo. | Snapshot header, Open Graph, JSON-LD |
 | Visual identity | Planned | Curated presets (corner radius, surface tone, typography scale) chosen from a fixed list | Generated theme stylesheet |
-| Public address | Partial | Google Maps profile and review links (validated Google hosts) are implemented. A structured postal address is planned. | Snapshot, JSON-LD `address` |
-| Business hours | Planned | QR Core `business_hours` (weekly hours, exceptions, holidays) | Snapshot (display) and backend (enforcement) |
-| Service modes | Planned | QR Core `commercial_settings` (dine-in, pickup, delivery) | Storefront snapshot (display) and backend (enforcement) |
+| Public address | Implemented (optional) | Google Maps profile and review links (validated Google hosts), and the postal address in `public_menu_profiles`, shown when `show_address` is on | Snapshot, JSON-LD `address` |
+| Business hours | Implemented | QR Core weekly hours and exceptions of `/dashboard/hours` | Snapshot when `show_hours` is on (display) and backend (enforcement for Delivery orders) |
+| Service modes | Implemented (pickup and delivery) / planned (dine-in) | QR Core commercial settings of `/dashboard/hours` | Menu snapshot when `show_service_modes` is on, storefront snapshot (display) and backend (enforcement) |
 | Commercial settings | Planned | `commercial_settings` (minimum order, fees, checkout options) | Storefront snapshot (display) and backend (enforcement) |
 | Contracted features | Implemented (engine) | Derived by the Entitlement Engine from `commercial_contracts` and `entitlement_grants` | A public projection only (for example "ordering available"). Never trusted from the client. |
 | Languages | Implemented | Owner translations (`*_en`, `*_es`) and the platform catalogs | `data-pt` / `data-en` / `data-es` and embedded `#qr-menu-i18n` |

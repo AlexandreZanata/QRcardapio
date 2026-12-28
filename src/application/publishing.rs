@@ -227,10 +227,9 @@ pub async fn write_static_snapshot_with_canonical(
     snapshot: &MenuSnapshot,
     canonical_origin: Option<&str>,
 ) -> AppResult<(usize, usize)> {
-    let src_media_dir = resolve_safe_subpath(&config.media_dir(), &snapshot.establishment.id)?;
+    let establishment = &snapshot.establishment;
     write_static_snapshot_with_media_and_canonical(config, snapshot, canonical_origin, |filename| {
-        let src = resolve_safe_subpath(&src_media_dir, filename)?;
-        Ok(Cow::Owned(std::fs::read(src)?))
+        media_vault::load_media_with_vault(config, &establishment.id, &establishment.slug, filename)
     })
 }
 

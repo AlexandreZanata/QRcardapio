@@ -1,6 +1,5 @@
 //! View model and inert JSON schedule block for the opt-in public menu place section.
 
-use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
 
 use crate::domain::commerce::business_hours::Windows;
@@ -145,15 +144,21 @@ fn build_hours_json(hours: &PublicHours, catalog: &'static Catalog) -> String {
     }
     let mut labels = serde_json::Map::new();
     for locale in Locale::ALL {
-        let weekdays: Vec<&str> = WEEKDAY_KEYS
+        // Inside a sentence Portuguese and Spanish write the day in lower case.
+        let weekdays: Vec<String> = WEEKDAY_KEYS
             .into_iter()
-            .map(|key| catalog.t(locale, key))
+            .map(|key| match locale {
+                Locale::En => catalog.t(locale, key).to_owned(),
+                Locale::PtBr | Locale::Es => catalog.t(locale, key).to_lowercase(),
+            })
             .collect();
         labels.insert(
             locale.code().to_owned(),
             serde_json::json!({
                 "open_until": catalog.t(locale, "menu_place.open_until"),
                 "open_24h": catalog.t(locale, "menu_place.open_24h"),
+                "at": catalog.t(locale, "menu_place.at"),
+                "at_one": catalog.t(locale, "menu_place.at_one"),
                 "closed": catalog.t(locale, "menu_place.closed"),
                 "closed_opens_today": catalog.t(locale, "menu_place.closed_opens_today"),
                 "closed_opens_tomorrow": catalog.t(locale, "menu_place.closed_opens_tomorrow"),
@@ -172,9 +177,4 @@ fn build_hours_json(hours: &PublicHours, catalog: &'static Catalog) -> String {
     serde_json::to_string(&block)
         .unwrap_or_default()
         .replace("</", "<\\/")
-}
-
-#[allow(dead_code)]
-fn _weekday_index(date: NaiveDate) -> usize {
-    date.weekday().num_days_from_monday() as usize
 }

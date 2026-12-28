@@ -6,17 +6,8 @@ use crate::domain::publication::MediaAsset;
 use crate::domain::usage::media_upload_allowed;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::assets::AssetProcessor;
-use crate::infrastructure::database::begin_immediate;
 
-pub async fn insert_media_asset(pool: &SqlitePool, asset: &MediaAsset) -> AppResult<()> {
-    let mut conn = pool.acquire().await?;
-    insert_media_asset_in(&mut conn, asset).await
-}
-
-pub(crate) async fn insert_media_asset_in(
-    conn: &mut SqliteConnection,
-    asset: &MediaAsset,
-) -> AppResult<()> {
+async fn insert_media_asset_in(conn: &mut SqliteConnection, asset: &MediaAsset) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO media_assets (
             id, establishment_id, kind, content_hash, mime_type,
@@ -39,21 +30,40 @@ pub(crate) async fn insert_media_asset_in(
     Ok(())
 }
 
-/// Inserts a media asset inside `BEGIN IMMEDIATE` only if the establishment stays within its
-/// storage quota (or if the replacement is smaller or equal in size).
-pub async fn insert_media_asset_within_limit(
-    pool: &SqlitePool,
+/// Stores `asset` in place of `replaced_id`, in the write transaction of the product, logo or cover
+/// that shows it, when the establishment stays within its storage quota (or the image is not larger
+/// than the one it replaces). Returns the replaced image: delete its row after the owner points to
+/// the new one, and its files after the commit.
+pub(crate) async fn insert_replacement_in(
+    conn: &mut SqliteConnection,
     asset: &MediaAsset,
-    replaced_bytes: i64,
-) -> AppResult<()> {
-    let mut tx = begin_immediate(pool).await?;
-    let used = media_bytes_used_in(&mut tx, &asset.establishment_id).await?;
+    replaced_id: Option<&str>,
+) -> AppResult<Option<MediaAsset>> {
+    let replaced = match replaced_id {
+        Some(id) => find_media_asset_in(conn, &asset.establishment_id, id).await?,
+        None => None,
+    };
+    let used = media_bytes_used_in(conn, &asset.establishment_id).await?;
+    let replaced_bytes = replaced.as_ref().map_or(0, |old| old.byte_size);
     if !media_upload_allowed(used, replaced_bytes, asset.byte_size) {
         return Err(AppError::Validation("settings.storage_limit_reached"));
     }
-    insert_media_asset_in(&mut tx, asset).await?;
-    tx.commit().await?;
-    Ok(())
+    insert_media_asset_in(conn, asset).await?;
+    Ok(replaced)
+}
+
+/// Deletes the row of an image that nothing shows any more and returns it.
+pub(crate) async fn take_media_asset_in(
+    conn: &mut SqliteConnection,
+    est_id: &str,
+    asset_id: Option<&str>,
+) -> AppResult<Option<MediaAsset>> {
+    let Some(id) = asset_id else {
+        return Ok(None);
+    };
+    let asset = find_media_asset_in(conn, est_id, id).await?;
+    delete_media_asset_in(conn, est_id, id).await?;
+    Ok(asset)
 }
 
 pub async fn find_media_asset_for_est(
@@ -76,15 +86,6 @@ pub(crate) async fn find_media_asset_in(
         .fetch_optional(conn)
         .await?;
     Ok(row.map(|r| row_to_media(&r)))
-}
-
-pub async fn delete_media_asset_for_est(
-    pool: &SqlitePool,
-    est_id: &str,
-    asset_id: &str,
-) -> AppResult<()> {
-    let mut conn = pool.acquire().await?;
-    delete_media_asset_in(&mut conn, est_id, asset_id).await
 }
 
 pub(crate) async fn delete_media_asset_in(

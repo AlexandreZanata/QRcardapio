@@ -8,38 +8,30 @@ const fixturePath = path.resolve(jsDir, "../../tests/fixtures/menu_hours_cases.j
 const source = fs.readFileSync(path.join(jsDir, "menu.js"), "utf8");
 const cases = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
 
-const LABELS = {
-  "pt-BR": {
-    open_until: "Aberto agora · fecha às {time}",
-    open_24h: "Aberto agora · 24h",
-    closed: "Fechado",
-    closed_opens_today: "Fechado · abre hoje às {time}",
-    closed_opens_tomorrow: "Fechado · abre amanhã às {time}",
-    closed_opens_day: "Fechado · abre {day} às {time}",
-    special_heading: "Datas especiais",
-    weekdays: ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"],
-  },
-  en: {
-    open_until: "Open now · closes at {time}",
-    open_24h: "Open now · 24h",
-    closed: "Closed",
-    closed_opens_today: "Closed · opens today at {time}",
-    closed_opens_tomorrow: "Closed · opens tomorrow at {time}",
-    closed_opens_day: "Closed · opens {day} at {time}",
-    special_heading: "Special dates",
-    weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-  },
-  es: {
-    open_until: "Abierto ahora · cierra a las {time}",
-    open_24h: "Abierto ahora · 24h",
-    closed: "Cerrado",
-    closed_opens_today: "Cerrado · abre hoy a las {time}",
-    closed_opens_tomorrow: "Cerrado · abre mañana a las {time}",
-    closed_opens_day: "Cerrado · abre {day} a las {time}",
-    special_heading: "Fechas especiales",
-    weekdays: ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"],
-  },
-};
+// The same texts that build_hours_json puts in the page.
+const LABEL_KEYS = [
+  "open_until",
+  "open_24h",
+  "at",
+  "at_one",
+  "closed",
+  "closed_opens_today",
+  "closed_opens_tomorrow",
+  "closed_opens_day",
+];
+const LABELS = Object.fromEntries(
+  ["pt-BR", "en", "es"].map((locale) => {
+    const catalog = JSON.parse(
+      fs.readFileSync(path.resolve(jsDir, `../../i18n/${locale}.json`), "utf8")
+    );
+    const labels = Object.fromEntries(LABEL_KEYS.map((key) => [key, catalog[`menu_place.${key}`]]));
+    labels.weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => {
+      const name = catalog[`menu_place.${day}`];
+      return locale === "en" ? name : name.toLowerCase();
+    });
+    return [locale, labels];
+  })
+);
 
 function makeClassList() {
   const set = new Set();
@@ -185,7 +177,18 @@ assert.equal(langRun.specialList.children[0].textContent, "10/12: 12:00–18:00"
 
 langRun.win.dispatchEvent({ type: "qr:langchange", detail: { locale: "en" } });
 assert.equal(langRun.statusEl.textContent, "Closed · opens tomorrow at 18:00");
-assert.equal(langRun.specialList.children[0].textContent, "2026-12-10: 12:00–18:00");
+assert.equal(langRun.specialList.children[0].textContent, "Dec 10: 12:00–18:00");
+
+// The day and the hour inside the sentence, in the three languages.
+const thursdayAtOne = runMenu(
+  { timeZone: "America/Sao_Paulo", weekly: [[], [], [], [[60, 90]], [], [], []], exceptions: {}, labels: LABELS },
+  "2026-12-07T15:00:00Z"
+);
+assert.equal(thursdayAtOne.statusEl.textContent, "Fechado · abre quinta à 1h");
+thursdayAtOne.win.dispatchEvent({ type: "qr:langchange", detail: { locale: "es" } });
+assert.equal(thursdayAtOne.statusEl.textContent, "Cerrado · abre jueves a la 01:00");
+thursdayAtOne.win.dispatchEvent({ type: "qr:langchange", detail: { locale: "en" } });
+assert.equal(thursdayAtOne.statusEl.textContent, "Closed · opens Thursday at 01:00");
 
 // Page without #qr-menu-hours stays completely untouched.
 const noHours = runMenu(null, "2026-12-08T02:30:00Z");

@@ -12,8 +12,8 @@ use qrcardapio::application::menus::{
     CategoryInput, ProductInput, create_category, create_product, delete_product, update_product,
 };
 use qrcardapio::application::publishing::{
-    PublishLocks, publish_establishment, publish_establishment_with_canonical, republish_all,
-    republish_report, unpublish_establishment,
+    PublishLocks, RepublishReport, publish_establishment, publish_establishment_with_canonical,
+    republish_all, republish_report, unpublish_establishment,
 };
 use qrcardapio::config::{Config, DbSynchronous, LogFormat};
 use qrcardapio::domain::commercial::catalog;
@@ -288,6 +288,7 @@ async fn mismatched_version_unknown_schema_and_unpublish_do_not_use_stored_copy(
         .await
         .unwrap();
     assert_eq!(rep.republished, 0);
+    assert_eq!(rep.skipped, 1);
     assert_eq!(
         std::fs::read_to_string(&index_path).unwrap(),
         "<html>newer binary</html>"
@@ -310,6 +311,7 @@ async fn mismatched_version_unknown_schema_and_unpublish_do_not_use_stored_copy(
         .await
         .unwrap();
     assert_eq!(rep2.republished, 0);
+    assert_eq!(rep2.skipped, 1);
 
     // Unpublish removes the stored snapshot row.
     let est = find_establishment_by_id(&pool, &est_id)
@@ -474,6 +476,53 @@ async fn vault_restores_deleted_draft_photo_and_missing_product_page_keeps_versi
         std::fs::read_to_string(cfg.published_dir().join("vault-bistro/index.html")).unwrap();
     assert!(restored_html.contains("Com Foto"));
     assert!(restored_html.contains("https://menu.cliente.com.br/"));
+}
+
+#[tokio::test]
+async fn menu_without_a_draft_is_rebuilt_from_the_vault_when_its_upload_is_gone() {
+    let dir = TempDir::new().unwrap();
+    let cfg = test_config(&dir);
+    let pool = init_pool(&cfg).await.unwrap();
+    let assets = AssetProcessor::new(cfg.media_dir());
+    let locks = PublishLocks::default();
+
+    let (est_id, _, _) = setup_menu(
+        &pool,
+        &assets,
+        "clean-vault@example.com",
+        "clean-vault",
+        "Com Foto",
+        true,
+    )
+    .await;
+    publish_establishment(&pool, &cfg, &locks, &est_id)
+        .await
+        .unwrap();
+    let photos = |folder: std::path::PathBuf| {
+        std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .collect::<Vec<_>>()
+    };
+    let uploads = photos(cfg.media_dir().join(&est_id));
+    assert!(!uploads.is_empty());
+    for file in uploads {
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::remove_dir_all(cfg.published_dir().join("clean-vault")).unwrap();
+
+    let report = republish_report(&pool, &cfg, &locks, catalog(), Enforcement::NotEnforced)
+        .await
+        .unwrap();
+    assert_eq!(
+        report,
+        RepublishReport {
+            republished: 1,
+            ..Default::default()
+        }
+    );
+    assert!(!photos(cfg.published_dir().join("clean-vault/media")).is_empty());
 }
 
 #[tokio::test]
@@ -652,95 +701,211 @@ async fn delivery_storefront_republish_isolates_broken_storefront() {
     assert_eq!(report.republished, 1);
     assert_eq!(report.failed, 1);
     assert!(!report.is_fatal());
+
+    // The operator finds the failure in the database, once, with the version that was tried.
+    let failures: Vec<(String, i64, String, String)> = sqlx::query_as(
+        "SELECT establishment_id, version, kind, error_message FROM storefront_publications
+         WHERE status = 'failed'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(failures.len(), 1);
+    let (failed_id, version, kind, message) = &failures[0];
+    assert_eq!(
+        (failed_id, *version, kind.as_str()),
+        (&est_id, 2, "derived")
+    );
+    assert!(!message.is_empty());
 }
 
+#[test]
+fn a_release_is_undone_only_when_no_menu_or_nothing_at_all_could_be_rendered() {
+    let menus = |republished, unchanged, failed| RepublishReport {
+        republished,
+        unchanged,
+        failed,
+        ..Default::default()
+    };
+    let stores = |republished, failed| delivery_pub::StorefrontRepublishReport {
+        republished,
+        failed,
+        ..Default::default()
+    };
+    // The only store is broken and the menus work: the deploy goes on.
+    assert!(!delivery_pub::republish_failed(
+        menus(3, 0, 0),
+        stores(0, 1)
+    ));
+    assert!(!delivery_pub::republish_failed(
+        menus(0, 3, 0),
+        stores(0, 1)
+    ));
+    // Every live menu was left alone on purpose, as on the first deploy that stores copies, and none
+    // failed: the broken store does not undo the deploy.
+    let skipped_menus = |skipped, failed| RepublishReport {
+        skipped,
+        ..menus(0, 0, failed)
+    };
+    assert!(!delivery_pub::republish_failed(
+        skipped_menus(3, 0),
+        stores(0, 1)
+    ));
+    // Menus that were left alone do not hide that every menu that was tried failed.
+    assert!(delivery_pub::republish_failed(
+        skipped_menus(3, 1),
+        stores(1, 0)
+    ));
+    // One of several menus or stores is broken: the deploy goes on.
+    assert!(!delivery_pub::republish_failed(
+        menus(2, 0, 1),
+        stores(1, 1)
+    ));
+    // A store that works does not hide that every menu failed.
+    assert!(delivery_pub::republish_failed(menus(0, 0, 3), stores(1, 0)));
+    assert!(delivery_pub::republish_failed(menus(0, 0, 3), stores(0, 1)));
+    // Nobody has a live menu and every store is broken.
+    assert!(delivery_pub::republish_failed(menus(0, 0, 0), stores(0, 1)));
+    // Nothing is published yet.
+    assert!(!delivery_pub::republish_failed(
+        menus(0, 0, 0),
+        stores(0, 0)
+    ));
+}
+
+/// Gives every product page of a published menu another name, as a release that changes a script
+/// or a stylesheet does: the live pages are written again and the old ones are retired.
+fn make_product_pages_stale(cfg: &Config, slug: &str) {
+    let pages = cfg.published_dir().join(slug).join("p");
+    let refs = cfg
+        .published_tmp_dir()
+        .join("retired-assets")
+        .join(slug)
+        .join("product-refs");
+    for entry in std::fs::read_dir(&pages).unwrap() {
+        let old = entry.unwrap().path();
+        let name = format!("{}.html", &uuid::Uuid::new_v4().simple().to_string()[..24]);
+        std::fs::rename(
+            refs.join(format!(
+                "{}.json",
+                old.file_name().unwrap().to_str().unwrap()
+            )),
+            refs.join(format!("{name}.json")),
+        )
+        .unwrap();
+        std::fs::rename(&old, pages.join(name)).unwrap();
+    }
+}
+
+/// Run alone, on the disk that holds the temporary folder:
+/// `cargo test --test menu_snapshots measure_republish -- --ignored --nocapture`
 #[tokio::test]
-#[ignore = "measurement script for 200 published menus recorded in ADR-031"]
+#[ignore = "measurement of a deploy with 200 published menus, recorded in ADR-031"]
 async fn measure_republish_all_200_menus() {
+    const MENUS: usize = 200;
+    const PRODUCTS: usize = 40;
+    const AT: &str = "2026-12-01T00:00:00Z";
+
     let dir = TempDir::new().unwrap();
     let cfg = test_config(&dir);
     let pool = init_pool(&cfg).await.unwrap();
-    let assets = AssetProcessor::new(cfg.media_dir());
     let locks = PublishLocks::default();
-    let passwords = PasswordService::new();
-    let photo = png_bytes(140);
-    let owner = register_owner(
-        &pool,
-        &passwords,
-        "bench-owner@example.com",
-        "StrongPass!123",
-        "StrongPass!123",
-        Locale::PtBr,
-    )
-    .await
-    .unwrap();
+    let photo = dir.path().join("photo.jpg");
+    std::fs::write(&photo, vec![7_u8; 60_000]).unwrap();
 
-    for i in 0..200 {
-        let slug = format!("bench-menu-{i:03}");
+    for menu in 0..MENUS {
+        let slug = format!("bench-menu-{menu:03}");
         let est_id = uuid::Uuid::now_v7().to_string();
+        let cat_id = uuid::Uuid::now_v7().to_string();
+        let uploads = cfg.media_dir().join(&est_id);
+        let public = cfg.published_dir().join(&slug).join("media");
+        std::fs::create_dir_all(&uploads).unwrap();
+        std::fs::create_dir_all(&public).unwrap();
+
+        let mut tx = pool.begin().await.unwrap();
         sqlx::query(
             "INSERT INTO establishments (id, slug, name, description, accent_color, created_at, updated_at)
-             VALUES (?, ?, 'Bench Bistro', 'Desc', '#263BE8', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+             VALUES (?, ?, 'Bench Bistro', 'Desc', '#263BE8', ?, ?)",
         )
         .bind(&est_id)
         .bind(&slug)
-        .execute(&pool)
+        .bind(AT)
+        .bind(AT)
+        .execute(&mut *tx)
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO establishment_members (establishment_id, account_id, member_role, created_at)
-             VALUES (?, ?, 'owner', '2026-12-01T00:00:00Z')",
+            "INSERT INTO categories (id, establishment_id, name, position, created_at, updated_at)
+             VALUES (?, ?, 'Pratos', 1, ?, ?)",
         )
+        .bind(&cat_id)
         .bind(&est_id)
-        .bind(&owner.account.id)
-        .execute(&pool)
+        .bind(AT)
+        .bind(AT)
+        .execute(&mut *tx)
         .await
         .unwrap();
-        let cat = create_category(
-            &pool,
-            &est_id,
-            CategoryInput {
-                name: "Pratos",
-                name_en: "",
-                name_es: "",
-                description: "",
-                description_en: "",
-                description_es: "",
-                is_visible: true,
-            },
-        )
-        .await
-        .unwrap();
-        let _ = create_product(
-            &pool,
-            &assets,
-            &est_id,
-            ProductInput {
-                category_id: &cat.id,
-                name: "Item com Foto",
-                name_en: "",
-                name_es: "",
-                description: "",
-                description_en: "",
-                description_es: "",
-                price_raw: "25,00",
-                is_available: true,
-                is_visible: true,
-            },
-            Some(photo.clone()),
-        )
-        .await
-        .unwrap();
+        for product in 0..PRODUCTS {
+            let asset_id = uuid::Uuid::now_v7().to_string();
+            let files = [
+                format!("{product:016x}_800.jpg"),
+                format!("{product:016x}_400.jpg"),
+            ];
+            for file in &files {
+                std::fs::hard_link(&photo, uploads.join(file)).unwrap();
+                std::fs::hard_link(&photo, public.join(file)).unwrap();
+            }
+            sqlx::query(
+                "INSERT INTO media_assets (id, establishment_id, kind, content_hash, mime_type, width, height, byte_size, filename_large, filename_thumb, created_at)
+                 VALUES (?, ?, 'product_image', ?, 'image/jpeg', 800, 600, 60000, ?, ?, ?)",
+            )
+            .bind(&asset_id)
+            .bind(&est_id)
+            .bind(format!("{product:016x}"))
+            .bind(&files[0])
+            .bind(&files[1])
+            .bind(AT)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO products (id, establishment_id, category_id, name, description, price_centavos, image_asset_id, position, is_available, is_visible, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, 'Molho da casa, queijo e manjericão', 2500, ?, ?, 1, 1, ?, ?)",
+            )
+            .bind(uuid::Uuid::now_v7().to_string())
+            .bind(&est_id)
+            .bind(&cat_id)
+            .bind(format!("Item {product}"))
+            .bind(&asset_id)
+            .bind(product as i64)
+            .bind(AT)
+            .bind(AT)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+
         publish_establishment(&pool, &cfg, &locks, &est_id)
             .await
             .unwrap();
-        // Simulate a release asset bump and cold media vault (worst-case first deploy).
-        let _ = std::fs::remove_dir_all(cfg.media_dir().join(&est_id).join("menu-published"));
+        // The first deploy of a release that changes a script: no private copy of the photos yet
+        // and every product page has another name.
+        std::fs::remove_dir_all(uploads.join("menu-published")).unwrap();
+        make_product_pages_stale(&cfg, &slug);
         std::fs::write(
             cfg.published_dir().join(&slug).join("index.html"),
             "<html>old</html>",
         )
         .unwrap();
+        // Half of the owners have a draft in progress.
+        if menu % 2 == 1 {
+            sqlx::query("UPDATE establishments SET has_unpublished_changes = 1 WHERE id = ?")
+                .bind(&est_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
     }
 
     let started = Instant::now();
@@ -748,7 +913,11 @@ async fn measure_republish_all_200_menus() {
         .await
         .unwrap();
     let elapsed_ms = started.elapsed().as_millis();
-    assert_eq!(report.republished, 200);
+    assert_eq!(report.republished, MENUS);
     assert_eq!(report.failed, 0);
-    eprintln!("BENCH_REPUBLISH_200_MS={elapsed_ms}");
+    let pages = std::fs::read_dir(cfg.published_dir().join("bench-menu-000/p"))
+        .unwrap()
+        .count();
+    assert_eq!(pages, 2 * PRODUCTS, "the new pages and the retired ones");
+    eprintln!("{MENUS} menus with {PRODUCTS} products each: {elapsed_ms} ms");
 }

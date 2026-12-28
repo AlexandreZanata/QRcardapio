@@ -2,7 +2,7 @@ use sqlx::{Row, SqliteConnection, SqlitePool};
 
 use super::audit;
 use super::establishments::mark_menu_draft_changed;
-use crate::domain::audit::{AuditAction, AuditScope, NewAuditEntry};
+use crate::domain::audit::AuditScope;
 use crate::domain::commerce::catalog_options::ProductVariation;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
@@ -73,8 +73,8 @@ pub async fn save_with_scope(
 ) -> AppResult<()> {
     let est_id = scope.est_id;
     let mut tx = begin_immediate(pool).await?;
-    let old_price: Option<i64> = sqlx::query_scalar(
-        "SELECT price_centavos FROM product_variations
+    let old: Option<(i64, bool)> = sqlx::query_as(
+        "SELECT price_centavos, is_available FROM product_variations
          WHERE id = ? AND establishment_id = ? AND product_id = ?",
     )
     .bind(&variation.id)
@@ -108,15 +108,18 @@ pub async fn save_with_scope(
         return Err(AppError::NotFound("error.not_found"));
     }
     mark_menu_draft_changed(&mut tx, est_id, now).await?;
-    if let Some(old_centavos) = old_price
-        && old_centavos != variation.price_centavos
-    {
-        audit::append_in(
+    if let Some((old_price, old_available)) = old {
+        audit::append_product_diff_in(
             &mut tx,
             scope,
-            NewAuditEntry::new(AuditAction::ProductPrice)
-                .subject("variation", &variation.id)
-                .prices(old_centavos, variation.price_centavos),
+            audit::ProductDiff {
+                subject_kind: "variation",
+                subject_id: &variation.id,
+                old_price,
+                new_price: variation.price_centavos,
+                old_available,
+                new_available: variation.is_available,
+            },
         )
         .await?;
     }
