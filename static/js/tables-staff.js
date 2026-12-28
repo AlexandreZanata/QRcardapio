@@ -10,9 +10,17 @@ if (form && catalogEl) {
   const halfSelect = form.querySelector("[data-table-staff-half]");
   const addonsBox = form.querySelector("[data-table-staff-addons]");
   const totalOut = form.querySelector("[data-table-staff-total]");
+  const keyInput = form.querySelector("input[name='idempotency_key']");
   const wholeLabel = form.getAttribute("data-whole-label") || "Inteira";
+  const rangeMsg = form.getAttribute("data-addon-range-msg") || "{min}–{max}";
   const locale = catalog.locale || "pt-BR";
   const halfRule = catalog.half_and_half_pricing || "highest";
+  let submitted = false;
+
+  const makeKey = () =>
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
   const money = (centavos) => {
     const safe = Math.max(0, Math.trunc(Number(centavos) || 0));
@@ -73,6 +81,8 @@ if (form && catalogEl) {
     for (const fs of addonsBox.querySelectorAll("[data-table-addon-group]")) {
       const show = groups.has(fs.dataset.tableAddonGroup);
       fs.hidden = !show;
+      const err = fs.querySelector("[data-table-addon-error]");
+      if (err) err.hidden = true;
       if (!show) {
         for (const input of fs.querySelectorAll("input")) {
           if (input.type === "checkbox") input.checked = false;
@@ -82,7 +92,43 @@ if (form && catalogEl) {
     }
   };
 
-  const update = () => {
+  const countGroupSelected = (fs) => {
+    let count = 0;
+    for (const input of fs.querySelectorAll("input")) {
+      if (input.type === "checkbox" && input.checked) count += 1;
+      else if (input.type === "number" && Math.max(0, Math.trunc(Number(input.value) || 0)) > 0) {
+        count += 1;
+      }
+    }
+    return count;
+  };
+
+  const validateAddonGroup = (fs, showError) => {
+    const err = fs.querySelector("[data-table-addon-error]");
+    if (fs.hidden) {
+      if (err) err.hidden = true;
+      return true;
+    }
+    const min = Number(fs.dataset.minSelect) || 0;
+    const max = Number(fs.dataset.maxSelect) || 0;
+    const count = countGroupSelected(fs);
+    const ok = count >= min && count <= max;
+    if (err) {
+      if (ok) {
+        err.hidden = true;
+      } else if (showError) {
+        err.textContent = rangeMsg.replace("{min}", String(min)).replace("{max}", String(max));
+        err.hidden = false;
+      }
+    }
+    return ok;
+  };
+
+  const update = (event) => {
+    if (submitted && keyInput && event?.target !== keyInput) {
+      keyInput.value = makeKey();
+      submitted = false;
+    }
     if (!productSelect) return;
     const opt = productSelect.selectedOptions?.[0];
     const currentVal = productSelect.value;
@@ -105,6 +151,9 @@ if (form && catalogEl) {
     }
     let addonSum = 0;
     if (addonsBox) {
+      for (const fs of addonsBox.querySelectorAll("[data-table-addon-group]")) {
+        validateAddonGroup(fs, false);
+      }
       for (const input of addonsBox.querySelectorAll("input")) {
         const fs = input.closest("[data-table-addon-group]");
         if (fs?.hidden) continue;
@@ -125,5 +174,22 @@ if (form && catalogEl) {
 
   form.addEventListener("input", update);
   form.addEventListener("change", update);
+  form.addEventListener("submit", (event) => {
+    if (addonsBox) {
+      let firstInvalid = null;
+      for (const fs of addonsBox.querySelectorAll("[data-table-addon-group]")) {
+        if (!validateAddonGroup(fs, true) && !firstInvalid) {
+          firstInvalid = fs;
+        }
+      }
+      if (firstInvalid) {
+        event.preventDefault();
+        addonsBox.open = true;
+        firstInvalid.querySelector("input")?.focus?.();
+        return;
+      }
+    }
+    submitted = true;
+  });
   update();
 }

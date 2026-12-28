@@ -116,20 +116,29 @@ fn map_ticket_view(data: TableTicketData, tz: &str, locale: Locale) -> TableTick
     }
 }
 
+fn push_etag_row(parts: &mut Vec<String>, kind: &str, t: &TableTicketData) {
+    let h = &t.header;
+    parts.push(format!(
+        "{kind}:{}:{}:{}:{}:{}:{}:{}:{}",
+        h.order_id,
+        h.version,
+        h.state,
+        h.print_count,
+        h.table_label.len(),
+        h.table_label,
+        h.tab_label.len(),
+        h.tab_label,
+    ));
+}
+
 fn tickets_etag(unprinted: &[TableTicketData], printed: &[TableTicketData], width: &str) -> String {
-    let mut parts = Vec::with_capacity(unprinted.len() + printed.len() + 2);
+    let mut parts = Vec::with_capacity(unprinted.len() + printed.len() + 1);
     parts.push(format!("w:{width}"));
     for t in unprinted {
-        parts.push(format!(
-            "u:{}:{}:{}:{}",
-            t.header.order_id, t.header.version, t.header.state, t.header.print_count
-        ));
+        push_etag_row(&mut parts, "u", t);
     }
     for t in printed {
-        parts.push(format!(
-            "p:{}:{}:{}:{}",
-            t.header.order_id, t.header.version, t.header.state, t.header.print_count
-        ));
+        push_etag_row(&mut parts, "p", t);
     }
     let hash = sha256_hex(&parts.join("|"));
     format!("\"tt-{}\"", &hash[..24])
@@ -141,6 +150,7 @@ pub async fn order_ticket_page(
     tenant: TenantContext,
     Path(order_id): Path<String>,
     Query(query): Query<TicketQuery>,
+    jar: CookieJar,
 ) -> AppResult<Response> {
     let est = &tenant.establishment;
     if !Operation::TablesOrderProgress.permits(tenant.role) {
@@ -170,14 +180,15 @@ pub async fn order_ticket_page(
     let default_width = pos_settings::get_or_default(&state.pool, &est.id)
         .await?
         .default_printer_width;
+    let (jar, flash) = take_flash(jar);
     let tpl = TableOrderTicketTemplate {
-        page: PageMeta::new(locale, "tables.ticket.heading", None),
+        page: PageMeta::new(locale, "tables.ticket.heading", flash),
         csrf_token: tenant.auth.csrf_token,
         establishment_name: est.name.clone(),
         printer_width: resolve_width(query.width.as_deref(), &default_width),
         ticket: map_ticket_view(data, &tz, locale),
     };
-    render_html(&tpl, StatusCode::OK)
+    Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
 }
 
 pub async fn tickets_page(
@@ -252,7 +263,17 @@ pub async fn tickets_page(
 
 fn safe_tickets_return(raw: &str) -> &str {
     let trimmed = raw.trim();
-    if let Some(order_id) = trimmed
+    let (path, width_ok) = match trimmed.split_once('?') {
+        Some((p, q)) => (p, matches!(q, "width=58mm" | "width=80mm")),
+        None => (trimmed, true),
+    };
+    if !width_ok {
+        return TICKETS_PATH;
+    }
+    if path == TICKETS_PATH {
+        return trimmed;
+    }
+    if let Some(order_id) = path
         .strip_prefix("/dashboard/tables/orders/")
         .and_then(|rest| rest.strip_suffix("/ticket"))
         && !order_id.is_empty()

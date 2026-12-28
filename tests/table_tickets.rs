@@ -449,4 +449,132 @@ async fn table_tickets_print_flow_etag_reprint_idempotency_triggers_and_isolatio
             .await
             .is_err()
     );
+
+    // 8. Moving the party and renaming the table both invalidate the tickets list ETag (200, not 304).
+    let mesa_12 = tables::create_table(&pool, &est_id, "Mesa 12", "Varanda", 4, 1)
+        .await
+        .unwrap();
+    let move_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!(
+                "/dashboard/tables/sessions/{}/move-table",
+                session.id
+            ))
+            .header(
+                header::COOKIE,
+                format!("qr_session={}", owner_sess.raw_session_token),
+            )
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "_csrf={}&target_table_id={}",
+                owner_sess.csrf_token, mesa_12.id
+            )))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(move_res.status(), StatusCode::SEE_OTHER);
+    let after_move = app
+        .clone()
+        .oneshot(
+            Request::get("/dashboard/tables/tickets")
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::IF_NONE_MATCH, &etag2)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_move.status(), StatusCode::OK);
+    let etag3 = after_move.headers()[header::ETAG]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(etag2, etag3);
+    assert!(body_text(after_move).await.contains("Mesa 12"));
+
+    // 9. Marking from single ticket keeps width=58mm and shows flash + copy label; bad return_to falls back.
+    let mark_58 = app
+        .clone()
+        .oneshot(
+            Request::post("/dashboard/tables/tickets/mark-printed")
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&order_entry={}:2&return_to=/dashboard/tables/orders/{}/ticket?width=58mm",
+                    owner_sess.csrf_token, order.id, order.id
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mark_58.status(), StatusCode::SEE_OTHER);
+    let location = mark_58.headers()[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        location,
+        format!("/dashboard/tables/orders/{}/ticket?width=58mm", order.id)
+    );
+    let flash_cookie = mark_58
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find_map(|s| s.strip_prefix("qr_flash="))
+        .and_then(|s| s.split(';').next())
+        .expect("qr_flash cookie missing")
+        .to_owned();
+    let ticket_58_html = body_text(
+        app.clone()
+            .oneshot(
+                Request::get(&location)
+                    .header(
+                        header::COOKIE,
+                        format!(
+                            "qr_session={}; qr_flash={flash_cookie}",
+                            owner_sess.raw_session_token
+                        ),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(ticket_58_html.contains("tables.tickets.marked"));
+    assert!(ticket_58_html.contains("tables.tickets.mark_copy_printed"));
+    assert!(ticket_58_html.contains("pos-thermal-58mm"));
+
+    let bad_ret = app
+        .clone()
+        .oneshot(
+            Request::post("/dashboard/tables/tickets/mark-printed")
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&order_entry={}:2&return_to=/dashboard/tables/tickets?width=evil",
+                    owner_sess.csrf_token, order.id
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_ret.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        bad_ret.headers()[header::LOCATION].to_str().unwrap(),
+        "/dashboard/tables/tickets"
+    );
 }

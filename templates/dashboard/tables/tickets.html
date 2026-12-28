@@ -27,12 +27,13 @@
       {% if !unprinted.is_empty() %}
       <div class="inline-actions">
         <button class="btn btn-primary table-touch-btn" type="button" data-tables-print-all data-i18n="tables.tickets.print_all">{{ page.t("tables.tickets.print_all") }}</button>
-        <form method="post" action="/dashboard/tables/tickets/mark-printed">
+        <form method="post" action="/dashboard/tables/tickets/mark-printed" data-tables-mark-all-form>
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="return_to" value="/dashboard/tables/tickets?width={{ printer_width }}">
           {% for entry in mark_all_entries %}
           <input type="hidden" name="order_entry" value="{{ entry }}">
           {% endfor %}
-          <button class="btn btn-secondary table-touch-btn" type="submit" data-i18n="tables.tickets.mark_all_printed">{{ page.t("tables.tickets.mark_all_printed") }}</button>
+          <button class="btn btn-secondary table-touch-btn" type="submit" data-tables-mark-all-btn data-i18n="tables.tickets.mark_all_printed">{{ page.t("tables.tickets.mark_all_printed") }}</button>
         </form>
       </div>
       {% endif %}
@@ -45,7 +46,7 @@
     {% else %}
     <div class="tables-ticket-all">
       {% for t in unprinted %}
-      <article class="tables-ticket-card" data-ticket-order-id="{{ t.order_id }}" data-ticket-unprinted="1">
+      <article class="tables-ticket-card" data-ticket-order-id="{{ t.order_id }}" data-ticket-entry="{{ t.order_id }}:{{ t.next_copy }}" data-ticket-unprinted="1">
         <div class="pos-thermal pos-thermal-{{ printer_width }}">
           <p class="pos-thermal-banner"><span data-i18n="tables.ticket.heading">{{ page.t("tables.ticket.heading") }}</span> #{{ t.order_number }}</p>
           <p class="pos-thermal-meta"><strong>{{ t.table_label }}</strong> · {{ t.tab_label }} · {{ t.placed_label }}</p>
@@ -76,6 +77,7 @@
           <a class="btn btn-secondary table-touch-btn" href="/dashboard/tables/orders/{{ t.order_id }}/ticket?width={{ printer_width }}" data-i18n="tables.tickets.open_ticket">{{ page.t("tables.tickets.open_ticket") }}</a>
           <form method="post" action="/dashboard/tables/tickets/mark-printed">
             <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+            <input type="hidden" name="return_to" value="/dashboard/tables/tickets?width={{ printer_width }}">
             <input type="hidden" name="order_entry" value="{{ t.order_id }}:{{ t.next_copy }}">
             <button class="btn btn-secondary table-touch-btn" type="submit" data-i18n="tables.tickets.mark_printed">{{ page.t("tables.tickets.mark_printed") }}</button>
           </form>

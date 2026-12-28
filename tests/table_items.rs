@@ -22,8 +22,12 @@ use qrcardapio::application::auth::register_owner;
 use qrcardapio::application::tables::{orders as table_orders, sessions as table_sessions_app};
 use qrcardapio::domain::commerce::catalog_options::{AddonGroup, AddonOption, ProductVariation};
 use qrcardapio::domain::commerce::half_and_half::HalfAndHalfPricingRule;
+use qrcardapio::domain::commerce::order::{
+    OrderAddonSelection, OrderHalfSelection, OrderItemSelection,
+};
+use qrcardapio::domain::commerce::order_payment::OfflineMethod;
 use qrcardapio::domain::commercial::{CommercialCatalog, Lifecycle, catalog};
-use qrcardapio::domain::entitlements::MemberRole;
+use qrcardapio::domain::entitlements::{ActorRole, MemberRole};
 use qrcardapio::infrastructure::database::init_pool;
 use qrcardapio::infrastructure::database::queries::{
     addon_groups, addon_options, product_half_and_half, product_variations, tables,
@@ -493,4 +497,215 @@ async fn tables_guest_and_staff_order_complete_items_with_halves_pricing_rule_an
             .await
             .contains("commerce.checkout_repriced")
     );
+
+    // 7. Reusing a staff idempotency key with a DIFFERENT product returns 409 mismatch (no success flash).
+    let mismatch_form = format!(
+        "_csrf={}&idempotency_key=staff-idem-9&catalog_version={}&tab_id={tab_id}\
+         &product_id={p_por}:{v_por}&quantity=2&item_note=Outro+pedido&note=Mesa+janela",
+        waiter_sess.csrf_token, snap2.version
+    );
+    let mismatch_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/dashboard/tables/sessions/{}/orders", session.id))
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", waiter_sess.raw_session_token),
+                )
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(mismatch_form))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mismatch_res.status(), StatusCode::CONFLICT);
+    assert!(
+        body_text(mismatch_res)
+            .await
+            .contains("tables.error.idempotency_mismatch")
+    );
+
+    // 8. Pasted tab in item note is normalized to a space; control newline is still rejected.
+    let tab_note_res = table_orders::place_order(
+        &pool,
+        &cat,
+        qrcardapio::application::entitlements::Enforcement::Enforced { environment: ENV },
+        table_orders::PlaceTableOrder {
+            establishment_id: &est_id,
+            session_id: &session.id,
+            tab_id: &tab_id,
+            actor_role: ActorRole::Member(MemberRole::Owner),
+            participant_id: None,
+            catalog_version: Some(snap2.version),
+            items: vec![OrderItemSelection {
+                product_id: p_cal.into(),
+                variation_id: Some(v_cal.into()),
+                quantity: 1,
+                addons: vec![],
+                half: None,
+            }],
+            item_notes: vec!["Sem\tcebola".into()],
+            note: "",
+            idempotency_key: Some("staff-tab-note"),
+            payment_method: OfflineMethod::Cash,
+        },
+    )
+    .await
+    .unwrap();
+    let saved_tab_note: String = sqlx::query_scalar(
+        "SELECT n.note FROM delivery_order_item_notes n
+         JOIN order_items oi ON oi.establishment_id = n.establishment_id AND oi.id = n.order_item_id
+         WHERE oi.establishment_id = ? AND oi.order_id = ?",
+    )
+    .bind(&est_id)
+    .bind(&tab_note_res.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(saved_tab_note, "Sem cebola");
+
+    let ctrl_err = table_orders::place_order(
+        &pool,
+        &cat,
+        qrcardapio::application::entitlements::Enforcement::Enforced { environment: ENV },
+        table_orders::PlaceTableOrder {
+            establishment_id: &est_id,
+            session_id: &session.id,
+            tab_id: &tab_id,
+            actor_role: ActorRole::Member(MemberRole::Owner),
+            participant_id: None,
+            catalog_version: Some(snap2.version),
+            items: vec![OrderItemSelection {
+                product_id: p_cal.into(),
+                variation_id: Some(v_cal.into()),
+                quantity: 1,
+                addons: vec![],
+                half: None,
+            }],
+            item_notes: vec!["Sem\ncebola".into()],
+            note: "",
+            idempotency_key: Some("staff-ctrl-note"),
+            payment_method: OfflineMethod::Cash,
+        },
+    )
+    .await;
+    assert_eq!(
+        ctrl_err.unwrap_err().i18n_key(),
+        "error.tables_invalid_note"
+    );
+
+    // 9. Wrong add-on count and invalid half return 422 with dedicated keys when version matches.
+    let now = Utc::now().to_rfc3339();
+    addon_groups::save(
+        &pool,
+        &est_id,
+        &AddonGroup {
+            id: "g-req".into(),
+            name: "Borda obrigatória".into(),
+            name_en: String::new(),
+            name_es: String::new(),
+            min_select: 1,
+            max_select: 1,
+            position: 1,
+        },
+        &now,
+    )
+    .await
+    .unwrap();
+    addon_options::save(
+        &pool,
+        &est_id,
+        "g-req",
+        &AddonOption {
+            id: "o-req".into(),
+            name: "Cheddar".into(),
+            name_en: String::new(),
+            name_es: String::new(),
+            price_centavos: 400,
+            max_quantity: 1,
+            is_available: true,
+            position: 0,
+        },
+        &now,
+    )
+    .await
+    .unwrap();
+    addon_groups::link_to_product(&pool, &est_id, p_cal, "g-req", 1, &now)
+        .await
+        .unwrap();
+    let snap3 = table_orders::publish_table_catalog(
+        &pool,
+        &cat,
+        qrcardapio::application::entitlements::Enforcement::Enforced { environment: ENV },
+        &est_id,
+        MemberRole::Owner,
+    )
+    .await
+    .unwrap();
+    let missing_addon = table_orders::place_order(
+        &pool,
+        &cat,
+        qrcardapio::application::entitlements::Enforcement::Enforced { environment: ENV },
+        table_orders::PlaceTableOrder {
+            establishment_id: &est_id,
+            session_id: &session.id,
+            tab_id: &tab_id,
+            actor_role: ActorRole::Member(MemberRole::Owner),
+            participant_id: None,
+            catalog_version: Some(snap3.version),
+            items: vec![OrderItemSelection {
+                product_id: p_cal.into(),
+                variation_id: Some(v_cal.into()),
+                quantity: 1,
+                addons: vec![],
+                half: None,
+            }],
+            item_notes: vec![String::new()],
+            note: "",
+            idempotency_key: Some("staff-missing-addon"),
+            payment_method: OfflineMethod::Cash,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        missing_addon.status_code(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(missing_addon.i18n_key(), "tables.error.invalid_addons");
+
+    let bad_half = table_orders::place_order(
+        &pool,
+        &cat,
+        qrcardapio::application::entitlements::Enforcement::Enforced { environment: ENV },
+        table_orders::PlaceTableOrder {
+            establishment_id: &est_id,
+            session_id: &session.id,
+            tab_id: &tab_id,
+            actor_role: ActorRole::Member(MemberRole::Owner),
+            participant_id: None,
+            catalog_version: Some(snap3.version),
+            items: vec![OrderItemSelection {
+                product_id: p_cal.into(),
+                variation_id: Some(v_cal.into()),
+                quantity: 1,
+                addons: vec![OrderAddonSelection {
+                    option_id: "o-req".into(),
+                    quantity: 1,
+                }],
+                half: Some(OrderHalfSelection {
+                    product_id: p_cal.into(),
+                    variation_id: Some(v_cal.into()),
+                }),
+            }],
+            item_notes: vec![String::new()],
+            note: "",
+            idempotency_key: Some("staff-bad-half"),
+            payment_method: OfflineMethod::Cash,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(bad_half.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(bad_half.i18n_key(), "tables.error.invalid_half");
 }

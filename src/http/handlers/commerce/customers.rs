@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::allowed;
 use crate::app::AppState;
+use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::domain::account::AccountRole;
 use crate::domain::commerce::customer::{CustomerProfile, FEDERAL_UNITS, PostalAddress};
 use crate::domain::entitlements::Operation;
@@ -269,5 +270,12 @@ pub async fn erase(
         &Utc::now().to_rfc3339(),
     )
     .await?;
+    refresh_boards_or_warn(
+        &state.pool,
+        &state.kitchen_revisions,
+        &tenant.establishment.id,
+        "customer_erasure",
+    )
+    .await;
     Ok(Redirect::to(PATH).into_response())
 }

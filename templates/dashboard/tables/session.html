@@ -68,7 +68,7 @@
 {% if is_open && !products.is_empty() %}
 <section class="card tables-section">
   <h2 data-i18n="tables.order.new">{{ page.t("tables.order.new") }}</h2>
-  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders" class="tables-stack" data-tables-staff-order-form data-whole-label="{{ page.t("storefront.whole_item") }}">
+  <form method="post" action="/dashboard/tables/sessions/{{ session_id }}/orders" class="tables-stack" data-tables-staff-order-form data-whole-label="{{ page.t("storefront.whole_item") }}" data-addon-range-msg="{{ page.t("tables.error.addon_group_range") }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="idempotency_key" value="{{ idempotency_seed }}">
     {% if let Some(ver) = catalog_version %}
@@ -114,8 +114,9 @@
       <summary data-i18n="tables.order.addons_label">{{ page.t("tables.order.addons_label") }}</summary>
       <div class="tables-stack">
         {% for g in addon_groups %}
-        <fieldset class="tables-addon-group" data-table-addon-group="{{ g.id }}">
+        <fieldset class="tables-addon-group" data-table-addon-group="{{ g.id }}" data-min-select="{{ g.min_select }}" data-max-select="{{ g.max_select }}">
           <legend>{{ g.name }} ({{ g.min_select }}–{{ g.max_select }})</legend>
+          <p class="tables-error" role="alert" data-table-addon-error hidden></p>
           {% for o in g.options %}
           <label class="tables-addon-option">
             {% if o.max_quantity > 1 %}

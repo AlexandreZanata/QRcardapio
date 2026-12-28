@@ -5,6 +5,10 @@
   min-width: 0;
 }
 
+.dashboard-field[hidden] {
+  display: none;
+}
+
 .dashboard-field-label {
   display: block;
   color: #171a2d;

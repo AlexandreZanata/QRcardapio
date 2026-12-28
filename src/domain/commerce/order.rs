@@ -7,7 +7,10 @@ use uuid::Uuid;
 use super::discount::Discount;
 use super::state_machine::{Actor, OrderState};
 
-pub(crate) use lines::{LineError, OrderItemSnapshot, assess_lines, snapshot_lines};
+pub(crate) use lines::{
+    LineError, OrderItemSnapshot, SelectionIssue, assess_lines, classify_selection_error,
+    snapshot_lines,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderChannel {

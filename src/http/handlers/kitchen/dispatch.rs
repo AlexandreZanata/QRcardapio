@@ -29,7 +29,9 @@ use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{prefers_dialog_response, take_flash, with_flash_redirect};
 use crate::i18n::{Catalog, Locale};
 use crate::infrastructure::database::queries::{kitchen_dispatch, kitchen_order_details};
-use crate::rendering::kitchen::{HalfSoldOutOptionView, KitchenAddonView};
+use crate::rendering::kitchen::{
+    HalfSoldOutOptionView, KitchenAddonView, format_upcoming_item_summary,
+};
 use crate::rendering::kitchen_extra::{
     DispatchCardView, DispatchItemView, DispatchStationView, KitchenDispatchBoardTemplate,
     KitchenDispatchTemplate, UpcomingDispatchCardView, channel_i18n_key, station_status_key,
@@ -228,6 +230,7 @@ pub(crate) async fn load_upcoming_dispatch_view(
         return Ok(Vec::new());
     }
     let tz = kitchen_dispatch::establishment_time_zone(&state.pool, est_id).await?;
+    let note_label = Catalog::global().t(locale, "kitchen.item.note_label");
     Ok(cards
         .into_iter()
         .filter_map(|card| {
@@ -248,12 +251,48 @@ pub(crate) async fn load_upcoming_dispatch_view(
                 .stations
                 .into_iter()
                 .flat_map(|st| st.items)
-                .map(|item| format!("{}× {}", item.quantity, item.item_name))
+                .map(|item| {
+                    let name = if item.order_item_id.is_some() {
+                        kitchen_order_details::pick_locale(
+                            locale,
+                            &item.item_name,
+                            &item.name_en,
+                            &item.name_es,
+                        )
+                        .to_owned()
+                    } else {
+                        item.item_name
+                    };
+                    let variation_name = kitchen_order_details::pick_opt_locale(
+                        locale,
+                        item.variation_name.as_deref(),
+                        item.variation_name_en.as_deref(),
+                        item.variation_name_es.as_deref(),
+                    );
+                    let addons: Vec<KitchenAddonView> = item
+                        .addons
+                        .into_iter()
+                        .map(|a| KitchenAddonView {
+                            name: kitchen_order_details::pick_locale(
+                                locale, &a.name, &a.name_en, &a.name_es,
+                            )
+                            .to_owned(),
+                            quantity: a.quantity,
+                        })
+                        .collect();
+                    format_upcoming_item_summary(
+                        item.quantity,
+                        &name,
+                        variation_name.as_deref(),
+                        &addons,
+                        &item.notes,
+                        note_label,
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             Some(UpcomingDispatchCardView {
                 label: card.label,
-                table_label: card.table_label,
                 order_note: card.order_note,
                 channel_key: card.channel.as_deref().map(channel_i18n_key),
                 release_at,

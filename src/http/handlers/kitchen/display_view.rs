@@ -22,14 +22,14 @@ use crate::domain::entitlements::{MemberRole, Operation};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::TenantContext;
 use crate::http::responses::take_flash;
-use crate::i18n::Locale;
+use crate::i18n::{Catalog, Locale};
 use crate::infrastructure::database::queries::{
     kitchen_dispatch, kitchen_order_details, kitchen_tickets,
 };
 use crate::rendering::kitchen::{
     DisplayItemView, DisplayTicketView, HalfSoldOutOptionView, HistoryTicketView, KitchenAddonView,
     KitchenBoardTemplate, KitchenDisplayBoardTemplate, KitchenDisplayTemplate, StationCardView,
-    UpcomingTicketView, status_i18n_key,
+    UpcomingTicketView, format_upcoming_item_summary, status_i18n_key,
 };
 use crate::rendering::kitchen_extra::{SoldOutProductView, channel_i18n_key};
 use crate::rendering::{PageMeta, render_html};
@@ -343,14 +343,64 @@ pub(crate) async fn load_upcoming_tickets(
         return Ok(Vec::new());
     }
     let tz = kitchen_dispatch::establishment_time_zone(&state.pool, est_id).await?;
+    let note_label = Catalog::global().t(locale, "kitchen.item.note_label");
     let ticket_ids: Vec<String> = rows.iter().map(|t| t.id.clone()).collect();
     let items = kitchen_tickets::list_items_for_tickets(&state.pool, est_id, &ticket_ids).await?;
+    let order_ids: Vec<String> = rows.iter().filter_map(|t| t.order_id.clone()).collect();
+    let order_item_ids: Vec<String> = items
+        .iter()
+        .filter_map(|item| item.order_item_id.clone())
+        .collect();
+    let details =
+        kitchen_order_details::load_for_board(&state.pool, est_id, &order_ids, &order_item_ids)
+            .await?;
     let mut by_ticket: HashMap<String, Vec<String>> = HashMap::new();
     for item in items {
+        let detail = item
+            .order_item_id
+            .as_deref()
+            .and_then(|oid| details.items.get(oid));
+        let item_name = detail.map_or_else(
+            || item.item_name.clone(),
+            |d| {
+                kitchen_order_details::pick_locale(locale, &d.name, &d.name_en, &d.name_es)
+                    .to_owned()
+            },
+        );
+        let variation_name = detail.and_then(|d| {
+            kitchen_order_details::pick_opt_locale(
+                locale,
+                d.variation_name.as_deref(),
+                d.variation_name_en.as_deref(),
+                d.variation_name_es.as_deref(),
+            )
+        });
+        let addons: Vec<KitchenAddonView> = detail
+            .map(|d| {
+                d.addons
+                    .iter()
+                    .map(|a| KitchenAddonView {
+                        name: kitchen_order_details::pick_locale(
+                            locale, &a.name, &a.name_en, &a.name_es,
+                        )
+                        .to_owned(),
+                        quantity: a.quantity,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let note = detail.map_or(item.notes.as_str(), |d| d.note.as_str());
         by_ticket
             .entry(item.ticket_id)
             .or_default()
-            .push(format!("{}× {}", item.quantity, item.item_name));
+            .push(format_upcoming_item_summary(
+                item.quantity,
+                &item_name,
+                variation_name.as_deref(),
+                &addons,
+                note,
+                note_label,
+            ));
     }
     Ok(rows
         .into_iter()
@@ -365,6 +415,12 @@ pub(crate) async fn load_upcoming_tickets(
                     .map(|dt| format_scheduled_local(dt.with_timezone(&Utc), &tz, locale))
                     .unwrap_or_else(|_| raw.to_owned())
             });
+            let order_note = t
+                .order_id
+                .as_deref()
+                .and_then(|oid| details.orders.get(oid))
+                .map(|ctx| ctx.order_note.clone())
+                .unwrap_or_default();
             Some(UpcomingTicketView {
                 label: if t.label.is_empty() {
                     t.order_number
@@ -373,6 +429,7 @@ pub(crate) async fn load_upcoming_tickets(
                 } else {
                     t.label
                 },
+                order_note,
                 release_at,
                 release_label,
                 scheduled_for,

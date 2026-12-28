@@ -529,27 +529,299 @@ async fn station_paired_screen_and_dispatch_show_full_details_and_erase_notes() 
     assert!(en_html.contains("Stuffed Crust"), "expected EN addon");
     assert!(en_html.contains("Pepperoni"), "expected EN half name");
 
-    // LGPD erasure clears both delivery order_note and item note from kitchen immediately!
+    // Moving the party and renaming the table both invalidate the station board ETag (200, not 304).
+    let mesa_14 = tables::create_table(&pool, &est_id, "Mesa 14", "Varanda", 4, 1)
+        .await
+        .unwrap();
+    let move_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!(
+                "/dashboard/tables/sessions/{table_session_id}/move-table"
+            ))
+            .header(
+                header::COOKIE,
+                format!("qr_session={}", owner_sess.raw_session_token),
+            )
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "_csrf={}&target_table_id={}",
+                owner_sess.csrf_token, mesa_14.id
+            )))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(move_res.status(), StatusCode::SEE_OTHER);
+    let after_move = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/dashboard/kitchen/display/{station_id}/board"))
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::IF_NONE_MATCH, &etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_move.status(), StatusCode::OK);
+    let etag_after_move = after_move.headers()[header::ETAG]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        body_text(after_move)
+            .await
+            .contains("Mesa 14 · Comanda Joana")
+    );
+
+    let rename_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/dashboard/tables/{}", mesa_14.id))
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&label=Varanda+2&area=Varanda&capacity=4&position=1&is_active=1",
+                    owner_sess.csrf_token
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rename_res.status(), StatusCode::SEE_OTHER);
+    let after_rename = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/dashboard/kitchen/display/{station_id}/board"))
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::IF_NONE_MATCH, &etag_after_move)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_rename.status(), StatusCode::OK);
+    let etag_after_rename = after_rename.headers()[header::ETAG]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        body_text(after_rename)
+            .await
+            .contains("Varanda 2 · Comanda Joana")
+    );
+
+    // LGPD erasure via HTTP clears notes AND bumps kitchen revisions so conditional GET gets 200 without notes.
+    let erase_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/dashboard/customers/{customer_id}/erase"))
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&confirm=1",
+                    owner_sess.csrf_token
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(erase_res.status(), StatusCode::SEE_OTHER);
+    let after_erase_res = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/dashboard/kitchen/display/{station_id}/board"))
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::IF_NONE_MATCH, &etag_after_rename)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_erase_res.status(), StatusCode::OK);
+    let after_erase = body_text(after_erase_res).await;
+    assert!(!after_erase.contains("Bem assada sem oregano"));
+    assert!(!after_erase.contains("SEM CEBOLA"));
+
+    // Scheduled orders in "upcoming" lists show size, add-ons, line note, and order note on both views.
+    let sched_order_id = Uuid::now_v7().to_string();
+    let sched_item_id = Uuid::now_v7().to_string();
+    let sched_ticket_id = Uuid::now_v7().to_string();
+    let release_iso = (Utc::now() + chrono::Duration::hours(2))
+        .format("%Y-%m-%dT%H:%M:00Z")
+        .to_string();
     sqlx::query(
-        "UPDATE customers
-         SET name = NULL, phone_e164 = NULL, email = NULL, erased_at = ?
-         WHERE establishment_id = ? AND id = ?",
+        "INSERT INTO orders (
+            id, public_id, establishment_id, business_date, order_number,
+            channel, fulfillment, state, version, catalog_channel, catalog_version,
+            items_subtotal_centavos, discount_centavos, delivery_fee_centavos, total_centavos,
+            placed_at, acceptance_deadline_at, updated_at, accepted_at
+         ) VALUES (?, ?, ?, '2026-12-27', 99, 'delivery', 'delivery', 'accepted', 2, 'storefront', 1,
+                   4500, 0, 0, 4500, ?, ?, ?, ?)",
     )
-    .bind(&now)
+    .bind(&sched_order_id)
+    .bind(Uuid::now_v7().simple().to_string())
     .bind(&est_id)
-    .bind(&customer_id)
+    .bind(&now)
+    .bind(&now)
+    .bind(&now)
+    .bind(&now)
     .execute(&pool)
     .await
     .unwrap();
-    let after_erase = body_text(
-        get(
-            &app,
-            &owner_sess,
-            &format!("/dashboard/kitchen/display/{station_id}/board"),
-        )
-        .await,
+    sqlx::query(
+        "INSERT INTO delivery_order_metadata (
+            establishment_id, order_id, cancel_token_hash, order_note, created_at
+         ) VALUES (?, ?, 'hash-sched', 'Tocar campainha', ?)",
     )
-    .await;
-    assert!(!after_erase.contains("Bem assada sem oregano"));
-    assert!(!after_erase.contains("SEM CEBOLA"));
+    .bind(&est_id)
+    .bind(&sched_order_id)
+    .bind(&now)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO order_items (
+            id, establishment_id, order_id, position, product_id,
+            name, name_en, name_es, variation_id, variation_name, variation_name_en, variation_name_es,
+            base_price_centavos, unit_price_centavos, quantity, line_total_centavos
+         ) VALUES (?, ?, ?, 0, ?, 'Calabresa', 'Pepperoni', 'Calabresa ES',
+                   'v-lg', 'Grande', 'Large', 'Grande', 4500, 4500, 1, 4500)",
+    )
+    .bind(&sched_item_id)
+    .bind(&est_id)
+    .bind(&sched_order_id)
+    .bind(&p1)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO order_item_options (
+            establishment_id, order_item_id, option_id, group_id,
+            group_name, group_name_en, group_name_es,
+            name, name_en, name_es, unit_price_centavos, quantity
+         ) VALUES (?, ?, 'opt-b', 'grp-b', 'Borda', 'Crust', 'Borde',
+                   'Cheddar', 'Cheddar EN', 'Cheddar ES', 500, 2)",
+    )
+    .bind(&est_id)
+    .bind(&sched_item_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO delivery_order_item_notes (establishment_id, order_item_id, note)
+         VALUES (?, ?, 'Sem cebola no futuro')",
+    )
+    .bind(&est_id)
+    .bind(&sched_item_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO kitchen_tickets (
+            id, establishment_id, station_id, order_id, order_number, source,
+            label, notes, status, priority, version, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, 99, 'order', '#99', '', 'queued', 0, 1, ?, ?)",
+    )
+    .bind(&sched_ticket_id)
+    .bind(&est_id)
+    .bind(&station_id)
+    .bind(&sched_order_id)
+    .bind(&now)
+    .bind(&now)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO kitchen_ticket_items (
+            id, establishment_id, ticket_id, order_item_id, product_id,
+            item_name, quantity, notes, state, version, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, 'Calabresa', 1, '', 'queued', 1, ?, ?)",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .bind(&est_id)
+    .bind(&sched_ticket_id)
+    .bind(&sched_item_id)
+    .bind(&p1)
+    .bind(&now)
+    .bind(&now)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO kitchen_ticket_releases (ticket_id, establishment_id, release_at)
+         VALUES (?, ?, ?)",
+    )
+    .bind(&sched_ticket_id)
+    .bind(&est_id)
+    .bind(&release_iso)
+    .execute(&pool)
+    .await
+    .unwrap();
+    revisions::refresh_from_db(&pool, &state.kitchen_revisions)
+        .await
+        .unwrap();
+
+    for (label, path) in [
+        (
+            "station_upcoming",
+            format!("/dashboard/kitchen/display/{station_id}/board"),
+        ),
+        (
+            "dispatch_upcoming",
+            "/dashboard/kitchen/dispatch/board".to_owned(),
+        ),
+    ] {
+        let html = body_text(
+            app.clone()
+                .oneshot(
+                    Request::get(&path)
+                        .header(
+                            header::COOKIE,
+                            format!("qr_session={}; qr_lang=en", owner_sess.raw_session_token),
+                        )
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(
+            html.contains("data-kds-upcoming"),
+            "{label} missing section"
+        );
+        assert!(
+            html.contains("Pepperoni (Large)"),
+            "{label} missing localized size"
+        );
+        assert!(
+            html.contains("2× Cheddar EN"),
+            "{label} missing localized addon qty"
+        );
+        assert!(
+            html.contains("Sem cebola no futuro"),
+            "{label} missing line note"
+        );
+        assert!(
+            html.contains("Tocar campainha"),
+            "{label} missing order note"
+        );
+    }
 }

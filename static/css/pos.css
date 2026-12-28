@@ -106,8 +106,14 @@
   margin-bottom: 0.65rem;
 }
 
+.pos-line-row > [data-pos-half-wrap] {
+  grid-column: 1 / -1;
+  order: 1;
+}
+
 .pos-addons {
   grid-column: 1 / -1;
+  order: 2;
 }
 
 .pos-addons > summary {

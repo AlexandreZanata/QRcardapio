@@ -13,7 +13,8 @@ use crate::domain::billing::billing_now;
 use crate::domain::commerce::checkout::REPRICED_CODE;
 use crate::domain::commerce::order::{
     Fulfillment, LineError, NewOrder, Order, OrderAction, OrderChannel, OrderEventContext,
-    OrderItemSelection, TransitionOrder, assess_lines, business_date,
+    OrderItemSelection, SelectionIssue, TransitionOrder, assess_lines, business_date,
+    classify_selection_error,
 };
 use crate::domain::commerce::order_payment::{
     OfflineMethod, OfflinePaymentChoice, PaymentOperation, RefundReason,
@@ -29,7 +30,7 @@ use crate::domain::tables::split::{
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
 use crate::infrastructure::database::queries::{
-    catalog_snapshots, delivery_orders, table_sessions,
+    catalog_snapshots, delivery_orders, table_idempotency, table_sessions,
     table_tabs::{self, BillSplitRow, ItemTransferCommand},
 };
 
@@ -114,7 +115,8 @@ pub async fn place_order(
         .item_notes
         .iter()
         .map(|n| {
-            let trimmed = n.trim();
+            let normalized = n.replace('\t', " ");
+            let trimmed = normalized.trim();
             if trimmed.chars().count() > 140 || trimmed.chars().any(char::is_control) {
                 return Err(AppError::Validation("error.tables_invalid_note"));
             }
@@ -141,6 +143,24 @@ pub async fn place_order(
         )
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
+        let matches = table_idempotency::matches_existing_order(
+            &mut tx,
+            table_idempotency::OrderReplayCandidate {
+                establishment_id: req.establishment_id,
+                session_id: req.session_id,
+                order_id: &existing.id,
+                catalog_channel: &existing.catalog_channel,
+                catalog_version: existing.catalog_version,
+                tab_id: req.tab_id,
+                order_note: req.note,
+                items: &req.items,
+                item_notes: &cleaned_notes,
+            },
+        )
+        .await?;
+        if !matches {
+            return Err(AppError::Conflict("tables.error.idempotency_mismatch"));
+        }
         tx.commit().await?;
         return Ok(existing);
     }
@@ -183,7 +203,13 @@ pub async fn place_order(
     let priced_items: Vec<_> = assess_lines(&content, &req.items)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| match err {
-            LineError::InvalidSelection => AppError::Conflict(REPRICED_CODE),
+            LineError::InvalidSelection => match classify_selection_error(&content, &req.items) {
+                SelectionIssue::ProductUnavailable => AppError::Conflict(REPRICED_CODE),
+                SelectionIssue::InvalidHalf => AppError::Validation("tables.error.invalid_half"),
+                SelectionIssue::InvalidAddons => {
+                    AppError::Validation("tables.error.invalid_addons")
+                }
+            },
             LineError::Price => AppError::Validation("commerce.invalid_order_price"),
         })?;
     let line_prices: Vec<_> = priced_items.iter().map(|l| l.price).collect();

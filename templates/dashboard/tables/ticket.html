@@ -3,7 +3,8 @@
 {% block content %}
 <link rel="stylesheet" href="/static/css/pos-print.css">
 <div class="print-toolbar no-print">
-  <a class="btn btn-secondary btn-sm" href="/dashboard/tables/tickets" data-i18n="tables.tickets.heading">{{ page.t("tables.tickets.heading") }}</a>
+  {% include "components/flash.html" %}
+  <a class="btn btn-secondary btn-sm" href="/dashboard/tables/tickets?width={{ printer_width }}" data-i18n="tables.tickets.heading">{{ page.t("tables.tickets.heading") }}</a>
   <a class="btn btn-secondary btn-sm" href="/dashboard/tables/sessions/{{ ticket.session_id }}" data-i18n="tables.board.open_session_view">{{ page.t("tables.board.open_session_view") }}</a>
   <a class="btn btn-secondary btn-sm" href="/dashboard/tables/orders/{{ ticket.order_id }}/ticket?width=80mm">80 mm</a>
   <a class="btn btn-secondary btn-sm" href="/dashboard/tables/orders/{{ ticket.order_id }}/ticket?width=58mm">58 mm</a>
@@ -11,8 +12,12 @@
   <form method="post" action="/dashboard/tables/tickets/mark-printed">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="order_entry" value="{{ ticket.order_id }}:{{ ticket.next_copy }}">
-    <input type="hidden" name="return_to" value="/dashboard/tables/orders/{{ ticket.order_id }}/ticket">
+    <input type="hidden" name="return_to" value="/dashboard/tables/orders/{{ ticket.order_id }}/ticket?width={{ printer_width }}">
+    {% if ticket.is_copy %}
+    <button type="submit" class="btn btn-secondary" data-i18n="tables.tickets.mark_copy_printed">{{ page.t("tables.tickets.mark_copy_printed") }}</button>
+    {% else %}
     <button type="submit" class="btn btn-secondary" data-i18n="tables.tickets.mark_printed">{{ page.t("tables.tickets.mark_printed") }}</button>
+    {% endif %}
   </form>
 </div>
 

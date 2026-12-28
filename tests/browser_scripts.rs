@@ -57,3 +57,8 @@ fn tables_guest_cart_reuses_storefront_halves_and_keeps_retry_key() {
 fn tables_tickets_pauses_polling_while_printing_and_chimes() {
     run("tables_tickets.mjs");
 }
+
+#[test]
+fn tables_staff_validates_visible_addons_and_renews_idempotency_key() {
+    run("tables_staff.mjs");
+}

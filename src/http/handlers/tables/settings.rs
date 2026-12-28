@@ -178,6 +178,9 @@ pub async fn update_table_submit(
         return Err(AppError::Validation("error.tables_invalid_capacity"));
     }
     let area: String = form.area.trim().chars().take(40).collect();
+    let previous_label = queries::get_table(&state.pool, &tenant.establishment.id, &table_id)
+        .await?
+        .map(|t| t.label);
     let updated = queries::update_table(
         &state.pool,
         &tenant.establishment.id,
@@ -191,6 +194,15 @@ pub async fn update_table_submit(
     .await?;
     if !updated {
         return Err(AppError::NotFound("error.not_found"));
+    }
+    if previous_label.as_deref() != Some(label.as_str()) {
+        refresh_boards_or_warn(
+            &state.pool,
+            &state.kitchen_revisions,
+            &tenant.establishment.id,
+            "table_label_rename",
+        )
+        .await;
     }
     Ok(with_flash_redirect(
         jar,

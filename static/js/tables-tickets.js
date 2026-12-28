@@ -1,19 +1,87 @@
 // Progressive polling and print controls for QR Tables "Imprimir pedidos".
 // Mirrors the ETag polling, pause-while-printing, and AudioContext chime of delivery-order-center.js.
 
+const PRINTED_STORAGE_KEY = "qrc:tables-tickets-printed";
 const soundButton = document.querySelector("[data-tables-sound]");
 const alertStatus = document.querySelector("[data-tables-alert-status]");
 let list = document.querySelector("[data-tables-tickets-list]");
 let audio;
 let etag = "";
 let polling = false;
+let printingMode = "";
 let knownOrders = unprintedIds(list);
+let printedEntries = loadPrintedEntries();
 
 function unprintedIds(root) {
   if (!root) return new Set();
   return new Set(
     Array.from(root.querySelectorAll("[data-ticket-unprinted='1']"), (el) => el.dataset.ticketOrderId),
   );
+}
+
+function entryForCard(card) {
+  if (!card) return "";
+  return card.dataset?.ticketEntry || card.querySelector?.("input[name='order_entry']")?.value || "";
+}
+
+function currentUnprintedEntries(root) {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll("[data-ticket-unprinted='1']"), entryForCard).filter(Boolean);
+}
+
+function loadPrintedEntries() {
+  try {
+    const raw = sessionStorage.getItem(PRINTED_STORAGE_KEY);
+    const parsed = JSON.parse(raw || "[]");
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((v) => typeof v === "string" && v));
+    }
+  } catch {
+    // Storage may be unavailable in private browsing.
+  }
+  return new Set();
+}
+
+function savePrintedEntries() {
+  try {
+    sessionStorage.setItem(PRINTED_STORAGE_KEY, JSON.stringify(Array.from(printedEntries)));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function prunePrintedEntries() {
+  const onScreen = new Set(currentUnprintedEntries(list));
+  for (const entry of Array.from(printedEntries)) {
+    if (!onScreen.has(entry)) printedEntries.delete(entry);
+  }
+  savePrintedEntries();
+}
+
+function recordEntries(entries) {
+  for (const entry of entries) {
+    if (entry) printedEntries.add(entry);
+  }
+  savePrintedEntries();
+  syncMarkAll();
+}
+
+function syncMarkAll() {
+  const form = list?.querySelector("[data-tables-mark-all-form]");
+  if (!form) return;
+  const allowed = currentUnprintedEntries(list).filter((entry) => printedEntries.has(entry));
+  for (const input of Array.from(form.querySelectorAll("input[name='order_entry']"))) {
+    input.remove();
+  }
+  for (const entry of allowed) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "order_entry";
+    input.value = entry;
+    form.append(input);
+  }
+  const btn = form.querySelector("[data-tables-mark-all-btn]");
+  if (btn) btn.disabled = allowed.length === 0;
 }
 
 function chime() {
@@ -77,6 +145,8 @@ async function refresh() {
     list.replaceWith(next);
     list = next;
     knownOrders = nextIds;
+    prunePrintedEntries();
+    syncMarkAll();
     // Store ETag only after the updated list is on screen.
     etag = response.headers.get("ETag") || "";
   } catch {
@@ -89,11 +159,14 @@ async function refresh() {
 document.addEventListener("click", (event) => {
   const allBtn = event.target.closest("[data-tables-print-all]");
   if (allBtn) {
+    printingMode = "all";
+    recordEntries(currentUnprintedEntries(list));
     document.body.classList.add("is-printing-tables");
     try {
       window.print();
     } finally {
       document.body.classList.remove("is-printing-tables");
+      printingMode = "";
     }
     return;
   }
@@ -101,6 +174,8 @@ document.addEventListener("click", (event) => {
   if (!oneBtn) return;
   const card = oneBtn.closest("[data-ticket-order-id]");
   if (!card) return;
+  printingMode = "one";
+  recordEntries([entryForCard(card)]);
   document.body.classList.add("is-printing-tables", "is-printing-one-card");
   card.classList.add("is-printing-one");
   try {
@@ -108,10 +183,28 @@ document.addEventListener("click", (event) => {
   } finally {
     card.classList.remove("is-printing-one");
     document.body.classList.remove("is-printing-tables", "is-printing-one-card");
+    printingMode = "";
+  }
+});
+
+document.addEventListener("submit", (event) => {
+  const form = event.target.closest?.("[data-tables-mark-all-form]");
+  if (!form) return;
+  syncMarkAll();
+  if (form.querySelectorAll("input[name='order_entry']").length === 0) {
+    event.preventDefault();
+  }
+});
+
+window.addEventListener?.("beforeprint", () => {
+  if (!printingMode && list) {
+    recordEntries(currentUnprintedEntries(list));
   }
 });
 
 if (list) {
+  prunePrintedEntries();
+  syncMarkAll();
   window.setInterval(refresh, 5000);
   document.addEventListener("visibilitychange", refresh);
 }

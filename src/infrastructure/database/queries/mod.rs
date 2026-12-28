@@ -105,6 +105,7 @@ pub mod products;
 pub mod publications;
 pub mod session_units;
 pub mod sessions;
+pub mod table_idempotency;
 pub mod table_sessions;
 pub mod table_tabs;
 pub mod table_tickets;

@@ -1,4 +1,4 @@
-import { combineHalfPrice, showProductOptions } from "./storefront-cart.js";
+import { combineHalfPrice, showProductOptions, validHalfCandidates } from "./storefront-cart.js";
 
 const sessionBox = document.querySelector("[data-table-session]");
 if (sessionBox) {
@@ -8,7 +8,8 @@ if (sessionBox) {
   const i18nEl = document.getElementById("table-i18n-data");
   const catalog = catalogEl ? JSON.parse(catalogEl.textContent || "{}") : { categories: [] };
   const dict = i18nEl ? JSON.parse(i18nEl.textContent || "{}") : {};
-  const catalogVersion = Number(catalog.catalog_version || sessionBox.getAttribute("data-catalog-version") || 0) || undefined;
+  const currentVersion = Number(catalog.catalog_version || sessionBox.getAttribute("data-catalog-version") || 0) || 0;
+  const catalogVersion = currentVersion || undefined;
   const locale = catalog.locale || "pt-BR";
   const halfRule = catalog.half_and_half_pricing || "highest";
 
@@ -22,6 +23,7 @@ if (sessionBox) {
   const dialog = document.getElementById("table-item-dialog");
   const qtyInput = document.getElementById("table-item-qty");
   const itemNoteInput = document.getElementById("table-item-note");
+  const openButtons = Array.from(document.querySelectorAll("[data-open-product]"));
 
   const t = (key) => dict[key] || "";
   const localized = (entity) => {
@@ -52,36 +54,169 @@ if (sessionBox) {
     }
   }
 
-  const storageKey = `qrc:table-cart:${sessionId}:v${catalogVersion || 0}`;
-  const loadState = () => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(storageKey) || "null");
-      if (parsed && Array.isArray(parsed.lines) && typeof parsed.idempotency_key === "string") {
-        return { lines: parsed.lines, note: typeof parsed.note === "string" ? parsed.note : "", idempotencyKey: parsed.idempotency_key };
+  const isLineValid = (line) => {
+    if (!line || typeof line.product_id !== "string") return false;
+    const entry = productIndex.get(line.product_id);
+    if (!entry || !entry.product.is_available) return false;
+    const { product, categoryProducts } = entry;
+    const availVars = (product.variations || []).filter((v) => v.is_available);
+    let selectedVar = null;
+    if (product.variations && product.variations.length > 0) {
+      selectedVar = availVars.find((v) => v.id === line.variation_id) || null;
+      if (!selectedVar) return false;
+    } else if (line.variation_id) {
+      return false;
+    }
+    const qty = Math.trunc(Number(line.quantity));
+    if (!Number.isFinite(qty) || qty < 1 || qty > 99) return false;
+
+    const optionsById = new Map();
+    for (const sel of line.options || []) {
+      if (!sel || typeof sel.option_id !== "string" || optionsById.has(sel.option_id)) return false;
+      const optQty = Math.trunc(Number(sel.quantity));
+      if (!Number.isFinite(optQty) || optQty < 1) return false;
+      optionsById.set(sel.option_id, optQty);
+    }
+    const remaining = new Map(optionsById);
+    for (const group of product.addon_groups || []) {
+      let selectedCount = 0;
+      for (const opt of group.options || []) {
+        if (!remaining.has(opt.id)) continue;
+        const optQty = remaining.get(opt.id);
+        remaining.delete(opt.id);
+        if (!opt.is_available || optQty > opt.max_quantity) return false;
+        selectedCount += 1;
       }
+      if (selectedCount < group.min_select || selectedCount > group.max_select) return false;
+    }
+    if (remaining.size > 0) return false;
+
+    if (line.half) {
+      const candidates = validHalfCandidates(product, selectedVar, categoryProducts);
+      const wantedVar = line.half.variation_id || null;
+      const match = candidates.some(
+        (c) => c.product.id === line.half.product_id && (c.variation ? c.variation.id : null) === wantedVar,
+      );
+      if (!match) return false;
+    }
+    return true;
+  };
+
+  const storagePrefix = `qrc:table-cart:${sessionId}:v`;
+  const storageKey = storagePrefix + currentVersion;
+  const sentKey = `qrc:table-order-sent:${sessionId}`;
+
+  const persistValue = (value) => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const loadState = () => {
+    const parse = (key) => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key) || "null");
+        if (parsed && Array.isArray(parsed.lines) && typeof parsed.idempotency_key === "string") {
+          return parsed;
+        }
+      } catch {
+        // Storage may be unavailable in private browsing.
+      }
+      return null;
+    };
+
+    const current = parse(storageKey);
+    if (current) {
+      return {
+        lines: current.lines,
+        note: typeof current.note === "string" ? current.note : "",
+        idempotencyKey: current.idempotency_key,
+        droppedCount: 0,
+      };
+    }
+
+    let olderKeys = [];
+    try {
+      olderKeys = Object.keys(localStorage)
+        .filter((candidate) => candidate.startsWith(storagePrefix))
+        .map((candidate) => [candidate, Number(candidate.slice(storagePrefix.length))])
+        .filter(([, version]) => Number.isSafeInteger(version) && version < currentVersion)
+        .sort((a, b) => b[1] - a[1])
+        .map(([candidate]) => candidate);
     } catch {
       // Storage may be unavailable in private browsing.
     }
-    return { lines: [], note: "", idempotencyKey: makeKey() };
-  };
-  const state = loadState();
-  const persist = () => {
-    try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({ lines: state.lines, note: state.note, idempotency_key: state.idempotencyKey }),
-      );
-    } catch {
-      // Ignore storage quota errors.
+
+    const previous = olderKeys.reduce((found, key) => found ?? parse(key), null);
+    if (!previous) {
+      return { lines: [], note: "", idempotencyKey: makeKey(), droppedCount: 0 };
     }
+    const keptLines = previous.lines.filter(isLineValid);
+    const droppedCount = previous.lines.length - keptLines.length;
+    const nextState = {
+      lines: keptLines,
+      note: typeof previous.note === "string" ? previous.note : "",
+      // Keep the previous key when every line survived so a lost response still replays once.
+      idempotencyKey: droppedCount === 0 ? previous.idempotency_key : makeKey(),
+      droppedCount,
+    };
+    const migrated = persistValue({
+      lines: nextState.lines,
+      note: nextState.note,
+      idempotency_key: nextState.idempotencyKey,
+    });
+    if (migrated) {
+      try {
+        olderKeys.forEach((olderKey) => localStorage.removeItem(olderKey));
+      } catch {
+        // Ignore cleanup failures.
+      }
+    }
+    return nextState;
   };
+
+  const state = loadState();
+  const persist = () =>
+    persistValue({ lines: state.lines, note: state.note, idempotency_key: state.idempotencyKey });
   const renewKey = () => {
     state.idempotencyKey = makeKey();
   };
 
+  let sending = false;
+  const setCartLocked = (locked) => {
+    if (cartSend) cartSend.disabled = locked;
+    if (orderNoteInput) orderNoteInput.disabled = locked;
+    for (const btn of openButtons) btn.disabled = locked;
+    if (cartItems) {
+      for (const btn of cartItems.querySelectorAll("button")) btn.disabled = locked;
+    }
+    const dialogSubmit = dialog?.querySelector("button[type='submit']");
+    if (dialogSubmit) dialogSubmit.disabled = locked;
+  };
+
+  const startupMessages = [];
+  try {
+    const sentNum = sessionStorage.getItem(sentKey);
+    if (sentNum) {
+      sessionStorage.removeItem(sentKey);
+      startupMessages.push(t("tables.public.msg_order_ok").replace("{num}", sentNum));
+    }
+  } catch {
+    // Storage may be unavailable.
+  }
+  if (state.droppedCount > 0) {
+    const updatedMsg = t("tables.public.msg_cart_updated");
+    if (updatedMsg) startupMessages.push(updatedMsg);
+  }
+  if (startupMessages.length > 0) show(startupMessages.join(" "));
+
   if (orderNoteInput) {
     orderNoteInput.value = state.note;
     orderNoteInput.addEventListener("input", () => {
+      if (sending) return;
       state.note = orderNoteInput.value.slice(0, 240);
       renewKey();
       persist();
@@ -163,8 +298,10 @@ if (sessionBox) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "btn btn-secondary table-touch-btn";
+      remove.disabled = sending;
       remove.textContent = t("tables.public.cart_remove");
       remove.addEventListener("click", () => {
+        if (sending) return;
         state.lines.splice(index, 1);
         renewKey();
         persist();
@@ -196,8 +333,9 @@ if (sessionBox) {
   if (dialog) {
     const cancelBtn = dialog.querySelector("[data-table-dialog-cancel]");
     if (cancelBtn) cancelBtn.addEventListener("click", () => dialog.close());
-    document.querySelectorAll("[data-open-product]").forEach((btn) => {
+    openButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (sending) return;
         const prodId = btn.getAttribute("data-open-product");
         const entry = productIndex.get(prodId);
         if (!entry) return;
@@ -208,6 +346,7 @@ if (sessionBox) {
           entry.product,
           { t, localized, money },
           (line) => {
+            if (sending) return false;
             const qty = Math.min(99, Math.max(1, Math.trunc(Number(qtyInput?.value) || 1)));
             const note = (itemNoteInput?.value || "").trim().slice(0, 140);
             state.lines.push({ ...line, quantity: qty, note });
@@ -224,8 +363,9 @@ if (sessionBox) {
 
   if (cartSend) {
     cartSend.addEventListener("click", async () => {
-      if (!state.lines.length) return;
-      cartSend.disabled = true;
+      if (sending || !state.lines.length) return;
+      sending = true;
+      setCartLocked(true);
       try {
         const payload = {
           tab_id: tabId,
@@ -264,6 +404,11 @@ if (sessionBox) {
           persist();
           if (orderNoteInput) orderNoteInput.value = "";
           renderCart();
+          try {
+            sessionStorage.setItem(sentKey, String(data.order_number));
+          } catch {
+            // Storage may be unavailable.
+          }
           show(t("tables.public.msg_order_ok").replace("{num}", String(data.order_number)));
           window.location.reload();
           return;
@@ -277,7 +422,8 @@ if (sessionBox) {
         // Keep cart and idempotency key so retrying sends the exact same order once.
         show(t("tables.public.msg_order_err"));
       } finally {
-        cartSend.disabled = false;
+        sending = false;
+        setCartLocked(false);
       }
     });
   }

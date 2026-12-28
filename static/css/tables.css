@@ -1,5 +1,127 @@
 /* QR Tables — cream/cobalt/yellow/pink bold-outline design system */
 
+[hidden] {
+  display: none !important;
+}
+
+.table-public-body,
+.table-public-body *,
+.table-public-body *::before,
+.table-public-body *::after,
+.table-print-body,
+.table-print-body *,
+.table-print-body *::before,
+.table-print-body *::after {
+  box-sizing: border-box;
+}
+
+.table-public-body .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.6rem 1rem;
+  border: 2px solid #161721;
+  border-radius: 0.75rem;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.table-public-body .btn:focus-visible {
+  outline: 3px solid #263be8;
+  outline-offset: 2px;
+}
+
+.table-public-body .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.table-public-body .btn-primary {
+  background: #263be8;
+  color: #fff9ee;
+}
+
+.table-public-body .btn-secondary {
+  background: #fff9ee;
+  color: #161721;
+}
+
+.table-public-body .badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border: 1.5px solid #161721;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.table-public-body .badge-neutral {
+  background: #fff9ee;
+  color: #161721;
+}
+
+.table-public-body .inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.table-public-body .field-hint {
+  margin: 0;
+  color: #3d3e4a;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.table-public-body .dashboard-field,
+.table-dialog .sf-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.table-public-body .dashboard-field-label,
+.table-dialog .sf-field > span {
+  font-size: 0.93rem;
+  font-weight: 700;
+  color: #161721;
+}
+
+.table-public-body .dashboard-control,
+.table-dialog .sf-field input,
+.table-dialog .sf-field select,
+.table-dialog .sf-field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  border: 1.5px solid #161721;
+  border-radius: 0.65rem;
+  background: #fff;
+  color: #161721;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.table-public-body textarea.dashboard-control {
+  min-height: 4.75rem;
+  resize: vertical;
+}
+
+.table-public-body .dashboard-control:focus-visible,
+.table-dialog .sf-field input:focus-visible,
+.table-dialog .sf-field select:focus-visible,
+.table-dialog .sf-field textarea:focus-visible {
+  outline: 3px solid #263be8;
+  outline-offset: 1px;
+}
+
 .tables-hero-banner {
   display: flex;
   flex-wrap: wrap;
@@ -237,6 +359,7 @@
 
 .table-dialog {
   width: min(calc(100% - 1.5rem), 28rem);
+  max-width: calc(100vw - 1.5rem);
   padding: 1.25rem;
   background: #fff9ee;
   color: #161721;
@@ -263,6 +386,25 @@
   align-items: center;
   gap: 0.5rem;
   min-height: 44px;
+}
+
+.table-dialog .sf-option input[type="radio"],
+.table-dialog .sf-option input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.table-dialog .sf-option input[type="number"] {
+  width: 4.5rem;
+  min-height: 44px;
+  padding: 0.45rem 0.6rem;
+  border: 1.5px solid #161721;
+  border-radius: 0.55rem;
+  background: #fff;
+  color: #161721;
+  font: inherit;
+  font-size: 1rem;
 }
 
 .tables-ticket-card {
@@ -303,6 +445,7 @@
   .dashboard-sidebar,
   .dashboard-topbar,
   .dashboard-nav,
+  .dashboard-container > .alert,
   .no-print {
     display: none !important;
   }

@@ -93,11 +93,43 @@ pub struct HalfSoldOutOptionView {
 
 pub struct UpcomingTicketView {
     pub label: String,
+    pub order_note: String,
     pub release_at: String,
     pub release_label: String,
     pub scheduled_for: Option<String>,
     pub scheduled_label: Option<String>,
     pub items_summary: String,
+}
+
+/// Formats one kitchen upcoming item summary with optional size, add-ons, and line note.
+pub fn format_upcoming_item_summary(
+    quantity: i64,
+    name: &str,
+    variation_name: Option<&str>,
+    addons: &[KitchenAddonView],
+    note: &str,
+    note_label: &str,
+) -> String {
+    let mut out = format!("{quantity}× {name}");
+    if let Some(size) = variation_name.map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str(" (");
+        out.push_str(size);
+        out.push(')');
+    }
+    for addon in addons {
+        out.push_str(" + ");
+        out.push_str(&addon.quantity.to_string());
+        out.push_str("× ");
+        out.push_str(&addon.name);
+    }
+    let trimmed_note = note.trim();
+    if !trimmed_note.is_empty() {
+        out.push_str(" — ");
+        out.push_str(note_label);
+        out.push_str(": ");
+        out.push_str(trimmed_note);
+    }
+    out
 }
 
 pub struct KitchenAddonView {

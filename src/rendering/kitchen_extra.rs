@@ -50,7 +50,6 @@ pub struct DispatchItemView {
 
 pub struct UpcomingDispatchCardView {
     pub label: String,
-    pub table_label: String,
     pub order_note: String,
     pub channel_key: Option<&'static str>,
     pub release_at: String,

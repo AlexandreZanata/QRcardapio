@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use super::catalog_view::{build_staff_catalog, extract_csrf, parse_staff_order_fields};
 use crate::app::AppState;
+use crate::application::kitchen::availability::refresh_boards_or_warn;
 use crate::application::tables::{
     TABLE_CATALOG_CHANNEL, access, orders as table_orders, sessions as table_sessions_app,
 };
@@ -335,6 +336,13 @@ pub async fn move_table_submit(
         &form.target_table_id,
     )
     .await?;
+    refresh_boards_or_warn(
+        &state.pool,
+        &state.kitchen_revisions,
+        &tenant.establishment.id,
+        "table_session_move",
+    )
+    .await;
     Ok(with_flash_redirect(
         jar,
         &session_url(&session_id),
