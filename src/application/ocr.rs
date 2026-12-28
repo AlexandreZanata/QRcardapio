@@ -2,6 +2,7 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use crate::domain::audit::AuditScope;
 use crate::domain::establishment::{sanitize_optional_text, validate_non_empty_name};
 use crate::domain::ocr::{
     ApplyOcrItemInput, ApplyOcrOptions, ApplyOcrValidatedItem, OcrImportRecord, OcrImportStatus,
@@ -9,13 +10,16 @@ use crate::domain::ocr::{
 };
 use crate::domain::ocr_parser::parse_menu_text;
 use crate::domain::product::parse_price_centavos;
+use crate::domain::usage::OCR_PAGES_PER_MONTH;
 use crate::error::{AppError, AppResult};
 use crate::i18n::{Catalog, Locale};
 use crate::infrastructure::database::queries::{
-    apply_ocr_import_tx, find_ocr_import_for_est, insert_ocr_import, list_ocr_imports_for_est,
-    mark_ocr_import_discarded_for_est,
+    apply_ocr_import_tx_with_scope, find_ocr_import_for_est, insert_ocr_import,
+    list_ocr_imports_for_est, mark_ocr_import_discarded_for_est, usage,
 };
-use crate::infrastructure::ocr::OcrService;
+use crate::infrastructure::ocr::{
+    OCR_LIMIT_REACHED, OcrService, OcrUploadKind, detect_upload_kind,
+};
 
 const MAX_PASTED_TEXT_CHARS: usize = 60_000;
 const MAX_IMPORT_ITEMS: usize = 400;
@@ -30,7 +34,17 @@ pub async fn extract_from_upload(
     raw_bytes: Vec<u8>,
     locale: Locale,
 ) -> AppResult<OcrImportRecord> {
-    let extraction = ocr.extract_file(raw_bytes).await?;
+    let kind = detect_upload_kind(&raw_bytes)?;
+    // A photo always counts, so it does not have to wait for its turn to be refused. A PDF may
+    // carry its own text, which stays free.
+    if kind == OcrUploadKind::Image && !pages_left(pool, est_id).await? {
+        return Err(OCR_LIMIT_REACHED);
+    }
+    // One turn covers the check, the reading and the insert: uploads that wait see the pages of
+    // the ones before them.
+    let turn = ocr.turn().await?;
+    let scan_allowed = pages_left(pool, est_id).await?;
+    let extraction = turn.extract(kind, raw_bytes, scan_allowed).await?;
     let default_cat = Catalog::global().t(locale, "ocr.default_category");
     let draft = parse_menu_text(&extraction.raw_text, default_cat);
 
@@ -60,7 +74,13 @@ pub async fn extract_from_upload(
     };
 
     insert_ocr_import(pool, &rec).await?;
+    drop(turn);
     Ok(rec)
+}
+
+async fn pages_left(pool: &SqlitePool, est_id: &str) -> AppResult<bool> {
+    let (used, _) = usage::ocr_pages_used_in_month(pool, est_id, Utc::now()).await?;
+    Ok(used < OCR_PAGES_PER_MONTH)
 }
 
 /// Runs the exact same menu parser and staging review flow on owner-pasted text.
@@ -128,14 +148,15 @@ pub async fn discard_import(pool: &SqlitePool, est_id: &str, import_id: &str) ->
 
 /// Validates owner-edited review items strictly (integer centavos, non-empty names/categories)
 /// and commits them transactionally into the establishment's draft menu.
-pub async fn apply_import(
+pub async fn apply_import<'a>(
     pool: &SqlitePool,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
     import_id: &str,
     submitted: &[ApplyOcrItemInput],
     opts: ApplyOcrOptions,
     locale: Locale,
 ) -> AppResult<usize> {
+    let scope = est_id.into();
     if submitted.is_empty() {
         return Err(AppError::Validation("error.ocr_no_selected_items"));
     }
@@ -167,7 +188,7 @@ pub async fn apply_import(
     }
 
     let now = Utc::now().to_rfc3339();
-    apply_ocr_import_tx(pool, est_id, import_id, &validated, opts, &now).await
+    apply_ocr_import_tx_with_scope(pool, scope, import_id, &validated, opts, &now).await
 }
 
 fn sanitize_filename_display(raw: &str) -> String {

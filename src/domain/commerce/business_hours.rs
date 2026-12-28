@@ -126,6 +126,10 @@ impl Windows {
         Self::validated(serde_json::from_str(raw).map_err(|_| ScheduleError)?)
     }
 
+    pub fn intervals(&self) -> &[(u16, u16)] {
+        &self.0
+    }
+
     fn on_day(&self, minute: u16) -> bool {
         self.0
             .iter()

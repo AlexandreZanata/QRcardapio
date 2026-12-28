@@ -568,3 +568,119 @@ async fn period_filters_indexes_cursor_isolation_and_02h_business_date() {
         "payments plan: {pay_plan}"
     );
 }
+
+#[tokio::test]
+async fn an_import_leaves_one_history_row_for_new_products_and_one_per_changed_value() {
+    let (_dir, pool, app, cat) = setup().await;
+    let (owner, est) = owner(&pool, "imp-history").await;
+    grant_connect(&pool, &est, &owner.account.id, 30).await;
+    let (_, token) = issue_token(
+        &pool,
+        &cat,
+        &est,
+        &owner.account.id,
+        "ERP",
+        &["catalog.write"],
+    )
+    .await;
+    let category = seed_category(&pool, &est, "Pratos").await;
+    let soup = seed_product(&pool, &est, &category, "Sopa", 1_000).await;
+    let salad = seed_product(&pool, &est, &category, "Salada", 2_000).await;
+    let path = "/api/v1/catalog/imports";
+    let history = || async {
+        sqlx::query_as::<
+            _,
+            (
+                String,
+                String,
+                Option<String>,
+                Option<i64>,
+                Option<i64>,
+                Option<i64>,
+            ),
+        >(
+            "SELECT actor_kind, action, subject_id, old_centavos, new_centavos, quantity
+             FROM establishment_audit_entries WHERE establishment_id = ?
+             ORDER BY created_at_ms, id",
+        )
+        .bind(&est)
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let new = |name: &str| json!({ "category_id": category, "name": name, "price_centavos": 900 });
+
+    let refused = json!({ "items": [new("Suco"), { "id": "missing", "price_centavos": 1 }] });
+    let response = api_post_raw(&app, path, &token, "h-0", refused.to_string().into_bytes()).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        history().await.is_empty(),
+        "a refused import changes nothing"
+    );
+
+    // The price of the salad stays, so only its availability is told. Names are not told.
+    let batch = json!({ "items": [
+        new("Suco"),
+        { "id": soup, "price_centavos": 1_250, "name": "Sopa do dia" },
+        new("Bolo"),
+        { "id": salad, "price_centavos": 2_000, "available": false },
+    ] })
+    .to_string()
+    .into_bytes();
+    for _ in 0..2 {
+        let response = api_post_raw(&app, path, &token, "h-1", batch.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let by = "integration".to_owned();
+    let expected = vec![
+        (
+            by.clone(),
+            "product.price".to_owned(),
+            Some(soup.clone()),
+            Some(1_000),
+            Some(1_250),
+            None,
+        ),
+        (
+            by.clone(),
+            "product.availability".to_owned(),
+            Some(salad),
+            None,
+            None,
+            None,
+        ),
+        (
+            by.clone(),
+            "product.created".to_owned(),
+            None,
+            None,
+            None,
+            Some(2),
+        ),
+    ];
+    assert_eq!(
+        history().await,
+        expected,
+        "the repeated request adds no row"
+    );
+
+    let single = json!({ "items": [new("Torta")] }).to_string().into_bytes();
+    let response = api_post_raw(&app, path, &token, "h-2", single).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let torta: String = sqlx::query_scalar("SELECT id FROM products WHERE name = 'Torta'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        history().await.last().unwrap(),
+        &(
+            by,
+            "product.created".to_owned(),
+            Some(torta),
+            None,
+            None,
+            None
+        ),
+        "a single new product is named"
+    );
+}

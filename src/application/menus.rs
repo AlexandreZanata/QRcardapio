@@ -2,6 +2,8 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use super::images::{ensure_storage_left, remove_unused_files};
+use crate::domain::audit::AuditScope;
 use crate::domain::category::Category;
 use crate::domain::establishment::{sanitize_optional_text, validate_non_empty_name};
 use crate::domain::product::{Product, parse_price_centavos};
@@ -9,11 +11,10 @@ use crate::domain::publication::MediaKind;
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::assets::AssetProcessor;
 use crate::infrastructure::database::queries::{
-    delete_category_for_est, delete_media_asset_for_est, delete_product_for_est,
-    find_category_for_est, find_media_asset_for_est, find_product_for_est, insert_category,
-    insert_media_asset, insert_product, list_products_for_est, move_category_for_est,
-    move_product_for_est, toggle_product_availability_for_est, update_category_for_est,
-    update_product_for_est,
+    PhotoChange, delete_category_with_scope, delete_product_with_scope, find_category_for_est,
+    find_product_for_est, insert_category_with_scope, insert_product_with_scope,
+    move_category_for_est, move_product_for_est, remove_files_if_unused,
+    toggle_product_availability_with_scope, update_category_for_est, update_product_with_scope,
 };
 
 pub struct CategoryInput<'a> {
@@ -39,11 +40,13 @@ pub struct ProductInput<'a> {
     pub is_visible: bool,
 }
 
-pub async fn create_category(
+pub async fn create_category<'a>(
     pool: &SqlitePool,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
     input: CategoryInput<'_>,
 ) -> AppResult<Category> {
+    let scope = est_id.into();
+    let est_id = scope.est_id;
     let name = validate_non_empty_name(input.name, 80)?;
     let now = Utc::now().to_rfc3339();
     let cat = Category {
@@ -60,7 +63,7 @@ pub async fn create_category(
         created_at: now.clone(),
         updated_at: now,
     };
-    insert_category(pool, &cat).await?;
+    insert_category_with_scope(pool, scope, &cat).await?;
     find_category_for_est(pool, est_id, &cat.id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))
@@ -95,31 +98,17 @@ pub async fn update_category(
     Ok(())
 }
 
-pub async fn delete_category(
+pub async fn delete_category<'a>(
     pool: &SqlitePool,
     assets: &AssetProcessor,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
     cat_id: &str,
 ) -> AppResult<()> {
-    // Capture product media IDs inside this category so we can remove orphaned files on disk.
-    let products = list_products_for_est(pool, est_id).await?;
-    let mut orphaned_assets = Vec::new();
-    for p in products.into_iter().filter(|p| p.category_id == cat_id) {
-        if let Some(asset_id) = p.image_asset_id
-            && let Some(asset) = find_media_asset_for_est(pool, est_id, &asset_id).await?
-        {
-            orphaned_assets.push(asset);
-        }
-    }
-
+    let scope = est_id.into();
+    let est_id = scope.est_id;
     let now = Utc::now().to_rfc3339();
-    if !delete_category_for_est(pool, est_id, cat_id, &now).await? {
-        return Err(AppError::NotFound("error.not_found"));
-    }
-
-    for asset in orphaned_assets {
-        let _ = delete_media_asset_for_est(pool, est_id, &asset.id).await;
-        assets.remove_files(&asset);
+    for asset in delete_category_with_scope(pool, scope, cat_id, &now).await? {
+        remove_files_if_unused(pool, assets, est_id, &asset).await;
     }
     Ok(())
 }
@@ -137,13 +126,15 @@ pub async fn move_category(
     Ok(())
 }
 
-pub async fn create_product(
+pub async fn create_product<'a>(
     pool: &SqlitePool,
     assets: &AssetProcessor,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
     input: ProductInput<'_>,
     image_bytes: Option<Vec<u8>>,
 ) -> AppResult<Product> {
+    let scope = est_id.into();
+    let est_id = scope.est_id;
     let name = validate_non_empty_name(input.name, 100)?;
     let price_centavos = parse_price_centavos(input.price_raw)?;
 
@@ -156,10 +147,10 @@ pub async fn create_product(
 
     let image_asset = match image_bytes {
         Some(bytes) if !bytes.is_empty() => {
+            ensure_storage_left(pool, est_id).await?;
             let (asset, _, _) = assets
                 .process_and_store(est_id, MediaKind::ProductImage, bytes)
                 .await?;
-            insert_media_asset(pool, &asset).await?;
             Some(asset)
         }
         _ => None,
@@ -185,28 +176,26 @@ pub async fn create_product(
         updated_at: now,
     };
 
-    if let Err(err) = insert_product(pool, &prod).await {
-        if let Some(asset) = image_asset {
-            let _ = delete_media_asset_for_est(pool, est_id, &asset.id).await;
-            assets.remove_files(&asset);
-        }
-        return Err(err);
-    }
+    let photo = image_asset.as_ref();
+    let saved = insert_product_with_scope(pool, scope, &prod, photo).await;
+    remove_unused_files(pool, assets, est_id, photo, saved.map(|()| None)).await?;
 
     find_product_for_est(pool, est_id, &prod.id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))
 }
 
-pub async fn update_product(
+pub async fn update_product<'a>(
     pool: &SqlitePool,
     assets: &AssetProcessor,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
     prod_id: &str,
     input: ProductInput<'_>,
     new_image: Option<Vec<u8>>,
     remove_image: bool,
 ) -> AppResult<()> {
+    let scope = est_id.into();
+    let est_id = scope.est_id;
     let existing = find_product_for_est(pool, est_id, prod_id)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))?;
@@ -221,91 +210,64 @@ pub async fn update_product(
         return Err(AppError::Forbidden("error.forbidden"));
     }
 
-    let mut next_asset_id = existing.image_asset_id.clone();
-    let mut asset_to_cleanup: Option<String> = None;
+    let new_photo = match new_image {
+        Some(bytes) if !bytes.is_empty() => {
+            if existing.image_asset_id.is_none() {
+                ensure_storage_left(pool, est_id).await?;
+            }
+            let (asset, _, _) = assets
+                .process_and_store(est_id, MediaKind::ProductImage, bytes)
+                .await?;
+            Some(asset)
+        }
+        _ => None,
+    };
+    let photo = match &new_photo {
+        Some(asset) => PhotoChange::Replace(asset),
+        None if remove_image => PhotoChange::Remove,
+        None => PhotoChange::Keep,
+    };
 
-    if let Some(bytes) = new_image
-        && !bytes.is_empty()
-    {
-        let (new_asset, _, _) = assets
-            .process_and_store(est_id, MediaKind::ProductImage, bytes)
-            .await?;
-        insert_media_asset(pool, &new_asset).await?;
-        asset_to_cleanup = existing.image_asset_id.clone();
-        next_asset_id = Some(new_asset.id);
-    } else if remove_image {
-        asset_to_cleanup = existing.image_asset_id.clone();
-        next_asset_id = None;
-    }
-
-    let now = Utc::now().to_rfc3339();
-    let ok = update_product_for_est(
-        pool,
-        est_id,
-        prod_id,
-        input.category_id,
-        &name,
-        &sanitize_optional_text(input.name_en, 100),
-        &sanitize_optional_text(input.name_es, 100),
-        &sanitize_optional_text(input.description, 320),
-        &sanitize_optional_text(input.description_en, 320),
-        &sanitize_optional_text(input.description_es, 320),
+    let prod = Product {
+        category_id: input.category_id.to_string(),
+        name,
+        name_en: sanitize_optional_text(input.name_en, 100),
+        name_es: sanitize_optional_text(input.name_es, 100),
+        description: sanitize_optional_text(input.description, 320),
+        description_en: sanitize_optional_text(input.description_en, 320),
+        description_es: sanitize_optional_text(input.description_es, 320),
         price_centavos,
-        next_asset_id.as_deref(),
-        input.is_available,
-        input.is_visible,
-        &now,
-    )
-    .await?;
-
-    if !ok {
-        return Err(AppError::NotFound("error.not_found"));
-    }
-
-    if let Some(old_id) = asset_to_cleanup
-        && let Some(old_asset) = find_media_asset_for_est(pool, est_id, &old_id).await?
-    {
-        let _ = delete_media_asset_for_est(pool, est_id, &old_asset.id).await;
-        assets.remove_files(&old_asset);
-    }
-
-    Ok(())
+        is_available: input.is_available,
+        is_visible: input.is_visible,
+        updated_at: Utc::now().to_rfc3339(),
+        ..existing
+    };
+    let saved = update_product_with_scope(pool, scope, &prod, photo).await;
+    remove_unused_files(pool, assets, est_id, new_photo.as_ref(), saved).await
 }
 
-pub async fn toggle_product_availability(
+pub async fn toggle_product_availability<'a>(
     pool: &SqlitePool,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
     prod_id: &str,
 ) -> AppResult<bool> {
     let now = Utc::now().to_rfc3339();
-    toggle_product_availability_for_est(pool, est_id, prod_id, &now)
+    toggle_product_availability_with_scope(pool, est_id.into(), prod_id, &now)
         .await?
         .ok_or(AppError::NotFound("error.not_found"))
 }
 
-pub async fn delete_product(
+pub async fn delete_product<'a>(
     pool: &SqlitePool,
     assets: &AssetProcessor,
-    est_id: &str,
+    est_id: impl Into<AuditScope<'a>>,
     prod_id: &str,
 ) -> AppResult<()> {
-    let existing = find_product_for_est(pool, est_id, prod_id)
-        .await?
-        .ok_or(AppError::NotFound("error.not_found"))?;
-
+    let scope = est_id.into();
+    let est_id = scope.est_id;
     let now = Utc::now().to_rfc3339();
-    if !delete_product_for_est(pool, est_id, prod_id, &now).await? {
-        return Err(AppError::NotFound("error.not_found"));
-    }
-
-    if let Some(asset_id) = existing.image_asset_id
-        && let Some(asset) = find_media_asset_for_est(pool, est_id, &asset_id).await?
-    {
-        let _ = delete_media_asset_for_est(pool, est_id, &asset.id).await;
-        assets.remove_files(&asset);
-    }
-
-    Ok(())
+    let removed = delete_product_with_scope(pool, scope, prod_id, &now).await;
+    remove_unused_files(pool, assets, est_id, None, removed).await
 }
 
 pub async fn move_product(

@@ -11,9 +11,11 @@ use uuid::Uuid;
 
 use crate::application::auth::is_unique_violation;
 use crate::config::Config;
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::data_export::{DataExportState, MAX_DAILY_JOBS};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
+use crate::infrastructure::database::queries::audit;
 use crate::infrastructure::database::queries::data_export::{
     self, DataExportJobRow, ExportSweepRow,
 };
@@ -64,6 +66,12 @@ pub async fn request_export(
     let id = Uuid::now_v7().to_string();
     match data_export::insert_queued_in(&mut tx, &id, est_id, account_id, now_unix).await {
         Ok(()) => {
+            audit::append_in(
+                &mut tx,
+                AuditScope::with_actor(est_id, Actor::member(account_id)),
+                NewAuditEntry::new(AuditAction::DataExported).subject("data_export", &id),
+            )
+            .await?;
             tx.commit().await?;
             Ok(RequestExportOutcome::Queued(id))
         }

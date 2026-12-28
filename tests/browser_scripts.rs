@@ -187,3 +187,8 @@ fn the_team_page_shows_the_state_of_this_browser_and_keeps_its_device() {
 fn the_courier_button_turns_notices_on_and_off_as_it_says() {
     run("notify_courier.mjs");
 }
+
+#[test]
+fn menu_hours_matches_schedule_rules_and_switches_language() {
+    run("menu_hours.mjs");
+}

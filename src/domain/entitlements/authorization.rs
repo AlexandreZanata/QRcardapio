@@ -169,6 +169,7 @@ pub enum Operation {
     ConnectMcpRead,
     MembersView,
     MembersManage,
+    ViewAudit,
 }
 
 const OWNER_ONLY: &[ActorRole] = &[ActorRole::Member(MemberRole::Owner)];
@@ -238,7 +239,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 68] = [
+    pub const ALL: [Self; 69] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -307,6 +308,7 @@ impl Operation {
         Self::ConnectMcpRead,
         Self::MembersView,
         Self::MembersManage,
+        Self::ViewAudit,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -379,6 +381,7 @@ impl Operation {
             Self::ConnectMcpRead => "connect.mcp.read",
             Self::MembersView => "members.view",
             Self::MembersManage => "members.manage",
+            Self::ViewAudit => "audit.view",
         }
     }
 
@@ -394,7 +397,8 @@ impl Operation {
             | Self::ConnectWebhookDisable
             | Self::ConnectAutomationManage
             | Self::ConnectAutomationDisable
-            | Self::ConnectMcpRead => OWNER_ONLY,
+            | Self::ConnectMcpRead
+            | Self::ViewAudit => OWNER_ONLY,
             Self::PublishMenu
             | Self::UnpublishMenu
             | Self::EditMenuDraft

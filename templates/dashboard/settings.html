@@ -4,6 +4,7 @@
 {% import "components/form_fields.html" as fields %}
 
 {% block page_styles %}
+<link rel="stylesheet" href="/static/css/usage-meter.css">
 <link rel="stylesheet" href="/static/css/settings.css">
 {% endblock %}
 
@@ -14,15 +15,18 @@
 {% block content %}
 <div class="page-top settings-heading">
   <span class="settings-heading-icon">{{ icons::panel("settings") }}</span>
-  <div>
+  <div class="settings-heading-text">
     <h1 data-i18n="settings.heading">{{ page.t("settings.heading") }}</h1>
     <p data-i18n="settings.subtitle">{{ page.t("settings.subtitle") }}</p>
   </div>
-  {% if google_enabled %}<a class="btn btn-secondary" href="/account/security" data-i18n="google.account">{{ page.t("google.account") }}</a>{% endif %}
-  {% if mcp_enabled %}<a class="btn btn-secondary" href="/dashboard/integrations" data-i18n="mcp.integrations">{{ page.t("mcp.integrations") }}</a>{% endif %}
-  {% if can_configure_domains %}<a class="btn btn-secondary" href="/dashboard/domains" data-i18n="domains.heading">{{ page.t("domains.heading") }}</a>{% endif %}
-  {% if can_export_data %}<a class="btn btn-secondary" href="/dashboard/settings/data-export" data-i18n="data_export.link">{{ page.t("data_export.link") }}</a>{% endif %}
-  {% if notifications_enabled %}<a class="btn btn-secondary" href="/dashboard/notifications" data-i18n="notify.link">{{ page.t("notify.link") }}</a>{% endif %}
+  <div class="settings-heading-actions">
+    {% if google_enabled %}<a class="btn btn-secondary" href="/account/security" data-i18n="google.account">{{ page.t("google.account") }}</a>{% endif %}
+    {% if mcp_enabled %}<a class="btn btn-secondary" href="/dashboard/integrations" data-i18n="mcp.integrations">{{ page.t("mcp.integrations") }}</a>{% endif %}
+    {% if can_configure_domains %}<a class="btn btn-secondary" href="/dashboard/domains" data-i18n="domains.heading">{{ page.t("domains.heading") }}</a>{% endif %}
+    {% if can_view_audit %}<a class="btn btn-secondary" href="/dashboard/audit" data-i18n="audit.link">{{ page.t("audit.link") }}</a>{% endif %}
+    {% if can_export_data %}<a class="btn btn-secondary" href="/dashboard/settings/data-export" data-i18n="data_export.link">{{ page.t("data_export.link") }}</a>{% endif %}
+    {% if notifications_enabled %}<a class="btn btn-secondary" href="/dashboard/notifications" data-i18n="notify.link">{{ page.t("notify.link") }}</a>{% endif %}
+  </div>
 </div>
 
 {% if let Some(err) = error_key %}
@@ -30,87 +34,94 @@
 {% endif %}
 
 <div class="settings-layout">
-  <form class="settings-profile" method="post" action="/dashboard/settings">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <div class="settings-column">
+    <form class="settings-profile" method="post" action="/dashboard/settings">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
 
-    <section class="card settings-card" aria-labelledby="settings-profile-title">
+      <section class="card settings-card" aria-labelledby="settings-profile-title">
+        <div class="settings-card-heading">
+          <span class="settings-card-icon settings-card-icon-blue">{{ icons::panel("store") }}</span>
+          <h2 id="settings-profile-title" data-i18n="settings.profile_section">{{ page.t("settings.profile_section") }}</h2>
+        </div>
+        <div class="form-stack">
+          {{ fields::input("name", "onboarding.name_label", name_value, 100, guide_key="guide.business_name", required=true) }}
+          {{ fields::slug(base_host, slug_value, locked=slug_locked) }}
+          {{ fields::textarea("description", "onboarding.description_label", description_value, guide_key="guide.business_description", max_length=280) }}
+
+          <details class="details-box dashboard-translations">
+            <summary data-i18n="settings.translations_toggle">{{ page.t("settings.translations_toggle") }}</summary>
+            <div class="dashboard-field-pair">
+              {{ fields::textarea("description_en", "settings.description_en_label", description_en, guide_key="guide.translate_en", max_length=280) }}
+              {{ fields::textarea("description_es", "settings.description_es_label", description_es, guide_key="guide.translate_es", max_length=280) }}
+            </div>
+          </details>
+
+          {{ fields::color(accent_color) }}
+        </div>
+      </section>
+
+      <section class="card settings-card settings-maps" id="google-maps" aria-labelledby="settings-maps-title">
+        <div class="settings-card-heading">
+          <span class="settings-card-icon settings-card-icon-yellow">{{ icons::panel("map") }}</span>
+          <h2 id="settings-maps-title">Google Maps</h2>
+        </div>
+        <div class="dashboard-field-pair">
+          {{ fields::input("google_maps_url", "settings.google_maps_url", google_maps_url, 2048, guide_key="guide.google_profile", hint_key="settings.google_maps_hint", kind="url") }}
+          {{ fields::input("google_review_url", "settings.google_review_url", google_review_url, 2048, guide_key="guide.google_review", hint_key="settings.google_review_hint", kind="url") }}
+        </div>
+        <a class="settings-help" href="https://support.google.com/business/answer/16816815" target="_blank" rel="noopener noreferrer">
+          {{ icons::panel("guide") }}
+          <span data-i18n="settings.google_help">{{ page.t("settings.google_help") }}</span>
+        </a>
+      </section>
+
+      <div class="settings-save">
+        <p data-i18n="settings.publish_hint">{{ page.t("settings.publish_hint") }}</p>
+        <button class="btn btn-primary" type="submit" {{ guide::hint("guide.save") }}>
+          {{ icons::panel("check") }} <span data-i18n="settings.save_profile">{{ page.t("settings.save_profile") }}</span>
+        </button>
+      </div>
+    </form>
+    {% include "dashboard/settings_menu_info.html" %}
+  </div>
+
+  <div class="settings-column">
+    <section class="card settings-card settings-logo" aria-labelledby="settings-logo-title">
       <div class="settings-card-heading">
-        <span class="settings-card-icon settings-card-icon-blue">{{ icons::panel("store") }}</span>
-        <h2 id="settings-profile-title" data-i18n="settings.profile_section">{{ page.t("settings.profile_section") }}</h2>
+        <span class="settings-card-icon settings-card-icon-pink">{{ icons::panel("image") }}</span>
+        <h2 id="settings-logo-title" data-i18n="settings.logo_label">{{ page.t("settings.logo_label") }}</h2>
       </div>
-      <div class="form-stack">
-        {{ fields::input("name", "onboarding.name_label", name_value, 100, guide_key="guide.business_name", required=true) }}
-        {{ fields::slug(base_host, slug_value, locked=slug_locked) }}
-        {{ fields::textarea("description", "onboarding.description_label", description_value, guide_key="guide.business_description", max_length=280) }}
 
-        <details class="details-box dashboard-translations">
-          <summary data-i18n="settings.translations_toggle">{{ page.t("settings.translations_toggle") }}</summary>
-          <div class="dashboard-field-pair">
-            {{ fields::textarea("description_en", "settings.description_en_label", description_en, guide_key="guide.translate_en", max_length=280) }}
-            {{ fields::textarea("description_es", "settings.description_es_label", description_es, guide_key="guide.translate_es", max_length=280) }}
-          </div>
-        </details>
-
-        {{ fields::color(accent_color) }}
+      <div class="settings-logo-stage">
+        {% if let Some(logo) = logo_url %}
+        <img class="settings-logo-image" src="{{ logo }}" alt="{{ name_value }}" width="128" height="128">
+        {% else %}
+        <div class="settings-logo-placeholder">
+          {{ icons::panel("store") }}
+          <span data-i18n="settings.logo_empty">{{ page.t("settings.logo_empty") }}</span>
+        </div>
+        {% endif %}
       </div>
-    </section>
 
-    <section class="card settings-card settings-maps" id="google-maps" aria-labelledby="settings-maps-title">
-      <div class="settings-card-heading">
-        <span class="settings-card-icon settings-card-icon-yellow">{{ icons::panel("map") }}</span>
-        <h2 id="settings-maps-title">Google Maps</h2>
-      </div>
-      <div class="dashboard-field-pair">
-        {{ fields::input("google_maps_url", "settings.google_maps_url", google_maps_url, 2048, guide_key="guide.google_profile", hint_key="settings.google_maps_hint", kind="url") }}
-        {{ fields::input("google_review_url", "settings.google_review_url", google_review_url, 2048, guide_key="guide.google_review", hint_key="settings.google_review_hint", kind="url") }}
-      </div>
-      <a class="settings-help" href="https://support.google.com/business/answer/16816815" target="_blank" rel="noopener noreferrer">
-        {{ icons::panel("guide") }}
-        <span data-i18n="settings.google_help">{{ page.t("settings.google_help") }}</span>
-      </a>
-    </section>
+      <form class="form-stack" method="post" action="/dashboard/settings/logo" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        {{ fields::file("logo", "settings.logo_file_label", "settings.logo_hint", "guide.logo", required=true, max_image_mb=2) }}
+        <button class="btn btn-secondary" type="submit">
+          {{ icons::panel("image") }} <span data-i18n="settings.upload_logo">{{ page.t("settings.upload_logo") }}</span>
+        </button>
+      </form>
 
-    <div class="settings-save">
-      <p data-i18n="settings.publish_hint">{{ page.t("settings.publish_hint") }}</p>
-      <button class="btn btn-primary" type="submit" {{ guide::hint("guide.save") }}>
-        {{ icons::panel("check") }} <span data-i18n="settings.save_profile">{{ page.t("settings.save_profile") }}</span>
-      </button>
-    </div>
-  </form>
-
-  <section class="card settings-card settings-logo" aria-labelledby="settings-logo-title">
-    <div class="settings-card-heading">
-      <span class="settings-card-icon settings-card-icon-pink">{{ icons::panel("image") }}</span>
-      <h2 id="settings-logo-title" data-i18n="settings.logo_label">{{ page.t("settings.logo_label") }}</h2>
-    </div>
-
-    <div class="settings-logo-stage">
-      {% if let Some(logo) = logo_url %}
-      <img class="settings-logo-image" src="{{ logo }}" alt="{{ name_value }}" width="128" height="128">
-      {% else %}
-      <div class="settings-logo-placeholder">
-        {{ icons::panel("store") }}
-        <span data-i18n="settings.logo_empty">{{ page.t("settings.logo_empty") }}</span>
-      </div>
+      {% if logo_url.is_some() %}
+      <form method="post" action="/dashboard/settings/logo/remove">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button class="btn btn-danger btn-sm" type="submit">
+          {{ icons::panel("delete") }} <span data-i18n="settings.remove_logo">{{ page.t("settings.remove_logo") }}</span>
+        </button>
+      </form>
       {% endif %}
-    </div>
-
-    <form class="form-stack" method="post" action="/dashboard/settings/logo" enctype="multipart/form-data">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-      {{ fields::file("logo", "settings.logo_file_label", "settings.logo_hint", "guide.logo", required=true, max_image_mb=2) }}
-      <button class="btn btn-secondary" type="submit">
-        {{ icons::panel("image") }} <span data-i18n="settings.upload_logo">{{ page.t("settings.upload_logo") }}</span>
-      </button>
-    </form>
-
-    {% if logo_url.is_some() %}
-    <form method="post" action="/dashboard/settings/logo/remove">
-      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-      <button class="btn btn-danger btn-sm" type="submit">
-        {{ icons::panel("delete") }} <span data-i18n="settings.remove_logo">{{ page.t("settings.remove_logo") }}</span>
-      </button>
-    </form>
-    {% endif %}
-  </section>
+    </section>
+    {% include "dashboard/settings_cover.html" %}
+    {% include "dashboard/settings_usage.html" %}
+  </div>
 </div>
 {% endblock %}

@@ -8,9 +8,11 @@ use std::collections::HashSet;
 use serde_json::json;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
+use super::audit;
 use super::domain_events;
 use super::team_access::{find_member_role_in, require_actor_can_manage_in};
 use super::team_couriers::{check_courier_linkable_in, link_courier_in, unlink_couriers_in};
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::events::{EventType, NewEvent};
 use crate::domain::team::{InvitableRole, MemberChangeAction, can_manage_role};
@@ -176,6 +178,14 @@ pub(super) async fn append_role_event_in(
         }),
     );
     domain_events::append(tx, &event).await?;
+    audit::append_in(
+        tx,
+        AuditScope::with_actor(establishment_id, Actor::member(actor_account_id)),
+        NewAuditEntry::new(AuditAction::TeamChanged)
+            .subject("member", member_account_id)
+            .details(json!({ "action": action.as_str(), "role": role.as_str() })),
+    )
+    .await?;
     Ok(())
 }
 

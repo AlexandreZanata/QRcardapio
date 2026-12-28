@@ -275,9 +275,9 @@ pub async fn save_option(
     Form(form): Form<OptionForm>,
 ) -> AppResult<Response> {
     write(&state, &tenant, &form._csrf).await?;
-    addon_options::save(
+    addon_options::save_with_scope(
         &state.pool,
-        &tenant.establishment.id,
+        tenant.audit_scope(),
         &id,
         &form.addon()?,
         &Utc::now().to_rfc3339(),
@@ -314,9 +314,9 @@ pub async fn save_variation(
     Form(form): Form<OptionForm>,
 ) -> AppResult<Response> {
     write(&state, &tenant, &form._csrf).await?;
-    product_variations::save(
+    product_variations::save_with_scope(
         &state.pool,
-        &tenant.establishment.id,
+        tenant.audit_scope(),
         &id,
         &form.variation()?,
         &Utc::now().to_rfc3339(),

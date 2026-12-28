@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::infrastructure::storage::atomic_write_file;
+use crate::infrastructure::storage::atomic_write_files;
 
 // The HTML can remain usable for max-age=60 plus stale-while-revalidate=300.
 const HTML_CACHE_WINDOW: Duration = Duration::from_secs(360);
@@ -44,7 +44,9 @@ impl RetiredAssets {
             return;
         };
         let now_ms = epoch.as_millis();
+        let retired_at = now_ms.to_string();
         let markers = self.root.join(folder);
+        let mut new_markers = Vec::new();
 
         for entry in entries.flatten() {
             let name = entry.file_name();
@@ -65,11 +67,12 @@ impl RetiredAssets {
                     }
                 }
                 Err(error) if error.kind() == ErrorKind::NotFound => {
-                    let _ = atomic_write_file(&markers, &marker, now_ms.to_string().as_bytes());
+                    new_markers.push((marker, retired_at.as_bytes()));
                 }
                 Err(_) => {}
             }
         }
+        let _ = atomic_write_files(&markers, &new_markers);
     }
 
     pub(crate) fn clear(self) {

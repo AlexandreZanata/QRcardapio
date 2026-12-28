@@ -1,0 +1,29 @@
+.settings-meter {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.settings-meter-head {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-progress {
+  width: 100%;
+  height: 0.7rem;
+  accent-color: #263be8;
+}
+
+.settings-progress.is-warning { accent-color: #c27803; }
+.settings-progress.is-limit { accent-color: #c81e1e; }
+
+.settings-meter-note {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
+.settings-meter-note.is-warning { color: #8a5200; }
+.settings-meter-note.is-limit { color: #9b1c1c; }

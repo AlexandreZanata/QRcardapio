@@ -238,7 +238,13 @@ pub async fn delete_product(
     tx.commit().await?;
 
     if let Some(asset) = orphaned {
-        assets.remove_files(&asset);
+        crate::infrastructure::database::queries::remove_files_if_unused(
+            pool,
+            assets,
+            ctx.establishment_id,
+            &asset,
+        )
+        .await;
     }
     Ok(outcome)
 }

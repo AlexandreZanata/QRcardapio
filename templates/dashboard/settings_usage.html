@@ -1,0 +1,21 @@
+<section class="card settings-card settings-usage" id="usage-limits" aria-labelledby="settings-usage-title">
+  <div class="settings-card-heading">
+    <span class="settings-card-icon settings-card-icon-blue">{{ icons::panel("activity") }}</span>
+    <h2 id="settings-usage-title" data-i18n="settings.usage_heading">{{ page.t("settings.usage_heading") }}</h2>
+  </div>
+
+  <div class="settings-meter">
+    <div class="settings-meter-head">
+      <strong data-i18n="settings.storage_label">{{ page.t("settings.storage_label") }}</strong>
+      <span data-i18n-text-pt="{{ storage.value_pt }}" data-i18n-text-en="{{ storage.value_en }}" data-i18n-text-es="{{ storage.value_es }}">{{ storage.value }}</span>
+    </div>
+    <progress class="settings-progress{% if storage.at_limit %} is-limit{% else if storage.warning %} is-warning{% endif %}" value="{{ storage.progress }}" max="{{ storage.max }}" aria-label="{{ page.t("settings.storage_label") }}" data-i18n-aria="settings.storage_label"></progress>
+    {% if storage.at_limit %}
+    <p class="settings-meter-note is-limit" role="status" data-i18n="settings.storage_limit_note">{{ page.t("settings.storage_limit_note") }}</p>
+    {% else if storage.warning %}
+    <p class="settings-meter-note is-warning" role="status" data-i18n="settings.storage_warning_note">{{ page.t("settings.storage_warning_note") }}</p>
+    {% endif %}
+  </div>
+
+  {% include "components/ocr_usage.html" %}
+</section>

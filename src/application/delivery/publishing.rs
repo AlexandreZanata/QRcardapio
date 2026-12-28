@@ -1,7 +1,9 @@
 mod files;
 mod rating_refresh;
+mod republish;
 
 pub use rating_refresh::refresh_storefront_rating_locked;
+pub use republish::{StorefrontRepublishReport, republish_all, republish_failed, republish_report};
 
 use std::collections::HashMap;
 use std::fs;
@@ -18,9 +20,9 @@ use crate::application::publishing::retired_assets::RetiredAssets;
 use crate::config::Config;
 use crate::domain::billing::billing_now;
 use crate::domain::commerce::catalog_snapshot::CatalogContent;
-use crate::domain::commercial::{CommercialCatalog, GrantPolicy};
+use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::storefront::StorefrontStatus;
-use crate::domain::entitlements::{Capability, MemberRole, Operation};
+use crate::domain::entitlements::{MemberRole, Operation};
 use crate::domain::establishment::Slug;
 use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
@@ -271,35 +273,6 @@ fn images(
 pub(super) fn decode_payload(json: &str) -> AppResult<StorefrontCatalogJson> {
     serde_json::from_str(json)
         .map_err(|error| AppError::Internal(format!("storefront recovery payload: {error}")))
-}
-
-pub async fn republish_all(
-    pool: &SqlitePool,
-    config: &Config,
-    catalog: &CommercialCatalog,
-    locks: &PublishLocks,
-) -> AppResult<usize> {
-    if catalog
-        .capability_lifecycle(Capability::DeliveryStorefrontPublish)
-        .grants()
-        == GrantPolicy::Never
-    {
-        return Ok(0);
-    }
-    let mut restored = 0;
-    for est_id in delivery_storefronts::published_ids(pool).await? {
-        let _guard = locks
-            .lock_for_publication(&config.published_tmp_dir(), &est_id)
-            .await?;
-        let Some(json) = delivery_storefronts::published_presentation(pool, &est_id).await? else {
-            tracing::warn!(establishment_id = %est_id, "public storefront has no committed recovery payload");
-            continue;
-        };
-        let payload = decode_payload(&json)?;
-        PreparedFiles::prepare(config, &payload, &json)?.install()?;
-        restored += 1;
-    }
-    Ok(restored)
 }
 
 pub async fn unpublish_storefront(

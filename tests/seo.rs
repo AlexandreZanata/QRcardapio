@@ -298,7 +298,7 @@ async fn technical_seo_endpoints_assets_and_dynamic_sitemap() {
         .await
         .unwrap()
         .unwrap();
-    unpublish_establishment(&pool, &cfg, &locks, &est_latest)
+    unpublish_establishment(&pool, &cfg, &locks, &est_latest, None)
         .await
         .unwrap();
     let sm_unpub = body_str(get(&app, "/sitemap.xml").await).await;

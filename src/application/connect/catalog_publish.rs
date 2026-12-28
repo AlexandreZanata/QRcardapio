@@ -73,7 +73,10 @@ pub async fn publish_catalog(
         pool,
         config,
         publish_locks,
-        ctx.establishment_id,
+        crate::domain::audit::AuditScope::with_actor(
+            ctx.establishment_id,
+            crate::domain::audit::Actor::integration(),
+        ),
         canonical_origin.as_deref(),
     )
     .await?;

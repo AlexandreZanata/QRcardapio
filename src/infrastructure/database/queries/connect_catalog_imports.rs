@@ -4,11 +4,13 @@ use std::collections::HashSet;
 
 use sqlx::{QueryBuilder, Sqlite, SqliteConnection};
 
+use super::audit;
 use super::connect_catalog_writes::{ProductPatchData, update_product_fields_in};
 use super::establishments::mark_menu_draft_changed;
 use super::products::insert_product_in;
 pub use super::units_copy_guard::MAX_MENU_ROWS_AFTER_COPY;
 use super::units_copy_guard::count_menu_rows;
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::product::Product;
 use crate::error::{AppError, AppResult};
 
@@ -83,14 +85,17 @@ async fn fetch_existing_in(
 }
 
 /// Applies all validated creates and updates inside the caller's savepoint, marking
-/// the draft changed exactly once at the end.
+/// the draft changed exactly once at the end. The history gets one row for everything that was
+/// created and one row per price or availability that changed.
 pub async fn apply_import_in(
     conn: &mut SqliteConnection,
     est_id: &str,
     ops: &[ImportWriteOp<'_>],
     now: &str,
 ) -> AppResult<(usize, usize, Vec<AppliedImportItem>)> {
+    let scope = AuditScope::with_actor(est_id, Actor::integration());
     let mut created = 0usize;
+    let mut first_created = None;
     let mut updated = 0usize;
     let mut items = Vec::with_capacity(ops.len());
     for op in ops {
@@ -102,6 +107,7 @@ pub async fn apply_import_in(
             } => {
                 insert_product_in(&mut *conn, product).await?;
                 created += 1;
+                first_created.get_or_insert(product.id.as_str());
                 items.push(AppliedImportItem {
                     line: *line,
                     client_ref: client_ref.map(ToOwned::to_owned),
@@ -115,7 +121,7 @@ pub async fn apply_import_in(
                 id,
                 patch,
             } => {
-                let res = update_product_fields_in(
+                let diff = update_product_fields_in(
                     &mut *conn,
                     est_id,
                     id,
@@ -133,9 +139,10 @@ pub async fn apply_import_in(
                     now,
                 )
                 .await?;
-                if res.is_none() {
+                let Some(diff) = diff else {
                     return Err(AppError::NotFound("error.not_found"));
-                }
+                };
+                audit::append_product_diff_in(&mut *conn, scope, diff).await?;
                 updated += 1;
                 items.push(AppliedImportItem {
                     line: *line,
@@ -145,6 +152,14 @@ pub async fn apply_import_in(
                 });
             }
         }
+    }
+    if let Some(id) = first_created {
+        let entry = NewAuditEntry::new(AuditAction::ProductCreated);
+        let entry = match created {
+            1 => entry.subject("product", id),
+            _ => entry.quantity(created as i64),
+        };
+        audit::append_in(&mut *conn, scope, entry).await?;
     }
     mark_menu_draft_changed(&mut *conn, est_id, now).await?;
     Ok((created, updated, items))

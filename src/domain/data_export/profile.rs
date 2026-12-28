@@ -228,6 +228,27 @@ pub const TABLES: &[TableExport] = &[
     },
     TableExport {
         section: "profile",
+        table: "public_menu_profiles",
+        columns: &[
+            "establishment_id",
+            "show_hours",
+            "show_service_modes",
+            "show_address",
+            "street",
+            "street_number",
+            "complement",
+            "neighborhood",
+            "city",
+            "uf",
+            "cep",
+            "cover_asset_id",
+            "updated_at",
+        ],
+        omitted: &[],
+        filter: E,
+    },
+    TableExport {
+        section: "profile",
         table: "storefronts",
         columns: &[
             "establishment_id",

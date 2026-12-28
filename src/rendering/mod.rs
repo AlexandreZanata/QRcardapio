@@ -2,6 +2,7 @@ pub mod admin;
 pub mod affiliates;
 pub mod analytics;
 pub mod assets;
+pub mod audit;
 pub mod auth;
 pub mod billing;
 pub mod choice_rule;
@@ -35,6 +36,7 @@ pub mod storefront;
 pub mod tables;
 pub mod team;
 pub mod units;
+pub mod usage;
 
 use askama::Template;
 use axum::http::StatusCode;

@@ -39,6 +39,7 @@ Establishments using QR Connect requested four operational capabilities without 
 4. **Batch Catalog Import (`POST /api/v1/catalog/imports`)**
    - Synchronous atomic batch of 1 to 200 draft products (`catalog.write`), body limit 1 MiB only on this route (inner layer overrides the 64 KiB router limit) with its own 413 message.
    - Strict JSON parsing refuses non-objects, unknown fields, duplicate keys, and explicit `null` on non-nullable fields; on structural mismatch with a valid `{"items": [...]}` array, falls back to item-by-item parsing solely to report line numbers (`422` with `errors: [{line, client_ref, code}]`, never writing from `serde_json::Value`).
+   - The change history (ADR-031) gets one row for all new products and one row per price or availability that changed, by the actor `integration`.
    - All items are validated before the first write. Updates (items with `id`) refuse `visible` and require at least one changed field; creates check `MAX_MENU_ROWS_AFTER_COPY` (5,000 rows), while update-only imports bypass it so oversized menus can still be repriced.
    - Runs in one `BEGIN IMMEDIATE` transaction with a savepoint so `2xx` and `422` outcomes are persisted in `connect_idempotency_records`, keeping the credential id in scope for future change-history auditing. Marks `has_unpublished_changes = 1` once, returns `published: false`, and refreshes kitchen boards after commit.
    - Documented warning: `client_ref` (max 64 chars) must not carry consumer personal data.

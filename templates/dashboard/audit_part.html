@@ -1,0 +1,10 @@
+{% macro part(part) %}{% match part %}
+{%- when AuditPart::Words with (words) -%}
+<span data-i18n-text-pt="{{ words.pt }}" data-i18n-text-en="{{ words.en }}" data-i18n-text-es="{{ words.es }}">{{ words.shown }}</span>
+{%- when AuditPart::Name with (name) -%}
+<span class="audit-name">{{ name }}</span>
+{%- when AuditPart::OldPrice with (price) -%}
+<span class="audit-price-old" data-price-centavos="{{ price.centavos }}">{{ price.display }}</span>
+{%- when AuditPart::NewPrice with (price) -%}
+<span class="audit-price-new" data-price-centavos="{{ price.centavos }}">{{ price.display }}</span>
+{%- endmatch %}{% endmacro %}

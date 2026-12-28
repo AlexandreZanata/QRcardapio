@@ -11,7 +11,7 @@ use super::RetiredAssets;
 use crate::domain::publication::MenuSnapshot;
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
-use crate::infrastructure::storage::atomic_write_file;
+use crate::infrastructure::storage::atomic_write_files;
 use crate::rendering::public_menu::render_product_detail_html;
 
 const DIRECTORY: &str = "p";
@@ -93,6 +93,8 @@ impl<'a> ProductPages<'a> {
     ) -> AppResult<()> {
         let page_dir = pub_dir.join(DIRECTORY);
         let refs_dir = retired.product_refs_dir();
+        let mut new_refs = Vec::new();
+        let mut new_pages = Vec::new();
         for page in &self.pages {
             let destination = page_dir.join(&page.filename);
             let refs = refs_dir.join(format!("{}.json", page.filename));
@@ -101,13 +103,19 @@ impl<'a> ProductPages<'a> {
                 let bytes = serde_json::to_vec(&page.assets).map_err(|e| {
                     AppError::Internal(format!("product assets serialization: {e}"))
                 })?;
-                atomic_write_file(tmp_dir, &refs, &bytes)?;
+                new_refs.push((refs, bytes));
             }
             if !destination.is_file() {
-                atomic_write_file(tmp_dir, &destination, page.html.as_bytes())?;
+                new_pages.push((destination, page.html.as_bytes()));
             }
         }
-        Ok(())
+        // The references come first: a page without them can never be cleaned up later.
+        let new_refs: Vec<_> = new_refs
+            .iter()
+            .map(|(path, bytes)| (path.clone(), bytes.as_slice()))
+            .collect();
+        atomic_write_files(tmp_dir, &new_refs)?;
+        atomic_write_files(tmp_dir, &new_pages)
     }
 
     /// Keep media and themes while an older index can still link to their product pages.

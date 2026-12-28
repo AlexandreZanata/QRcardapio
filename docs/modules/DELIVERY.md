@@ -470,7 +470,7 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 | Module `retired` | Unpublished | Refused | `allow` operations only (refunds, consumer cancellation) | Export available |
 | Owner unpublishes storefront | `/s/{slug}` returns `404`; `/c/{slug}` unaffected | Refused | Continue in the order center | Retained |
 
-Suspension follows the top-level `suspension` rule of `authorization-rules.json`, implemented by `OperationalStatus::blocks`: it blocks only operations whose `after_expiry` is `deny`. Time-based expiry emits no event yet (ADR-008; `SubscriptionExpired` is planned), so the API check is authoritative; a later consumer of expiry events will re-render the storefront in "not accepting orders" mode.
+Suspension follows the top-level `suspension` rule of `authorization-rules.json`, implemented by `OperationalStatus::blocks`: it blocks only operations whose `after_expiry` is `deny`. Time-based expiry emits `SubscriptionExpired` v1 daily in enforced deployments without suspending or unpublishing (no consumer reacts yet), so the API check remains authoritative.
 
 ## 25. Acceptance criteria
 

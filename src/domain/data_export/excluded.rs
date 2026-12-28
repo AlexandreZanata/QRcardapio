@@ -139,6 +139,10 @@ pub const EXCLUDED_TABLES: &[(&str, &str)] = &[
     ("member_invitations", "secret team invitation token hashes"),
     ("menu_draft_revisions", "technical draft revision counter"),
     (
+        "menu_publication_snapshots",
+        "derived serialized copy of exported catalog tables",
+    ),
+    (
         "notification_device_kinds",
         "notice choices of devices that are not exported",
     ),

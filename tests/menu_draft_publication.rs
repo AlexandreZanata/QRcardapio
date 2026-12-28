@@ -2,10 +2,11 @@ use qrcardapio::application::publishing::{
     PublishLocks, publish_establishment, republish_all, write_static_snapshot,
 };
 use qrcardapio::config::{Config, DbSynchronous, LogFormat};
+use qrcardapio::domain::audit::AuditScope;
 use qrcardapio::infrastructure::database::init_pool;
 use qrcardapio::infrastructure::database::queries::{
-    capture_menu_publication, find_establishment_by_id, record_publication_success,
-    update_product_for_est,
+    PhotoChange, capture_menu_publication, find_establishment_by_id, find_product_for_est,
+    record_publication_success, update_product_with_scope,
 };
 use sqlx::SqlitePool;
 use tempfile::TempDir;
@@ -13,13 +14,16 @@ use tempfile::TempDir;
 const EDIT_TIME: &str = "2026-11-25T15:00:00Z";
 
 async fn edit_product(pool: &SqlitePool, name: &str) {
-    assert!(
-        update_product_for_est(
-            pool, "a", "dish", "cat", name, "", "", "", "", "", 1000, None, true, true, EDIT_TIME,
-        )
+    let mut product = find_product_for_est(pool, "a", "dish")
         .await
         .unwrap()
-    );
+        .unwrap();
+    product.name = name.into();
+    product.price_centavos = 1000;
+    product.updated_at = EDIT_TIME.into();
+    update_product_with_scope(pool, AuditScope::system("a"), &product, PhotoChange::Keep)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

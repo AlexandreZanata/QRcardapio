@@ -62,7 +62,7 @@ pub fn normalize_phone(raw: &str) -> AppResult<String> {
     Ok(format!("+{digits}"))
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PostalAddress {
     pub street: String,
     pub street_number: String,
@@ -81,6 +81,8 @@ pub const FEDERAL_UNITS: [&str; 27] = [
     "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
 ];
 
+const INVALID: &str = "commerce.customer.invalid_address";
+
 impl PostalAddress {
     pub fn normalized(self) -> AppResult<Self> {
         self.normalize(true)
@@ -90,39 +92,62 @@ impl PostalAddress {
         self.normalize(false)
     }
 
+    /// Names of the fields that `normalized` refuses, in the order of the form.
+    pub fn invalid_fields(&self) -> Vec<&'static str> {
+        self.refused_fields(true)
+    }
+
+    fn refused_fields(&self, cep_required: bool) -> Vec<&'static str> {
+        let refused = |raw: &str, max, required| bounded_text(raw, max, required, INVALID).is_err();
+        let cep = self.cep.trim();
+        [
+            ("street", refused(&self.street, 120, true)),
+            ("street_number", refused(&self.street_number, 20, true)),
+            ("complement", refused(&self.complement, 80, false)),
+            ("neighborhood", refused(&self.neighborhood, 80, true)),
+            ("city", refused(&self.city, 80, true)),
+            ("uf", !FEDERAL_UNITS.contains(&self.uf_code().as_str())),
+            (
+                "cep",
+                (cep_required || !cep.is_empty()) && cep_digits(cep).is_none(),
+            ),
+            ("reference", refused(&self.reference, 140, false)),
+        ]
+        .into_iter()
+        .filter_map(|(field, refused)| refused.then_some(field))
+        .collect()
+    }
+
+    fn uf_code(&self) -> String {
+        self.uf.trim().to_ascii_uppercase()
+    }
+
     fn normalize(self, cep_required: bool) -> AppResult<Self> {
-        const INVALID: &str = "commerce.customer.invalid_address";
-        let text = |raw: &str, max, required| bounded_text(raw, max, required, INVALID);
-        let uf = self.uf.trim().to_ascii_uppercase();
-        if !FEDERAL_UNITS.contains(&uf.as_str()) {
+        if !self.refused_fields(cep_required).is_empty() {
             return Err(AppError::Validation(INVALID));
         }
-        let raw_cep = self.cep.trim();
-        let cep = if raw_cep.is_empty() && !cep_required {
-            String::new()
-        } else {
-            if !matches!(raw_cep.len(), 8 | 9)
-                || (raw_cep.len() == 9 && raw_cep.as_bytes()[5] != b'-')
-            {
-                return Err(AppError::Validation(INVALID));
-            }
-            let cep = raw_cep.replace('-', "");
-            if cep.len() != 8 || !cep.bytes().all(|part| part.is_ascii_digit()) {
-                return Err(AppError::Validation(INVALID));
-            }
-            cep
-        };
+        let text = |raw: &str| raw.trim().to_owned();
         Ok(Self {
-            street: text(&self.street, 120, true)?,
-            street_number: text(&self.street_number, 20, true)?,
-            complement: text(&self.complement, 80, false)?,
-            neighborhood: text(&self.neighborhood, 80, true)?,
-            city: text(&self.city, 80, true)?,
-            uf,
-            cep,
-            reference: text(&self.reference, 140, false)?,
+            street: text(&self.street),
+            street_number: text(&self.street_number),
+            complement: text(&self.complement),
+            neighborhood: text(&self.neighborhood),
+            city: text(&self.city),
+            uf: self.uf_code(),
+            cep: cep_digits(self.cep.trim()).unwrap_or_default(),
+            reference: text(&self.reference),
         })
     }
+}
+
+/// The 8 digits of `79002330` or `79002-330`.
+fn cep_digits(cep: &str) -> Option<String> {
+    let digits = match cep.split_once('-') {
+        Some((head, tail)) if head.len() == 5 => format!("{head}{tail}"),
+        Some(_) => return None,
+        None => cep.to_owned(),
+    };
+    (digits.len() == 8 && digits.bytes().all(|part| part.is_ascii_digit())).then_some(digits)
 }
 
 fn bounded_text(raw: &str, max: usize, required: bool, error: &'static str) -> AppResult<String> {

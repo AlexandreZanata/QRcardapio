@@ -8,13 +8,14 @@ use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::domain::account::AccountRole;
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::commercial::{OfferKind, catalog};
 use crate::domain::entitlements::{GrantKind, OperationalStatus};
 use crate::domain::events::{EventType, NewEvent};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::{
-    domain_events, entitlements as queries, find_account_by_email,
+    audit, domain_events, entitlements as queries, find_account_by_email,
 };
 
 pub struct GrantRequest<'a> {
@@ -110,6 +111,18 @@ pub async fn grant(pool: &SqlitePool, request: GrantRequest<'_>) -> AppResult<St
     )
     .deduplicated(format!("EntitlementGranted:{id}"));
     domain_events::append(&mut tx, &event).await?;
+    audit::append_in(
+        &mut tx,
+        AuditScope::with_actor(&establishment, Actor::platform()),
+        NewAuditEntry::new(AuditAction::PlatformAccess)
+            .subject("grant", &id)
+            .details(json!({
+                "action": "granted",
+                "offer": request.offer_code,
+                "grant_kind": request.kind.as_str(),
+            })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -140,6 +153,18 @@ pub async fn revoke(
     )
     .deduplicated(format!("EntitlementRevoked:{}", revoked.id));
     domain_events::append(&mut tx, &event).await?;
+    audit::append_in(
+        &mut tx,
+        AuditScope::with_actor(&establishment, Actor::platform()),
+        NewAuditEntry::new(AuditAction::PlatformAccess)
+            .subject("grant", &revoked.id)
+            .details(json!({
+                "action": "revoked",
+                "offer": revoked.offer_code,
+                "grant_kind": revoked.grant_kind,
+            })),
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -185,6 +210,22 @@ pub async fn set_operational_status(
     };
     if let Some(event) = event {
         domain_events::append(&mut tx, &event).await?;
+        let action_verb = if status == OperationalStatus::Active {
+            "reinstated"
+        } else {
+            "suspended"
+        };
+        audit::append_in(
+            &mut tx,
+            AuditScope::with_actor(&establishment, Actor::platform()),
+            NewAuditEntry::new(AuditAction::PlatformAccess)
+                .subject("establishment", &establishment)
+                .details(json!({
+                    "action": action_verb,
+                    "status": status.as_str(),
+                })),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(())

@@ -522,6 +522,23 @@ async fn export_limits_permissions_csrf_headers_expiry_sweep_orphans_erasure_and
         .await
         .unwrap();
     assert_eq!(j1_dup, RequestExportOutcome::AlreadyActive(j1.clone()));
+    let history: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT actor_kind, actor_account_id, subject_id FROM establishment_audit_entries
+         WHERE establishment_id = ? AND action = 'data.exported'",
+    )
+    .bind(&est_a)
+    .fetch_all(&h.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        history,
+        [(
+            "member".to_owned(),
+            Some(own_a.account.id.clone()),
+            Some(j1.clone())
+        )],
+        "one row for the export, none for the repeated click"
+    );
     assert!(worker::run_next(&h.pool, &cfg, now).await.unwrap());
 
     // Download headers & cross-tenant 404.

@@ -14,6 +14,7 @@ use crate::application::delivery::publishing::{PublicationKind, publish_storefro
 use crate::application::entitlements::{Enforcement, resolve_capability_with_catalog};
 use crate::application::publishing::{PublishLocks, publish_menu_if_revision_matches};
 use crate::config::Config;
+use crate::domain::audit::{Actor, AuditAction, AuditScope, NewAuditEntry};
 use crate::domain::billing::billing_now;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::storefront::StorefrontStatus;
@@ -22,7 +23,7 @@ use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::queries::establishments::{self, PublicMenuState};
 use crate::infrastructure::database::queries::kitchen_dispatch::SoldOutProductRow;
 use crate::infrastructure::database::queries::{
-    catalog_snapshots, delivery_storefronts, kitchen_dispatch, products,
+    audit, catalog_snapshots, delivery_storefronts, kitchen_dispatch, products,
 };
 use crate::infrastructure::database::{begin_immediate, commerce_writes};
 
@@ -58,6 +59,7 @@ pub struct AvailabilityRequest<'a> {
     pub establishment_id: &'a str,
     pub product_id: &'a str,
     pub desired: bool,
+    pub actor: Option<Actor<'a>>,
 }
 
 pub struct AvailabilityContext<'a> {
@@ -212,6 +214,18 @@ pub async fn set_product_availability(
         } else {
             Vec::new()
         };
+        if draft.as_ref().is_some_and(|d| d.changed)
+            && let Some(actor) = req.actor
+        {
+            audit::append_in(
+                &mut tx,
+                AuditScope::with_actor(est_id, actor),
+                NewAuditEntry::new(AuditAction::ProductAvailability)
+                    .subject("product", product_id)
+                    .details(serde_json::json!({ "available": desired })),
+            )
+            .await?;
+        }
         tx.commit().await?;
         (draft, menu, storefront_version, station_revs)
     };

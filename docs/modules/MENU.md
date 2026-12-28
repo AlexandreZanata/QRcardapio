@@ -62,20 +62,22 @@ The JSON contracts are authoritative. If this document disagrees with them, the 
 | Paid coverage through Stripe Payment Links in production, or the optional Asaas and Inter adapters (monthly, semiannual, annual) | [Not homologated] | `docs/architecture/BILLING.md` |
 | Backfill of "Plano Essencial" subscribers as QR Menu v1 contracts | Implemented; release gate pending | Migration `20261124000009_commercial_foundation.sql` |
 | `CatalogPublished` v1 outbox event | [Tested] | Written by `core.publishing` to `domain_events`. Consumed by `analytics` (in `internal_preview`). |
-| Deploy-time `republish-all` that skips establishments with unpublished draft changes | Implemented; regression test required | `src/application/publishing.rs` (`republish_all`) |
+| Opt-in public hours, service modes, postal address, and custom cover photo | [Tested] | `/dashboard/settings` (`public_menu_profiles`), JSON-LD `PostalAddress` / `openingHoursSpecification`, `#qr-menu-hours` |
+| Owner-only audit log (`/dashboard/audit`, `audit.view`, 180-day retention) | [Tested] | `establishment_audit_entries`, linked from settings and team |
+| Fixed storage (500 MiB) and monthly OCR page (60 pages/month, UTC-03:00) quotas | [Tested] | `src/domain/usage.rs`, `media_assets` / `ocr_imports` indexed sums |
+| Deploy-time `republish-all` (clean menus + stored snapshots for pending drafts + media vault + error isolation) | [Tested] | `src/application/publishing/`, `tests/menu_snapshots.rs` |
 | Administrative and security suspension through `qrcardapio operator suspend` and `reinstate` | Implemented | `src/application/operator.rs`, `OperationalStatus::blocks` |
 
 ## 5. Future scope
 
 All items in this section are [Planned].
 
-- Product variations, add-on groups and options. These depend on the `catalog` core component, whose status is `partial`.
-- Display of business hours (`business_hours` core component) and of service modes (`commercial_settings`).
+- Product variations, add-on groups and options. These depend on the `catalog` core component, whose status is `partial` (implemented as opt-in on product pages).
 - Counting menu views without cookies or personal data and without adding database queries to `/c/{slug}` is implemented via in-memory `MenuViews` ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
 - Consumption of `CatalogPublished` by QR Analytics and by QR Connect webhooks (`internal_preview`) is implemented.
 - Custom domains through the `branding.custom_domain` add-on, plus a per-establishment PWA manifest. See [White-label architecture](../architecture/WHITE_LABEL.md).
 - CDN purge on publish. Today staleness is bounded by `max-age=60, stale-while-revalidate=300`.
-- A general admin audit log, a storage quota per establishment and a monthly OCR page quota.
+- Complete establishment data export and notification/external-cost quotas.
 - Explicitly out of scope for this module: ordering, carts, WhatsApp checkout and consumer payments. These belong to QR Delivery and QR Tables. The public menu stays read-only.
 
 ## 6. Domain entities
@@ -121,7 +123,7 @@ QR Menu does not own these things:
 9. Every tenant query filters on `establishment_id`. `category_id` and `image_asset_id` are checked against the same establishment. [Tested]
 10. Each successful publication appends exactly one `CatalogPublished` (`channel = "menu"`) in the transaction that records it. The registry dedupe rule is channel + establishment id + publication version, implemented as `CatalogPublished:menu:{establishment_id}:{version}`. A failed attempt emits nothing. [Tested]
 11. QR Codes encode exactly `{PUBLIC_BASE_URL}/c/{slug}`, with no tracking or redirect hop. [Tested]
-12. A system-initiated republication never makes public draft changes the owner did not publish. `republish-all` skips every establishment with `has_unpublished_changes = 1` and leaves its live snapshot untouched, so it never bypasses `menu.publish`. Implemented; see section 24 for the remaining follow-up.
+12. A system-initiated republication never makes public draft changes the owner did not publish. `republish-all` renders pending-draft menus from `menu_publication_snapshots` (when `publication_version = published_version` and `schema_version` matches) and media from `media/{est}/menu-published`, leaving `has_unpublished_changes`, `updated_at` and draft revisions untouched. Menus without a matching snapshot are skipped. [Tested]
 
 ## 9. Business rules
 
@@ -132,7 +134,7 @@ QR Menu does not own these things:
 5. Preview, QR Codes, OCR import and draft editing are always available to members, before publication and after expiry.
 6. OCR results go to a staging table. They reach the draft only after the owner reviews and applies them, and publication is never automatic.
 7. MCP writes only touch the draft. Each edit carries the exact `updated_at` and an idempotent `operation_key` that is kept for 7 days. MCP publication also requires an active owner grant with the `menu.write` scope.
-8. Cover photo: the first visible, available product with a photo, in menu order. Without one, the cover is illustrated in the brand color.
+8. Cover photo: the cover uploaded in the settings. Without one, the first visible, available product with a photo, in menu order. Without both, the cover is illustrated in the brand color. A new or removed cover appears with the next publication. The Delivery storefront always uses the product photo.
 9. Review invitation: the direct review link takes precedence over the Maps profile link. If both are removed, the invitation disappears at the next publication.
 10. Coverage requires a confirmed provider payment of exactly the contracted price. The period starts on the original due date and ends after 1, 6 or 12 months. The end date is exclusive and the calendar is UTC−03:00. Grace is `payment_grace_days: 0`.
 11. Contract items copy the catalog version, monthly price, discount and final price. A later catalog change never changes an existing contract (ADR-007).
@@ -158,7 +160,7 @@ QR Menu does not own these things:
 | Live (any) | Unpublish | Offline | none |
 | any | Failed publish | unchanged | records a `failed` publication |
 | Live, up to date | `republish-all` (deploy CLI) | Live, up to date (version + 1) | none: the rendered content equals what the owner already published |
-| Live, pending changes | `republish-all` (deploy CLI) | unchanged (skipped and logged) | never publishes the pending draft |
+| Live, pending changes | `republish-all` (deploy CLI) | Live, pending changes (re-rendered from stored snapshot; skipped if unchanged, missing or mismatched) | never publishes the pending draft |
 
 The commercial lifecycle of the module (`available`, which can move to `deprecated`) follows `contracts/commercial/module-lifecycle.json`. A sellable version is hash-locked in `commercial_catalog_versions`.
 
@@ -171,6 +173,7 @@ The evaluation order comes from `authorization-rules.json`: `module_lifecycle`, 
 | `menu.publish` | owner, manager | `menu.publish` | `deny` | dashboard, MCP (owners only, through the `menu.write` grant) |
 | `menu.unpublish` | owner, manager | none | `allow` | dashboard, MCP |
 | `menu.draft.edit` | owner, manager | none | `allow` | dashboard, MCP |
+| `audit.view` | owner | none | `allow` | dashboard |
 | `billing.view` | owner, manager | none | `allow` | dashboard |
 | `billing.manage` | owner | none | `allow` | dashboard |
 
@@ -178,7 +181,7 @@ QR Code pages and downloads, preview and OCR require only `TenantContext` member
 
 Suspension follows the top-level `suspension` rule of `authorization-rules.json`: an administrative or security suspension blocks only operations whose `after_expiry` is `deny`, which here is `menu.publish`. `menu.unpublish`, `menu.draft.edit`, `billing.view` and `billing.manage` stay available (`OperationalStatus::blocks`). [Tested]
 
-`republish-all` is a deploy-time CLI action, not an `authorize` operation. It is safe without a capability check only because it skips establishments with pending draft changes (invariant 12).
+`republish-all` is a deploy-time CLI action, not an `authorize` operation. It is safe without a capability check because clean menus match their live draft and pending-draft menus render only from their matching `menu_publication_snapshots` row (invariant 12).
 
 ## 12. Commercial capabilities
 
@@ -218,7 +221,7 @@ The envelope follows `contracts/events/registry.json`: `event_id`, `event_type`,
 | `html_bytes` | integer ≥ 0 | size of `index.html` |
 | `asset_count` | integer ≥ 0 | number of staged media files |
 
-Unpublishing and failed attempts emit no event. `republish-all` goes through the same publication path, so it emits one event per establishment it re-renders and none for the establishments it skips because of pending draft changes. Consumers must not read those events as owner actions. The dispatcher is [Planned] for phase 3. Until it exists, `domain_events` is an append-only audit trail.
+Unpublishing and failed attempts emit no event. `republish-all` always emits one `CatalogPublished` event for each menu without pending changes, because it records a new version for it. A menu with pending changes emits one only when the page rendered from its stored copy differs from the public one. Skipped and failed menus emit none. Consumers must not read those events as owner actions. The dispatcher is implemented ([Event Contracts](../architecture/EVENT_CONTRACTS.md)).
 
 ## 15. Consumed events
 
@@ -237,6 +240,10 @@ These are the routes declared in `menu.json`. All of them are implemented.
 | `POST` | `/dashboard/products/{id}/half-and-half` | owner, manager | `_csrf` plus `menu.draft.edit`. Enables or disables half-and-half ordering on a product belonging to the establishment. |
 | `POST` | `/dashboard/publish` | member | `_csrf`, then `authorize(menu.publish)`. On success, redirects to `/dashboard` with `flash.published`. An entitlement denial redirects to `/dashboard/billing`. A rendering failure redirects with `error.publish_failed` and leaves the previous snapshot intact. |
 | `POST` | `/dashboard/unpublish` | member | `_csrf`. Removes the snapshot and redirects with `flash.unpublished`. |
+| `POST` | `/dashboard/settings/menu-info` | owner, manager | `_csrf` plus `menu.draft.edit`. Saves opt-in visibility switches and postal address. |
+| `POST` | `/dashboard/settings/cover` | owner, manager | `_csrf` plus `menu.draft.edit`. Uploads custom menu cover (JPEG 1600/800, 5 MiB limit). |
+| `POST` | `/dashboard/settings/cover/remove` | owner, manager | `_csrf` plus `menu.draft.edit`. Removes custom menu cover. |
+| `GET` | `/dashboard/audit` | owner | `audit.view`. Last 180 days, 50 per page, keyset pagination and filters. |
 | `GET` | `/dashboard/qr` | member | QR preview for `/c/{slug}`. Sub-routes: `/dashboard/qr/print`, `/dashboard/qr.svg`, `/dashboard/qr.png`. |
 | `POST` | `/mcp` | mcp_client | JSON-RPC over Streamable HTTP. Bearer token, 128 KiB body limit, `menu.read` and `menu.write` scopes. |
 
@@ -246,7 +253,7 @@ These supporting routes are also implemented and documented in [HTTP Routes](../
 
 - **MCP** ([tools](../../contracts/mcp/tools.json), [clients](../../contracts/mcp/clients.json)): `get_account_settings` and `get_menu_draft` use `menu.read`. `update_account_settings`, `apply_menu_changes`, `publish_menu` and `unpublish_menu` use `menu.write`. Prices travel as integer `price_centavos`. `get_account_settings` reports `billing_enabled` and `can_publish`. When `publish_menu` is denied, the response points the owner to `/dashboard/billing`.
 - **Snapshot layout** (consumed by Caddy and by the planned CDN): `published/{slug}/index.html`, `theme-{hash8}.css` and `media/{hash16}_{size}.{jpg|png}`. The layout and the cache headers are a stable contract.
-- **CLI**: `qrcardapio republish-all` re-renders every published establishment whose draft has no unpublished changes and skips (and logs) the others. The deploy agent runs it after each cutover, and `restore.sh` runs it after a restore. `qrcardapio operator grant|revoke|suspend|reinstate` (audited, requires an existing admin account) manages explicit `entitlement_grants` and the operational state, and appends `EntitlementGranted`, `EntitlementRevoked`, `EstablishmentSuspended` or `EstablishmentReinstated`.
+- **CLI**: `qrcardapio republish-all` re-renders clean published menus from the draft and pending-draft menus from `menu_publication_snapshots` (skipping missing/mismatched snapshots and isolating failures per establishment). It prints counters for republished, unchanged, skipped and failed items, and exits non-zero only when every menu it tried to render failed, or when every store failed and no menu was rendered, unchanged or skipped. The deploy agent runs it after each cutover, and `restore.sh` runs it after a restore. `qrcardapio operator grant|revoke|suspend|reinstate` (audited, requires an existing admin account) manages explicit `entitlement_grants` and the operational state, and appends `EntitlementGranted`, `EntitlementRevoked`, `EstablishmentSuspended` or `EstablishmentReinstated`.
 - **Outbox**: `CatalogPublished` is the only integration point for planned consumers (Analytics, Connect).
 - **SaaS billing**: Asaas webhooks update coverage. QR Menu never calls Asaas directly.
 
@@ -265,7 +272,11 @@ These supporting routes are also implemented and documented in [HTTP Routes](../
 | `entitlement_grants`, `establishment_operational_states`, view `commercial_entitlement_periods` | Capability sources and operational state | `establishment_id` |
 | `billing_checkouts`, `billing_payments`, `billing_coverage` | Legacy gateway source of truth, kept under expand-contract (ADR-010) | `establishment_id` |
 | `domain_events` | Outbox | `establishment_id` |
+| `public_menu_profiles` | Switches for hours, service modes and address, the postal address and the uploaded cover. No row means everything off | `establishment_id` |
+| `menu_publication_snapshots` | Stored copy of the last published menu, used by `republish-all` when there are pending changes | `establishment_id` |
+| `establishment_audit_entries` | History of changes, kept for 180 days, read only by the owner | `establishment_id` |
 | `DATA_DIR/media/{establishment_id}/` | Private source media | path |
+| `DATA_DIR/media/{establishment_id}/menu-published/` | Private copy of the media of the last published menu | path |
 | `DATA_DIR/published/{slug}/` | Public static snapshot | path |
 
 ## 19. Security requirements
@@ -321,12 +332,11 @@ All integrations are [Planned].
 | Module `retired` | `menu.publish` is never granted. Snapshots that are already published stay online. |
 | Asaas not configured | Publication is not commercially gated. |
 
-**System republication (fixed).** `republish_all` re-renders from the current draft (`load_menu_snapshot`), so it previously published pending draft edits after every deploy, including for establishments without `menu.publish`. It now skips every establishment whose draft has unpublished changes, logs the skip and leaves the live snapshot untouched. Establishments without pending changes are re-rendered, which only refreshes markup and the embedded `?v={ASSET_VERSION}` of the shared CSS and JavaScript.
+**System republication (implemented, ADR-031).** Clean published menus re-render from the current draft. Published menus with pending edits re-render from `menu_publication_snapshots` (only when `publication_version = published_version` and `schema_version` matches) and `media/{establishment}/menu-published`, keeping `has_unpublished_changes`, `updated_at` and draft revisions intact. Menus whose pending draft predates the first deploy with snapshots stay skipped until the owner publishes once. Errors are isolated per establishment and recorded as `failed` rows in `publications`.
 
-Open items:
+Remaining open item:
 
-- **Re-render from a persisted per-publication snapshot.** Skipped establishments keep the previous template markup and asset version until the owner republishes. The follow-up is to persist the catalog input of each publication and re-render from it, so pending-draft menus also receive template upgrades. This also removes the short window between the `has_unpublished_changes` check and the draft read, during which a concurrent catalog edit could still be rendered.
-- **Assets deleted under cached HTML.** Stale `theme-*.css` and media files are deleted right after the new HTML is live, but browsers and CDNs may keep the previous HTML for up to `max-age + stale-while-revalidate` (360 s) and then request deleted files (`404`). The previous version's immutable files must be kept for at least that window. See [White-label architecture](../architecture/WHITE_LABEL.md), section 10.
+- **Assets deleted under cached HTML** are retained through `RetiredAssets` for the 360 s HTML cache window and pruned by later publications. Explicit unpublish removes the entire public snapshot immediately.
 
 ## 25. Acceptance criteria
 
@@ -339,7 +349,7 @@ Open items:
 7. No member of establishment A can read or change anything in establishment B.
 8. Legacy subscribers keep publication access with no new charge after the backfill. Coverage parity is verified for every row in `billing_checkouts`.
 9. A suspended establishment cannot publish, but can still unpublish, edit the draft and view or manage billing.
-10. `republish-all` leaves the snapshot of an establishment with pending draft changes byte-identical and appends no `CatalogPublished` for it.
+10. `republish-all` upgrades a pending-draft menu from `menu_publication_snapshots` without exposing draft edits, changing `has_unpublished_changes`/`updated_at`/draft revision, or failing other menus when one breaks.
 11. `cargo test --locked` passes, including the contract parity tests for capabilities, operations, events and catalog.
 
 ## 26. Test scenarios
@@ -358,8 +368,9 @@ Open items:
 | Suspension blocks only `deny` operations | `menu.publish` refused; `menu.unpublish`, `menu.draft.edit`, `billing.view`, `billing.manage` allowed | `OperationalStatus::blocks` unit test; HTTP test required |
 | Grant revoked while a paid contract still covers | `menu.publish` kept | Required |
 | `CatalogPublished` dedupe on retry of the same version | One row | Required |
-| `republish-all` with pending drafts and an expired contract | Establishment skipped, snapshot byte-identical, no event | Implemented; regression test required |
-| `republish-all` with no pending drafts | Re-rendered with the current `ASSET_VERSION`, one event, `published_version` + 1 | Required |
+| `republish-all` with pending drafts and stored snapshot | Re-rendered from stored copy, draft hidden, revision untouched, second run `0` | `tests/menu_snapshots.rs` |
+| `republish-all` with missing/mismatched snapshot or broken menu | Skipped or isolated (`failed` row), others succeed | `tests/menu_snapshots.rs` |
+| `republish-all` with no pending drafts | Re-rendered with the current `ASSET_VERSION`, one event, `published_version` + 1 | `tests/commerce_catalog.rs`, `tests/menu_snapshots.rs` |
 
 ## 27. Commercial launch requirements
 
@@ -367,7 +378,7 @@ The release gates in `menu.json`:
 
 1. **Entitlement parity with legacy coverage**: for every establishment, the result of `authorize(menu.publish)` matches the previous `publication_allowed` on production data before cutover.
 2. **Stripe sandbox evidence (Payment Links mode)**: purchase, refund, dispute won, failed card and cancellation, replayed as signed webhooks. Status: passed on 2026-12-18. The first live purchase by the account owner is pending. Asaas sandbox homologation is no longer required ([ADR-014](../decisions/ADR-014-stripe-replaces-asaas-gate.md)).
-3. **`republish-all` after deploy**: runs cleanly and skips establishments with pending drafts (fixed, regression test required). Remaining follow-ups, tracked in section 24: re-rendering from a persisted per-publication snapshot so pending-draft menus still receive template upgrades, and keeping the previous immutable assets while cached HTML may still reference them.
+3. **`republish-all` after deploy**: upgrades clean menus and pending-draft menus with matching `menu_publication_snapshots`, uses the `menu-published` hard-linked media vault, isolates failures per establishment (menus and Delivery storefronts), and prints counters (`tests/menu_snapshots.rs`, [ADR-031](../decisions/ADR-031-menu-profile-snapshots-and-audit.md)).
 
 Additional conditions:
 

@@ -83,6 +83,7 @@ pub async fn member_availability_submit(
             establishment_id: &tenant.establishment.id,
             product_id: &product_id,
             desired,
+            actor: Some(crate::domain::audit::Actor::member(&tenant.auth.account.id)),
         },
     )
     .await?;

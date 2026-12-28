@@ -5,6 +5,7 @@
 {% import "components/panel_empty.html" as empty %}
 
 {% block page_styles %}
+<link rel="stylesheet" href="/static/css/usage-meter.css">
 <link rel="stylesheet" href="/static/css/ocr-intake.css">
 {% endblock %}
 
@@ -40,6 +41,7 @@
           {{ controls::submit("ocr.submit_extract", "scan", primary=true) }}
         </div>
       </form>
+      {% include "components/ocr_usage.html" %}
     </section>
 
     <details class="card ocr-paste">

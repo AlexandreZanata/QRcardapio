@@ -93,6 +93,27 @@ pub const TABLES: &[TableExport] = &[
     },
     TableExport {
         section: "team_and_contracts",
+        table: "establishment_audit_entries",
+        columns: &[
+            "id",
+            "establishment_id",
+            "actor_kind",
+            "actor_account_id",
+            "action",
+            "subject_kind",
+            "subject_id",
+            "subject_name",
+            "old_centavos",
+            "new_centavos",
+            "quantity",
+            "details_json",
+            "created_at_ms",
+        ],
+        omitted: &[],
+        filter: E,
+    },
+    TableExport {
+        section: "team_and_contracts",
         table: "establishment_member_roles",
         columns: &[
             "establishment_id",
