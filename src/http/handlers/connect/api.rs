@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::api_order_writes;
+use super::api_reports;
 use super::api_support::ApiGuard;
 use super::api_writes;
 use crate::app::AppState;
@@ -57,6 +58,10 @@ pub(super) fn handler(operation: ApiOperation) -> MethodRouter<AppState> {
         ApiOperation::PublishCatalog => post(api_order_writes::publish_catalog),
         ApiOperation::CreateOrder => post(api_order_writes::create_order),
         ApiOperation::TransitionOrder => post(api_order_writes::transition_order),
+        ApiOperation::GetSalesReport => get(api_reports::sales_report),
+        ApiOperation::GetChannelsReport => get(api_reports::channels_report),
+        ApiOperation::GetProductsReport => get(api_reports::products_report),
+        ApiOperation::GetTimesReport => get(api_reports::times_report),
     }
 }
 

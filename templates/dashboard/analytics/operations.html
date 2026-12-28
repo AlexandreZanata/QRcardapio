@@ -1,0 +1,275 @@
+{% extends "layouts/dashboard.html" %}
+{% import "components/panel_controls.html" as controls %}
+
+{% macro date(value) %}<time datetime="{{ value }}" data-analytics-date>{{ self.date(value) }}</time>{% endmacro %}
+{% macro money(centavos) %}<span data-price-centavos="{{ centavos }}">{{ page.price(*centavos) }}</span>{% endmacro %}
+{% macro dur(seconds) %}<span data-seconds="{{ seconds }}">{{ self.duration(seconds) }}</span>{% endmacro %}
+
+{% macro heading(id, key, scene) %}
+<div class="analytics-card-head">
+  <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/analytics-scenes.svg#{{ scene }}"></use></svg>
+  <h2 id="{{ id }}" data-i18n="{{ key }}">{{ page.t(key) }}</h2>
+</div>
+{% endmacro %}
+
+{% macro empty(key) %}
+<p class="analytics-empty" data-i18n="{{ key }}">{{ page.t(key) }}</p>
+{% endmacro %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/analytics.css">
+<link rel="stylesheet" href="/static/css/analytics-ops.css">
+{% endblock %}
+
+{% block content %}
+<header class="analytics-hero">
+  <div>
+    <h1 data-i18n="analytics.ops.heading">{{ page.t("analytics.ops.heading") }}</h1>
+    <p data-i18n="analytics.ops.subtitle">{{ page.t("analytics.ops.subtitle") }}</p>
+    <div class="inline-actions">
+      {{ controls::link("/dashboard/analytics", "analytics.report.open", "activity") }}
+      {% if can_export_csv %}
+      <a class="btn btn-secondary" href="/dashboard/analytics/operations.csv?from={{ period.from }}&amp;to={{ period.to }}" data-i18n="analytics.ops.export_csv">{{ page.t("analytics.ops.export_csv") }}</a>
+      {% endif %}
+    </div>
+  </div>
+  <svg class="analytics-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+    <use href="/static/icons/analytics-scenes.svg#analytics-hero"></use>
+  </svg>
+</header>
+
+<section class="analytics-card analytics-filters" aria-labelledby="analytics-ops-filters-title">
+  <h2 class="analytics-sr-only" id="analytics-ops-filters-title" data-i18n="analytics.filter.heading">{{ page.t("analytics.filter.heading") }}</h2>
+  <nav class="analytics-presets" aria-labelledby="analytics-ops-filters-title">
+    {% for days in PERIOD_PRESETS %}
+    <a class="analytics-preset" href="{{ self.preset_url(days) }}"{% if period.days() == days %} aria-current="true"{% endif %}
+       data-i18n="analytics.filter.last_days" data-i18n-args='{"days":{{ days }}}'>{{ page.t("analytics.filter.last_days").replace("{days}", days.to_string().as_str()) }}</a>
+    {% endfor %}
+  </nav>
+  <form class="analytics-filter-form" method="get" action="/dashboard/analytics/operations">
+    <input type="hidden" name="kind" value="{{ view.heatmap_kind.as_str() }}">
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="ops-from" data-i18n="analytics.filter.from">{{ page.t("analytics.filter.from") }}</label>
+      <input class="dashboard-control" id="ops-from" name="from" type="date" value="{{ period.from }}" required>
+    </div>
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="ops-to" data-i18n="analytics.filter.to">{{ page.t("analytics.filter.to") }}</label>
+      <input class="dashboard-control" id="ops-to" name="to" type="date" value="{{ period.to }}" required>
+    </div>
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="ops-compare" data-i18n="analytics.filter.compare">{{ page.t("analytics.filter.compare") }}</label>
+      <select class="dashboard-control" id="ops-compare" name="compare">
+        {% for option in Compare::ALL %}
+        {% let key = format!("analytics.compare.{}", option.as_str()) %}
+        <option value="{{ option.as_str() }}"{% if option == compare %} selected{% endif %} data-i18n="{{ key }}">{{ page.t(key) }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {{ controls::submit("analytics.filter.submit", "check", true) }}
+  </form>
+</section>
+
+<section aria-labelledby="analytics-ops-summary-title">
+  <h2 class="analytics-section-title" id="analytics-ops-summary-title">
+    <span data-i18n="analytics.ops.summary_heading">{{ page.t("analytics.ops.summary_heading") }}</span>
+    <small>{{ date(period.from) }} – {{ date(period.to) }}{% if let Some(previous) = view.previous_period %}
+      <span data-i18n="analytics.summary.versus">{{ page.t("analytics.summary.versus") }}</span> {{ date(previous.from) }} – {{ date(previous.to) }}{% endif %}</small>
+  </h2>
+  <dl class="analytics-ops-kpis">
+    {% for kpi in view.kpis %}
+    <div class="analytics-kpi">
+      <dt data-i18n="{{ kpi.label_key }}">{{ page.t(kpi.label_key) }}</dt>
+      <dd class="analytics-kpi-value">
+        {% if let Some(avg) = kpi.avg_seconds %}<span data-seconds="{{ avg }}">{{ self.duration(avg) }}</span>{% else %}<span aria-hidden="true">—</span><span class="analytics-sr-only" data-i18n="analytics.no_value">{{ page.t("analytics.no_value") }}</span>{% endif %}
+      </dd>
+      <dd class="analytics-kpi-context">
+        <span><span data-i18n="analytics.ops.orders_count">{{ page.t("analytics.ops.orders_count") }}</span>: <strong>{{ kpi.summary.samples }}</strong></span>
+        {% if kpi.summary.is_low_sample() %}
+        <span class="analytics-badge-low" data-i18n="analytics.ops.low_data">{{ page.t("analytics.ops.low_data") }}</span>
+        {% endif %}
+      </dd>
+      {% if kpi.summary.samples > 0 %}
+      <dd class="analytics-kpi-context">
+        <span><span data-i18n="analytics.ops.slowest">{{ page.t("analytics.ops.slowest") }}</span>: {{ dur(kpi.summary.max_seconds) }}</span>
+      </dd>
+      {% endif %}
+      {% if let Some(prev) = kpi.prev_avg_seconds %}
+      <dd class="analytics-kpi-context">
+        {% if let Some(bps) = kpi.change_bps %}<strong class="analytics-change analytics-change-{{ kpi.change_tone }}" data-bps="{{ bps }}" data-signed>{{ self.signed_percent(bps) }}</strong>{% endif %}
+        <span><span data-i18n="analytics.summary.before">{{ page.t("analytics.summary.before") }}</span> <span data-seconds="{{ prev }}">{{ self.duration(prev) }}</span></span>
+      </dd>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </dl>
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-ops-bands-title">
+  {{ heading("analytics-ops-bands-title", "analytics.ops.bands_heading", "analytics-clock") }}
+  <div class="analytics-bands-grid">
+    {% for kpi in view.kpis %}
+    <div class="analytics-band-block">
+      <h3 data-i18n="{{ kpi.label_key }}">{{ page.t(kpi.label_key) }}</h3>
+      {% if kpi.summary.samples == 0 %}
+      {{ empty("analytics.ops.empty_kind") }}
+      {% else %}
+      <ul class="analytics-bars">
+        {% for band in kpi.bands %}
+        <li>
+          <span data-i18n="{{ band.label_key }}">{{ page.t(band.label_key) }}</span>
+          <span><strong>{{ band.count }}</strong>{% if let Some(bps) = band.share_bps %} · <span data-bps="{{ bps }}">{{ self.percent(bps) }}</span>{% endif %}</span>
+          <progress class="analytics-bar" max="{{ kpi.max_band_count }}" value="{{ band.count }}" aria-hidden="true"></progress>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-ops-heat-title">
+  {{ heading("analytics-ops-heat-title", "analytics.ops.heatmap_heading", "analytics-clock") }}
+  <nav class="analytics-subnav" aria-labelledby="analytics-ops-heat-title">
+    {% for kind in DurationKind::ALL %}
+    <a class="analytics-preset" href="{{ self.heatmap_url(kind) }}"{% if kind == view.heatmap_kind %} aria-current="true"{% endif %} data-i18n="{{ kind.label_key() }}">{{ page.t(kind.label_key()) }}</a>
+    {% endfor %}
+  </nav>
+  {% if view.heatmap.is_empty() %}
+  {{ empty("analytics.ops.empty_kind") }}
+  {% else %}
+  <p class="field-hint" data-i18n="analytics.ops.heatmap_hint">{{ page.t("analytics.ops.heatmap_hint") }}</p>
+  <div class="analytics-heat-scroll" tabindex="0" role="region" aria-labelledby="analytics-ops-heat-title">
+    <table class="analytics-heat">
+      <thead>
+        <tr>
+          <td></td>
+          {% for hour in (0..24) %}<th scope="col">{{ hour }}h</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in view.heatmap.rows %}
+        {% let weekday = loop.index0 %}
+        {% let key = format!("analytics.weekday.{}", weekday) %}
+        <tr>
+          <th scope="row" data-i18n="{{ key }}">{{ page.t(key) }}</th>
+          {% for cell in row %}<td class="analytics-heat-{{ cell.level }}{% if cell.low_sample %} analytics-heat-low{% endif %}">{% if cell.samples > 0 %}{{ dur(cell.avg_seconds) }}{% endif %}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-ops-stations-title">
+  {{ heading("analytics-ops-stations-title", "analytics.ops.stations_heading", "analytics-receipt") }}
+  {% if view.stations.is_empty() %}
+  {{ empty("analytics.ops.empty_stations") }}
+  {% else %}
+  <div class="table-wrap">
+    <table class="mobile-table" role="table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="analytics.ops.col_station">{{ page.t("analytics.ops.col_station") }}</th>
+          <th scope="col" data-i18n="analytics.ops.col_samples">{{ page.t("analytics.ops.col_samples") }}</th>
+          <th scope="col" data-i18n="analytics.ops.col_average">{{ page.t("analytics.ops.col_average") }}</th>
+          <th scope="col" data-i18n="analytics.ops.col_slowest">{{ page.t("analytics.ops.col_slowest") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in view.stations %}
+        <tr role="row">
+          <td role="cell">{{ controls::mobile_cell_label("analytics.ops.col_station") }}<div class="mobile-table-value"><strong>{% if row.has_name %}{{ row.name }}{% else %}<span data-i18n="analytics.ops.removed_station">{{ page.t("analytics.ops.removed_station") }}</span>{% endif %}</strong></div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.ops.col_samples") }}<div class="mobile-table-value">{{ row.summary.samples }}{% if row.summary.is_low_sample() %} <span class="analytics-badge-low" data-i18n="analytics.ops.low_data">{{ page.t("analytics.ops.low_data") }}</span>{% endif %}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.ops.col_average") }}<div class="mobile-table-value">{{ dur(row.avg_seconds) }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.ops.col_slowest") }}<div class="mobile-table-value">{{ dur(row.summary.max_seconds) }}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<section class="analytics-card" aria-labelledby="analytics-ops-couriers-title">
+  {{ heading("analytics-ops-couriers-title", "analytics.ops.couriers_heading", "analytics-clock") }}
+  {% if view.couriers.is_empty() %}
+  {{ empty("analytics.ops.empty_couriers") }}
+  {% else %}
+  <p class="field-hint" data-i18n="analytics.ops.couriers_hint">{{ page.t("analytics.ops.couriers_hint") }}</p>
+  <div class="table-wrap">
+    <table class="mobile-table" role="table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="analytics.ops.col_courier">{{ page.t("analytics.ops.col_courier") }}</th>
+          <th scope="col" data-i18n="analytics.ops.col_samples">{{ page.t("analytics.ops.col_samples") }}</th>
+          <th scope="col" data-i18n="analytics.ops.col_average">{{ page.t("analytics.ops.col_average") }}</th>
+          <th scope="col" data-i18n="analytics.ops.col_slowest">{{ page.t("analytics.ops.col_slowest") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in view.couriers %}
+        <tr role="row">
+          <td role="cell">{{ controls::mobile_cell_label("analytics.ops.col_courier") }}<div class="mobile-table-value"><strong>{% if row.has_name %}{{ row.name }}{% else %}<span data-i18n="analytics.ops.removed_courier">{{ page.t("analytics.ops.removed_courier") }}</span>{% endif %}</strong></div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.ops.col_samples") }}<div class="mobile-table-value">{{ row.summary.samples }}{% if row.summary.is_low_sample() %} <span class="analytics-badge-low" data-i18n="analytics.ops.low_data">{{ page.t("analytics.ops.low_data") }}</span>{% endif %}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.ops.col_average") }}<div class="mobile-table-value">{{ dur(row.avg_seconds) }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.ops.col_slowest") }}<div class="mobile-table-value">{{ dur(row.summary.max_seconds) }}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+{% if !view.cash_sessions.is_empty() %}
+<section class="analytics-card" id="analytics-cash" aria-labelledby="analytics-cash-title">
+  {{ heading("analytics-cash-title", "analytics.cash.heading", "analytics-coins") }}
+  <p class="field-hint" data-i18n="analytics.cash.hint">{{ page.t("analytics.cash.hint") }}</p>
+  <dl class="analytics-cash-totals">
+    <div><dt data-i18n="analytics.cash.diff_cash">{{ page.t("analytics.cash.diff_cash") }}</dt><dd{% if view.cash_differences.cash_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(view.cash_differences.cash_centavos) }}</dd></div>
+    <div><dt data-i18n="analytics.cash.diff_pix">{{ page.t("analytics.cash.diff_pix") }}</dt><dd{% if view.cash_differences.pix_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(view.cash_differences.pix_centavos) }}</dd></div>
+    <div><dt data-i18n="analytics.cash.diff_card">{{ page.t("analytics.cash.diff_card") }}</dt><dd{% if view.cash_differences.card_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(view.cash_differences.card_centavos) }}</dd></div>
+    <div><dt data-i18n="analytics.cash.diff_total">{{ page.t("analytics.cash.diff_total") }}</dt><dd{% if view.cash_differences.total_centavos() != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(view.cash_differences.total_centavos()) }}</dd></div>
+  </dl>
+  {% if view.cash_truncated %}
+  <p class="field-hint" data-i18n="analytics.cash.truncated">{{ page.t("analytics.cash.truncated") }}</p>
+  {% endif %}
+  <div class="table-wrap">
+    <table class="mobile-table" role="table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="analytics.cash.col_register">{{ page.t("analytics.cash.col_register") }}</th>
+          <th scope="col" data-i18n="analytics.cash.col_period">{{ page.t("analytics.cash.col_period") }}</th>
+          <th scope="col" data-i18n="analytics.cash.col_sales">{{ page.t("analytics.cash.col_sales") }}</th>
+          <th scope="col" data-i18n="analytics.cash.col_cash">{{ page.t("analytics.cash.col_cash") }}</th>
+          <th scope="col" data-i18n="analytics.cash.col_pix">{{ page.t("analytics.cash.col_pix") }}</th>
+          <th scope="col" data-i18n="analytics.cash.col_card">{{ page.t("analytics.cash.col_card") }}</th>
+          <th scope="col" data-i18n="analytics.cash.col_total_diff">{{ page.t("analytics.cash.col_total_diff") }}</th>
+          {% if can_open_pos_report %}<th scope="col" data-i18n="analytics.cash.col_report">{{ page.t("analytics.cash.col_report") }}</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in view.cash_sessions %}
+        <tr role="row">
+          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_register") }}<div class="mobile-table-value"><strong>{% if s.has_register_name %}{{ s.register_name }}{% else %}<span data-i18n="analytics.cash.removed_register">{{ page.t("analytics.cash.removed_register") }}</span>{% endif %}</strong></div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_period") }}<div class="mobile-table-value">{{ s.opened_display }}<br>{{ s.closed_display }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_sales") }}<div class="mobile-table-value">{{ s.sales_count }} · {{ money(s.gross_centavos) }}{% if s.discount_centavos > 0 %}<br><small><span data-i18n="analytics.cash.discounts">{{ page.t("analytics.cash.discounts") }}</span>: {{ money(s.discount_centavos) }}</small>{% endif %}{% if s.refunds_centavos > 0 %}<br><small><span data-i18n="analytics.metric.refunds">{{ page.t("analytics.metric.refunds") }}</span>: {{ money(s.refunds_centavos) }}</small>{% endif %}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_cash") }}<div class="mobile-table-value"><small><span data-i18n="analytics.cash.expected">{{ page.t("analytics.cash.expected") }}</span>: {{ money(s.expected_cash_centavos) }}</small><br><small><span data-i18n="analytics.cash.counted">{{ page.t("analytics.cash.counted") }}</span>: {{ money(s.counted_cash_centavos) }}</small><br><span{% if s.difference_cash_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(s.difference_cash_centavos) }}</span></div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_pix") }}<div class="mobile-table-value"><small><span data-i18n="analytics.cash.expected">{{ page.t("analytics.cash.expected") }}</span>: {{ money(s.expected_pix_centavos) }}</small><br><small><span data-i18n="analytics.cash.counted">{{ page.t("analytics.cash.counted") }}</span>: {{ money(s.counted_pix_centavos) }}</small><br><span{% if s.difference_pix_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(s.difference_pix_centavos) }}</span></div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_card") }}<div class="mobile-table-value"><small><span data-i18n="analytics.cash.expected">{{ page.t("analytics.cash.expected") }}</span>: {{ money(s.expected_card_centavos) }}</small><br><small><span data-i18n="analytics.cash.counted">{{ page.t("analytics.cash.counted") }}</span>: {{ money(s.counted_card_centavos) }}</small><br><span{% if s.difference_card_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(s.difference_card_centavos) }}</span></div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_total_diff") }}<div class="mobile-table-value"><span{% if s.total_difference_centavos != 0 %} class="analytics-diff-bad"{% endif %}>{{ money(s.total_difference_centavos) }}</span></div></td>
+          {% if can_open_pos_report %}
+          <td role="cell">{{ controls::mobile_cell_label("analytics.cash.col_report") }}<div class="mobile-table-value"><a class="btn btn-secondary btn-sm" href="/dashboard/pos/sessions/{{ s.cash_session_id }}/report" data-i18n="analytics.cash.open_report">{{ page.t("analytics.cash.open_report") }}</a></div></td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<script type="module" src="/static/js/analytics.js"></script>
+{% endblock %}

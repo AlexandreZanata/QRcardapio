@@ -408,6 +408,20 @@
       ]
     },
     {
+      "operation": "analytics.report.read",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "integration_credential"
+      ],
+      "capability": "analytics.reports.advanced",
+      "after_expiry": "deny",
+      "surfaces": [
+        "connect_api"
+      ],
+      "notes": "Read aggregated reports via QR Connect (/api/v1/reports/*) with scope analytics.read."
+    },
+    {
       "operation": "data.export",
       "status": "implemented",
       "roles": [

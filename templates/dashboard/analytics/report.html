@@ -87,6 +87,7 @@
 
 {% block page_styles %}
 <link rel="stylesheet" href="/static/css/analytics.css">
+<link rel="stylesheet" href="/static/css/analytics-ops.css">
 {% endblock %}
 
 {% block content %}
@@ -94,9 +95,12 @@
   <div>
     <h1 data-i18n="analytics.report.heading">{{ page.t("analytics.report.heading") }}</h1>
     <p data-i18n="analytics.report.subtitle">{{ page.t("analytics.report.subtitle") }}</p>
-    {% if can_import %}
-    <div class="inline-actions">{{ controls::link("/dashboard/analytics/imports", "analytics.import.open", "upload") }}</div>
-    {% endif %}
+    <div class="inline-actions">
+      {{ controls::link("/dashboard/analytics/operations", "analytics.ops.open", "activity") }}
+      {% if can_import %}
+      {{ controls::link("/dashboard/analytics/imports", "analytics.import.open", "upload") }}
+      {% endif %}
+    </div>
   </div>
   <svg class="analytics-hero-art" viewBox="0 0 240 160" aria-hidden="true">
     <use href="/static/icons/analytics-scenes.svg#analytics-hero"></use>
@@ -320,6 +324,111 @@
     {% endfor %}
   </ol>
   {% endif %}
+</section>
+
+<section class="analytics-card" id="analytics-goals" aria-labelledby="analytics-goals-title">
+  {{ heading("analytics-goals-title", "analytics.goals.heading", "analytics-trophy") }}
+  <p class="field-hint" data-i18n="analytics.goals.hint">{{ page.t("analytics.goals.hint") }}</p>
+  <form class="analytics-filter-form" method="post" action="/dashboard/analytics/goals">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="month" value="{{ self.goal_month() }}">
+    <input type="hidden" name="from" value="{{ period.from }}">
+    <input type="hidden" name="to" value="{{ period.to }}">
+    <input type="hidden" name="compare" value="{{ compare.as_str() }}">
+    <input type="hidden" name="source" value="{{ source.as_str() }}">
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="goal-net-sales" data-i18n="analytics.goals.net_sales_label">{{ page.t("analytics.goals.net_sales_label") }}</label>
+      <input class="dashboard-control" id="goal-net-sales" name="net_sales" type="text" inputmode="decimal" value="{{ self.goal_net_input() }}" placeholder="10000,00">
+    </div>
+    <div class="dashboard-field">
+      <label class="dashboard-field-label" for="goal-orders" data-i18n="analytics.goals.orders_label">{{ page.t("analytics.goals.orders_label") }}</label>
+      <input class="dashboard-control" id="goal-orders" name="orders" type="number" min="1" max="1000000" step="1" value="{{ self.goal_orders_input() }}" placeholder="300">
+    </div>
+    {{ controls::submit("analytics.goals.save", "check", true) }}
+  </form>
+  <div class="analytics-goal-grid">
+    {% for card in goals.current %}
+    <div class="analytics-goal-card">
+      <h3>{% if self.is_net_goal(card.metric) %}<span data-i18n="analytics.metric.net">{{ page.t("analytics.metric.net") }}</span>{% else %}<span data-i18n="analytics.metric.orders">{{ page.t("analytics.metric.orders") }}</span>{% endif %} ({{ self.goal_month() }})</h3>
+      {% if let Some(progress) = card.progress %}
+      <p class="analytics-goal-value">
+        {% if self.is_net_goal(card.metric) %}{{ money(progress.actual) }} / {{ money(progress.target) }}{% else %}{{ progress.actual }} / {{ progress.target }}{% endif %}
+      </p>
+      <progress class="analytics-bar" max="{{ progress.target }}" value="{{ progress.bar_value }}" aria-hidden="true"></progress>
+      <p class="analytics-goal-meta">
+        <strong data-bps="{{ progress.percent_bps }}">{{ self.percent(progress.percent_bps) }}</strong>
+        {% if progress.met %}
+        · <span class="analytics-diff-good" data-i18n="analytics.goals.met">{{ page.t("analytics.goals.met") }}</span>
+        {% else %}
+        · <span data-i18n="analytics.goals.missing">{{ page.t("analytics.goals.missing") }}</span>: {% if self.is_net_goal(card.metric) %}{{ money(progress.remaining) }}{% else %}{{ progress.remaining }}{% endif %}
+        {% if let Some(per_day) = progress.needed_per_day %}
+        · <span data-i18n="analytics.goals.needed_per_day">{{ page.t("analytics.goals.needed_per_day") }}</span>: {% if self.is_net_goal(card.metric) %}<span data-price-centavos="{{ per_day }}">{{ page.price(**per_day) }}</span>{% else %}{{ per_day }}{% endif %} ({{ progress.remaining_days }} <span data-i18n="analytics.goals.days_left">{{ page.t("analytics.goals.days_left") }}</span>)
+        {% endif %}
+        {% endif %}
+      </p>
+      {% else %}
+      <p class="analytics-goal-meta" data-i18n="analytics.goals.not_set">{{ page.t("analytics.goals.not_set") }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if !goals.history.is_empty() %}
+  <details class="analytics-data">
+    <summary data-i18n="analytics.goals.history_heading">{{ page.t("analytics.goals.history_heading") }}</summary>
+    <div class="table-wrap analytics-data-scroll" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" data-i18n="analytics.goals.col_month">{{ page.t("analytics.goals.col_month") }}</th>
+            <th scope="col" data-i18n="analytics.goals.col_metric">{{ page.t("analytics.goals.col_metric") }}</th>
+            <th scope="col" data-i18n="analytics.goals.col_actual">{{ page.t("analytics.goals.col_actual") }}</th>
+            <th scope="col" data-i18n="analytics.goals.col_target">{{ page.t("analytics.goals.col_target") }}</th>
+            <th scope="col" data-i18n="analytics.goals.col_status">{{ page.t("analytics.goals.col_status") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in goals.history %}
+          <tr>
+            <th scope="row">{{ row.month }}</th>
+            <td>{% if self.is_net_goal(row.metric) %}<span data-i18n="analytics.metric.net">{{ page.t("analytics.metric.net") }}</span>{% else %}<span data-i18n="analytics.metric.orders">{{ page.t("analytics.metric.orders") }}</span>{% endif %}</td>
+            <td>{% if self.is_net_goal(row.metric) %}{{ money(row.progress.actual) }}{% else %}{{ row.progress.actual }}{% endif %}</td>
+            <td>{% if self.is_net_goal(row.metric) %}{{ money(row.progress.target) }}{% else %}{{ row.progress.target }}{% endif %}</td>
+            <td><span data-bps="{{ row.progress.percent_bps }}">{{ self.percent(row.progress.percent_bps) }}</span> · {% if row.progress.met %}<span class="analytics-diff-good" data-i18n="analytics.goals.met">{{ page.t("analytics.goals.met") }}</span>{% else %}<span data-i18n="analytics.goals.not_met">{{ page.t("analytics.goals.not_met") }}</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+</section>
+
+<section class="analytics-card" id="analytics-forecast" aria-labelledby="analytics-forecast-title">
+  {{ heading("analytics-forecast-title", "analytics.forecast.heading", "analytics-clock") }}
+  <p class="field-hint" data-i18n="analytics.forecast.hint">{{ page.t("analytics.forecast.hint") }}</p>
+  <div class="table-wrap">
+    <table class="mobile-table" role="table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="analytics.column.date">{{ page.t("analytics.column.date") }}</th>
+          <th scope="col" data-i18n="analytics.forecast.col_sales">{{ page.t("analytics.forecast.col_sales") }}</th>
+          <th scope="col" data-i18n="analytics.forecast.col_orders">{{ page.t("analytics.forecast.col_orders") }}</th>
+          <th scope="col" data-i18n="analytics.forecast.col_weeks">{{ page.t("analytics.forecast.col_weeks") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for day in forecast %}
+        {% let wkey = format!("analytics.weekday_full.{}", day.weekday) %}
+        <tr role="row">
+          <td role="cell">{{ controls::mobile_cell_label("analytics.column.date") }}<div class="mobile-table-value"><strong data-i18n="{{ wkey }}">{{ page.t(wkey) }}</strong> · {{ date(day.date) }}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.forecast.col_sales") }}<div class="mobile-table-value">{% if let Some(val) = day.net_centavos %}<span data-price-centavos="{{ val }}">{{ page.price(**val) }}</span>{% else %}<span class="analytics-badge-low" data-i18n="analytics.ops.low_data">{{ page.t("analytics.ops.low_data") }}</span>{% endif %}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.forecast.col_orders") }}<div class="mobile-table-value">{% if let Some(val) = day.orders_created %}{{ val }}{% else %}<span class="analytics-badge-low" data-i18n="analytics.ops.low_data">{{ page.t("analytics.ops.low_data") }}</span>{% endif %}</div></td>
+          <td role="cell">{{ controls::mobile_cell_label("analytics.forecast.col_weeks") }}<div class="mobile-table-value">{{ day.samples }}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <section class="analytics-card" id="analytics-exports" aria-labelledby="analytics-exports-title">

@@ -330,17 +330,17 @@ Use a staging HTTPS deployment with Web Push configured, two granted test establ
 
 QR Analytics is in `internal_preview` (sales disabled; access only through an explicit operator grant). Its outbox consumer (`analytics`) runs continuously inside the server process for every establishment ([ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md)).
 
-- **Rebuild live aggregates:** clears `source = 'live'` rows from `analytics_{daily,hourly,channel,product}_aggregates`, clears `analytics_publications`, and deletes `analytics` rows from `event_consumer_receipts`, `event_consumer_failures` and `event_consumer_checkpoints`. The running server then replays `domain_events` and rebuilds live aggregates using the current `commercial_settings.time_zone`, so an establishment that changed its zone gets its whole live history in the new one. Imported history (`source = 'import'`, `analytics_import_jobs`, `analytics_import_rows`) and `analytics_menu_views` are kept.
+- **Rebuild live aggregates:** clears `source = 'live'` rows from `analytics_{daily,hourly,channel,product}_aggregates`, clears `analytics_publications`, `analytics_duration_aggregates` and `analytics_cash_sessions`, and deletes `analytics` and `analytics.operations` rows from `event_consumer_receipts`, `event_consumer_failures` and `event_consumer_checkpoints`. The running server then replays `domain_events` and rebuilds live aggregates using the current `commercial_settings.time_zone`, so an establishment that changed its zone gets its whole live history in the new one. Monthly goals (`analytics_goals`), imported history (`source = 'import'`, `analytics_import_jobs`, `analytics_import_rows`) and `analytics_menu_views` are kept. Because `pos_tenders::session_totals` inspects current order state in `cancelled_here`, a session's gross/refund totals after rebuild can differ from the closing moment while its stored `expected`, `counted` and `difference` stay unchanged.
 
   ```bash
   qrcardapio analytics rebuild
   ```
 
-- **Check the consumer:** inspect `/admin/outbox` (or `/readyz` warnings) for lag or dead letters on consumer `analytics`, or query SQLite read-only:
+- **Check the consumers:** inspect `/admin/outbox` (or `/readyz` warnings) for lag or dead letters on consumers `analytics` and `analytics.operations`, or query SQLite read-only:
 
   ```bash
-  sqlite3 /data/db/qrcardapio.sqlite "SELECT last_seq FROM event_consumer_checkpoints WHERE consumer = 'analytics';"
-  sqlite3 /data/db/qrcardapio.sqlite "SELECT event_seq, status, attempts, error_key, next_attempt_at FROM event_consumer_failures WHERE consumer = 'analytics' ORDER BY event_seq;"
+  sqlite3 /data/db/qrcardapio.sqlite "SELECT consumer, last_seq FROM event_consumer_checkpoints WHERE consumer IN ('analytics', 'analytics.operations');"
+  sqlite3 /data/db/qrcardapio.sqlite "SELECT consumer, event_seq, status, attempts, error_key, next_attempt_at FROM event_consumer_failures WHERE consumer IN ('analytics', 'analytics.operations') ORDER BY event_seq;"
   ```
 
   `the event refers to a missing order` (or `payment`, `ledger entry`) means the record does not exist for that establishment. Inspect the dead letter via `/admin/outbox/recovery`.

@@ -214,7 +214,7 @@ Rules: `TenantContext` on dashboard routes and a courier-scoped context on `/cou
 - **Commerce Core `orders` read port**: `delivery_order_view(establishment_id, order_id)` returns fulfillment, address id and amount to collect. Fleet never writes orders.
 - **Order completion**: the QR Delivery consumer of `DeliveryCompleted` applies the Commerce Core order transition `ready → completed` as `system`, using the payload `order_id`.
 - **QR Delivery** consumes `DeliveryCreated`, `DeliveryCompleted` and `DeliveryFailed` (null `order_id` ignored) to link deliveries to orders and update the order screen; it never assigns couriers.
-- **QR Connect** consumes `DeliveryCompleted` for webhooks. **QR Analytics** lists Fleet as an optional integration but consumes no Fleet event in its v1 contract.
+- **QR Connect** consumes `DeliveryCompleted` for webhooks. **QR Analytics** consumes `DeliveryCompleted` via `analytics.operations` and reads last-attempt trip times and courier names through `application::fleet::delivery_facts` ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)). Courier breakdowns stay in the dashboard only, never in Connect API responses.
 - **External systems**: in the MVP, external deliveries are registered by hand. API registration requires QR Connect and a future endpoint.
 
 ## 18. Conceptual persistence model

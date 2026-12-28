@@ -228,7 +228,7 @@ Rules: `TenantContext` on every route; `station_id` and item `id` are resolved w
 - **Commerce Core `orders` read port**: `accepted_order_items(establishment_id, order_id)` returns item lines (product id, translated name, quantity, notes) and `promised_at`. Kitchen never writes orders.
 - **Order transitions**: Commerce Core consumes `KitchenTicketStarted` and moves the order `accepted → preparing` (actor `system`), and consumes `KitchenTicketReady` and moves the order `preparing → ready` when every ticket of the order is ready (actor `system`). Events with a null `order_id` are ignored. Without QR Kitchen, staff use the `accepted → ready` fast path (owner, manager, cashier, waiter).
 - **QR Delivery** consumes `KitchenTicketCreated`, `KitchenTicketStarted` and `KitchenTicketReady` to show preparation progress and signal pickup. **QR Tables** consumes `KitchenTicketReady` to signal service. **QR POS** reaches Kitchen only through orders.
-- **QR Analytics and QR Connect**: no Kitchen events are consumed in their v1 contracts.
+- **QR Analytics**: consumes `KitchenTicketReady` via `analytics.operations` and reads timing/station labels through `application::kitchen::ticket_facts` ([ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md)). **QR Connect**: no Kitchen events are consumed in its v1 contract.
 
 ## 18. Conceptual persistence model
 

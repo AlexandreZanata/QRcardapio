@@ -100,9 +100,24 @@ function formatRates(locale) {
   }
 }
 
+function formatDurations() {
+  for (const el of document.querySelectorAll("[data-seconds]")) {
+    const secs = Number(el.dataset.seconds);
+    if (!Number.isFinite(secs) || secs < 0) {
+      el.textContent = "—";
+      continue;
+    }
+    const minutes = Math.round(secs / 60);
+    if (minutes <= 0) el.textContent = "< 1 min";
+    else if (minutes < 60) el.textContent = `${minutes} min`;
+    else el.textContent = `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+  }
+}
+
 for (const chart of document.querySelectorAll("[data-analytics-chart]")) attachTooltip(chart);
 
 window.addEventListener("qr:langchange", (event) => {
   formatDates(event.detail.locale);
   formatRates(event.detail.locale);
+  formatDurations();
 });

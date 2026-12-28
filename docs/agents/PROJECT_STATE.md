@@ -13,6 +13,16 @@ All 5 implementation phases of the **QR Cardápio MVP** (including full native z
 - **Phase 5 — Operations, Benchmarks & AI-First Docs**: Complete & verified (`Dockerfile`, `compose.yaml`, `Caddyfile`, `scripts/{dev,backup,restore,bench_run}.sh`, full `AGENTS.md` + `docs/` + 6 ADRs, real benchmarks at 100..100k establishments).
 - **Phase 6 — Local Hybrid OCR & PDF Menu Pre-Registration**: Complete & verified (`migrations/20261123000002_ocr_imports.sql`, pure-Rust menu parser under `src/domain/ocr_parser/`, hybrid `pdftotext` -> `pdftoppm` + pure-Rust image preprocessing + `tesseract` engine under `src/infrastructure/ocr/` with `Semaphore(1)` and timeouts, `ocr_imports` staging persistence, `/dashboard/ocr` upload/paste/review/bulk-apply/discard flow with full `pt-BR`/`en`/`es` i18n and strict multi-tenant + CSRF + rate-limit protection, ADR-006).
 
+## QR Analytics times, cash sessions, goals, alerts, forecast and reports API — Stage 4 (2026-12-27)
+
+Implemented under [ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md):
+
+- Expand-only migration `migrations/20261227000046_analytics_operations_goals.sql`: `analytics_duration_aggregates`, `analytics_cash_sessions`, `analytics_goals` and `connect_credential_analytics_scopes` (`analytics.read`).
+- Second outbox consumer `analytics.operations` (`KitchenTicketReady`, `OrderReady`, `OrderCompleted`, `DeliveryCompleted`, `CashRegisterClosed`) reading through `order_facts::timing_in`, `kitchen::ticket_facts`, `fleet::delivery_facts` and `pos::session_facts`. `qrcardapio analytics rebuild` clears live sales, duration and cash-session tables and rewinds both consumers while preserving goals, imports and menu views.
+- Dashboard `/dashboard/analytics/operations` (minutes/hours, 4 histogram bands, weekday×hour heatmap, station and courier tables, closed cash sessions with difference totals and POS links, owner-only direct CSV download `/dashboard/analytics/operations.csv`), monthly goals (`POST /dashboard/analytics/goals`, last 6 months history) and 7-day weekday-average forecast on `/dashboard/analytics`, and up to 3 on-read overview alerts (zero extra queries when Analytics is not granted).
+- Connect API scope `analytics.read` (unchecked by default), operation `analytics.report.read`, and `GET /api/v1/reports/{sales,channels,products,times}` with double authorization and no courier, operator, register or consumer data.
+- Tests: `tests/analytics_operations.rs`, `tests/analytics_goals.rs`, `tests/connect_reports.rs`, and `tests/browser_scripts/analytics_formats.mjs`.
+
 ## Scheduled orders and half-and-half items in QR Delivery — Stage 4 (2026-12-26)
 
 Implemented under [ADR-026](../decisions/ADR-026-scheduled-orders-and-halves.md):

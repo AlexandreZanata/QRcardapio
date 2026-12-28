@@ -9,11 +9,14 @@ POST /dashboard/affiliate/pix * -
 GET /dashboard/analytics analytics.report.advanced -
 POST /dashboard/analytics/exports analytics.report.advanced kind=1&from=1&to=1&source=1
 GET /dashboard/analytics/exports/{id} analytics.report.advanced -
+POST /dashboard/analytics/goals analytics.report.advanced -
 GET /dashboard/analytics/imports analytics.import.run -
 POST /dashboard/analytics/imports analytics.import.run multipart
 GET /dashboard/analytics/imports/{id} analytics.import.run -
 POST /dashboard/analytics/imports/{id}/apply analytics.import.run -
 POST /dashboard/analytics/imports/{id}/revert analytics.import.run -
+GET /dashboard/analytics/operations analytics.report.advanced -
+GET /dashboard/analytics/operations.csv data.export -
 GET /dashboard/billing billing.view -
 GET /dashboard/billing/boleto.pdf billing.view -
 POST /dashboard/billing/cancel billing.manage subscription=1

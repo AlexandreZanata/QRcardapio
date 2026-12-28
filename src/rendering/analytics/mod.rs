@@ -1,4 +1,6 @@
 pub mod charts;
+pub mod insights;
+pub mod operations;
 pub mod report;
 
 use askama::Template;

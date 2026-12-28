@@ -13,7 +13,7 @@
 | Affiliate eligible | Yes |
 | Standalone | Yes (`requires_modules: []`) |
 | Module contract | [contracts/modules/analytics.json](../../contracts/modules/analytics.json) |
-| Architecture decision | [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md) |
+| Architecture decision | [ADR-015](../decisions/ADR-015-analytics-aggregation-and-menu-views.md), [ADR-030](../decisions/ADR-030-analytics-times-goals-and-reports-api.md) |
 
 Source of truth: [modules.json](../../contracts/commercial/modules.json), [capabilities.json](../../contracts/entitlements/capabilities.json), [authorization-rules.json](../../contracts/entitlements/authorization-rules.json), [registry.json](../../contracts/events/registry.json). See also [MODULE_CATALOG.md](../business/MODULE_CATALOG.md) and [EVENT_CONTRACTS.md](../architecture/EVENT_CONTRACTS.md). If this document and a contract disagree, the contract wins and this document must be corrected.
 
@@ -44,21 +44,23 @@ Not targeted: consumers, couriers, cashiers, kitchen operators, integration cred
 ## 4. MVP scope
 
 1. Idempotent `analytics` outbox consumer (`src/application/analytics/consumer.rs`) processing nine implemented events (section 15) into incremental aggregates: `DailyAggregate`, `HourlyAggregate`, `ProductAggregate`, `ChannelAggregate`, plus `analytics_publications`. `PosSaleRegistered` is not consumed: counter sales count through the order and payment events. Scheduled orders count on the purchase `business_date` (`OrderCreated` day), not the scheduled delivery day.
-2. Advanced report page `GET /dashboard/analytics` (operation `analytics.report.advanced`): trailing presets (7, 30, 90, 365 days), custom date ranges up to 366 days, equal-length comparison (`previous`, `year`, `none`), explicit source filter (`live`, `import`, `all`), channel mix, payment-method mix, average ticket, weekday-by-hour heatmap, top 20 products ranking, cancellation/rejection/refund rates, loyalty points granted and reversed, latest 20 menu publications, and approximate public menu views.
-3. In-process public menu view counting (`MenuViews`) without cookies, IPs, stored user agents or SQLite queries on `/c/{slug}` (section 17, ADR-015).
-4. CSV historical sales import (`GET`/`POST /dashboard/analytics/imports`, `GET /dashboard/analytics/imports/{id}`, `POST .../apply`, `POST .../revert`; operation `analytics.import.run`, capability `analytics.import`) with validation, preview, atomic apply and revert.
-5. CSV export of advanced report results (`POST /dashboard/analytics/exports`, `GET /dashboard/analytics/exports/{id}`) while `analytics.reports.advanced` is active. Four kinds: `daily`, `hourly`, `channels`, `products`. The free owner-only `data.export` operation belongs to QR Core, not to Analytics.
-6. Server-rendered inline SVG column charts and HTML heatmap (`src/rendering/analytics/charts.rs`) with collapsible accessible data tables, strict CSP, external progressive JS (`static/js/analytics.js`) for tooltips and live locale formatting, and full `pt-BR`/`en`/`es` parity.
-7. Operator rebuild command `qrcardapio analytics rebuild` and hourly retention/cleanup job (`src/application/analytics/jobs.rs`).
+2. Second idempotent outbox consumer `analytics.operations` (`src/application/analytics/operations.rs`) processing `KitchenTicketReady`, `OrderReady`, `OrderCompleted`, `DeliveryCompleted` and `CashRegisterClosed` into `DurationAggregate` (`ticket_prep`, `order_prep`, `order_delivery`, `courier_trip` with four fixed histogram bands) and `CashSessionAggregate`.
+3. Advanced report page `GET /dashboard/analytics` (operation `analytics.report.advanced`): trailing presets (7, 30, 90, 365 days), custom date ranges up to 366 days, equal-length comparison (`previous`, `year`, `none`), explicit source filter (`live`, `import`, `all`), channel mix, payment-method mix, average ticket, weekday-by-hour heatmap, top 20 products ranking, cancellation/rejection/refund rates, loyalty points granted and reversed, latest 20 menu publications, approximate public menu views, monthly goals (`POST /dashboard/analytics/goals`, last 6 months history), and next-7-days weekday-average forecast (live only).
+4. Times and closed cash sessions page `GET /dashboard/analytics/operations` (operation `analytics.report.advanced`) with minutes/hours formatting, sample counts ("poucos dados" below 5), histogram bands, weekday-by-hour heatmap, station table, dashboard-only courier table, closed POS cash sessions with difference totals and POS report links, and direct owner-only CSV download `GET /dashboard/analytics/operations.csv` (no stored file).
+5. On-read dashboard overview alerts (at most three: weak sales, high rejections, slow kitchen), computed only when `analytics.report` is granted (zero extra queries otherwise).
+6. Read-only QR Connect exposure via scope `analytics.read`, operation `analytics.report.read`, and `GET /api/v1/reports/{sales,channels,products,times}` with double authorization (Connect and Analytics) and no courier, operator, register or consumer data.
+7. In-process public menu view counting (`MenuViews`) without cookies, IPs, stored user agents or SQLite queries on `/c/{slug}` (section 17, ADR-015).
+8. CSV historical sales import (`GET`/`POST /dashboard/analytics/imports`, `GET /dashboard/analytics/imports/{id}`, `POST .../apply`, `POST .../revert`; operation `analytics.import.run`, capability `analytics.import`) with validation, preview, atomic apply and revert.
+9. CSV export of advanced report results (`POST /dashboard/analytics/exports`, `GET /dashboard/analytics/exports/{id}`) while `analytics.reports.advanced` is active. Four kinds: `daily`, `hourly`, `channels`, `products`. The free owner-only `data.export` operation belongs to QR Core, not to Analytics.
+10. Server-rendered inline SVG column charts and HTML heatmap (`src/rendering/analytics/charts.rs`) with collapsible accessible data tables, strict CSP, external progressive JS (`static/js/analytics.js`) for tooltips and live locale formatting, and full `pt-BR`/`en`/`es` parity.
+11. Operator rebuild command `qrcardapio analytics rebuild` (resets both consumers and clears live sales, timing and cash session tables; preserves goals, imports and menu views) and hourly retention/cleanup job (`src/application/analytics/jobs.rs`).
 
 ## 5. Future scope
 
-- Reports per cash session. QR POS has its own session report.
-- Exposure of aggregates through QR Connect (`/api/v1/...`), only after Connect is implemented and the read scope is contracted.
 - Scheduled report emails (depends on the planned `notifications` component).
-- Kitchen preparation-time and delivery-time analysis (requires consuming `KitchenTicketReady`, `DeliveryCompleted` and friends; not in the contract today).
-- Forecasting and anomaly alerts.
+- Stored CSV exports for times and cash sessions (requires a new table/folder outside `analytics_export_jobs`).
 - Anonymized cross-establishment benchmarks (requires legal review and explicit opt-in).
+- Statistical/ML forecasting, external holiday/weather inputs, and exact percentiles.
 - XLSX export (only CSV in MVP to avoid new dependencies).
 
 ## 6. Domain entities
@@ -71,6 +73,9 @@ Not targeted: consumers, couriers, cashiers, kitchen operators, integration cred
 | `ChannelAggregate` | Channel and payment-method mix per day. | `establishment_id`, `local_date`, `channel`, `payment_method`, `source`, order counts, `gross_centavos`, `refunded_centavos` |
 | `ImportJob` | One CSV historical import. | `id`, `establishment_id`, `file_sha256`, `kind` (`sales`/`products`), `status` (`staging`/`preview`/`applied`/`reverted`), `row_count`, `quantity`, `gross_centavos`, `first_date`, `last_date`, `created_by`, timestamps |
 | `ExportJob` | One generated export file. | `id`, `establishment_id`, `kind` (`daily`/`hourly`/`channels`/`products`), `source` (`live`/`import`/`all`), `period_from`, `period_to`, `row_count`, `created_by`, `created_at`, `expires_at` |
+| `DurationAggregate` | Preparation and delivery durations per hour, kind and opaque subject id. | `establishment_id`, `local_date`, `hour`, `kind`, `subject_id`, `samples`, `total_seconds`, `max_seconds`, 4 histogram counters |
+| `CashSessionAggregate` | Snapshot of a closed POS cash session (never summed into daily sales). | `establishment_id`, `cash_session_id`, `business_date`, `cash_register_id`, `opened_at`, `closed_at`, expected/counted/difference per tender, sales/gross/discount/refunds |
+| `Goal` | Monthly net-sales or order target. | `establishment_id`, `month`, `metric` (`net_sales`/`orders`), `target`, `updated_by`, `updated_at` |
 
 Supporting technical records (not domain entities): `analytics_publications`, `analytics_menu_views`, `analytics_import_rows`, and the shared dispatcher tables `event_consumer_receipts`, `event_consumer_failures` and `event_consumer_checkpoints` (section 18).
 
@@ -123,6 +128,7 @@ Analytics **never**: emits domain events, creates Orders from imports, produces 
 | Operation | Roles | Capability | After expiry | Status | Source |
 |---|---|---|---|---|---|
 | `analytics.report.advanced` | `owner`, `manager` | `analytics.reports.advanced` | `deny` | `implemented` (`lifecycle: internal_preview`) | authorization-rules.json |
+| `analytics.report.read` | `integration_credential` | `analytics.reports.advanced` | `deny` | `implemented` (`lifecycle: internal_preview`) | authorization-rules.json |
 | `analytics.import.run` | `owner`, `manager` | `analytics.import` | `deny` | `implemented` (`lifecycle: internal_preview`) | authorization-rules.json |
 
 `data.export` (`owner`, no capability, `allow`) is a QR Core operation for LGPD portability, never tied to a module lifecycle; it is not an Analytics operation and works whether or not Analytics is purchased.
@@ -172,6 +178,10 @@ None. `events.publishes` is empty in [analytics.json](../../contracts/modules/an
 | `PaymentRefunded` | Consumed | `commerce.payments` | Refund totals and rates on the refund date using channel and method from `order_facts::payment_origin_in`. |
 | `LoyaltyPointsGranted` | Consumed | `loyalty` | Daily `points_granted` sum (no `wallet_id`). |
 | `LoyaltyPointsReversed` | Consumed | `loyalty` | Daily `points_reversed` sum for reversed credits only (`ledger_facts::is_credit_in`, no `wallet_id`). |
+| `KitchenTicketReady` | Consumed (`analytics.operations`) | `kitchen` | `ticket_prep` duration per station via `kitchen::ticket_facts::timing_in`. |
+| `OrderReady` | Consumed (`analytics.operations`) | `commerce` | `order_prep` duration via `commerce::order_facts::timing_in` (skips `counter` and scheduled orders without `preparing_at`). |
+| `DeliveryCompleted` | Consumed (`analytics.operations`) | `fleet` | `courier_trip` duration per courier via `fleet::delivery_facts::timing_in` (last attempt). |
+| `CashRegisterClosed` | Consumed (`analytics.operations`) | `pos` | Closed cash session reconciliation snapshot via `pos::session_facts::closed_session_in`. |
 | `PosSaleRegistered` | Implemented by QR POS, not consumed | `pos` | Counter sales count through `OrderCreated` and `PaymentConfirmed`; consuming it would count them twice. |
 
 Consumer rules: registered as consumer `analytics` in `src/application/commerce/worker.rs`; runs under the platform `system` role for every establishment without checking the Analytics entitlement (ADR-015); idempotent via `event_consumer_receipts`; no global ordering assumed. An event that refers to an order, payment or ledger entry its establishment does not have returns a retryable error instead of guessing a channel. Unsupported `event_version` values fail and retry until dead-lettered, never partially applied.
@@ -182,7 +192,11 @@ All eight routes are implemented behind the `internal_preview` lifecycle gate (`
 
 | Method | Path | Audience | Status | Behavior |
 |---|---|---|---|---|
-| `GET` | `/dashboard/analytics` | `member` | `internal_preview` | Askama SSR report; `TenantContext`; `authorize(analytics.report.advanced)`; query `days`, `from`, `to`, `compare`, `source`. |
+| `GET` | `/dashboard/analytics` | `member` | `internal_preview` | Askama SSR report; `TenantContext`; `authorize(analytics.report.advanced)`; query `days`, `from`, `to`, `compare`, `source`. Includes monthly goals and 7-day forecast. |
+| `GET` | `/dashboard/analytics/operations` | `member` | `internal_preview` | Preparation/delivery durations, histogram bands, heatmap, station and courier tables, and closed cash sessions; `authorize(analytics.report.advanced)`. |
+| `GET` | `/dashboard/analytics/operations.csv` | `member` | `internal_preview` | Direct in-memory CSV download of the times tables (no stored file); `authorize(data.export)` + `authorize(analytics.report.advanced)`. |
+| `POST` | `/dashboard/analytics/goals` | `member` | `internal_preview` | `_csrf` verified; `authorize(analytics.report.advanced)`; saves or clears (blank) monthly `net_sales` and `orders` targets. |
+| `GET` | `/api/v1/reports/{sales,channels,products,times}` | `integration_credential` | `internal_preview` | QR Connect API with scope `analytics.read` and double authorization (`connect.api.call` + `analytics.report.read`). Integer centavos and seconds; no courier, operator, register or customer data. |
 | `GET` | `/dashboard/analytics/imports` | `member` | `internal_preview` | Upload form, CSV format guide, downloadable sample CSVs (`static/samples/analytics-{sales,products}.csv`) and latest 50 imports; `authorize(analytics.import.run)`. |
 | `POST` | `/dashboard/analytics/imports` | `member` | `internal_preview` | Multipart CSV upload (6 MiB body limit); `_csrf` verified; `authorize(analytics.import.run)`; `analytics_account` rate limit (10/min); redirects to the preview page on success or returns `422` with error key and line number. |
 | `GET` | `/dashboard/analytics/imports/{id}` | `member` | `internal_preview` | Import summary, first 20 staged rows (when still present) and apply/discard/revert actions; `authorize(analytics.import.run)`. |
@@ -216,6 +230,9 @@ Migration: `migrations/20261225000031_qr_analytics_foundation.sql` (expand-only,
 | `analytics_import_jobs` | `id` | `file_sha256`, `kind`, `status`, totals and date range. Partial unique index `uq_analytics_import_live_file` prevents duplicate `(establishment_id, file_sha256)` while `preview` or `applied`. |
 | `analytics_import_rows` | `(import_id, row_no)` | Includes `establishment_id`; kept while `preview`/`applied` to allow exact revert, deleted on revert. |
 | `analytics_export_jobs` | `id` | `kind`, `source`, `period_from`, `period_to`, `row_count`, `created_by`, `created_at`, `expires_at`. CSV files live in `DATA_DIR/analytics-exports/{establishment_id}/{id}.csv` via `resolve_safe_subpath`. |
+| `analytics_duration_aggregates` | `(establishment_id, local_date, hour, kind, subject_id)` | Migration `20261227000046`; `samples`, `total_seconds`, `max_seconds`, 4 histogram counters (`b_le_15m`, `b_15_30m`, `b_30_45m`, `b_gt_45m`). |
+| `analytics_cash_sessions` | `(establishment_id, cash_session_id)` | Migration `20261227000046`; closing reconciliation snapshot (expected/counted/diff per tender, sales/gross/discount/refunds). Indexed on `(establishment_id, business_date DESC, closed_at DESC)`. |
+| `analytics_goals` | `(establishment_id, month, metric)` | Migration `20261227000046`; monthly `net_sales` (centavos) or `orders` targets (`CHECK > 0`). Preserved on rebuild. |
 
 Applied events are tracked by the shared dispatcher table `event_consumer_receipts` (`(consumer, event_id)`), not a separate Analytics table. Queries live in `src/infrastructure/database/queries/analytics_{aggregates,exports,imports,menu_views,reports}.rs`.
 
@@ -259,10 +276,10 @@ Analytics works standalone. With no other commercial module, the establishment c
 | QR Menu | Publication timeline (`CatalogPublished`) and approximate menu view counts (`MenuViews`). |
 | QR Delivery | Delivery and pickup orders, payments, refunds, rejections, cancellations. |
 | QR Tables | Table orders and their payments through Commerce Core events. |
-| QR Kitchen / QR Fleet | No consumed events in contract version 1; only their effect on order events is visible. |
+| QR Kitchen / QR Fleet | `analytics.operations` consumes `KitchenTicketReady` and `DeliveryCompleted`, reading timestamps and labels via `ticket_facts` and `delivery_facts` (no personal names stored; courier breakdown stays on dashboard only). |
 | QR Loyalty | Points granted and reversed per period. |
-| QR POS | Counter sales count through the order and payment events. `application::pos::tender_facts` gives the split of each payment and refund by method. |
-| QR Connect | Future read exposure of aggregates. |
+| QR POS | Counter sales count through order/payment events (`tender_facts` split by method). `analytics.operations` also consumes `CashRegisterClosed` via `session_facts`. |
+| QR Connect | Read-only exposure via `analytics.read` and `GET /api/v1/reports/{sales,channels,products,times}` with double authorization (`connect.api.call` + `analytics.report.read`). |
 
 ## 24. Behavior after suspension or cancellation
 

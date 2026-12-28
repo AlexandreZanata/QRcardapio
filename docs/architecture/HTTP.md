@@ -141,7 +141,11 @@ All routes are implemented behind the `internal_preview` lifecycle gate (`src/ht
 
 | Method | Path | Operation | Notes |
 |---|---|---|---|
-| `GET` | `/dashboard/analytics` | `analytics.report.advanced` | SSR report with query `days`, `from`, `to`, `compare` (`previous`, `year`, `none`) and `source` (`live`, `import`, `all`). Max 366 days; default 30 trailing days. |
+| `GET` | `/dashboard/analytics` | `analytics.report.advanced` | SSR report with query `days`, `from`, `to`, `compare` (`previous`, `year`, `none`) and `source` (`live`, `import`, `all`). Max 366 days; default 30 trailing days. Includes monthly goals and 7-day weekday-average forecast. |
+| `GET` | `/dashboard/analytics/operations` | `analytics.report.advanced` | Preparation/delivery timings (minutes/hours), histogram bands, weekday×hour heatmap (`kind`), station and courier tables, and closed POS cash sessions (when present). |
+| `GET` | `/dashboard/analytics/operations.csv` | `data.export` + `analytics.report.advanced` | Direct owner-only in-memory CSV download of the times tables (no stored file, formula-escaped, `no-store`). |
+| `POST` | `/dashboard/analytics/goals` | `analytics.report.advanced` | `_csrf` verified; saves or clears (blank) monthly `net_sales` and `orders` targets. |
+| `GET` | `/api/v1/reports/{sales,channels,products,times}` | `connect.api.call` + `analytics.report.read` | Bearer API with scope `analytics.read`; optional `from`/`to`/`days` (default 30, invalid → `422`) and `source` (sales/channels/products). Integer centavos and seconds; no courier, operator, register or consumer data. |
 | `GET` | `/dashboard/analytics/imports` | `analytics.import.run` | Upload form, format guide, sample CSV links and latest 50 imports. |
 | `POST` | `/dashboard/analytics/imports` | `analytics.import.run` | Multipart UTF-8 CSV (6 MiB body limit, 5 MiB file limit, 50,000 rows), `analytics_account` rate limit (10/min). Redirects to preview or returns `422` with error key and line number. |
 | `GET` | `/dashboard/analytics/imports/{id}` | `analytics.import.run` | Summary, first 20 staged rows and apply/discard/revert actions. |

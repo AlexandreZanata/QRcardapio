@@ -49,6 +49,8 @@ pub enum ConnectScope {
     OrdersRead,
     #[serde(rename = "payments.read")]
     PaymentsRead,
+    #[serde(rename = "analytics.read")]
+    AnalyticsRead,
     #[serde(rename = "catalog.write")]
     CatalogWrite,
     #[serde(rename = "catalog.publish")]
@@ -58,12 +60,18 @@ pub enum ConnectScope {
 }
 
 impl ConnectScope {
-    pub const READ: [Self; 3] = [Self::CatalogRead, Self::OrdersRead, Self::PaymentsRead];
-    pub const WRITE: [Self; 3] = [Self::CatalogWrite, Self::CatalogPublish, Self::OrdersWrite];
-    pub const ALL: [Self; 6] = [
+    pub const READ: [Self; 4] = [
         Self::CatalogRead,
         Self::OrdersRead,
         Self::PaymentsRead,
+        Self::AnalyticsRead,
+    ];
+    pub const WRITE: [Self; 3] = [Self::CatalogWrite, Self::CatalogPublish, Self::OrdersWrite];
+    pub const ALL: [Self; 7] = [
+        Self::CatalogRead,
+        Self::OrdersRead,
+        Self::PaymentsRead,
+        Self::AnalyticsRead,
         Self::CatalogWrite,
         Self::CatalogPublish,
         Self::OrdersWrite,
@@ -74,6 +82,7 @@ impl ConnectScope {
             Self::CatalogRead => "catalog.read",
             Self::OrdersRead => "orders.read",
             Self::PaymentsRead => "payments.read",
+            Self::AnalyticsRead => "analytics.read",
             Self::CatalogWrite => "catalog.write",
             Self::CatalogPublish => "catalog.publish",
             Self::OrdersWrite => "orders.write",
@@ -96,6 +105,7 @@ impl ConnectScope {
             Self::CatalogRead => "connect.scope.catalog_read",
             Self::OrdersRead => "connect.scope.orders_read",
             Self::PaymentsRead => "connect.scope.payments_read",
+            Self::AnalyticsRead => "connect.scope.analytics_read",
             Self::CatalogWrite => "connect.scope.catalog_write",
             Self::CatalogPublish => "connect.scope.catalog_publish",
             Self::OrdersWrite => "connect.scope.orders_write",
@@ -104,6 +114,7 @@ impl ConnectScope {
 
     pub const fn hint_i18n_key(self) -> Option<&'static str> {
         match self {
+            Self::AnalyticsRead => Some("connect.scope.analytics_read_hint"),
             Self::CatalogWrite => Some("connect.scope.catalog_write_hint"),
             Self::CatalogPublish => Some("connect.scope.catalog_publish_hint"),
             Self::OrdersWrite => Some("connect.scope.orders_write_hint"),

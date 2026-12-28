@@ -139,6 +139,7 @@ pub enum Operation {
     LoyaltyRewardConfigure,
     LoyaltyRewardRedeem,
     AnalyticsReportAdvanced,
+    AnalyticsReportRead,
     AnalyticsImportRun,
     ConfigureCustomDomain,
     PosSaleRegister,
@@ -230,7 +231,7 @@ const KITCHEN_CREATE_ACTORS: &[ActorRole] = &[
 ];
 
 impl Operation {
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 62] = [
         Self::PublishMenu,
         Self::UnpublishMenu,
         Self::EditMenuDraft,
@@ -269,6 +270,7 @@ impl Operation {
         Self::LoyaltyRewardConfigure,
         Self::LoyaltyRewardRedeem,
         Self::AnalyticsReportAdvanced,
+        Self::AnalyticsReportRead,
         Self::AnalyticsImportRun,
         Self::ConfigureCustomDomain,
         Self::PosSaleRegister,
@@ -334,6 +336,7 @@ impl Operation {
             Self::LoyaltyRewardConfigure => "loyalty.reward.configure",
             Self::LoyaltyRewardRedeem => "loyalty.reward.redeem",
             Self::AnalyticsReportAdvanced => "analytics.report.advanced",
+            Self::AnalyticsReportRead => "analytics.report.read",
             Self::AnalyticsImportRun => "analytics.import.run",
             Self::ConfigureCustomDomain => "branding.custom_domain.configure",
             Self::PosSaleRegister => "pos.sale.register",
@@ -402,9 +405,10 @@ impl Operation {
             | Self::PosCashRegisterOpen
             | Self::PosCashMovementRegister
             | Self::PosCashRegisterClose => POS_COUNTER_ACTORS,
-            Self::ConnectApiCall | Self::ConnectCatalogWrite | Self::ConnectOrderPlace => {
-                INTEGRATION_CREDENTIAL_ONLY
-            }
+            Self::ConnectApiCall
+            | Self::ConnectCatalogWrite
+            | Self::ConnectOrderPlace
+            | Self::AnalyticsReportRead => INTEGRATION_CREDENTIAL_ONLY,
             Self::LoyaltyPointsCredit | Self::LoyaltyPointsDebit => LOYALTY_COUNTER_ACTORS,
             Self::LoyaltyRewardRedeem => LOYALTY_REDEEM_ACTORS,
             Self::FleetDeliveryComplete => FLEET_COMPLETE_ACTORS,
@@ -453,7 +457,9 @@ impl Operation {
             Self::LoyaltyRewardConfigure | Self::LoyaltyRewardRedeem => {
                 Some(Capability::LoyaltyRewardManage)
             }
-            Self::AnalyticsReportAdvanced => Some(Capability::AnalyticsReportsAdvanced),
+            Self::AnalyticsReportAdvanced | Self::AnalyticsReportRead => {
+                Some(Capability::AnalyticsReportsAdvanced)
+            }
             Self::AnalyticsImportRun => Some(Capability::AnalyticsImport),
             Self::ConfigureCustomDomain => Some(Capability::BrandingCustomDomain),
             Self::PosSaleRegister | Self::PosStockAdjust => Some(Capability::PosSaleCreate),

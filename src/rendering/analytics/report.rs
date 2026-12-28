@@ -4,9 +4,13 @@ use askama::Template;
 use chrono::NaiveDate;
 
 use super::charts::{self, ColumnChart, Heatmap, Series, Unit};
+use super::insights::format_goal_money_input;
 use super::{format_date, format_day, format_percent};
 use crate::application::analytics::exports::ExportKind;
+use crate::application::analytics::goals::GoalsReport;
 use crate::application::analytics::reports::{Report, TOP_PRODUCTS, Totals};
+use crate::domain::analytics::goals::GoalMetric;
+use crate::domain::analytics::insights::ForecastDay;
 use crate::domain::analytics::metrics::{Sales, change_bps, ratio_bps};
 use crate::domain::analytics::period::{Compare, Period};
 use crate::domain::analytics::{NO_METHOD, SourceFilter};
@@ -69,6 +73,8 @@ pub struct ReportTemplate {
     pub source: SourceFilter,
     pub view: ReportView,
     pub exports: Vec<ExportJob>,
+    pub goals: GoalsReport,
+    pub forecast: Vec<ForecastDay>,
 }
 
 pub struct ReportView {
@@ -176,6 +182,28 @@ impl ReportTemplate {
             self.compare.as_str(),
             self.source.as_str()
         )
+    }
+
+    fn goal_month(&self) -> String {
+        self.goals.month.as_string()
+    }
+
+    fn goal_net_input(&self) -> String {
+        self.goals.current[0]
+            .target
+            .map(|c| format_goal_money_input(c, self.page.locale))
+            .unwrap_or_default()
+    }
+
+    fn goal_orders_input(&self) -> String {
+        self.goals.current[1]
+            .target
+            .map(|n| n.to_string())
+            .unwrap_or_default()
+    }
+
+    fn is_net_goal(&self, metric: &GoalMetric) -> bool {
+        *metric == GoalMetric::NetSales
     }
 }
 

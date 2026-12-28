@@ -22,6 +22,12 @@
       "summary": "Read order payment states and integer centavos amounts without consumer personal data."
     },
     {
+      "id": "analytics.read",
+      "category": "analytics",
+      "access": "read",
+      "summary": "Read aggregated sales, channel, product and timing reports in integer centavos and seconds, without courier, operator or consumer personal data. Requires QR Analytics."
+    },
+    {
       "id": "catalog.write",
       "category": "catalog",
       "access": "write",
