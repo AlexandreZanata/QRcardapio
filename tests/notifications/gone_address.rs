@@ -7,7 +7,9 @@ use sqlx::SqlitePool;
 
 use qrcardapio::application::notifications::send::deliver_pending;
 use qrcardapio::domain::entitlements::MemberRole;
-use qrcardapio::domain::notifications::{MAX_DEVICES_PER_ACCOUNT, NotificationKind, Surface};
+use qrcardapio::domain::notifications::{
+    GONE_RECHECK_SECONDS, MAX_DEVICES_PER_ACCOUNT, NotificationKind, Surface,
+};
 use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::database::queries::notification_queue;
 use qrcardapio::infrastructure::web_push::DeliveryResult;
@@ -16,15 +18,30 @@ use crate::device_routes::{TEAM_URL, register, registered_id, registration};
 use crate::support::{get, post_form};
 use crate::{ENFORCEMENT, Fixture, enqueue_test_notice, html, register_browser, sub_endpoint};
 
-/// Sends one notice to the device and lets the provider answer that the address does not exist.
+/// Sends what is due and lets the provider give `answer`. Returns how many notices were sent.
+async fn send_with(f: &Fixture, now: DateTime<Utc>, answer: DeliveryResult) -> usize {
+    deliver_pending(
+        &f.pool,
+        &f.cat,
+        ENFORCEMENT,
+        now,
+        move |_| async move { answer },
+    )
+    .await
+    .unwrap()
+}
+
+/// Sends one notice to the device and lets the provider answer, every time it is asked, that the
+/// address does not exist.
 async fn report_gone(f: &Fixture, device: &str, key: &str, now: DateTime<Utc>) {
     assert!(enqueue_test_notice(&f.pool, &f.est, device, "google", key, now).await);
-    let sent = deliver_pending(&f.pool, &f.cat, ENFORCEMENT, now, |_| async {
-        DeliveryResult::Gone
-    })
-    .await
-    .unwrap();
-    assert_eq!(sent, 1);
+    let mut at = now;
+    assert_eq!(send_with(f, at, DeliveryResult::Gone).await, 1);
+    for wait in GONE_RECHECK_SECONDS {
+        assert!(endpoints(&f.pool).await.iter().all(Option::is_some));
+        at += Duration::seconds(wait);
+        assert_eq!(send_with(f, at, DeliveryResult::Gone).await, 1);
+    }
 }
 
 /// Queues a team notice as a table call or an order does. Returns how many devices get it.
@@ -126,6 +143,45 @@ async fn kinds_that_were_off_stay_off_after_the_address_was_reported_gone() {
     );
     let page = html(get(&f.app, &waiter, "/dashboard/notifications").await).await;
     assert!(page.contains(&device));
+}
+
+/// A push service may say for some seconds that an address it has just created is gone.
+#[tokio::test]
+async fn a_new_address_reported_gone_for_a_moment_is_kept_and_gets_the_notice() {
+    let f = Fixture::new("notify-gone-moment").await;
+    f.grant_all_modules(&f.est, &f.owner.account.id).await;
+    let now = Utc::now();
+    let new = sub_endpoint("google", "new");
+    let device = f
+        .register_team_device(&f.owner.account.id, MemberRole::Owner, &new, now)
+        .await;
+    let outcome = async |key: &str| -> (i64, Option<String>) {
+        sqlx::query_as("SELECT attempts, outcome FROM notification_queue WHERE subject_key = ?")
+            .bind(key)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap()
+    };
+
+    assert!(enqueue_test_notice(&f.pool, &f.est, &device, "google", "test:moment", now).await);
+    assert_eq!(send_with(&f, now, DeliveryResult::Gone).await, 1);
+    let soon = now + Duration::seconds(GONE_RECHECK_SECONDS[0] - 1);
+    assert_eq!(send_with(&f, soon, DeliveryResult::Delivered).await, 0);
+    let next = now + Duration::seconds(GONE_RECHECK_SECONDS[0]);
+    assert_eq!(send_with(&f, next, DeliveryResult::Delivered).await, 1);
+    assert_eq!(outcome("test:moment").await, (2, Some("delivered".into())));
+    assert_eq!(endpoints(&f.pool).await, [Some(new.clone())]);
+
+    // Without time for another try the notice ends, but one answer does not erase the address.
+    assert!(enqueue_test_notice(&f.pool, &f.est, &device, "google", "test:late", next).await);
+    sqlx::query("UPDATE notification_queue SET expires_at = ? WHERE subject_key = 'test:late'")
+        .bind(next.timestamp() + GONE_RECHECK_SECONDS[0])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(send_with(&f, next, DeliveryResult::Gone).await, 1);
+    assert_eq!(outcome("test:late").await, (1, Some("expired".into())));
+    assert_eq!(endpoints(&f.pool).await, [Some(new)]);
 }
 
 #[tokio::test]

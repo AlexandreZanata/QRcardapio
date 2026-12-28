@@ -11,7 +11,7 @@ use qrcardapio::application::notifications::send::deliver_pending;
 use qrcardapio::domain::entitlements::MemberRole;
 use qrcardapio::domain::events::EventType;
 use qrcardapio::domain::notifications::{
-    MAX_PENDING_QUEUE_PER_EST, NotificationKind, PushProvider,
+    GONE_RECHECK_SECONDS, MAX_PENDING_QUEUE_PER_EST, NotificationKind, PushProvider,
 };
 use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::database::queries::{notification_claims, notification_queue};
@@ -413,13 +413,17 @@ async fn replay_old_events_gone_retry_lease_and_queue_cap() {
         .unwrap();
     assert_eq!(count, 1);
 
-    // Gone erases the address of the device, so nothing is sent to it any more.
-    let gone_claimed = deliver_pending(&f.pool, &f.cat, ENFORCEMENT, Utc::now(), |_| async {
-        DeliveryResult::Gone
-    })
-    .await
-    .unwrap();
-    assert_eq!(gone_claimed, 1);
+    // Gone, also on the later tries, erases the address, so nothing is sent to it any more.
+    let mut at = Utc::now();
+    for wait in [0, GONE_RECHECK_SECONDS[0], GONE_RECHECK_SECONDS[1]] {
+        at += chrono::Duration::seconds(wait);
+        let gone_claimed = deliver_pending(&f.pool, &f.cat, ENFORCEMENT, at, |_| async {
+            DeliveryResult::Gone
+        })
+        .await
+        .unwrap();
+        assert_eq!(gone_claimed, 1);
+    }
     let address: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
         "SELECT endpoint, p256dh, auth_secret FROM notification_devices WHERE id = ?",
     )

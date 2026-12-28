@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 
 use super::{notification_devices, notification_orders};
 use crate::domain::notifications::{
-    LEASE_SECONDS, MAX_ATTEMPTS, MAX_IN_FLIGHT_PER_EST, PushProvider,
+    GONE_RECHECK_SECONDS, LEASE_SECONDS, MAX_ATTEMPTS, MAX_IN_FLIGHT_PER_EST, PushProvider,
 };
 use crate::error::AppResult;
 use crate::infrastructure::database::commerce_writes;
@@ -222,21 +222,26 @@ pub async fn record_result(
     gone_target: Option<GoneTarget<'_>>,
     now_unix: i64,
 ) -> AppResult<bool> {
-    let retry_at = match result {
+    let wait = match result {
         DeliveryResult::Retry { after_seconds } if notice.attempts < MAX_ATTEMPTS => {
             let backoff = (1_i64 << notice.attempts.clamp(0, 6)).min(60);
-            let candidate =
-                now_unix.saturating_add(after_seconds.unwrap_or(0).clamp(backoff, 3600));
-            (candidate < notice.expires_at).then_some(candidate)
+            Some(after_seconds.unwrap_or(0).clamp(backoff, 3600))
         }
+        DeliveryResult::Gone => usize::try_from(notice.attempts - 1)
+            .ok()
+            .and_then(|earlier| GONE_RECHECK_SECONDS.get(earlier).copied()),
         _ => None,
     };
+    let gone_confirmed = result == DeliveryResult::Gone && wait.is_none();
+    let retry_at = wait
+        .map(|seconds| now_unix.saturating_add(seconds))
+        .filter(|candidate| *candidate < notice.expires_at);
     let outcome = retry_at.is_none().then_some(match result {
         DeliveryResult::Delivered => "delivered",
         DeliveryResult::Rejected => "rejected",
-        DeliveryResult::Gone => "gone",
+        DeliveryResult::Gone if gone_confirmed => "gone",
         DeliveryResult::Retry { .. } if notice.attempts >= MAX_ATTEMPTS => "exhausted",
-        DeliveryResult::Retry { .. } => "expired",
+        DeliveryResult::Gone | DeliveryResult::Retry { .. } => "expired",
     });
 
     let (_turn, mut tx) = commerce_writes::begin(pool).await?;
@@ -268,7 +273,7 @@ pub async fn record_result(
                     .await?;
                 }
             }
-            DeliveryResult::Gone => {
+            DeliveryResult::Gone if gone_confirmed => {
                 if let Some(target) = gone_target {
                     if let Some(device_id) = notice.device_id.as_deref() {
                         if let Some(account_id) = target.account_id {
@@ -294,7 +299,7 @@ pub async fn record_result(
                     }
                 }
             }
-            DeliveryResult::Rejected | DeliveryResult::Retry { .. } => {}
+            DeliveryResult::Gone | DeliveryResult::Rejected | DeliveryResult::Retry { .. } => {}
         }
     }
 

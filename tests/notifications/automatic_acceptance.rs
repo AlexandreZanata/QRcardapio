@@ -7,7 +7,7 @@ use super::*;
 use qrcardapio::application::connect::automations::runner::{RunnerCtx, run_due};
 
 /// A shop with every module, one phone of the owner and one acceptance rule.
-async fn shop(slug: &str, amount: i64) -> (Fixture, DateTime<Utc>) {
+async fn shop(slug: &str, amount: i64) -> Fixture {
     let f = Fixture::new(slug).await;
     let now = Utc::now();
     f.grant_all_modules(&f.est, &f.owner.account.id).await;
@@ -19,8 +19,7 @@ async fn shop(slug: &str, amount: i64) -> (Fixture, DateTime<Utc>) {
     )
     .await;
     rule(&f, amount, now).await;
-    // The events of the test carry the real time and are read a moment later.
-    (f, now + Duration::seconds(5))
+    f
 }
 
 async fn rule(f: &Fixture, amount: i64, now: DateTime<Utc>) {
@@ -39,7 +38,9 @@ async fn rule(f: &Fixture, amount: i64, now: DateTime<Utc>) {
     .unwrap();
 }
 
-async fn place(f: &Fixture, order_id: &str, number: i64, now: DateTime<Utc>) {
+/// Places an order and hands its event to the consumers. Returns the clock of that moment: the event
+/// carries the real time, so the clock is read after it, however long the order took.
+async fn place(f: &Fixture, order_id: &str, number: i64) -> DateTime<Utc> {
     f.seed_order(
         &f.est,
         order_id,
@@ -48,20 +49,24 @@ async fn place(f: &Fixture, order_id: &str, number: i64, now: DateTime<Utc>) {
         "pickup",
         "pickup",
         "placed",
-        now,
+        Utc::now(),
     )
     .await;
-    f.append_and_dispatch(
-        EventType::OrderCreated,
-        &f.est,
-        order_id,
-        json!({
-            "order_id": order_id, "channel": "pickup", "total_centavos": 2500,
-            "item_count": 1, "catalog_version": 1
-        }),
-        now,
+    let mut tx = f.pool.begin().await.unwrap();
+    let payload = json!({
+        "order_id": order_id, "channel": "pickup", "total_centavos": 2500,
+        "item_count": 1, "catalog_version": 1
+    });
+    domain_events::append(
+        &mut tx,
+        &NewEvent::new(EventType::OrderCreated, &f.est, order_id, payload),
     )
-    .await;
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let now = Utc::now() + Duration::seconds(1);
+    while dispatch_batch(&f.pool, CONSUMERS, now).await.unwrap() != 0 {}
+    now
 }
 
 async fn run_rules(f: &Fixture, now: DateTime<Utc>) -> usize {
@@ -81,10 +86,10 @@ fn bodies(sent: &[Outgoing]) -> Vec<&str> {
 
 #[tokio::test]
 async fn the_notice_says_whether_an_automation_already_accepted_the_order() {
-    let (f, now) = shop("aceite-automatico", 3_000).await;
+    let f = shop("aceite-automatico", 3_000).await;
 
     // The sender comes first: it waits, without using an attempt.
-    place(&f, "first", 1, now).await;
+    let now = place(&f, "first", 1).await;
     assert!(f.drain_fake(now).await.is_empty());
     let attempts: i64 = sqlx::query_scalar("SELECT SUM(attempts) FROM notification_queue")
         .fetch_one(&f.pool)
@@ -96,13 +101,13 @@ async fn the_notice_says_whether_an_automation_already_accepted_the_order() {
     assert_eq!(bodies(&sent), ["Pedido #1 aceito automaticamente."]);
 
     // The automation comes first: same text.
-    place(&f, "second", 2, now).await;
+    let now = place(&f, "second", 2).await;
     assert_eq!(run_rules(&f, now).await, 1);
     let sent = f.drain_fake(now).await;
     assert_eq!(bodies(&sent), ["Pedido #2 aceito automaticamente."]);
 
     // The kitchen has started, still the first notice of this order.
-    place(&f, "third", 3, now).await;
+    let now = place(&f, "third", 3).await;
     assert_eq!(run_rules(&f, now).await, 1);
     sqlx::query("UPDATE orders SET state = 'preparing', version = version + 1 WHERE id = 'third'")
         .execute(&f.pool)
@@ -116,7 +121,7 @@ async fn the_notice_says_whether_an_automation_already_accepted_the_order() {
         .execute(&f.pool)
         .await
         .unwrap();
-    place(&f, "fourth", 4, now).await;
+    let now = place(&f, "fourth", 4).await;
     sqlx::query("UPDATE orders SET state = 'accepted', version = version + 1 WHERE id = 'fourth'")
         .execute(&f.pool)
         .await
@@ -126,10 +131,10 @@ async fn the_notice_says_whether_an_automation_already_accepted_the_order() {
 
 #[tokio::test]
 async fn an_order_that_the_rule_leaves_for_a_person_is_told_as_waiting() {
-    let (f, now) = shop("aceite-manual", 2_000).await;
+    let f = shop("aceite-manual", 2_000).await;
 
     // Above the amount of the rule: no run, no wait.
-    place(&f, "above", 1, now).await;
+    let now = place(&f, "above", 1).await;
     let sent = f.drain_fake(now).await;
     assert_eq!(bodies(&sent), ["Pedido #1 aguardando confirmação."]);
 
@@ -138,13 +143,13 @@ async fn an_order_that_the_rule_leaves_for_a_person_is_told_as_waiting() {
         .execute(&f.pool)
         .await
         .unwrap();
-    place(&f, "stuck", 2, now).await;
+    let now = place(&f, "stuck", 2).await;
     assert!(f.drain_fake(now + Duration::seconds(20)).await.is_empty());
     let sent = f.drain_fake(now + Duration::seconds(40)).await;
     assert_eq!(bodies(&sent), ["Pedido #2 aguardando confirmação."]);
 
     // A failed first try does not hold the notice either.
-    place(&f, "failed", 3, now).await;
+    let now = place(&f, "failed", 3).await;
     sqlx::query("UPDATE connect_automation_runs SET attempts = 1 WHERE order_id = 'failed'")
         .execute(&f.pool)
         .await
