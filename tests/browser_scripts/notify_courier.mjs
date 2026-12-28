@@ -5,6 +5,7 @@ import { FakeBrowser, FakeEl, KEY, flush } from "./notify_browser.mjs";
 
 const jsDir = process.argv[2];
 const ID_KEY = "qrc-courier-notify-unit1-ana";
+const ADDRESS_KEY = "qrc-courier-notify-address-unit1-ana";
 const REGISTER = "/courier/notifications";
 const TEXTS = {
   activate: "Turn on", disable: "Turn off", active: "On", inactive: "Off", blocked: "Blocked", unsupported: "None",
@@ -52,7 +53,7 @@ async function visit(browser, ids = "d1", knownIds = "d1 d8 d9") {
 const activeBrowser = () => {
   const browser = new FakeBrowser();
   browser.permission = "granted";
-  browser.subscribe();
+  browser.storage.set(ADDRESS_KEY, browser.subscribe().endpoint);
   browser.storage.set(ID_KEY, "d1");
   browser.answer({ id: "d1" });
   return browser;
@@ -97,6 +98,7 @@ for (const prepare of [
   assert.equal(browser.posts("/courier/notifications/d1/revoke").length, 1);
   assert.equal(page.status.textContent, TEXTS.inactive);
   assert.equal(browser.storage.has(ID_KEY), false);
+  assert.equal(browser.storage.has(ADDRESS_KEY), false);
   assert.deepEqual(page.hints(), ["off"]);
 }
 
@@ -134,7 +136,7 @@ for (const answer of [{ status: 200, redirected: true }, { status: 500 }, { offl
   await page.button.tap();
   assert.equal(browser.posts(REGISTER).length, 2);
   assert.equal(browser.unsubscribed.length, 1);
-  assert.deepEqual([...browser.storage.keys()].sort(), [ID_KEY, "qrc-notify-unit1-bia"].sort());
+  assert.deepEqual([...browser.storage.keys()].sort(), [ID_KEY, ADDRESS_KEY, "qrc-notify-unit1-bia"].sort());
   assert.equal(page.status.textContent, TEXTS.active);
 }
 

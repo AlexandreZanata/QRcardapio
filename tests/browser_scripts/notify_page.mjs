@@ -6,10 +6,11 @@ import { FakeBrowser, FakeEl, KEY, flush } from "./notify_browser.mjs";
 
 const jsDir = process.argv[2];
 const ID_KEY = "qrc-notify-unit1-ana";
+const ADDRESS_KEY = "qrc-notify-address-unit1-ana";
 const LEGACY_KEY = "qrc-delivery-push-unit1-ana";
 const REGISTER = "/dashboard/notifications/devices";
 
-function buildPage(deviceIds, knownIds) {
+function buildPage(deviceIds, knownIds, unit) {
   const badge = () => Object.assign(new FakeEl(), { hidden: true });
   const cards = deviceIds.map((id) => new FakeEl({ notifyDevice: id }, {
     "[data-device-current-badge]": [badge()],
@@ -24,7 +25,7 @@ function buildPage(deviceIds, knownIds) {
   const error = Object.assign(new FakeEl(), { hidden: true });
   const blockedHelp = new FakeEl();
   const iphoneHelp = new FakeEl();
-  const root = new FakeEl({ unit: "unit1", account: "ana", csrf: "csrf", publicKey: KEY, knownIds: knownIds.join(" ") }, {
+  const root = new FakeEl({ unit, account: "ana", csrf: "csrf", publicKey: KEY, knownIds: knownIds.join(" ") }, {
     "[data-notify-activate]": [button],
     "[data-notify-error]": [error],
     "[data-notify-state]": states,
@@ -40,8 +41,8 @@ function buildPage(deviceIds, knownIds) {
   };
 }
 
-async function visit(browser, deviceIds = [], knownIds = deviceIds) {
-  const page = buildPage(deviceIds, knownIds);
+async function visit(browser, deviceIds = [], knownIds = deviceIds, unit = "unit1") {
+  const page = buildPage(deviceIds, knownIds, unit);
   await browser.visit(jsDir, "notify-page.js", page.document);
   return page;
 }
@@ -103,7 +104,7 @@ for (const [knownIds, answer, assigned, shown] of [
 ]) {
   const browser = new FakeBrowser();
   browser.permission = "granted";
-  browser.subscribe();
+  browser.storage.set(ADDRESS_KEY, browser.subscribe().endpoint);
   browser.storage.set(ID_KEY, "d1");
   browser.answer(answer);
   const page = await visit(browser, [], knownIds);
@@ -112,6 +113,24 @@ for (const [knownIds, answer, assigned, shown] of [
   assert.ok(browser.posts(REGISTER).every((post) => !browser.unsubscribed.includes(post.body.endpoint)));
   assert.equal(browser.assigned, assigned);
   assert.deepEqual(page.shown(), shown);
+}
+
+// 3c. Two stores in one browser share its subscription. After a new password the first one asks for a
+//     new address and the second one takes the same, so the first keeps ringing.
+{
+  const browser = new FakeBrowser();
+  for (const [unit, id] of [["unit1", "d1"], ["unit2", "d2"]]) {
+    browser.answer({ id });
+    await (await visit(browser, [], [], unit)).button.tap();
+  }
+  const sent = () => browser.posts(REGISTER).map((post) => [post.body.device_id, post.body.endpoint.at(-1)]);
+  assert.deepEqual(sent(), [[null, "1"], [null, "1"]]);
+  for (const [unit, id] of [["unit1", "d1"], ["unit2", "d2"]]) {
+    browser.answer({ id });
+    await visit(browser, [], [id], unit);
+  }
+  assert.deepEqual(sent().slice(2), [["d1", "2"], ["d2", "2"]]);
+  assert.equal(browser.unsubscribed.length, 1);
 }
 
 // 4. Blocked and unsupported browsers open the right help and offer no button.
@@ -155,13 +174,13 @@ for (const [answer, kept] of [
 //    every unit. Her own ids, and those of the courier page, stay.
 {
   const browser = new FakeBrowser();
-  for (const key of ["qrc-notify-unit1-bia", "qrc-notify-unit2-bia", "qrc-notify-unit2-ana", "qrc-courier-notify-unit1-bia"]) {
+  for (const key of ["qrc-notify-unit1-bia", "qrc-notify-unit2-bia", "qrc-notify-address-unit2-bia", "qrc-notify-unit2-ana", "qrc-courier-notify-unit1-bia"]) {
     browser.storage.set(key, "x");
   }
   const page = await visit(browser);
   assert.equal(browser.storage.has("qrc-notify-unit1-bia"), true, "a visit forgets nobody");
   await page.button.tap();
-  assert.deepEqual([...browser.storage.keys()].sort(), ["qrc-courier-notify-unit1-bia", ID_KEY, "qrc-notify-unit2-ana"].sort());
+  assert.deepEqual([...browser.storage.keys()].sort(), ["qrc-courier-notify-unit1-bia", ID_KEY, ADDRESS_KEY, "qrc-notify-unit2-ana"].sort());
 }
 
 // 7. The address belongs to somebody else: a new one is made and sent, once.

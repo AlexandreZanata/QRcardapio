@@ -54,13 +54,16 @@ export function wasRevoked(response) {
   return !response.redirected && (response.ok || response.status === 404);
 }
 
-// Device id that the server gave to this browser, kept per unit and account under
-// `<prefix><unit>-<account>`.
+// Device id that the server gave to this browser and the push address it confirmed, kept per unit
+// and account under `<prefix><unit>-<account>` and `<prefix>address-<unit>-<account>`.
 export function deviceMemory(prefix, unit, account) {
   const key = `${prefix}${unit}-${account}`;
+  const addressKey = `${prefix}address-${unit}-${account}`;
   let current = null;
+  let address = null;
   try {
     current = localStorage.getItem(key);
+    address = localStorage.getItem(addressKey);
   } catch {
     // Storage is blocked: the id lives only while the page is open.
   }
@@ -68,18 +71,23 @@ export function deviceMemory(prefix, unit, account) {
     id: () => current,
     // `true` when the id is one of `ids`, separated by spaces: the server still has this browser.
     isIn: (ids) => Boolean(current) && ids.split(" ").includes(current),
-    save(id) {
+    address: () => address,
+    save(id, endpoint) {
       current = id;
+      address = endpoint;
       try {
         localStorage.setItem(key, id);
+        localStorage.setItem(addressKey, endpoint);
       } catch {
         // Storage is blocked.
       }
     },
     clear() {
       current = null;
+      address = null;
       try {
         localStorage.removeItem(key);
+        localStorage.removeItem(addressKey);
       } catch {
         // Storage is blocked.
       }
@@ -106,10 +114,10 @@ export function pushDevice({ publicKey, workerUrl, workerScope, registerUrl, csr
     return postJson(registerUrl, { _csrf: csrf, device_id: memory.id(), endpoint, ...keys });
   };
 
-  const remember = async (response) => {
+  const remember = async (response, subscription) => {
     if (!response.ok || response.redirected) throw new Error("register failed");
     const saved = await response.json();
-    memory.save(saved.id);
+    memory.save(saved.id, subscription.endpoint);
     memory.forgetOtherAccounts();
     return saved;
   };
@@ -130,9 +138,10 @@ export function pushDevice({ publicKey, workerUrl, workerScope, registerUrl, csr
     if (response.status === 409) {
       // The server has this address for somebody else: ask the browser for a new one, once.
       await subscription.unsubscribe();
-      response = await register(await subscribe(worker));
+      subscription = await subscribe(worker);
+      response = await register(subscription);
     }
-    return remember(response);
+    return remember(response, subscription);
   };
 
   return {
@@ -147,12 +156,14 @@ export function pushDevice({ publicKey, workerUrl, workerScope, registerUrl, csr
 
     // Tells the server the current address of a subscription that is already on.
     async refresh(subscription) {
-      return remember(await register(subscription));
+      return remember(await register(subscription), subscription);
     },
 
     // The server erased the address: after a new password, or because the push service said that it
-    // is gone. The browser may still show a gone one, so this asks for another.
+    // is gone. The browser may still show a gone one, so this asks for another. All units share the
+    // subscription of the browser: when another unit already renewed it, this one takes the same.
     async renew(subscription) {
+      if (subscription.endpoint !== memory.address()) return this.refresh(subscription);
       await subscription.unsubscribe();
       return activate();
     },
