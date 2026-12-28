@@ -43,7 +43,7 @@ function buildPage(ids, knownIds) {
   };
 }
 
-async function visit(browser, ids = "", knownIds = "d1 d8 d9") {
+async function visit(browser, ids = "d1", knownIds = "d1 d8 d9") {
   const page = buildPage(ids, knownIds);
   await browser.visit(jsDir, "notify-courier.js", page.document);
   return page;
@@ -200,6 +200,22 @@ for (const answer of [{ id: "d2" }, { offline: true }]) {
   assert.equal(page.status.textContent, TEXTS.inactive);
   assert.equal(page.button.textContent, TEXTS.activate);
   assert.deepEqual(browser.log, []);
+}
+
+// 9. The server erased the address of this phone and kept its row: the page asks the browser for a new
+//    one and says "on" only after the server confirmed it.
+for (const [answer, state] of [[{ id: "d1" }, "active"], [{ status: 500 }, "inactive"], [{ offline: true }, "inactive"]]) {
+  const browser = activeBrowser();
+  const old = browser.subscription.endpoint;
+  browser.answers = [answer];
+  const page = await visit(browser, "", "d1");
+  assert.equal(page.status.textContent, TEXTS[state]);
+  assert.deepEqual(browser.unsubscribed, [old]);
+  const sent = browser.posts(REGISTER);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body.device_id, "d1");
+  assert.notEqual(sent[0].body.endpoint, old);
+  assert.equal(page.bottom.children.length, state === "active" ? 1 : 0);
 }
 
 console.log("notify courier: ok");

@@ -28,15 +28,36 @@ pub fn decode_bounded(
 }
 
 /// An extended WebP announces the size of its canvas, and the decoder reserves memory for the lossy
-/// frame inside before it compares the two sizes. Every such frame starts with this chunk header and
-/// start code, wherever the file puts it.
+/// frame inside before it compares the two sizes. It takes that frame from a `VP8 ` chunk or, in an
+/// animation, from whatever chunk follows an `ALPH` one, so both are checked wherever they are.
 fn webp_frame_exceeds(raw_bytes: &[u8], max_edge: u32) -> bool {
-    raw_bytes.windows(18).any(|chunk| {
-        let edge = |at: usize| u32::from(u16::from_le_bytes([chunk[at], chunk[at + 1]]) & 0x3FFF);
-        chunk.starts_with(b"VP8 ")
-            && chunk[11..14] == [0x9D, 0x01, 0x2A]
-            && (edge(14) > max_edge || edge(16) > max_edge)
+    (0..raw_bytes.len()).any(|at| {
+        let frame = match raw_bytes.get(at..at + 4) {
+            Some(b"VP8 ") => Some(at),
+            Some(b"ALPH") => end_of_chunk(raw_bytes, at),
+            _ => None,
+        };
+        frame
+            .and_then(|start| raw_bytes.get(start..start.checked_add(18)?))
+            .is_some_and(|chunk| lossy_edge(chunk) > max_edge)
     })
+}
+
+/// Where the next chunk starts: after the name, the size, the data and the byte that pads it.
+fn end_of_chunk(raw_bytes: &[u8], at: usize) -> Option<usize> {
+    let size: [u8; 4] = raw_bytes.get(at + 4..at + 8)?.try_into().ok()?;
+    let size = usize::try_from(u32::from_le_bytes(size)).ok()?;
+    at.checked_add(8)?.checked_add(size)?.checked_add(size & 1)
+}
+
+/// Longest side in the 18 bytes of a chunk header and lossy frame header, or 0 when the start code
+/// of a frame is not there and the decoder refuses it.
+fn lossy_edge(chunk: &[u8]) -> u32 {
+    if chunk[11..14] != [0x9D, 0x01, 0x2A] {
+        return 0;
+    }
+    let edge = |at: usize| u32::from(u16::from_le_bytes([chunk[at], chunk[at + 1]]) & 0x3FFF);
+    edge(14).max(edge(16))
 }
 
 #[cfg(test)]
@@ -89,29 +110,54 @@ mod tests {
         ));
     }
 
+    fn webp_chunk(name: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let size = u32::try_from(data.len()).unwrap().to_le_bytes();
+        [&name[..], &size, data, &[0][..data.len() % 2]].concat()
+    }
+
+    /// An extended WebP with a canvas of 100 x 100 pixels.
+    fn webp_file(flags: u8, chunks: &[Vec<u8>]) -> Vec<u8> {
+        let canvas = webp_chunk(b"VP8X", &[flags, 0, 0, 0, 99, 0, 0, 99, 0, 0]);
+        webp_chunk(b"RIFF", &[b"WEBP", &canvas[..], &chunks.concat()].concat())
+    }
+
+    /// Start of a lossy frame of `edge` x `edge` pixels.
+    fn lossy_frame(edge: u16) -> Vec<u8> {
+        let size = edge.to_le_bytes();
+        [&[0x10, 0, 0, 0x9D, 0x01, 0x2A][..], &size, &size, &[0; 20]].concat()
+    }
+
     #[test]
     fn a_webp_frame_larger_than_its_canvas_is_refused() {
-        let chunk = |name: &[u8; 4], data: &[u8]| {
-            let size = u32::try_from(data.len()).unwrap().to_le_bytes();
-            [&name[..], &size, data].concat()
+        let still = |edge| webp_file(0, &[webp_chunk(b"VP8 ", &lossy_frame(edge))]);
+        // The decoder does not read the name of the chunk after the transparency of an animation.
+        let animated = |edge| {
+            let place = [0, 0, 0, 0, 0, 0, 99, 0, 0, 99, 0, 0, 10, 0, 0, 0];
+            let alpha = webp_chunk(b"ALPH", &[0; 100 * 100 + 1]);
+            let frame = webp_chunk(b"JUNK", &lossy_frame(edge));
+            let anmf = webp_chunk(b"ANMF", &[&place[..], &alpha, &frame].concat());
+            webp_file(0x12, &[webp_chunk(b"ANIM", &[0; 6]), anmf])
         };
-        let webp = |edge: u16| {
-            let canvas = [0, 0, 0, 0, 99, 0, 0, 99, 0, 0];
-            let size = edge.to_le_bytes();
-            let frame = [&[0x10, 0, 0, 0x9D, 0x01, 0x2A][..], &size, &size, &[0; 20]].concat();
-            let body = [
-                &b"WEBP"[..],
-                &chunk(b"VP8X", &canvas),
-                &chunk(b"VP8 ", &frame),
-            ]
-            .concat();
-            chunk(b"RIFF", &body)
-        };
-        let refused = |edge| decode_bounded(&webp(edge), ImageFormat::WebP, 6_000, 160 * MIB);
-        assert!(matches!(refused(16_383), Err(ImageError::Limits(_))));
-        assert!(matches!(refused(6_001), Err(ImageError::Limits(_))));
-        // Within the limit the decoder itself finds the wrong size.
-        assert!(matches!(refused(100), Err(ImageError::Decoding(_))));
+        let decode = |raw: &[u8]| decode_bounded(raw, ImageFormat::WebP, 6_000, 160 * MIB);
+        for edge in [16_383, 6_001] {
+            assert!(matches!(decode(&still(edge)), Err(ImageError::Limits(_))));
+            assert!(matches!(
+                decode(&animated(edge)),
+                Err(ImageError::Limits(_))
+            ));
+        }
+        // Within the limit the decoder itself reads the frame: a wrong size is its own error.
+        assert!(matches!(decode(&still(101)), Err(ImageError::Decoding(_))));
+        assert!(!matches!(
+            decode(&animated(100)),
+            Err(ImageError::Limits(_))
+        ));
+        assert!(webp_frame_exceeds(&animated(100), 99));
+        // A cut file has no frame to check and does not panic.
+        let whole = animated(16_383);
+        for end in (0..200).chain(whole.len() - 40..whole.len() - 20) {
+            assert!(!webp_frame_exceeds(&whole[..end], 6_000), "{end}");
+        }
     }
 
     fn crc32(bytes: &[u8]) -> u32 {

@@ -117,7 +117,27 @@ export function pushDevice({ publicKey, workerUrl, workerScope, registerUrl, csr
   const subscribe = (worker) =>
     worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
 
+  // Call it after the permission was granted.
+  const activate = async () => {
+    const worker = await waitForActive(await navigator.serviceWorker.register(workerUrl, { scope: workerScope }));
+    let subscription = await worker.pushManager.getSubscription();
+    if (subscription && !sameKeyBytes(subscription.options?.applicationServerKey, serverKey)) {
+      await subscription.unsubscribe();
+      subscription = null;
+    }
+    subscription ??= await subscribe(worker);
+    let response = await register(subscription);
+    if (response.status === 409) {
+      // The server has this address for somebody else: ask the browser for a new one, once.
+      await subscription.unsubscribe();
+      response = await register(await subscribe(worker));
+    }
+    return remember(response);
+  };
+
   return {
+    activate,
+
     // Subscription of this browser made with the current server key, or null.
     async current() {
       const registration = await navigator.serviceWorker.getRegistration(workerScope);
@@ -130,22 +150,11 @@ export function pushDevice({ publicKey, workerUrl, workerScope, registerUrl, csr
       return remember(await register(subscription));
     },
 
-    // Call it after the permission was granted.
-    async activate() {
-      const worker = await waitForActive(await navigator.serviceWorker.register(workerUrl, { scope: workerScope }));
-      let subscription = await worker.pushManager.getSubscription();
-      if (subscription && !sameKeyBytes(subscription.options?.applicationServerKey, serverKey)) {
-        await subscription.unsubscribe();
-        subscription = null;
-      }
-      subscription ??= await subscribe(worker);
-      let response = await register(subscription);
-      if (response.status === 409) {
-        // The server has this address for somebody else: ask the browser for a new one, once.
-        await subscription.unsubscribe();
-        response = await register(await subscribe(worker));
-      }
-      return remember(response);
+    // The server erased the address: after a new password, or because the push service said that it
+    // is gone. The browser may still show a gone one, so this asks for another.
+    async renew(subscription) {
+      await subscription.unsubscribe();
+      return activate();
     },
   };
 }

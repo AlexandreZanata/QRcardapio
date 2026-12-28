@@ -93,8 +93,8 @@ for (const [permission, listed] of [["default", ["d1"]], ["granted", []]]) {
   assert.equal(browser.posts(REGISTER)[0].body.device_id, "d1");
 }
 
-// 3b. The server lost the address, after a new password for example, and kept the row: the page gives
-//     it again and opens once more. When that fails, the button is there. A removed row stays off.
+// 3b. The server erased the address and kept the row: the page asks the browser for a new one, gives
+//     it and opens once more. When that fails, the button is there. A removed row stays off.
 for (const [knownIds, answer, assigned, shown] of [
   [["d1"], { id: "d1" }, "/dashboard/notifications", []],
   [["d1"], { status: 500 }, null, ["inactive"]],
@@ -108,6 +108,8 @@ for (const [knownIds, answer, assigned, shown] of [
   browser.answer(answer);
   const page = await visit(browser, [], knownIds);
   assert.equal(browser.posts(REGISTER).length, knownIds.length);
+  assert.equal(browser.unsubscribed.length, knownIds.length);
+  assert.ok(browser.posts(REGISTER).every((post) => !browser.unsubscribed.includes(post.body.endpoint)));
   assert.equal(browser.assigned, assigned);
   assert.deepEqual(page.shown(), shown);
 }

@@ -84,10 +84,10 @@ function initNotifyPage() {
     if (Notification.permission === "granted" && memory.isIn(knownIds)) {
       subscription = await device.current().catch(() => null);
     }
-    // The server lost the address, after a new password for example, and kept the choices.
+    // The server erased the address and kept the choices.
     if (subscription && !currentCard) {
-      const given = await device.refresh(subscription).catch(() => null);
-      if (given) {
+      const renewed = await device.renew(subscription).catch(() => null);
+      if (renewed) {
         window.location.assign("/dashboard/notifications");
         return;
       }

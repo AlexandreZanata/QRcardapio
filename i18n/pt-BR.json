@@ -471,7 +471,7 @@
   "flash.logged_in": "Bem-vindo de volta!",
   "flash.logged_out": "Você saiu da sua conta.",
   "flash.password_reset": "Senha atualizada. Faça login com sua nova senha.",
-  "flash.password_reset_notices": "Senha atualizada. Faça login com a nova senha e abra a página de avisos em cada celular para voltar a receber avisos.",
+  "flash.password_reset_notices": "Senha atualizada e avisos no celular pausados. Faça login com a nova senha, abra a página de avisos de cada loja e confira se estão ativos.",
   "flash.establishment_created": "Estabelecimento criado! Agora adicione sua primeira categoria.",
   "flash.establishment_created_plan": "Estabelecimento criado! Agora ative seu plano.",
   "flash.settings_saved": "Configurações salvas.",

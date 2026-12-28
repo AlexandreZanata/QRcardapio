@@ -471,7 +471,7 @@
   "flash.logged_in": "¡Bienvenido de nuevo!",
   "flash.logged_out": "Has cerrado sesión.",
   "flash.password_reset": "Contraseña actualizada. Inicia sesión con tu nueva clave.",
-  "flash.password_reset_notices": "Contraseña actualizada. Inicia sesión con tu nueva clave y abre la página de avisos en cada celular para volver a recibir avisos.",
+  "flash.password_reset_notices": "Contraseña actualizada y avisos en el celular pausados. Inicia sesión con tu nueva clave, abre la página de avisos de cada tienda y comprueba que estén activos.",
   "flash.establishment_created": "¡Establecimiento creado! Ahora agrega tu primera categoría.",
   "flash.establishment_created_plan": "¡Establecimiento creado! Ahora activa tu plan.",
   "flash.settings_saved": "Configuración guardada.",

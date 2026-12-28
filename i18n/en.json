@@ -471,7 +471,7 @@
   "flash.logged_in": "Welcome back!",
   "flash.logged_out": "You have signed out.",
   "flash.password_reset": "Password updated. Sign in with your new password.",
-  "flash.password_reset_notices": "Password updated. Sign in with your new password and open the alerts page on each phone to receive alerts again.",
+  "flash.password_reset_notices": "Password updated and phone alerts paused. Sign in with your new password, open the alerts page of each store and check that they are on.",
   "flash.establishment_created": "Establishment created! Now add your first category.",
   "flash.establishment_created_plan": "Establishment created! Now activate your plan.",
   "flash.settings_saved": "Settings saved.",

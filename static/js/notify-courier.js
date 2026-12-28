@@ -92,6 +92,13 @@ function initCourierNotify() {
     if (Notification.permission === "granted" && memory.isIn(knownIds)) {
       subscription = await device.current().catch(() => null);
     }
+    const ringing = memory.isIn(othersBtn.dataset.ids);
+    if (subscription && !ringing) {
+      // The server erased the address: "on" only after it confirms a new one.
+      const renewed = device.renew(subscription).catch(() => null);
+      refreshing = renewed;
+      subscription = await renewed;
+    }
     if (!subscription) {
       show("inactive");
       return;
@@ -101,7 +108,7 @@ function initCourierNotify() {
     // only here, never under the finger of a courier who just turned it on.
     document.querySelector("[data-courier-notify-bottom]")?.append(root);
     // The address may have changed since the last visit. Offline, the next visit sends it.
-    refreshing = device.refresh(subscription).catch(() => {});
+    if (ringing) refreshing = device.refresh(subscription).catch(() => {});
   };
 
   toggleBtn.addEventListener("click", async () => {
