@@ -53,6 +53,9 @@
            data-i18n-text-pt="{{ establishment_description }}"
            data-i18n-text-en="{{ establishment_description_en }}"
            data-i18n-text-es="{{ establishment_description_es }}">{{ establishment_display_description }}</p>
+        {% if let Some(pill) = rating_pill_text.as_deref() %}
+        <p class="sf-rating-pill" id="sf-store-rating">{{ pill }}</p>
+        {% endif %}
         </div>
         <p id="sf-status-banner" class="sf-status-banner" data-i18n="storefront.offline" role="status" hidden>{{ self.t("storefront.offline") }}</p>
       </div>
@@ -270,6 +273,35 @@
         </div>
         <div id="sf-track-body" class="sf-stack"></div>
         <p id="sf-track-loyalty" class="sf-loyalty-note" role="status" hidden></p>
+        <section id="sf-track-rating" class="sf-rating-box sf-stack" aria-labelledby="sf-rating-heading" hidden>
+          <h3 id="sf-rating-heading" data-i18n="storefront.rating_prompt">{{ self.t("storefront.rating_prompt") }}</h3>
+          <form id="sf-rating-form" class="sf-stack" hidden>
+            <fieldset class="sf-stars">
+              <legend data-i18n="storefront.rating_stars_label">{{ self.t("storefront.rating_stars_label") }}</legend>
+              <div class="sf-star-row">
+                <label class="sf-star"><input type="radio" name="rating_stars" value="1" required><span>1 ★</span></label>
+                <label class="sf-star"><input type="radio" name="rating_stars" value="2"><span>2 ★</span></label>
+                <label class="sf-star"><input type="radio" name="rating_stars" value="3"><span>3 ★</span></label>
+                <label class="sf-star"><input type="radio" name="rating_stars" value="4"><span>4 ★</span></label>
+                <label class="sf-star"><input type="radio" name="rating_stars" value="5"><span>5 ★</span></label>
+              </div>
+            </fieldset>
+            <label class="sf-field">
+              <span data-i18n="storefront.rating_comment_label">{{ self.t("storefront.rating_comment_label") }}</span>
+              <textarea id="sf-rating-comment" name="comment" rows="3" maxlength="500"></textarea>
+            </label>
+            <p id="sf-rating-error" class="sf-error" role="alert" hidden></p>
+            <button type="submit" id="sf-rating-submit" class="sf-btn-primary" data-i18n="storefront.rating_send">{{ self.t("storefront.rating_send") }}</button>
+          </form>
+          <div id="sf-rating-submitted" class="sf-stack" hidden>
+            <p id="sf-rating-score" class="sf-rating-score"></p>
+            <p id="sf-rating-text" class="sf-rating-text" hidden></p>
+            <div id="sf-rating-reply-wrap" class="sf-rating-reply" hidden>
+              <strong data-i18n="storefront.rating_reply_heading">{{ self.t("storefront.rating_reply_heading") }}</strong>
+              <p id="sf-rating-reply-text"></p>
+            </div>
+          </div>
+        </section>
         <button id="sf-track-cancel" type="button" class="sf-btn-secondary" data-i18n="delivery.orders.cancel" hidden>{{ self.t("delivery.orders.cancel") }}</button>
         <section id="sf-track-pix" class="sf-quote-box" aria-labelledby="sf-track-pix-heading" hidden>
           <h3 id="sf-track-pix-heading" data-i18n="storefront.merchant_pix_key">{{ self.t("storefront.merchant_pix_key") }}</h3>
@@ -281,6 +313,10 @@
           <p id="sf-pix-copy-status" role="status" hidden></p>
         </section>
         <p id="sf-track-error" class="sf-error" role="status" hidden></p>
+        <section id="sf-track-history" class="sf-stack" aria-labelledby="sf-track-history-heading" hidden>
+          <h3 id="sf-track-history-heading" data-i18n="storefront.previous_orders">{{ self.t("storefront.previous_orders") }}</h3>
+          <ul id="sf-track-history-list" class="sf-history-list"></ul>
+        </section>
       </section>
     </main>
 

@@ -53,13 +53,14 @@ Not targeted in the MVP: multi-store chains, marketplaces, establishments needin
 | Addresses | Street, number, complement, neighborhood (zone), city, UF, optional CEP, reference point; optionally remembered on the device |
 | Business hours | Weekly intervals, date exceptions, holiday overrides, manual pause |
 | Minimum order | Global value with optional per-zone override |
-| Simple coupons | Percentage or fixed amount, validity window, minimum subtotal, usage limits |
+| Simple coupons | Percentage or fixed amount, validity window, minimum subtotal, usage limits, plus optional rules (first order only, weekdays, start/end hour including overnight windows, and free delivery) |
 | Service modes | Delivery and/or pickup |
 | Fees by neighborhood | Fee, ETA range and optional free-delivery threshold per zone |
 | Pay on delivery | Cash (with change), card machine, Pix to the establishment's own key; confirmed by staff |
 | Order center | Installable app for owners and managers when Web Push is configured, live list by state (newest 100 orders union up to 500 open scheduled orders; main list sorted by effective moment: `placed_at` for immediate orders, or the earliest of `release_at`, `preparing_at`, `ready_at`, `completed_at`, `rejected_at`, and `cancelled_at` for scheduled orders), rendered in three ordered groups (empty groups omitted): active orders (headed "Agora" / "Now" / "Ahora" only when another group is present), "Agendados" ordered by slot time (moving to active at stored ticket `release_at`, or `scheduled_for - lead_minutes` before acceptance where `lead_minutes = default_prep_minutes + zone.eta_max_minutes` for delivery and 0 extra for pickup or no/removed zone; changing `default_prep_minutes` applies to orders accepted afterwards), and finished orders ("Finalizados" / "Finished" / "Finalizados"). Live refresh preserves edited selects and text inputs across reloads. Sound alert, accept/reject, preparing, ready, complete, cancel, printable ticket with localized scheduled day/time |
 | Scheduled orders | Opt-in per storefront (min notice 30–1440 min, 0–14 days ahead, 15/30/60 min intervals, optional max orders per slot); saved atomically with storefront and half-and-half settings in one transaction; `GET /api/storefront/v1/{slug}/slots?mode=`; closed/paused stores still accept valid future slots using `Schedule::business_date_at(now)`; serialized capacity check inside `BEGIN IMMEDIATE`; immutable `scheduled_orders` row; scheduled push text (no PII); tracking display |
 | Half-and-half items | Opt-in product flag on the variations/add-ons page (copied across units); same category/size/availability rules; per-establishment `highest` (default) or half-up `average` integer centavos pricing; immutable `order_item_halves` snapshot; `½ A + ½ B` localized names capped at 120 chars; `/c/{slug}` unchanged |
+| Order ratings | 1–5 stars and optional 500-char comment once within 30 days of `completed` on the tracking view (cancel-token auth); `/dashboard/delivery/ratings` moderation inbox (30/90-day averages, star breakdown, filters `all`/`low`/`unanswered`/`hidden`, reply & edit reply with text-free audit, hide/unhide, low-unanswered badge); opt-in storefront average (off by default, ≥5 ratings, hidden ratings included, never comments, refreshed on publish and daily batch without a new catalog version) |
 | Tracking and history | Consumer tracking view and device-local order history; staff history with filters and CSV export |
 | Notifications | Order-center sound for staff, Web Push for owners and managers with current Delivery access, optional Web Push on the tracking view, WhatsApp click-to-chat link (no API) |
 
@@ -67,7 +68,7 @@ Not targeted in the MVP: multi-store chains, marketplaces, establishments needin
 
 - Online payment (Pix dinâmico, card) through per-establishment financial accounts (Commerce Core section 9).
 - Distance-based fees with a maps provider (external cost), CEP lookup.
-- Ratings, advanced campaigns and loyalty features beyond storefront coupon redemption and opt-in.
+- Advanced campaigns beyond coupon rules and opt-in storefront ratings; public review comments, consumer review prompts (WhatsApp/SMS/email/push), and ratings for Tables/POS/counter.
 - Courier dispatch through QR Fleet (integration already specified); custom domain add-on (`branding.custom_domain`).
 - WhatsApp Business API or SMS notifications under the `external_usage` add-on.
 
@@ -87,7 +88,8 @@ Out of scope permanently or until explicitly decided: an own courier network (no
 | `Customer` | Commerce Core | name, phone (E.164), blocked_at, erased_at | Scoped to one establishment |
 | `Address` | Commerce Core | street, number, complement, neighborhood, city, UF, CEP, reference, zone | Copied into the order |
 | `DeliveryZone` | Delivery | neighborhood, city, fee, min order override, free-delivery threshold, ETA range | Unique per normalized neighborhood |
-| `Coupon` | Delivery | code, kind, value, validity, limits, redemption count | Not published in the snapshot |
+| `Coupon` | Delivery | code, kind, value, validity, limits, redemption count, optional rules (`delivery_coupon_rules`) | Not published in the snapshot; fail-closed `coupons.is_active = 0` when rules exist |
+| `OrderRating` | Delivery | order_id, stars (1..5), optional comment (≤500), optional reply (≤500), hidden_at | One per completed order; hidden ratings still count toward averages |
 | `CheckoutAttempt` | Commerce Core | idempotency key, request hash, outcome | Unique per establishment and key |
 
 ## 7. Responsibilities
@@ -152,7 +154,8 @@ Out of scope permanently or until explicitly decided: an own courier network (no
 - Kind: `percent_bps` (1–10000) or `amount_centavos` (> 0). Percentage uses half-up rounding on `items_subtotal × bps / 10000`.
 - Constraints: validity window (local time), minimum subtotal, maximum redemptions, maximum per customer (by phone), service modes.
 - Redemption is consumed by a conditional `UPDATE` inside the checkout transaction and released in the same transaction as a rejection or cancellation.
-- Invalid, expired or exhausted codes return one generic message (no enumeration hints); this also covers loyalty codes.
+- **Optional coupon rules (`delivery_coupon_rules`, [ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalty-tiers.md))**: first order only (rechecked inside `consume_in` excluding the current order; `rejected`/`cancelled` orders allow reuse), weekdays mask and start/end hour (overnight windows belong to the opening day, judged at the ordering moment `now` in the establishment time zone, not `scheduled_for`), and free delivery (exclusive of item discount and pickup, stored with `amount_centavos = 1` placeholder and `allow_pickup = 0`). When a coupon has rules, `coupons.is_active` is stored as `0` and the real flag lives in `delivery_coupon_rules.is_active` so an older rolled-back binary fails closed.
+- Invalid, expired or exhausted codes return one generic message (no enumeration hints); this also covers loyalty codes, `first_order_only`, and `max_per_customer`. Rejections caused by day/hour schedule rules reveal the allowed day/hour condition to the customer.
 - **QR Loyalty integration**: creating a manual Delivery coupon (or renaming one to a new code) cannot use the 8-character loyalty coupon format (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`); legacy rows keep working and can still be edited or deactivated. When a Delivery coupon with the same text exists, Delivery wins; otherwise `application::loyalty::checkout::evaluate_or_consume_coupon_in` evaluates (quote) or atomically consumes (placement) the loyalty redemption using its immutable value snapshot. Raw loyalty codes are not stored in `delivery_order_metadata`. Rejection, expiry, and pre-acceptance cancellation release the loyalty coupon (extending expired codes by 3 days, or voiding them if the wallet was erased); post-acceptance cancellation and refunds do not. See [ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md).
 
 ### 9.6 Acceptance, preparation and promised time
@@ -208,8 +211,10 @@ Operations from [`authorization-rules.json`](../../contracts/entitlements/author
 | `delivery.order.place` | consumer | `delivery.order.create` | deny | Quotes and checkout |
 | `delivery.order.progress` | owner, manager, cashier, waiter | `delivery.order.manage` | complete_existing | Accept, reject, progress, complete, staff cancel, pay-on-delivery payment confirmation |
 | `delivery.order.refund` | owner, manager | none | allow | Recording refunds |
-| `delivery.settings.update` | owner, manager | `delivery.settings.manage` | deny | Hours, modes, minimum, zones, fees, coupons, payment methods |
+| `delivery.settings.update` | owner, manager | `delivery.settings.manage` | deny | Hours, modes, minimum, zones, fees, coupons, payment methods, toggling storefront average display |
 | `delivery.order.cancel` | consumer | none | allow | Consumer cancellation while the order is still `placed` |
+| `delivery.order.rate` | consumer | none | allow | Submitting a single 1–5 star rating + optional comment within 30 days of `completed` (explicitly checks `delivery` lifecycle grants != `Never`; refused with `409 delivery.rating.unavailable` after customer erasure) |
+| `delivery.rating.moderate` | owner, manager | none | allow | Viewing `/dashboard/delivery/ratings` (paginated, `low`/`unanswered` include hidden ratings marked as hidden), replying/editing replies (refused after customer erasure), hiding/unhiding ratings (explicitly checks `delivery` lifecycle grants != `Never`) |
 
 - A transition requires both the operation role and membership in the transition's contract actors (section 10); staff cancellation therefore stays owner/manager only.
 - Automatic transitions (acceptance timeout, `KitchenTicketStarted`, all tickets ready, `DeliveryCompleted`, payment cancellation on rejection or cancellation) run as the `system` role: the acceptance timer and idempotent outbox consumers that run only when the triggering event was produced under a valid operation and re-check `delivery.order.manage` (existing orders pass under `complete_existing`).
@@ -299,6 +304,10 @@ The registry defines dedupe keys only for implemented events; the "Design" keys 
 | `POST` | `/api/storefront/v1/{slug}/orders` | consumer | `delivery.order.place` | Idempotent checkout; `201` with order id and cancel token |
 | `GET` | `/api/storefront/v1/{slug}/orders/{order_id}` | consumer | none | Tracking by opaque public ID with ETag/`304` and `Cache-Control: no-store`; body omits PII |
 | `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/cancel` | consumer | `delivery.order.cancel` | Body: cancel token; `200` when `placed → cancelled`, `403` on a wrong token, `409` once the order left `placed` |
+| `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/rating` | consumer | `delivery.order.rate` | Body: cancel token, `stars` (1–5), optional `comment` (≤500 chars); once within 30 days of `completed`; `delivery_rating_ip` (10/min/IP) |
+| `GET` | `/dashboard/delivery/ratings` | owner, manager | `delivery.rating.moderate` | Moderation inbox with 30/90-day averages, star breakdown, filters (`all`/`low`/`unanswered`/`hidden`), and low-unanswered badge |
+| `POST` | `/dashboard/delivery/ratings/{order_id}/reply` | owner, manager | `delivery.rating.moderate` | Form: `_csrf`, `reply` (≤500 chars); writes text-free entry to `delivery_rating_audit` |
+| `POST` | `/dashboard/delivery/ratings/{order_id}/hide` | owner, manager | `delivery.rating.moderate` | Form: `_csrf`, `hidden`; hides/unhides rating (still counts toward averages) and writes text-free entry to `delivery_rating_audit` |
 | `GET` | `/dashboard/delivery/orders` | member | role of `delivery.order.progress` or `delivery.settings.update`; history stays open to those roles after expiry | Order center and history (`?state=`, `?date=`, `?fragment=1`); ETag/`304` |
 | `GET` | `/dashboard/delivery/orders.csv` | member | role of `delivery.order.progress` or `delivery.settings.update`; history stays open to those roles after expiry | CSV export with the same filters, RFC-4180 quoting, and spreadsheet formula neutralization. More than 10,000 matches require a narrower filter. |
 | `POST` | `/dashboard/delivery/orders/{id}/transition` | member | `delivery.order.progress` | Form: `_csrf`, `to`, `expected_version`, `reason_code`, `prep_minutes`; `303` or `409` with current state |
@@ -326,9 +335,9 @@ The staff app has its own manifest and notification worker. Device subscriptions
 
 ### 16.2 Quote and order bodies
 
-Quote request: `catalog_version`, `fulfillment` (`delivery`/`pickup`), `zone_id` (delivery), optional `coupon_code`, optional `scheduled_for` (RFC 3339), `lines[]` of `{product_id, variation_id, quantity, options[{option_id, quantity}], note, half?{product_id, variation_id}}`. Quote response: per-line `unit_price_centavos`, `line_total_centavos`, `available`; `items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`, `minimum_order_centavos`, `coupon.status`, `open_now`, `eta_minutes[min,max]`, `issues[]`, optional `loyalty_program_active`, optional `scheduling_enabled`, and optional `scheduled_for`.
+Quote request: `catalog_version`, `fulfillment` (`delivery`/`pickup`), `zone_id` (delivery), optional `coupon_code`, optional `scheduled_for` (RFC 3339), `lines[]` of `{product_id, variation_id, quantity, options[{option_id, quantity}], note, half?{product_id, variation_id}}`. Quote response: per-line `unit_price_centavos`, `line_total_centavos`, `available`; `items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`, `minimum_order_centavos`, `coupon` (with `status` and optional `free_delivery`, `first_order_only`, `reason`, `schedule`), `open_now`, `eta_minutes[min,max]`, `issues[]`, optional `loyalty_program_active`, optional `scheduling_enabled`, and optional `scheduled_for`.
 
-Order placement uses the `Idempotency-Key` header with a UUID generated when checkout opens and reused on retries. The body extends the quote request with `expected_total_centavos`, `expected_totals`, `customer{name, phone}`, `address{street, number, complement, neighborhood_zone_id, city, uf, cep, reference}` (delivery only), `payment{method, change_for_centavos}`, `note`, and optional `loyalty_opt_in` (default `false`). Tracking responses add optional `estimated_loyalty_points` computed solely from the order and active program rules (never a balance or wallet existence indicator).
+Order placement uses the `Idempotency-Key` header with a UUID generated when checkout opens and reused on retries. The body extends the quote request with `expected_total_centavos`, `expected_totals`, `customer{name, phone}`, `address{street, number, complement, neighborhood_zone_id, city, uf, cep, reference}` (delivery only), `payment{method, change_for_centavos}`, `note`, and optional `loyalty_opt_in` (default `false`). Tracking responses add optional `estimated_loyalty_points` computed solely from the order and active program rules (never a balance or wallet existence indicator), plus optional `can_rate` and `rating` (stars, comment, reply, timestamps). Tracking ETags hash rating state so updates invalidate `304` caching.
 
 The storefront adapter passes the confirmed `expected_totals` (`items_subtotal_centavos`, `discount_centavos`, `delivery_fee_centavos`, `total_centavos`) to Commerce Core. The fields represent the quote shown to the customer. The server calculates the payable amounts, and any change in the breakdown requires reconfirmation even when the total matches.
 
@@ -370,6 +379,10 @@ Delivery-owned tables (Commerce Core tables are in [COMMERCE_CORE.md](../archite
 | `half_and_half_settings` | establishment_id (PK), pricing_rule (`highest`/`average`) | `STRICT`; default `highest` |
 | `product_half_and_half` | establishment_id, product_id (PK) | `STRICT`; composite FK to `products`; copied on unit menu copy |
 | `order_item_halves` | establishment_id, order_item_id, position (`1|2`), product_id, copied names, whole_price_centavos | `STRICT`; composite FK to `order_items`; immutable `UPDATE`/`DELETE` triggers |
+| `order_ratings` | order_id (PK), establishment_id, stars (1..5), comment, reply, replied_at, hidden_at, created_at | `STRICT`; composite FK to `orders`; hidden ratings still count toward averages (`20261227000044`) |
+| `delivery_rating_settings` | establishment_id (PK), show_average (`0|1`), updated_at | `STRICT`; off by default; public display requires ≥5 ratings (`20261227000044`) |
+| `delivery_rating_audit` | id, establishment_id, order_id, actor_account_id, action, created_at | `STRICT`; append-only; no comment or reply text stored (`20261227000044`) |
+| `delivery_coupon_rules` | coupon_id (PK), establishment_id, first_order_only, weekdays_mask, start_minute, end_minute, free_delivery, is_active, updated_at | `STRICT`; composite FK to `coupons`; `coupons.is_active = 0` when rules exist (`20261227000044`) |
 
 Uses from Commerce Core: `catalog_snapshots` (channel `storefront`), `commercial_settings`, `business_hours`, `customers` (with `blocked_at`), `customer_addresses`, `checkout_attempts`, `orders` (with a hashed consumer cancel token), `order_items`, `order_item_options`, `order_delivery_details`, `order_payments`, `payment_refunds`, `order_transitions`.
 
@@ -394,7 +407,7 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 
 - **Tenancy**: slug resolves to `establishment_id` on the server; every id in quotes and orders is cross-verified against that establishment and its current snapshot; foreign ids get the same error as unknown ids.
 - **Consumer API**: no cookies or sessions; same-origin only (no CORS); `Content-Type: application/json` required; `POST`s with `Sec-Fetch-Site: cross-site` or a foreign `Origin` are rejected; body limit 32 KiB.
-- **Rate limits**: quotes 60/min per IP (plus 300/min per establishment `FailureLimiter` on loyalty-format quote misses that match no Delivery coupon, returning `coupon.status = "invalid"` instead of `429` without affecting Delivery coupons); orders 5/min per IP and 3 per 10 min per phone and establishment; tracking 120/min per IP; cancel 5/min per IP; honeypot field on checkout.
+- **Rate limits**: quotes 60/min per IP (plus 300/min per establishment `FailureLimiter` on loyalty-format quote misses that match no Delivery coupon, returning `coupon.status = "invalid"` instead of `429` without affecting Delivery coupons); orders 5/min per IP and 3 per 10 min per phone and establishment; tracking 120/min per IP; cancel 5/min per IP; ratings 10/min per IP (`delivery_rating_ip`); honeypot field on checkout.
 - **Abuse**: staff can block a phone per establishment; blocked phones receive a generic refusal. Pay-on-delivery prank orders are bounded by rate limits and manual acceptance.
 - **IDOR**: order public ids are 128-bit CSPRNG values; the cancel token is separate and stored hashed, so a shared tracking link cannot cancel.
 - **Staff surfaces**: `TenantContext`, `_csrf` on every `POST`, `expected_version` on transitions, `authorize(...)` on every operation.
@@ -405,11 +418,11 @@ Publication follows [PUBLISHING.md](../architecture/PUBLISHING.md): the shared p
 ## 20. Privacy requirements
 
 - The establishment is the controller of its consumers' data; QR Cardápio is the processor. Each storefront links a privacy notice in pt-BR, en and es naming the establishment.
-- Minimization: pickup needs name and phone; delivery adds the address. Email, CPF, birth date and location are not collected.
+- Minimization: pickup needs name and phone; delivery adds the address. Email, CPF, birth date and location are not collected in Delivery (opt-in day/month birthdays exist only in QR Loyalty).
 - Legal basis: performance of the order. Marketing consent is separate, off by default and unused in the MVP.
 - No tracking cookies, third-party analytics, fingerprinting or geolocation on storefronts.
 - Device storage of customer data happens only after opt-in and can be cleared from the storefront.
-- The existing owner-only customer export includes Delivery order and item notes and the customer’s phone block, when present in the establishment. Erasure removes the notes and phone block, clears personal address fields and detaches the customer link in one transaction. De-identified financial records remain available.
+- The existing owner-only customer export includes Delivery order and item notes, order ratings (`ratings`), and the customer’s phone block, when present in the establishment. Erasure removes the notes and phone block, blanks rating comments and replies (via trigger `growth_erase_customer_data`), clears personal address fields and detaches the customer link in one transaction. De-identified financial records and numeric rating stars remain available.
 - Events, push payloads and logs carry no PII; push payloads carry the order number, the state and a fixed panel path only.
 
 ## 21. Performance requirements
@@ -524,6 +537,9 @@ Suspension follows the top-level `suspension` rule of `authorization-rules.json`
 | T37 | Slug change attempt after storefront-only publication | `error.slug_locked` |
 | T38 | Storefront published twice with the same version (retry) | One `CatalogPublished` (dedupe channel + establishment id + version) |
 | T39 | i18n parity test and CSP scan of storefront templates | Pass |
+| T40 | Rating submitted after `completed` with valid/invalid cancel token, duplicate, erased customer, or after 30 days | `201` (first), `200` (replay), `403`, `409`, `422`; ETag changes on submit, reply, and erasure |
+| T41 | Opt-in public average with <5 vs ≥5 ratings including hidden 1–2★ ratings | Hidden below 5; shown at ≥5 including hidden ratings; no comments; no new catalog version on refresh |
+| T42 | Coupon rules: first order (reuse after reject/cancel, generic error), overnight schedule evaluated at `now`, free delivery (no item discount, no pickup), fail-closed `coupons.is_active = 0` | Enforced; schedule reason shown on day/hour failure |
 
 ## 27. Commercial launch requirements
 

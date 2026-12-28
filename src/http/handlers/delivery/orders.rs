@@ -26,8 +26,8 @@ use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{check_etag_not_modified, take_flash, with_flash_redirect};
 use crate::i18n::{format_price, pick_localized_text};
 use crate::infrastructure::database::queries::{
-    business_hours, delivery_exports, delivery_orders, delivery_schedule, delivery_storefronts,
-    order_customers, order_payments,
+    business_hours, delivery_exports, delivery_orders, delivery_ratings, delivery_schedule,
+    delivery_storefronts, order_customers, order_payments,
 };
 use crate::rendering::delivery::{
     DeliveryOrderListTemplate, DeliveryOrdersTemplate, OrderCenterCardView, OrderCenterItemView,
@@ -382,6 +382,13 @@ pub async fn orders_page(
             .into_response());
     }
 
+    let can_moderate_ratings = access.storefront_management
+        && matches!(tenant.role, MemberRole::Owner | MemberRole::Manager);
+    let low_unanswered_ratings_count = if can_moderate_ratings {
+        delivery_ratings::count_low_unanswered(&state.pool, &est.id).await?
+    } else {
+        0
+    };
     let (jar, flash) = take_flash(jar);
     let tpl = DeliveryOrdersTemplate {
         page: PageMeta::new(locale, "delivery.orders.page_title", flash)
@@ -399,6 +406,8 @@ pub async fn orders_page(
         has_active_orders,
         has_finished_orders,
         can_settings: access.storefront_management,
+        can_moderate_ratings,
+        low_unanswered_ratings_count,
         push_key: state
             .staff_push_public_key
             .clone()

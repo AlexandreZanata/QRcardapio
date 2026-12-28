@@ -48,15 +48,18 @@ Let small establishments run a points program that brings customers back, at R$ 
 - Coupon-style rewards: single-use redemption codes with an expiry date, usable inside QR Delivery checkout through a dedicated transactional contract.
 - Private customer card link (`/f/{token}`), balance/expiry/activity/rewards/coupons view in three languages without JavaScript, and self-service coupon exchanges (up to 5 per wallet per day).
 - Optional loyalty opt-in checkbox at QR Delivery checkout and order-level estimated points on tracking (never a balance).
-- Campaigns: date-bounded multiplier (basis points) or fixed bonus per qualifying order.
+- Campaigns: date-bounded multiplier (basis points) or fixed bonus per qualifying order, filtered by weekdays (`weekdays_mask`).
+- Rolling-period tiers: up to 4 tiers per establishment with localized names (`pt`/`en`/`es`), `min_points`, multiplier `1.00x..=5.00x` (bps), and rolling window (`90`/`180`/`365` days), computed dynamically from ledger entries (excluding bonus entries and their reversals), non-stacking on campaigns, proportional reversal on refunds, displayed on `/f/{token}` and wallet pages.
+- Birthday bonus: opt-in day and month only (no birth year) with explicit consent, customer sets once on `/f/{token}` and can remove, staff can set/correct/remove on wallet page, 30-day cooldown after edits, hourly sweep with 7-day catch-up (Feb 29 → Feb 28), key `birthday:{wallet_id}:{year}`, upcoming 7-day list on the board.
+- Localized human-readable labels for ledger entries in statements and CSV exports (no raw internal codes).
 - Deterministic expiration per credit lot.
-- Exports of wallets and statements; full `pt-BR`, `en` and `es` UI.
+- Exports of wallets and statements (plus customer LGPD export covering wallet, entries, tier, and birthday); full `pt-BR`, `en` and `es` UI.
 
 ## 5. Future scope
 
 - Cashback (monetary balance), which requires financial liability handling and is out of the MVP.
 - Phone-only passwordless lookup (explicitly rejected without SMS proof; see [ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md)).
-- Tiers, referral bonuses, birthday campaigns and notification-driven campaigns.
+- Referral bonuses and notification-driven campaigns (WhatsApp/SMS/email/push).
 - Multi-establishment (coalition) programs. Points always stay scoped to one establishment.
 
 ## 6. Domain entities
@@ -69,6 +72,9 @@ Let small establishments run a points program that brings customers back, at R$ 
 | `Reward` | Redeemable benefit | `id`, `establishment_id`, `kind` (`product`/`coupon`/`custom`), `name` (+ `name_en`, `name_es`), `cost_points`, `product_id` (nullable), `coupon_value_centavos` or `coupon_value_bps`, `is_active` |
 | `Redemption` | Use of a reward by a wallet | `id`, `establishment_id`, `wallet_id`, `reward_id`, `entry_id`, `code_hash` (coupon rewards), `code_expires_on`, `fulfilled_at`, `voided_at` |
 | `Campaign` | Time-bounded earning boost | `id`, `establishment_id`, `kind` (`multiplier`/`fixed_bonus`), `multiplier_bps` or `bonus_points`, `starts_on`, `ends_on`, `weekdays` mask, `is_active` |
+| `LoyaltyTier` | Rolling-period multiplier tier (up to 4 per establishment) | `id`, `establishment_id`, `name_pt/en/es`, `min_points`, `multiplier_bps` (`10000..=50000`) |
+| `LoyaltyBonusEntry` | Append-only snapshot of tier or birthday bonus | `entry_id`, `establishment_id`, `wallet_id`, `bonus_kind`, `tier_id`, `tier_name_pt/en/es`, `base_points`, `multiplier_bps`, `order_id`, `bonus_year` |
+| `LoyaltyBirthday` | Opt-in day/month only birthday record | `wallet_id`, `establishment_id`, `birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_at` |
 
 Ledger entry kinds: `manual_credit`, `order_credit`, `manual_debit`, `redemption`, `reversal`, `expiration`, `forfeiture`.
 
@@ -105,6 +111,7 @@ Ledger entry kinds: `manual_credit`, `order_credit`, `manual_debit`, `redemption
 - **Expiration**: each credit lot expires at the end of `occurred_at` local date + `expiration_days` (establishment time zone, default `America/Sao_Paulo`). Debits and redemptions consume lots first-expiring-first-out, ties by `seq`.
 - **Manual entries**: reason required (up to 140 characters); per-entry cap of 10 000 points and a per-member daily cap configurable by the owner; each form carries an idempotency key.
 - **Redemption codes**: coupon rewards produce an eight-character code, shown once, stored as a hash, valid until `code_expires_on`; staff mark it fulfilled. Voiding an unfulfilled redemption appends a reversal that restores the points.
+- **Rolling tiers & birthday bonus ([ADR-028](../decisions/ADR-028-ratings-coupon-rules-and-loyalty-tiers.md))**: qualifying points for the 90/180/365-day window exclude `loyalty_bonus_entries` rows and reversals of bonus entries and are computed by parsing RFC 3339 timestamps in Rust (never persisted on `loyalty_wallets`). Tier bonuses do not stack on campaigns, use pre-credit tier and base points, append as separate `order_credit` rows with `source_event_id = NULL`, `source_order_id = NULL`, and unique `idempotency_key = "tier_bonus:{order_id}"`, and reverse proportionally on refunds. Birthday bonuses (`birthday_bonus_points > 0`) grant once per year via hourly sweep with 7-day catch-up (`Feb 29 → Feb 28`, 30-day cooldown after `updated_at`, key `birthday:{wallet_id}:{year}`). Statements and CSV resolve localized labels from `loyalty_bonus_entries` snapshots.
 
 ## 10. State machines
 
@@ -198,13 +205,17 @@ Implemented `internal_preview` endpoints in `contracts/modules/loyalty.json`:
 | `GET` | `/dashboard/loyalty/wallets/{id}` | member | Wallet statement, redemptions (with Delivery order number when used), card link controls |
 | `POST` | `/dashboard/loyalty/wallets/{id}/card-link` | member | Issue/rotate private `/f/{token}` link and inline QR SVG (shown once, requires `loyalty.points.credit`) |
 | `POST` | `/dashboard/loyalty/wallets/{id}/card-link/revoke` | member | Revoke active private card link (requires `loyalty.points.credit` or `loyalty.points.reverse`, so owners/managers can still revoke after expiry or suspension) |
-| `GET`/`POST` | `/dashboard/loyalty/program` | member | Configure earn rules and view rewards/campaigns |
-| `POST` | `/dashboard/loyalty/rewards`, `/dashboard/loyalty/campaigns` | member | Create rewards (including coupon value) and campaigns |
+| `POST` | `/dashboard/loyalty/wallets/{id}/birthday` | member | Staff set/correct/remove birthday day and month with consent (30-day cooldown on bonus sweep; removal allowed after expiry) |
+| `GET`/`POST` | `/dashboard/loyalty/program` | member | Configure earn rules and view rewards/campaigns/tiers/growth settings |
+| `POST` | `/dashboard/loyalty/growth` | member | Save rolling tier period (`90`/`180`/`365` days) and birthday bonus points (`0` disables) |
+| `POST` | `/dashboard/loyalty/tiers`, `/tiers/{id}`, `/tiers/{id}/delete` | member | Create (max 4), update, or delete loyalty tiers (`loyalty.reward.configure`) |
+| `POST` | `/dashboard/loyalty/rewards`, `/dashboard/loyalty/campaigns` | member | Create rewards (including coupon value) and campaigns (with optional `weekdays_mask`) |
 | `POST` | `/dashboard/loyalty/redemptions`, `/{id}/fulfill`, `/{id}/void` | member | Staff redemption, manual fulfillment, void (refused when used in an online order) |
-| `GET` | `/dashboard/loyalty/export` | member | Owner CSV export (`data.export`) |
-| `GET` | `/f/{token}` | consumer | Private card view (balance, next expiry, last 20 entries, rewards, valid coupons; zero PII, `no-store`, `noindex`, `no-referrer`) |
+| `GET` | `/dashboard/loyalty/export` | member | Owner CSV export (`data.export`) with localized entry labels |
+| `GET` | `/f/{token}` | consumer | Private card view (balance, next expiry, active tier, birthday saved notice + remove button or save form when active and bonus > 0, last 20 entries, rewards, valid coupons; zero name, phone, email, or birth date displayed, `no-store`, `noindex`, `no-referrer`) |
 | `GET` | `/f/{token}/theme.css` | consumer | Establishment brand accent variables for strict CSP |
 | `POST` | `/f/{token}/redeem` | consumer | Exchange coupon reward (`confirm`, one-time `form_key`, same-origin `Origin` check, max 5/wallet/day, one-time code with `/s/{slug}/#cupom=...`) |
+| `POST` | `/f/{token}/birthday` | consumer | Save birthday day/month once with explicit consent (only when module is allowed, program active, and bonus > 0; repeated identical save succeeds), or remove (`action=remove`); redirects (`303`) with `?notice=`, returns `birthday_already_set` for a different date |
 
 `POST /dashboard/loyalty/entries` maps `kind` to `loyalty.points.credit`, `loyalty.points.debit` or `loyalty.points.reverse`.
 
@@ -231,6 +242,10 @@ Rules: `TenantContext` on every route; ids resolved with `AND establishment_id =
 | `loyalty_card_links` | One active SHA-256 link per wallet (`WHERE revoked_at IS NULL`); revoked on rotate, manual revoke, wallet close or erasure (`20261226000040`) |
 | `loyalty_redemption_snapshots` | Append-only reward cost/value snapshot at exchange time; tracks `source` (`staff`/`card`) and local `redeemed_on` (`20261226000040`) |
 | `loyalty_coupon_order_uses` | Links a coupon redemption to a Delivery order (`UNIQUE (order_id)`, partial unique `(redemption_id) WHERE status = 'consumed'`, `20261226000040`) |
+| `loyalty_growth_settings` | Per-establishment rolling tier period (`90`/`180`/`365`) and birthday bonus points (`0` off) (`20261227000044`) |
+| `loyalty_tiers` | Up to 4 tiers per establishment with localized names, `min_points`, and `multiplier_bps` (`10000..=50000`) (`20261227000044`) |
+| `loyalty_bonus_entries` | Append-only snapshot of tier/birthday bonuses (`tier_name_pt/en/es`, `base_points`, `multiplier_bps`, `order_id`, `bonus_year`); bonus ledger entries use `order_credit` with `source_event_id = NULL` and `source_order_id = NULL` (`20261227000044`) |
+| `loyalty_birthdays` | Opt-in day/month only birthday record (`birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_by_account_id`, `updated_at`), deleted on LGPD erasure by `growth_erase_customer_data` (`20261227000044`) |
 
 Ids are `TEXT`; writes use `BEGIN IMMEDIATE`; triggers reject `UPDATE` and `DELETE` on the ledger and allocations; migrations are expand-only (ADR-010); SQL lives in `src/infrastructure/database/queries/loyalty_*.rs`.
 
@@ -246,7 +261,7 @@ Ids are `TEXT`; writes use `BEGIN IMMEDIATE`; triggers reject `UPDATE` and `DELE
 
 - Loyalty stores no names, phones or emails; it references `customer_id` from the `customers` component.
 - Enrollment requires recorded consent; automatic points accrue only for consenting customers. Marketing messages need separate opt-in (future).
-- LGPD export includes the wallet statement; erasure anonymizes the customer record, appends a `forfeiture` entry for any remaining balance and closes the wallet, keeping pseudonymous ledger rows for accounting integrity.
+- LGPD export (`customer_privacy::export`) includes the `loyalty` section (wallet balance/status, ledger entries with localized labels, active tier, and birthday day/month when present). Erasure anonymizes the customer record, deletes `loyalty_birthdays` via trigger `growth_erase_customer_data`, appends a `forfeiture` entry for any remaining balance and closes the wallet, keeping pseudonymous ledger rows for accounting integrity.
 - Events carry identifiers and integer points only.
 
 ## 21. Performance requirements
@@ -304,6 +319,8 @@ Fully usable with QR Core plus the `customers` component: enroll customers at th
 | Suspended establishment: credit denied, reversal and `data.export` allowed | integration |
 | `planned` lifecycle denies every operation even with a grant | integration |
 | i18n key parity for every `loyalty.*` key | contract |
+| Rolling tier calculation (excluding bonuses/reversals), non-stacking on campaigns, proportional bonus refund reversal, and snapshot label preservation after tier rename | unit + integration (`tests/loyalty_tiers.rs`) |
+| Birthday set-once/remove, staff edit, 30-day cooldown, Feb 29→28 mapping, 7-day catch-up, year-boundary sweep, and LGPD export/erasure | unit + integration (`tests/loyalty_tiers.rs`) |
 | Expiration sweep of 100 000 lots on 1 vCPU | benchmark |
 
 ## 27. Commercial launch requirements

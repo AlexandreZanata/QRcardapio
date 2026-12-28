@@ -600,6 +600,35 @@
       "notes": "Consumer cancellation while the order is still placed."
     },
     {
+      "operation": "delivery.order.rate",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "consumer"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "storefront_api"
+      ],
+      "notes": "Consumer rating of a completed storefront order within 30 days using the cancel token."
+    },
+    {
+      "operation": "delivery.rating.moderate",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "capability": null,
+      "after_expiry": "allow",
+      "surfaces": [
+        "dashboard"
+      ],
+      "notes": "View Delivery ratings, reply once or edit the reply, and hide or unhide comments."
+    },
+    {
       "operation": "tables.order.place",
       "status": "implemented",
       "lifecycle": "internal_preview",

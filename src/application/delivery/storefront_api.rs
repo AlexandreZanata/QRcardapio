@@ -317,7 +317,9 @@ pub async fn place_order(
         None
     };
 
-    let (coupon, coupon_status) = evaluate_coupon(
+    // Evaluate phone-independent coupon rules and expected totals first so neither out-of-hours
+    // nor mismatched-total responses leak whether a phone number has ordered before.
+    let (public_coupon, public_coupon_status) = evaluate_coupon(
         &mut tx,
         catalog,
         enforcement,
@@ -327,15 +329,86 @@ pub async fn place_order(
         input.coupon_code.as_deref(),
         now,
         &schedule.settings.time_zone,
-        Some(&customer.phone_e164),
+        None,
         None,
     )
     .await?;
-    let effective_fee = zone_fee(zone.as_ref(), subtotal);
+    let base_fee = zone_fee(zone.as_ref(), subtotal);
+    let public_free_delivery = public_coupon.as_ref().is_some_and(|(_, _, free)| *free);
     let no_coupon_target = CheckoutTarget {
-        delivery_fee_centavos: effective_fee,
+        delivery_fee_centavos: base_fee,
         ..base_target
     };
+    if public_coupon.is_none() && public_coupon_status.is_some() {
+        let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
+        let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
+            &mut tx,
+            catalog,
+            enforcement,
+            &est.id,
+        )
+        .await?;
+        tx.rollback().await?;
+        return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
+            &fresh,
+            zone.as_ref(),
+            public_coupon_status,
+            loyalty_active,
+            schedule_settings.scheduling_enabled,
+            scheduled_for,
+        )));
+    }
+    let public_target = CheckoutTarget {
+        delivery_fee_centavos: if public_free_delivery { 0 } else { base_fee },
+        discount: public_coupon.as_ref().map(|(_, discount, _)| *discount),
+        ..no_coupon_target
+    };
+    let expected_totals: crate::domain::commerce::pricing::OrderTotal =
+        input.expected_totals.clone().into();
+    let public_quote = snapshot.quote(public_target, &cart, now)?;
+    let totals_match_public = public_quote.issue.is_none()
+        && public_quote.catalog_version == input.catalog_version
+        && public_quote.totals.is_some_and(|t| {
+            t == expected_totals && t.total_centavos == input.expected_total_centavos
+        });
+    if !totals_match_public {
+        let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
+            &mut tx,
+            catalog,
+            enforcement,
+            &est.id,
+        )
+        .await?;
+        tx.rollback().await?;
+        return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
+            &public_quote,
+            zone.as_ref(),
+            public_coupon_status,
+            loyalty_active,
+            schedule_settings.scheduling_enabled,
+            scheduled_for,
+        )));
+    }
+
+    let (coupon, coupon_status) = if public_coupon.is_some() {
+        evaluate_coupon(
+            &mut tx,
+            catalog,
+            enforcement,
+            &est.id,
+            mode,
+            subtotal,
+            input.coupon_code.as_deref(),
+            now,
+            &schedule.settings.time_zone,
+            Some(&customer.phone_e164),
+            None,
+        )
+        .await?
+    } else {
+        (public_coupon, public_coupon_status)
+    };
+    let free_delivery = coupon.as_ref().is_some_and(|(_, _, free)| *free);
     if coupon.is_none() && coupon_status.is_some() {
         let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
         let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
@@ -357,7 +430,8 @@ pub async fn place_order(
     }
 
     let target = CheckoutTarget {
-        discount: coupon.as_ref().map(|(_, discount)| *discount),
+        delivery_fee_centavos: if free_delivery { 0 } else { base_fee },
+        discount: coupon.as_ref().map(|(_, discount, _)| *discount),
         ..no_coupon_target
     };
     let request = CheckoutRequest {
@@ -424,7 +498,7 @@ pub async fn place_order(
                     None
                 };
                 let (meta_coupon_id, meta_coupon_code) = match &coupon {
-                    Some((ResolvedCoupon::Delivery(delivery_coupon), _)) => {
+                    Some((ResolvedCoupon::Delivery(delivery_coupon), _, _)) => {
                         let cid = customer_id.as_deref().ok_or_else(|| {
                             AppError::Internal("missing customer on Delivery order".into())
                         })?;
@@ -450,7 +524,7 @@ pub async fn place_order(
                             return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
                                 &fresh,
                                 zone.as_ref(),
-                                Some(StorefrontCouponResult { status: "invalid" }),
+                                Some(StorefrontCouponResult::invalid()),
                                 loyalty_active,
                                 schedule_settings.scheduling_enabled,
                                 scheduled_for,
@@ -461,7 +535,7 @@ pub async fn place_order(
                             Some(delivery_coupon.code.clone()),
                         )
                     }
-                    Some((ResolvedCoupon::Loyalty(code), _)) => {
+                    Some((ResolvedCoupon::Loyalty(code), _, _)) => {
                         let sub = subtotal.unwrap_or(0);
                         let consumed = loyalty_checkout::evaluate_or_consume_coupon_in(
                             &mut tx,
@@ -487,7 +561,7 @@ pub async fn place_order(
                             return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
                                 &fresh,
                                 zone.as_ref(),
-                                Some(StorefrontCouponResult { status: "invalid" }),
+                                Some(StorefrontCouponResult::invalid()),
                                 loyalty_active,
                                 schedule_settings.scheduling_enabled,
                                 scheduled_for,

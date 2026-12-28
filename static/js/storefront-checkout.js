@@ -1,5 +1,54 @@
 const ADDRESS_FIELDS = ["street", "number", "complement", "city", "uf", "cep", "reference"];
 const TOTAL_FIELDS = ["items_subtotal_centavos", "discount_centavos", "delivery_fee_centavos", "total_centavos"];
+const WEEKDAY_KEYS = [
+  "delivery.coupons.wd_mon",
+  "delivery.coupons.wd_tue",
+  "delivery.coupons.wd_wed",
+  "delivery.coupons.wd_thu",
+  "delivery.coupons.wd_fri",
+  "delivery.coupons.wd_sat",
+  "delivery.coupons.wd_sun",
+];
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatHour(minute, currentLocale) {
+  const h = Math.floor(minute / 60);
+  const m = minute % 60;
+  if (currentLocale === "pt-BR") return m === 0 ? `${h}h` : `${h}h${pad2(m)}`;
+  return `${pad2(h)}:${pad2(m)}`;
+}
+
+export function formatCouponSchedule(schedule, currentLocale, textOr = key => key) {
+  if (!schedule || !Number.isSafeInteger(schedule.weekdays_mask)) return "";
+  const mask = schedule.weekdays_mask;
+  const parts = [];
+  if (mask !== 127) {
+    const names = WEEKDAY_KEYS.map((key, idx) => {
+      const label = textOr(key, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][idx]);
+      return currentLocale === "en" ? label : label.toLowerCase();
+    });
+    const toWord = currentLocale === "en" ? "to" : "a";
+    const runs = [];
+    for (let i = 0; i < 7; i += 1) {
+      if ((mask & (1 << i)) === 0) continue;
+      const start = i;
+      while (i + 1 < 7 && (mask & (1 << (i + 1))) !== 0) i += 1;
+      if (i - start >= 2) runs.push(`${names[start]} ${toWord} ${names[i]}`);
+      else if (i > start) runs.push(`${names[start]}, ${names[i]}`);
+      else runs.push(names[start]);
+    }
+    const joined = runs.join(", ");
+    if (joined) parts.push(joined[0].toUpperCase() + joined.slice(1));
+  }
+  if (Number.isSafeInteger(schedule.start_minute) && Number.isSafeInteger(schedule.end_minute)) {
+    const sep = currentLocale === "pt-BR" ? " às " : currentLocale === "en" ? " to " : " a ";
+    parts.push(formatHour(schedule.start_minute, currentLocale) + sep + formatHour(schedule.end_minute, currentLocale));
+  }
+  return parts.join(", ");
+}
 
 function parseCentavos(value) {
   if (!value) return null;
@@ -34,6 +83,7 @@ export function setupCheckout({
   let busy = false;
   let mismatchedAttempt = false;
   let errorKey = "";
+  let errorCoupon = null;
 
   function activePinnedSlot() {
     const attempt = memory.attempt;
@@ -78,13 +128,27 @@ export function setupCheckout({
     coupon.value = memory.coupon;
   }
 
-  function setError(key) {
+  function setError(key, couponForSchedule = null) {
     errorKey = key;
+    errorCoupon = key === "storefront.invalid_coupon" ? couponForSchedule : null;
+    const detail = errorCoupon ? couponScheduleDetail(errorCoupon) : "";
     error.hidden = !key;
-    error.dataset.i18n = key;
+    error.dataset.i18n = detail ? "" : key;
+    if (detail) {
+      error.textContent = detail;
+      return;
+    }
     error.textContent = key === "storefront.choose_zone"
       ? textOr(key, t("storefront.select_zone"))
       : key ? t(key) : "";
+  }
+
+  function couponScheduleDetail(couponResult) {
+    if (couponResult?.reason !== "schedule" || !couponResult?.schedule) return "";
+    const label = formatCouponSchedule(couponResult.schedule, locale(), textOr);
+    if (!label) return "";
+    const tpl = textOr("storefront.coupon_schedule_only", "");
+    return tpl ? tpl.replace("{schedule}", label) : "";
   }
 
   function updateButton() {
@@ -115,6 +179,20 @@ export function setupCheckout({
         row.append(label, value);
         box.append(row);
       });
+      if (quoteData.coupon?.status === "applied") {
+        if (quoteData.coupon.free_delivery) {
+          const note = document.createElement("p");
+          note.className = "sf-payment-hint";
+          note.textContent = textOr("delivery.coupons.rule_free_delivery", "");
+          if (note.textContent) box.append(note);
+        }
+        if (quoteData.coupon.first_order_only) {
+          const note = document.createElement("p");
+          note.className = "sf-payment-hint";
+          note.textContent = textOr("storefront.coupon_first_order_note", "");
+          if (note.textContent) box.append(note);
+        }
+      }
     }
     box.hidden = !box.childElementCount;
     if (quoteData && loyaltyWrap) {
@@ -127,11 +205,15 @@ export function setupCheckout({
       : "delivery.closed";
     const missingSlotKey = schedule.errorKey() ||
       (schedule.hasSlots() ? "storefront.choose_slot" : schedule.emptyConfirmed() ? "storefront.no_slots" : "");
-    setError(failure || (!quoteData ? "" :
+    const chosenKey = failure || (!quoteData ? "" :
       quoteData.issues?.[0] || (!schedulingOk
         ? (schedule.isScheduled() ? missingSlotKey : closedKey)
         : quoteData.lines?.some(line => !line.available) ? "storefront.cart_unavailable" :
-          quoteData.coupon?.status === "invalid" ? "storefront.invalid_coupon" : "")));
+          quoteData.coupon?.status === "invalid" ? "storefront.invalid_coupon" : ""));
+    const couponForSchedule = chosenKey === "storefront.invalid_coupon" && quoteData?.coupon?.status === "invalid"
+      ? quoteData.coupon
+      : null;
+    setError(chosenKey, couponForSchedule);
     updateButton();
   }
 
@@ -399,7 +481,19 @@ export function setupCheckout({
         cart.renewKey();
         const invalidCoupon = body.quote.coupon?.status === "invalid";
         if (invalidCoupon) dropCoupon();
-        renderQuote(body.quote, invalidCoupon ? "storefront.invalid_coupon" : "commerce.checkout_repriced");
+        const selectedSlot = schedule.selectedSlot();
+        const schedulingOk = schedule.isScheduled()
+          ? Boolean(selectedSlot && body.quote.scheduled_for === selectedSlot)
+          : Boolean(body.quote.open_now);
+        const hasOtherIssue = Boolean(
+          body.quote.issues?.length ||
+          !schedulingOk ||
+          body.quote.lines?.some(line => !line.available)
+        );
+        renderQuote(
+          body.quote,
+          invalidCoupon ? (hasOtherIssue ? "" : "storefront.invalid_coupon") : "commerce.checkout_repriced",
+        );
       } else if (body.code === "commerce.idempotency_mismatch") {
         mismatchedAttempt = true;
         mismatchNotice.hidden = false;
@@ -485,6 +579,7 @@ export function setupCheckout({
     },
     localize() {
       const previousError = errorKey;
+      const previousCoupon = errorCoupon;
       const visibleQuote = quote;
       populateSelects();
       schedule.refreshLabels();
@@ -497,6 +592,9 @@ export function setupCheckout({
       if (!section.hidden) {
         renderCart();
         renderQuote(visibleQuote, previousError);
+        if (previousError === "storefront.invalid_coupon" && previousCoupon) {
+          setError(previousError, previousCoupon);
+        }
       }
     },
   };

@@ -42,6 +42,70 @@
 </aside>
 {% endif %}
 
+<div class="loyalty-grid">
+  {% if let Some(tier) = tier_summary %}
+  <section class="loyalty-card" aria-labelledby="wallet-tier-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-trophy"></use></svg>
+      <h2 id="wallet-tier-heading" data-i18n="loyalty.tiers.wallet_heading">{{ page.t("loyalty.tiers.wallet_heading") }}</h2>
+    </div>
+    {% if let (Some(name), Some(mult)) = (tier.current_name.as_deref(), tier.current_multiplier.as_deref()) %}
+    <p><strong>{{ name }}</strong> · <span class="loyalty-pill loyalty-pill-cobalt">{{ mult }}</span></p>
+    <p class="field-hint" data-i18n="loyalty.tiers.multiplier_benefit" data-i18n-args="{{ tier.current_benefit_args }}">{{ tier.current_benefit_text }}</p>
+    {% else %}
+    <p class="field-hint" data-i18n="loyalty.tiers.none_yet">{{ page.t("loyalty.tiers.none_yet") }}</p>
+    {% endif %}
+    <p class="field-hint" data-i18n="{{ tier.period_points_key }}" data-i18n-args="{{ tier.period_points_args }}">{{ tier.period_points_text }}</p>
+    {% if tier.next_name.is_some() %}
+    <p class="field-hint" data-i18n="{{ tier.missing_key }}" data-i18n-args="{{ tier.missing_args }}">{{ tier.missing_text }}</p>
+    {% else if tier.is_top_tier %}
+    <p class="field-hint" data-i18n="loyalty.tiers.staff_top_reached">{{ page.t("loyalty.tiers.staff_top_reached") }}</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="loyalty-card" aria-labelledby="wallet-birthday-heading">
+    <div class="loyalty-card-head">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-gift"></use></svg>
+      <h2 id="wallet-birthday-heading" data-i18n="loyalty.birthday.heading">{{ page.t("loyalty.birthday.heading") }}</h2>
+    </div>
+    {% if let Some(b) = birthday %}
+    <p><strong data-i18n="loyalty.birthday.saved_label">{{ page.t("loyalty.birthday.saved_label") }}</strong>: <span class="loyalty-pill">{{ b.display }}</span></p>
+    {% else %}
+    <p class="field-hint" data-i18n="loyalty.birthday.none">{{ page.t("loyalty.birthday.none") }}</p>
+    {% endif %}
+    {% if (can_credit && !wallet.is_closed) %}
+    <form class="form-stack mb-2" method="post" action="/dashboard/loyalty/wallets/{{ wallet.id }}/birthday">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="save">
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="wb-day" data-i18n="loyalty.birthday.day_label">{{ page.t("loyalty.birthday.day_label") }}</label>
+          <input class="dashboard-control" id="wb-day" name="birth_day" type="number" min="1" max="31" value="{% if let Some(b) = birthday %}{{ b.day }}{% endif %}" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="wb-month" data-i18n="loyalty.birthday.month_label">{{ page.t("loyalty.birthday.month_label") }}</label>
+          <input class="dashboard-control" id="wb-month" name="birth_month" type="number" min="1" max="12" value="{% if let Some(b) = birthday %}{{ b.month }}{% endif %}" required>
+        </div>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" name="consent" value="1" required>
+        <span data-i18n="loyalty.birthday.staff_consent_label">{{ page.t("loyalty.birthday.staff_consent_label") }}</span>
+      </label>
+      <p class="field-hint" data-i18n="loyalty.birthday.cooldown_hint">{{ page.t("loyalty.birthday.cooldown_hint") }}</p>
+      <button class="btn panel-action panel-action-primary btn-sm" type="submit" data-i18n="loyalty.birthday.save">{{ page.t("loyalty.birthday.save") }}</button>
+    </form>
+    {% endif %}
+    {% if birthday.is_some() && (can_credit || can_reverse) %}
+    <form method="post" action="/dashboard/loyalty/wallets/{{ wallet.id }}/birthday">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="remove">
+      <button class="btn btn-secondary btn-sm" type="submit" data-i18n="loyalty.birthday.remove">{{ page.t("loyalty.birthday.remove") }}</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+
 {% if (can_credit && !wallet.is_closed) || (can_revoke_card && active_card_link.is_some()) %}
 <section class="loyalty-card mb-4" aria-labelledby="wallet-card-link-heading">
   <div class="loyalty-card-head">

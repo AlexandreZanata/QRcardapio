@@ -45,7 +45,9 @@
     "delivery.order.progress",
     "delivery.order.refund",
     "delivery.settings.update",
-    "delivery.order.cancel"
+    "delivery.order.cancel",
+    "delivery.order.rate",
+    "delivery.rating.moderate"
   ],
   "entities": [
     "Storefront",
@@ -158,6 +160,30 @@
       "method": "POST",
       "path": "/api/storefront/v1/{slug}/orders/{order_id}/cancel",
       "audience": "consumer",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/storefront/v1/{slug}/orders/{order_id}/rating",
+      "audience": "consumer",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/delivery/ratings",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/delivery/ratings/{order_id}/reply",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/delivery/ratings/{order_id}/hide",
+      "audience": "member",
       "status": "internal_preview"
     },
     {

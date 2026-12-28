@@ -40,3 +40,38 @@
   .commerce-order form.commerce-actions :is(select, input[type="text"]) { flex: 1 1 100%; }
   .commerce-order .commerce-actions form > .btn { width: 100%; }
 }
+
+.coupon-rules-box {
+  margin: 0;
+  padding: 0.85rem;
+  border: 2px solid #161721;
+  border-radius: 10px;
+}
+
+.coupon-rules-box legend {
+  padding: 0 0.35rem;
+  font-weight: 700;
+}
+
+.weekday-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.weekday-fieldset legend {
+  padding: 0;
+  margin-block-end: 0.25rem;
+  font-weight: 650;
+}
+
+.weekday-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.85rem;
+}
+
+.weekday-checks .commerce-check {
+  min-height: 44px;
+}

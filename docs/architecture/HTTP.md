@@ -198,9 +198,10 @@ For establishments with an `internal_preview` grant, QR Connect serves `/api/v1/
 |---|---|---|---|
 | `POST` | `/dashboard/loyalty/wallets/{id}/card-link` | `TenantContext` + `loyalty.points.credit` + CSRF | Issues or rotates private `/f/{token}` link and inline QR SVG (shown once, `no-store`, `no-referrer`, `noindex, nofollow`). |
 | `POST` | `/dashboard/loyalty/wallets/{id}/card-link/revoke` | `TenantContext` + `loyalty.points.credit` or `loyalty.points.reverse` + CSRF | Revokes the active private card link (stays available after expiry or suspension for owners/managers). |
-| `GET` | `/f/{token}` | IP rate limit (60/min) | Private customer card (`no-store`, `no-referrer`, `noindex, nofollow`, zero customer PII, three languages, works without JS). Unknown/revoked returns neutral `404`. |
+| `GET` | `/f/{token}` | IP rate limit (60/min) | Private customer card (`no-store`, `no-referrer`, `noindex, nofollow`, zero customer name, phone, email, or birth date, three languages, works without JS). Unknown/revoked returns neutral `404`. |
 | `GET` | `/f/{token}/theme.css` | IP rate limit (60/min) | Brand accent CSS variables for strict CSP (`no-store`, `no-referrer`, `noindex, nofollow`). |
 | `POST` | `/f/{token}/redeem` | IP rate limit (10/min) + same-origin (`Origin: null` allowed with `Sec-Fetch-Site: same-origin` or absent) + `confirm` + `form_key` | Exchanges a coupon reward via `loyalty.reward.redeem` (`consumer` role), max 5/wallet/day, HMAC-derived code with `/s/{slug}/#cupom=...` when online ordering is available. `GET` redirects to `/f/{token}`. |
+| `POST` | `/f/{token}/birthday` | IP rate limit (10/min) + same-origin | Saves birthday day/month (only when module is allowed, program active, and bonus > 0) or removes it; redirects (`303`) to `/f/{token}?notice=...`. The card shows only whether a date is saved, never the date itself. |
 
 Storefront `/api/storefront/v1/{slug}/quotes` returns optional `loyalty_program_active` (omitted when false) and limits unmatched loyalty-format quote guesses at 300/min per establishment (`FailureLimiter`, returning normal quote with `coupon.status = "invalid"`, never `429`; Delivery coupons are unaffected). `POST /orders` accepts optional `loyalty_opt_in` (default `false`, omitted when serializing `false`). `GET /orders/{order_id}` returns optional `estimated_loyalty_points` (never a balance).
 
@@ -245,3 +246,18 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `GET` | `/dashboard/tables/orders/{order_id}/ticket` | `TenantContext` + `tables.order.progress`, `no-store` | Thermal `80mm`/`58mm` ticket without prices (`"2ª via"` on copy ≥ 2). `GET` never writes. |
 
 `POST /api/tables/v1/sessions/{session_id}/orders`, `POST /dashboard/tables/sessions/{session_id}/orders` (now with hidden `idempotency_key`), `POST /dashboard/pos/sales` (`half_product_id` with `product:variation`), and Connect `POST /api/v1/orders` accept half-and-half items. Connect `GET /api/v1/orders/{id}` exposes `halves` when present (omitted when empty).
+
+## Order ratings, coupon rules, loyalty tiers and birthday bonus (ADR-028)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `POST` | `/api/storefront/v1/{slug}/orders/{order_id}/rating` | Public (`delivery.order.rate`), `delivery_rating_ip` (10/min/IP) | Submits 1–5 stars + optional 500-char comment once within 30 days of `completed` using cancel token. |
+| `GET` | `/dashboard/delivery/ratings` | `TenantContext` + `delivery.rating.moderate` | Moderation inbox (30/90d averages, breakdown, filters `all`/`low`/`unanswered`/`hidden`, low-unanswered badge). |
+| `POST` | `/dashboard/delivery/ratings/{order_id}/reply` | `TenantContext` + `delivery.rating.moderate` + CSRF | Saves or edits a reply (≤500 chars) and logs text-free audit row. |
+| `POST` | `/dashboard/delivery/ratings/{order_id}/hide` | `TenantContext` + `delivery.rating.moderate` + CSRF | Hides or unhides a rating (hidden ratings still count toward averages) and logs text-free audit row. |
+| `POST` | `/f/{token}/birthday` | IP limit + same-origin | Saves birthday day/month once with consent, or removes (`action=remove`). |
+| `POST` | `/dashboard/loyalty/growth` | `TenantContext` + `loyalty.reward.configure` + CSRF | Saves rolling tier period (`90`/`180`/`365`) and birthday bonus points (`0` off). |
+| `POST` | `/dashboard/loyalty/tiers`, `/tiers/{id}`, `/tiers/{id}/delete` | `TenantContext` + `loyalty.reward.configure` + CSRF | Manages up to 4 rolling tiers with localized names and multipliers. |
+| `POST` | `/dashboard/loyalty/wallets/{id}/birthday` | `TenantContext` + CSRF | Staff set/correct/remove birthday day/month (removal allowed after expiry). |
+
+`GET /api/storefront/v1/{slug}/orders/{order_id}` adds optional `can_rate` and `rating` and hashes rating state into its ETag. `POST /api/storefront/v1/{slug}/quotes` adds optional `free_delivery`, `first_order_only`, `reason`, and `schedule` fields inside `coupon`.

@@ -216,3 +216,17 @@ Migration `20261227000045_table_items_and_prints.sql` (expand-only, idempotent, 
 - `table_order_prints`: `(id, establishment_id, order_id, copy_number, printed_by_account_id, printed_at)`, `UNIQUE (establishment_id, order_id, copy_number)`, composite FK to `orders(establishment_id, id) ON DELETE CASCADE`, `printed_by_account_id REFERENCES accounts(id) ON DELETE RESTRICT`, establishment cascade, index `(establishment_id, order_id, copy_number DESC)`, and append-only `BEFORE UPDATE`/`DELETE` triggers (delete trigger guarded by `WHEN EXISTS (SELECT 1 FROM establishments WHERE id = OLD.establishment_id)`).
 
 Table order item notes reuse `delivery_order_item_notes` (≤ 140 chars, composite FK to `order_items`). Kitchen reads item details, halves, add-ons, channel, table/tab labels, and notes directly from the order tables at display time (`kitchen_order_details.rs`).
+
+## Order ratings, coupon rules, loyalty tiers and birthday bonus (ADR-028)
+
+Migration `20261227000044_ratings_coupons_loyalty_growth.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds eight side tables and one erasure trigger:
+
+- `order_ratings`: `(order_id, establishment_id, stars, comment, reply, replied_at, replied_by_account_id, hidden_at, hidden_by_account_id, created_at, updated_at)`, composite FK to `orders`.
+- `delivery_rating_settings`: opt-in `show_average` (`0`/`1`, default `0`).
+- `delivery_rating_audit`: append-only moderation log (`reply`, `edit_reply`, `hide`, `unhide`) without storing comment or reply text.
+- `delivery_coupon_rules`: `(coupon_id, establishment_id, first_order_only, weekdays_mask, start_minute, end_minute, free_delivery, is_active, updated_at)`, composite FK to `coupons`. Restricted coupons keep `coupons.is_active = 0` for fail-closed rollback.
+- `loyalty_growth_settings`: `tier_period_days` (`90|180|365`, default `365`) and `birthday_bonus_points` (`0..=10000`, default `0`).
+- `loyalty_tiers`: up to 4 per establishment (`name_pt/en/es`, `min_points` unique per establishment, `multiplier_bps` in `10000..=50000`).
+- `loyalty_bonus_entries`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot for separate `order_credit` bonus entries (`bonus_kind` in `'tier_bonus'|'birthday_bonus'`, `source_event_id = NULL`, `source_order_id = NULL`).
+- `loyalty_birthdays`: opt-in day/month only (`birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_by_account_id`, `updated_at`).
+- Trigger `growth_erase_customer_data`: fires on `customers.erased_at` transition from `NULL` to non-`NULL`, blanking rating comments/replies and deleting `loyalty_birthdays` in the same transaction.

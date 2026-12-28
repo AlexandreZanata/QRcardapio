@@ -56,6 +56,18 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
   const pixKey = $id("sf-track-pix-key");
   const copy = $id("sf-copy-pix");
   const copyStatus = $id("sf-pix-copy-status");
+  const ratingBox = $id("sf-track-rating");
+  const ratingForm = $id("sf-rating-form");
+  const ratingComment = $id("sf-rating-comment");
+  const ratingError = $id("sf-rating-error");
+  const ratingSubmit = $id("sf-rating-submit");
+  const ratingDone = $id("sf-rating-submitted");
+  const ratingScore = $id("sf-rating-score");
+  const ratingText = $id("sf-rating-text");
+  const ratingReplyWrap = $id("sf-rating-reply-wrap");
+  const ratingReplyText = $id("sf-rating-reply-text");
+  const historyBox = $id("sf-track-history");
+  const historyList = $id("sf-track-history-list");
   let current;
   let timer;
   let controller;
@@ -75,6 +87,8 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
     );
     ageNode.textContent = ageText ? " · " + ageText : "";
   }
+  let ratingBusy = false;
+  let ratingErrorKey = "";
 
   function displayError(key) {
     errorKey = key;
@@ -103,6 +117,92 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
       loyaltyNote.textContent = "";
       loyaltyNote.hidden = true;
     }
+    if (ratingBox) {
+      ratingBox.hidden = true;
+      ratingForm?.reset?.();
+      ratingBusy = false;
+      ratingErrorKey = "";
+      if (ratingError) { ratingError.textContent = ""; ratingError.hidden = true; }
+      if (ratingText) { ratingText.textContent = ""; ratingText.hidden = true; }
+      if (ratingReplyText) ratingReplyText.textContent = "";
+      if (ratingReplyWrap) ratingReplyWrap.hidden = true;
+      syncStarHighlight();
+    }
+    if (historyBox) {
+      historyBox.hidden = true;
+      historyList?.replaceChildren();
+    }
+  }
+
+  function renderHistory() {
+    if (!historyBox || !historyList) return;
+    const saved = orders().filter(item => trackedId.test(item?.order_id || "") && item.order_id !== current?.order_id);
+    historyList.replaceChildren();
+    historyBox.hidden = saved.length === 0;
+    const currentLocale = typeof locale === "function" ? locale() : "pt-BR";
+    for (const item of saved) {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sf-btn-secondary";
+      const code = item.order_id.slice(-6).toUpperCase();
+      let label = t("storefront.previous_order_item").replace("{code}", code);
+      if (typeof item.placed_at === "string") {
+        const dt = new Date(item.placed_at);
+        if (!Number.isNaN(dt.getTime())) {
+          label += " · " + new Intl.DateTimeFormat(currentLocale, {
+            day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+          }).format(dt);
+        }
+      }
+      btn.textContent = label;
+      btn.addEventListener("click", () => open(item));
+      li.append(btn);
+      historyList.append(li);
+    }
+  }
+
+  function syncStarHighlight() {
+    if (!ratingForm) return;
+    const checked = ratingForm.querySelector?.("input[name='rating_stars']:checked");
+    const chosen = checked ? Number(checked.value) : 0;
+    ratingForm.querySelectorAll?.(".sf-star").forEach(label => {
+      const input = label.querySelector?.("input[name='rating_stars']");
+      label.classList.toggle("is-active", Boolean(input && Number(input.value) <= chosen && chosen > 0));
+    });
+  }
+
+  function renderRating() {
+    if (!ratingBox || !ratingForm || !ratingDone) return;
+    const existing = view?.rating;
+    const canRate = Boolean(view?.can_rate && current?.cancel_token && !existing);
+    if (!existing && !canRate) {
+      ratingBox.hidden = true;
+      return;
+    }
+    ratingBox.hidden = false;
+    ratingForm.hidden = !canRate;
+    ratingDone.hidden = !existing;
+    if (canRate && ratingSubmit) ratingSubmit.disabled = ratingBusy;
+    if (ratingError) {
+      ratingError.hidden = !ratingErrorKey;
+      ratingError.textContent = ratingErrorKey ? t(ratingErrorKey) : "";
+    }
+    if (existing) {
+      if (ratingScore) {
+        const label = t("storefront.rating_sent_score");
+        ratingScore.textContent = label.replace("{stars}", String(existing.stars));
+      }
+      if (ratingText) {
+        ratingText.hidden = !existing.comment;
+        ratingText.textContent = existing.comment || "";
+      }
+      if (ratingReplyWrap && ratingReplyText) {
+        const hasReply = typeof existing.reply === "string" && existing.reply.length > 0;
+        ratingReplyWrap.hidden = !hasReply;
+        ratingReplyText.textContent = hasReply ? existing.reply : "";
+      }
+    }
   }
 
   function render() {
@@ -121,6 +221,7 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
     }
     cancel.hidden = !canCancel;
     cancel.setAttribute("aria-disabled", String(cancelling));
+    renderHistory();
     if (!view) return;
     content.replaceChildren();
     const details = document.createElement("p");
@@ -185,6 +286,49 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
       loyaltyNote.textContent = showPoints
         ? t("storefront.loyalty_order_points").replace("{points}", String(pts))
         : "";
+    }
+    renderRating();
+  }
+
+  async function submitRating(event) {
+    event.preventDefault();
+    if (ratingBusy || !current?.cancel_token || !ratingForm) return;
+    const chosen = ratingForm.querySelector?.("input[name='rating_stars']:checked");
+    const stars = chosen ? Number(chosen.value) : 0;
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+      ratingErrorKey = "delivery.rating.invalid";
+      renderRating();
+      return;
+    }
+    const order = current;
+    ratingBusy = true;
+    ratingErrorKey = "";
+    renderRating();
+    try {
+      const { response, body } = await request(
+        "/orders/" + encodeURIComponent(order.order_id) + "/rating",
+        {
+          cancel_token: order.cancel_token,
+          stars,
+          comment: (ratingComment?.value || "").trim(),
+        },
+      );
+      if (current !== order) return;
+      if (!response.ok) {
+        ratingErrorKey = body.code || "error.internal";
+      } else {
+        ratingForm.reset?.();
+        syncStarHighlight();
+        etag = undefined;
+        await poll();
+      }
+    } catch {
+      if (current === order) ratingErrorKey = navigator.onLine ? "error.internal" : "storefront.offline";
+    } finally {
+      if (current === order) {
+        ratingBusy = false;
+        renderRating();
+      }
     }
   }
 
@@ -270,6 +414,8 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
   cancel.addEventListener("click", () => { if (!cancelling) cancelDialog.showModal(); });
   $id("sf-cancel-confirm").addEventListener("click", cancelOrder);
   $id("sf-cancel-dismiss").addEventListener("click", () => cancelDialog.close());
+  ratingForm?.addEventListener("change", syncStarHighlight);
+  ratingForm?.addEventListener("submit", submitRating);
   $id("sf-order-history").addEventListener("click", () => {
     if (orders()[0]) open(orders()[0]);
   });

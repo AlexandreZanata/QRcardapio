@@ -72,3 +72,8 @@ fn analytics_script_formats_dates_rates_and_durations() {
 fn fleet_offers_poll_safely_and_tracking_tolerates_legacy_bundles() {
     run("fleet_offers_and_tracking.mjs");
 }
+
+#[test]
+fn storefront_coupon_schedules_and_order_ratings_work_safely() {
+    run("storefront_growth.mjs");
+}

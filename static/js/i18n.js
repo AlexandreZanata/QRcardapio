@@ -132,6 +132,11 @@
       el.textContent = formatPriceCentavos(el.dataset.priceCentavos, locale);
     });
 
+    document.querySelectorAll("[data-i18n-text-pt]").forEach((el) => {
+      const lang = locale === "pt-BR" ? "pt" : locale;
+      el.textContent = el.getAttribute("data-i18n-text-" + lang) || el.dataset.i18nTextPt;
+    });
+
     updateButtons(locale);
   }
 

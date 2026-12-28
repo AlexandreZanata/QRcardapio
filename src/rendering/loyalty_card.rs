@@ -8,6 +8,7 @@ use crate::i18n::{Locale, format_price};
 pub struct CardEntryView {
     pub seq: i64,
     pub kind_key: &'static str,
+    pub label: Option<String>,
     pub points_display: String,
     pub is_positive: bool,
     pub occurred_at: String,
@@ -55,6 +56,10 @@ pub struct LoyaltyCardTemplate {
     pub balance_points: i64,
     pub next_expiry_date: Option<String>,
     pub next_expiry_points: Option<i64>,
+    pub tier_summary: Option<super::loyalty::WalletTierSummaryView>,
+    pub has_birthday: bool,
+    pub can_save_birthday: bool,
+    pub birthday_bonus_points: i64,
     pub can_redeem: bool,
     pub program_active: bool,
     pub module_redeem_allowed: bool,

@@ -163,6 +163,42 @@
       "path": "/f/{token}/redeem",
       "audience": "consumer",
       "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/f/{token}/birthday",
+      "audience": "consumer",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/loyalty/growth",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/loyalty/tiers",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/loyalty/tiers/{id}",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/loyalty/tiers/{id}/delete",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/loyalty/wallets/{id}/birthday",
+      "audience": "member",
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new credits or redemptions. Reversals, balances and exports stay available.",

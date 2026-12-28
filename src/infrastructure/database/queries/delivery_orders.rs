@@ -251,8 +251,8 @@ impl TryFrom<PublicOrderRow> for Order {
     }
 }
 
-pub async fn find_order_by_public_id(
-    pool: &SqlitePool,
+pub async fn find_order_by_public_id<'e>(
+    executor: impl SqliteExecutor<'e>,
     est_id: &str,
     public_id: &str,
 ) -> AppResult<Option<Order>> {
@@ -267,7 +267,7 @@ pub async fn find_order_by_public_id(
     )
     .bind(public_id)
     .bind(est_id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     row.map(Order::try_from).transpose()
 }

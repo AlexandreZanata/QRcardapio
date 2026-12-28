@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::types::{
     StorefrontTrackingView, TrackingCourier, TrackingCourierLocation, TrackingItem,
-    TrackingItemOption, TrackingPayment, TrackingTotals,
+    TrackingItemOption, TrackingPayment, TrackingRatingView, TrackingTotals,
 };
 use crate::application::commerce::order_transitions;
 use crate::application::entitlements::{Enforcement, authorize_with_catalog};
@@ -16,6 +16,7 @@ use crate::domain::commerce::order::{
 };
 use crate::domain::commerce::state_machine::{Actor, OrderState};
 use crate::domain::commercial::CommercialCatalog;
+use crate::domain::delivery::ratings::is_within_rating_window;
 use crate::domain::delivery::schedule::{format_scheduled_local, normalize_slot_utc};
 use crate::domain::entitlements::{ActorRole, Operation};
 use crate::domain::fleet::dispatch::{
@@ -25,8 +26,8 @@ use crate::domain::fleet::location::CourierCoordinates;
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
 use crate::infrastructure::database::queries::{
-    business_hours, delivery_orders, delivery_schedule, delivery_storefronts, fleet_dispatch,
-    order_payments,
+    business_hours, delivery_orders, delivery_ratings, delivery_schedule, delivery_storefronts,
+    fleet_dispatch, order_payments,
 };
 use crate::infrastructure::security::{constant_time_eq, sha256_hex};
 
@@ -106,13 +107,46 @@ pub async fn get_tracking_with_locations(
     )
     .await?;
 
+    let existing_rating = delivery_ratings::get_for_order(pool, &est.id, &order.id).await?;
+    let has_customer = if order.state == OrderState::Completed && existing_rating.is_none() {
+        delivery_orders::get_customer_id_for_order(pool, &est.id, &order.id)
+            .await?
+            .is_some()
+    } else {
+        false
+    };
+    let can_rate = order.state == OrderState::Completed
+        && existing_rating.is_none()
+        && has_customer
+        && is_within_rating_window(order.completed_at, now);
+    let rating = existing_rating.map(|r| TrackingRatingView {
+        stars: r.stars,
+        comment: r.comment,
+        reply: r.replied_at.as_ref().map(|_| r.reply),
+        replied_at: r.replied_at,
+        created_at: r.created_at,
+    });
+    let rating_marker = rating.as_ref().map_or_else(
+        || format!("open:{can_rate}"),
+        |r| {
+            format!(
+                "rated:{}:{}:{}:{}",
+                r.stars,
+                r.comment,
+                r.reply.as_deref().unwrap_or(""),
+                r.replied_at.as_deref().unwrap_or("")
+            )
+        },
+    );
+    let rating_hash = &sha256_hex(&rating_marker)[..12];
+
     let payment_marker = payment.as_ref().map_or_else(String::new, |p| {
         sha256_hex(&format!("{}-{}", p.id, p.version))
     });
     let contact_hash = sha256_hex(&storefront.contact_whatsapp);
     let points_marker = estimated_loyalty_points.unwrap_or(0);
     let etag = format!(
-        "\"trk-{}-{}-{payment_marker}-{contact_hash}-{points_marker}-{fleet_marker}\"",
+        "\"trk-{}-{}-{payment_marker}-{contact_hash}-{points_marker}-{fleet_marker}-{rating_hash}\"",
         order.public_id, order.version
     );
 
@@ -187,6 +221,8 @@ pub async fn get_tracking_with_locations(
         proof_code,
         courier,
         server_now_unix: now.timestamp(),
+        can_rate,
+        rating,
     };
     Ok((view, etag))
 }

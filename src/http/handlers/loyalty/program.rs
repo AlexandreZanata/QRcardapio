@@ -13,15 +13,19 @@ use crate::application::loyalty::programs::{
 };
 use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
+use crate::domain::delivery::coupon_rules::format_weekdays_label;
 use crate::domain::entitlements::Operation;
+use crate::domain::loyalty::growth::{
+    MAX_LOYALTY_TIERS, format_multiplier_bps, format_multiplier_input,
+};
 use crate::domain::loyalty::{DEFAULT_DAILY_MANUAL_CAP, DEFAULT_EXPIRATION_DAYS};
 use crate::domain::product::parse_price_centavos;
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
-use crate::infrastructure::database::queries::loyalty_programs;
-use crate::rendering::loyalty::{CampaignView, LoyaltyProgramTemplate, RewardView};
+use crate::infrastructure::database::queries::{loyalty_growth, loyalty_programs};
+use crate::rendering::loyalty::{CampaignView, LoyaltyProgramTemplate, RewardView, TierView};
 use crate::rendering::loyalty_card::format_coupon_label;
 use crate::rendering::{PageMeta, render_html};
 
@@ -64,6 +68,22 @@ pub struct CampaignForm {
     bonus_points: Option<i64>,
     starts_on: String,
     ends_on: String,
+    #[serde(default)]
+    has_weekdays: Option<String>,
+    #[serde(default)]
+    weekday_0: Option<String>,
+    #[serde(default)]
+    weekday_1: Option<String>,
+    #[serde(default)]
+    weekday_2: Option<String>,
+    #[serde(default)]
+    weekday_3: Option<String>,
+    #[serde(default)]
+    weekday_4: Option<String>,
+    #[serde(default)]
+    weekday_5: Option<String>,
+    #[serde(default)]
+    weekday_6: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -90,8 +110,29 @@ pub async fn program_page(
         return Err(AppError::Forbidden("error.permission_denied"));
     }
     let program = loyalty_programs::get_program(&state.pool, &est.id).await?;
+    let growth_settings = loyalty_growth::get_settings_or_default(&state.pool, &est.id).await?;
+    let tiers_db = loyalty_growth::list_tiers(&state.pool, &est.id).await?;
     let rewards_db = loyalty_programs::list_rewards(&state.pool, &est.id).await?;
     let campaigns_db = loyalty_programs::list_campaigns(&state.pool, &est.id).await?;
+    let can_add_tier = tiers_db.len() < MAX_LOYALTY_TIERS;
+    let tiers = tiers_db
+        .into_iter()
+        .map(|t| {
+            let display_name = t.localized_name(locale).to_owned();
+            let multiplier_display = format_multiplier_bps(t.multiplier_bps, locale);
+            let multiplier_input = format_multiplier_input(t.multiplier_bps);
+            TierView {
+                id: t.id,
+                name_pt: t.name_pt,
+                name_en: t.name_en,
+                name_es: t.name_es,
+                display_name,
+                min_points: t.min_points,
+                multiplier_display,
+                multiplier_input,
+            }
+        })
+        .collect();
     let (jar, flash) = take_flash(jar);
 
     let tpl = LoyaltyProgramTemplate {
@@ -115,6 +156,10 @@ pub async fn program_page(
         status: program
             .as_ref()
             .map_or_else(|| "active".into(), |p| p.status.clone()),
+        tier_period_days: growth_settings.tier_period_days,
+        birthday_bonus_points: growth_settings.birthday_bonus_points,
+        can_add_tier,
+        tiers,
         rewards: rewards_db
             .into_iter()
             .map(|r| RewardView {
@@ -138,11 +183,29 @@ pub async fn program_page(
                     "multiplier" => format!("{}%", c.multiplier_bps.unwrap_or(10_000) / 100),
                     _ => format!("+{} pts", c.bonus_points.unwrap_or(0)),
                 };
+                let (weekdays_pt, weekdays_en, weekdays_es) = if c.weekdays_mask == 127 {
+                    (String::new(), String::new(), String::new())
+                } else {
+                    (
+                        format_weekdays_label(c.weekdays_mask, crate::i18n::Locale::PtBr),
+                        format_weekdays_label(c.weekdays_mask, crate::i18n::Locale::En),
+                        format_weekdays_label(c.weekdays_mask, crate::i18n::Locale::Es),
+                    )
+                };
+                let weekdays_label = match locale {
+                    crate::i18n::Locale::PtBr => weekdays_pt.clone(),
+                    crate::i18n::Locale::En => weekdays_en.clone(),
+                    crate::i18n::Locale::Es => weekdays_es.clone(),
+                };
                 CampaignView {
                     id: c.id,
                     name: c.name,
                     kind: c.kind,
                     benefit_label,
+                    weekdays_label,
+                    weekdays_pt,
+                    weekdays_en,
+                    weekdays_es,
                     starts_on: c.starts_on,
                     ends_on: c.ends_on,
                     is_active: c.is_active == 1,
@@ -337,7 +400,22 @@ pub async fn create_campaign_submit(
             bonus_points: form.bonus_points,
             starts_on: &form.starts_on,
             ends_on: &form.ends_on,
-            weekdays_mask: 127,
+            weekdays_mask: if form.has_weekdays.is_some() {
+                [
+                    form.weekday_0.is_some(),
+                    form.weekday_1.is_some(),
+                    form.weekday_2.is_some(),
+                    form.weekday_3.is_some(),
+                    form.weekday_4.is_some(),
+                    form.weekday_5.is_some(),
+                    form.weekday_6.is_some(),
+                ]
+                .iter()
+                .enumerate()
+                .fold(0i64, |acc, (i, on)| if *on { acc | (1 << i) } else { acc })
+            } else {
+                127
+            },
         },
     )
     .await

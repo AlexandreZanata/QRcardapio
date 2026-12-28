@@ -1,0 +1,169 @@
+{% extends "layouts/dashboard.html" %}
+{% import "dashboard/commerce/fields.html" as fields %}
+
+{% block page_styles %}
+<link rel="stylesheet" href="/static/css/dashboard-commerce.css">
+<link rel="stylesheet" href="/static/css/delivery-orders.css">
+{% endblock %}
+
+{% block content %}
+<div class="commerce-page">
+  <header class="commerce-row">
+    <div>
+      <h1 data-i18n="delivery.ratings.heading">{{ page.t("delivery.ratings.heading") }}</h1>
+      <p data-i18n="delivery.ratings.subtitle">{{ page.t("delivery.ratings.subtitle") }}</p>
+    </div>
+    <div class="commerce-actions">
+      <a class="btn btn-secondary" href="/dashboard/delivery/orders" data-i18n="delivery.orders.open_center">{{ page.t("delivery.orders.open_center") }}</a>
+      {% if can_edit_settings %}
+      <a class="btn btn-secondary" href="/dashboard/delivery/settings" data-i18n="delivery.settings.heading">{{ page.t("delivery.settings.heading") }}</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <section class="rating-summary-grid" aria-label="{{ page.t("delivery.ratings.heading") }}">
+    <article class="commerce-card rating-stat">
+      <span class="field-hint" data-i18n="delivery.ratings.last_30">{{ page.t("delivery.ratings.last_30") }}</span>
+      <strong class="rating-stat-value">{{ avg_30_display }}</strong>
+      <span class="field-hint" data-i18n="{{ count_30_key }}" data-i18n-args="{{ count_30_args }}">{{ count_30_text }}</span>
+    </article>
+    <article class="commerce-card rating-stat">
+      <span class="field-hint" data-i18n="delivery.ratings.last_90">{{ page.t("delivery.ratings.last_90") }}</span>
+      <strong class="rating-stat-value">{{ avg_90_display }}</strong>
+      <span class="field-hint" data-i18n="{{ count_90_key }}" data-i18n-args="{{ count_90_args }}">{{ count_90_text }}</span>
+    </article>
+    <article class="commerce-card rating-stat{% if low_unanswered_count > 0 %} rating-stat-alert{% endif %}">
+      <span class="field-hint" data-i18n="delivery.ratings.low_unanswered">{{ page.t("delivery.ratings.low_unanswered") }}</span>
+      <strong class="rating-stat-value">{{ low_unanswered_count }}</strong>
+      <span class="field-hint">
+        {% if show_average %}
+        <span data-i18n="delivery.ratings.storefront_on">{{ page.t("delivery.ratings.storefront_on") }}</span>
+        {% else %}
+        <span data-i18n="delivery.ratings.storefront_off">{{ page.t("delivery.ratings.storefront_off") }}</span>
+        {% endif %}
+      </span>
+    </article>
+  </section>
+
+  <section class="commerce-card commerce-stack">
+    <h2 data-i18n="delivery.ratings.distribution">{{ page.t("delivery.ratings.distribution") }}</h2>
+    <div class="rating-bars">
+      {% for bar in distribution %}
+      <div class="rating-bar-row">
+        <span class="rating-bar-label">{{ bar.stars }} ★</span>
+        <progress class="rating-bar-progress" max="100" value="{{ bar.percent }}">{{ bar.percent }}%</progress>
+        <span class="rating-bar-count">{{ bar.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <nav class="rating-filters" aria-label="{{ page.t("delivery.ratings.filter_label") }}">
+    <a class="btn {% if filter == "all" %}btn-primary{% else %}btn-secondary{% endif %} btn-sm" href="/dashboard/delivery/ratings" data-i18n="delivery.ratings.filter_all">{{ page.t("delivery.ratings.filter_all") }}</a>
+    <a class="btn {% if filter == "low" %}btn-primary{% else %}btn-secondary{% endif %} btn-sm" href="/dashboard/delivery/ratings?filter=low" data-i18n="delivery.ratings.filter_low">{{ page.t("delivery.ratings.filter_low") }}</a>
+    <a class="btn {% if filter == "unanswered" %}btn-primary{% else %}btn-secondary{% endif %} btn-sm" href="/dashboard/delivery/ratings?filter=unanswered" data-i18n="delivery.ratings.filter_unanswered">{{ page.t("delivery.ratings.filter_unanswered") }}</a>
+    <a class="btn {% if filter == "hidden" %}btn-primary{% else %}btn-secondary{% endif %} btn-sm" href="/dashboard/delivery/ratings?filter=hidden" data-i18n="delivery.ratings.filter_hidden">{{ page.t("delivery.ratings.filter_hidden") }}</a>
+  </nav>
+
+  {% if ratings.is_empty() %}
+  <section class="commerce-card">
+    {% if filter == "all" && page_number == 1 %}
+    <p class="field-hint" data-i18n="delivery.ratings.empty">{{ page.t("delivery.ratings.empty") }}</p>
+    {% else %}
+    <p class="field-hint" data-i18n="delivery.ratings.empty_filtered">{{ page.t("delivery.ratings.empty_filtered") }}</p>
+    {% endif %}
+  </section>
+  {% else %}
+  <div class="commerce-stack">
+    {% for r in ratings %}
+    <article class="commerce-card commerce-stack{% if r.stars <= 2 && !r.has_reply %} rating-card-low{% endif %}">
+      <header class="commerce-row">
+        <div>
+          <span class="badge">{{ r.stars_display }} ★</span>
+          <a href="/dashboard/delivery/orders?date={{ r.business_date }}">#{{ r.order_number }} · {{ r.business_date_label }}</a>
+          {% if r.is_hidden %}
+          <span class="badge badge-warn" data-i18n="delivery.ratings.hidden_badge">{{ page.t("delivery.ratings.hidden_badge") }}</span>
+          {% endif %}
+        </div>
+        <span class="field-hint">{{ r.created_at_label }}</span>
+      </header>
+
+      {% if !r.comment.is_empty() %}
+      <p class="rating-comment">{{ r.comment }}</p>
+      {% else %}
+      <p class="field-hint" data-i18n="delivery.ratings.no_comment">{{ page.t("delivery.ratings.no_comment") }}</p>
+      {% endif %}
+
+      {% if r.has_reply %}
+      <div class="rating-reply-box">
+        <div class="field-hint">
+          <span data-i18n="delivery.ratings.store_reply">{{ page.t("delivery.ratings.store_reply") }}</span>
+          {% if let Some(ts) = r.replied_at_label.as_deref() %} · {{ ts }}{% endif %}
+        </div>
+        {% if !r.reply.is_empty() %}<p>{{ r.reply }}</p>{% endif %}
+      </div>
+      <details class="commerce-entry">
+        <summary data-i18n="delivery.ratings.edit_reply">{{ page.t("delivery.ratings.edit_reply") }}</summary>
+        <form method="post" action="/dashboard/delivery/ratings/{{ r.order_id }}/reply" class="commerce-stack">
+          {{ fields::csrf() }}
+          <input type="hidden" name="filter" value="{{ filter }}">
+          <input type="hidden" name="page" value="{{ page_number }}">
+          <label class="commerce-field">
+            <span data-i18n="delivery.ratings.reply_label">{{ page.t("delivery.ratings.reply_label") }}</span>
+            <textarea name="reply" rows="3" maxlength="500" required>{{ r.reply }}</textarea>
+          </label>
+          <div>
+            <button type="submit" class="btn btn-primary btn-sm" data-i18n="delivery.ratings.save_reply">{{ page.t("delivery.ratings.save_reply") }}</button>
+          </div>
+        </form>
+      </details>
+      {% else %}
+      <form method="post" action="/dashboard/delivery/ratings/{{ r.order_id }}/reply" class="commerce-stack">
+        {{ fields::csrf() }}
+        <input type="hidden" name="filter" value="{{ filter }}">
+        <input type="hidden" name="page" value="{{ page_number }}">
+        <label class="commerce-field">
+          <span data-i18n="delivery.ratings.reply_label">{{ page.t("delivery.ratings.reply_label") }}</span>
+          <textarea name="reply" rows="2" maxlength="500" required></textarea>
+        </label>
+        <div>
+          <button type="submit" class="btn btn-primary btn-sm" data-i18n="delivery.ratings.send_reply">{{ page.t("delivery.ratings.send_reply") }}</button>
+        </div>
+      </form>
+      {% endif %}
+
+      <div class="commerce-actions">
+        <form method="post" action="/dashboard/delivery/ratings/{{ r.order_id }}/hide">
+          {{ fields::csrf() }}
+          <input type="hidden" name="filter" value="{{ filter }}">
+          <input type="hidden" name="page" value="{{ page_number }}">
+          {% if r.is_hidden %}
+          <input type="hidden" name="hidden" value="0">
+          <button type="submit" class="btn btn-secondary btn-sm" data-i18n="delivery.ratings.unhide">{{ page.t("delivery.ratings.unhide") }}</button>
+          {% else %}
+          <input type="hidden" name="hidden" value="1">
+          <button type="submit" class="btn btn-secondary btn-sm" data-i18n="delivery.ratings.hide">{{ page.t("delivery.ratings.hide") }}</button>
+          {% endif %}
+        </form>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if prev_url.is_some() || next_url.is_some() %}
+  <nav class="rating-pagination" aria-label="{{ page.t("delivery.ratings.pagination_label") }}">
+    {% if let Some(url) = prev_url.as_deref() %}
+    <a class="btn btn-secondary btn-sm" href="{{ url }}" data-i18n="delivery.ratings.page_prev">{{ page.t("delivery.ratings.page_prev") }}</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+    <span class="field-hint" data-i18n="delivery.ratings.page_indicator" data-i18n-args="{{ page_args }}">{{ page_text }}</span>
+    {% if let Some(url) = next_url.as_deref() %}
+    <a class="btn btn-secondary btn-sm" href="{{ url }}" data-i18n="delivery.ratings.page_next">{{ page.t("delivery.ratings.page_next") }}</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}

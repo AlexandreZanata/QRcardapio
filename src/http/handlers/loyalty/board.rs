@@ -9,22 +9,26 @@ use serde::Deserialize;
 use crate::app::AppState;
 use crate::application::entitlements::authorize_with_catalog;
 use crate::application::loyalty::access::staff_access;
+use crate::application::loyalty::growth as growth_app;
 use crate::application::loyalty::ledger::{self, ManualEntryInput, ManualEntryKind};
 use crate::domain::account::AccountRole;
 use crate::domain::billing::billing_now;
 use crate::domain::csv::text_cell;
 use crate::domain::entitlements::Operation;
+use crate::domain::loyalty::growth::{BonusLabelInfo, format_day_month, format_statement_reason};
 use crate::domain::loyalty::{DEFAULT_EXPIRATION_DAYS, EntryKind};
 use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::database::queries::{
-    customers, loyalty_card_links, loyalty_ledger, loyalty_programs, loyalty_wallets,
+    business_hours, customers, loyalty_card_links, loyalty_growth, loyalty_ledger,
+    loyalty_programs, loyalty_wallets,
 };
 use crate::rendering::loyalty::{
-    ActiveCardLinkView, CustomerOptionView, IssuedCardLinkView, LedgerEntryView,
-    LoyaltyBoardTemplate, LoyaltyWalletTemplate, RedemptionView, RewardView, WalletCardView,
+    ActiveCardLinkView, BirthdayView, CustomerOptionView, IssuedCardLinkView, LedgerEntryView,
+    LoyaltyBoardTemplate, LoyaltyWalletTemplate, RedemptionView, RewardView, UpcomingBirthdayView,
+    WalletCardView, build_tier_summary_view,
 };
 use crate::rendering::loyalty_card::format_coupon_label;
 use crate::rendering::{FlashMessage, PageMeta, render_html};
@@ -129,7 +133,28 @@ pub async fn board_page(
             phone: c.phone_e164,
         })
         .collect();
-    let recent_entries = map_entries(recent_db);
+    let tz = business_hours::load(&state.pool, &est.id)
+        .await?
+        .settings
+        .time_zone;
+    let recent_labels =
+        growth_app::resolve_entry_labels(&state.pool, &est.id, &recent_db, locale).await?;
+    let recent_entries = map_entries(recent_db, recent_labels);
+    let upcoming_birthdays =
+        growth_app::upcoming_birthdays_for_board(&state.pool, &est.id, chrono::Utc::now(), &tz)
+            .await?
+            .into_iter()
+            .map(|b| UpcomingBirthdayView {
+                wallet_id: b.wallet_id,
+                customer_name: if b.customer_name.is_empty() {
+                    "—".into()
+                } else {
+                    b.customer_name
+                },
+                customer_phone: b.customer_phone,
+                date_display: format_day_month(b.birth_day, b.birth_month, locale),
+            })
+            .collect();
     let (jar, flash) = take_flash(jar);
 
     let tpl = LoyaltyBoardTemplate {
@@ -157,6 +182,7 @@ pub async fn board_page(
         reward_count: rewards_db.iter().filter(|r| r.is_active == 1).count(),
         wallets,
         customers: customer_options,
+        upcoming_birthdays,
         recent_entries,
     };
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())
@@ -271,6 +297,19 @@ pub(super) async fn render_wallet_page(
                 created_at: l.created_at,
             });
 
+    let entry_labels =
+        growth_app::resolve_entry_labels(&state.pool, &est.id, &entries_db, locale).await?;
+    let tier_summary =
+        growth_app::wallet_tier_status(&state.pool, &est.id, wallet_id, chrono::Utc::now())
+            .await?
+            .map(|s| build_tier_summary_view(s, locale));
+    let birthday = loyalty_growth::get_birthday(&state.pool, &est.id, wallet_id)
+        .await?
+        .map(|b| BirthdayView {
+            day: b.birth_day,
+            month: b.birth_month,
+            display: format_day_month(b.birth_day, b.birth_month, locale),
+        });
     let tpl = LoyaltyWalletTemplate {
         page: PageMeta::new(locale, "loyalty.wallet.heading", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
@@ -299,7 +338,9 @@ pub(super) async fn render_wallet_page(
         one_time_code,
         active_card_link,
         issued_card_link,
-        entries: map_entries(entries_db),
+        tier_summary,
+        birthday,
+        entries: map_entries(entries_db, entry_labels),
         rewards: rewards_db
             .into_iter()
             .filter(|r| r.is_active == 1)
@@ -565,6 +606,7 @@ pub async fn void_redemption_submit(
 
 pub async fn export_csv(
     State(state): State<AppState>,
+    RequestLocale(locale): RequestLocale,
     tenant: TenantContext,
 ) -> AppResult<Response> {
     authorize_with_catalog(
@@ -579,12 +621,31 @@ pub async fn export_csv(
     .await?
     .map_err(|d| d.into_error())?;
 
-    let rows = loyalty_ledger::export_rows(&state.pool, &tenant.establishment.id).await?;
+    let rows =
+        loyalty_growth::export_rows_with_bonus(&state.pool, &tenant.establishment.id).await?;
     let mut csv =
         String::from("wallet_id,customer_id,balance_points,kind,points,reason,occurred_at\n");
-    for (wid, cid, bal, kind, pts, reason, occ) in rows {
-        let reason = text_cell(&reason);
-        csv.push_str(&format!("{wid},{cid},{bal},{kind},{pts},{reason},{occ}\n"));
+    for row in rows {
+        let bonus = row.bonus_kind.as_deref().map(|kind| BonusLabelInfo {
+            bonus_kind: kind.to_owned(),
+            tier_name_pt: row.tier_name_pt.unwrap_or_default(),
+            tier_name_en: row.tier_name_en.unwrap_or_default(),
+            tier_name_es: row.tier_name_es.unwrap_or_default(),
+            is_reversal: row.is_reversal != 0,
+            is_expiration: row.is_expiration != 0,
+        });
+        let label = format_statement_reason(locale, &row.reason, bonus.as_ref());
+        let reason = text_cell(&label);
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},{}\n",
+            row.wallet_id,
+            row.customer_id,
+            row.balance_points,
+            row.kind,
+            row.points,
+            reason,
+            row.occurred_at
+        ));
     }
     let mut res = (StatusCode::OK, csv).into_response();
     let headers = res.headers_mut();
@@ -600,9 +661,13 @@ pub async fn export_csv(
     Ok(res)
 }
 
-fn map_entries(rows: Vec<loyalty_ledger::LedgerEntryRow>) -> Vec<LedgerEntryView> {
+fn map_entries(
+    rows: Vec<loyalty_ledger::LedgerEntryRow>,
+    labels: Vec<String>,
+) -> Vec<LedgerEntryView> {
     rows.into_iter()
-        .map(|e| {
+        .zip(labels)
+        .map(|(e, label)| {
             let kind = EntryKind::parse(&e.kind).unwrap_or(EntryKind::ManualCredit);
             let is_positive = e.points > 0;
             LedgerEntryView {
@@ -617,7 +682,7 @@ fn map_entries(rows: Vec<loyalty_ledger::LedgerEntryRow>) -> Vec<LedgerEntryView
                 },
                 abs_points: e.points.abs(),
                 is_positive,
-                reason: e.reason,
+                reason: label,
                 expires_on: e.expires_on,
                 occurred_at: e.occurred_at,
                 reversible: matches!(kind, EntryKind::ManualCredit | EntryKind::OrderCredit),

@@ -140,6 +140,15 @@ pub async fn create(
     coupon: &ValidatedCoupon,
     now: &str,
 ) -> AppResult<Coupon> {
+    create_in(pool, est_id, coupon, now).await
+}
+
+pub async fn create_in<'e>(
+    executor: impl SqliteExecutor<'e>,
+    est_id: &str,
+    coupon: &ValidatedCoupon,
+    now: &str,
+) -> AppResult<Coupon> {
     let id = Uuid::now_v7().to_string();
     let row: CouponRow = sqlx::query_as(
         "INSERT INTO coupons (
@@ -167,7 +176,7 @@ pub async fn create(
     .bind(coupon.is_active)
     .bind(now)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await
     .map_err(map_coupon_err)?;
     Coupon::try_from(row)
@@ -175,6 +184,16 @@ pub async fn create(
 
 pub async fn update(
     pool: &SqlitePool,
+    est_id: &str,
+    coupon_id: &str,
+    coupon: &ValidatedCoupon,
+    now: &str,
+) -> AppResult<Coupon> {
+    update_in(pool, est_id, coupon_id, coupon, now).await
+}
+
+pub async fn update_in<'e>(
+    executor: impl SqliteExecutor<'e>,
     est_id: &str,
     coupon_id: &str,
     coupon: &ValidatedCoupon,
@@ -206,7 +225,7 @@ pub async fn update(
     .bind(now)
     .bind(coupon_id)
     .bind(est_id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await
     .map_err(map_coupon_err)?;
     row.map(Coupon::try_from)
@@ -237,7 +256,11 @@ pub(crate) async fn consume_in(
     let updated = sqlx::query(
         "UPDATE coupons
          SET redemption_count = redemption_count + 1, updated_at = ?
-         WHERE id = ? AND establishment_id = ? AND is_active = 1
+         WHERE id = ? AND establishment_id = ?
+           AND COALESCE((
+               SELECT r.is_active FROM delivery_coupon_rules r
+               WHERE r.establishment_id = coupons.establishment_id AND r.coupon_id = coupons.id
+           ), coupons.is_active) = 1
            AND (max_redemptions IS NULL OR redemption_count < max_redemptions)
            AND EXISTS (SELECT 1 FROM order_customers c
                WHERE c.establishment_id = coupons.establishment_id
@@ -245,7 +268,21 @@ pub(crate) async fn consume_in(
            AND (max_per_customer IS NULL OR max_per_customer > (
                SELECT COUNT(*) FROM coupon_redemptions r
                WHERE r.establishment_id = coupons.establishment_id AND r.coupon_id = coupons.id
-                 AND r.customer_id = ? AND r.status = 'consumed'))",
+                 AND r.customer_id = ? AND r.status = 'consumed'))
+           AND (COALESCE((
+               SELECT r.first_order_only FROM delivery_coupon_rules r
+               WHERE r.establishment_id = coupons.establishment_id AND r.coupon_id = coupons.id
+           ), 0) = 0 OR NOT EXISTS (
+               SELECT 1 FROM orders o
+               JOIN order_customers oc
+                 ON oc.establishment_id = o.establishment_id AND oc.order_id = o.id
+               WHERE o.establishment_id = coupons.establishment_id
+                 AND o.catalog_channel = 'storefront'
+                 AND o.channel IN ('delivery', 'pickup')
+                 AND oc.customer_id = ?
+                 AND o.id <> ?
+                 AND o.state NOT IN ('rejected', 'cancelled')
+           ))",
     )
     .bind(&ts)
     .bind(coupon_id)
@@ -253,6 +290,8 @@ pub(crate) async fn consume_in(
     .bind(order_id)
     .bind(customer_id)
     .bind(customer_id)
+    .bind(customer_id)
+    .bind(order_id)
     .execute(&mut **tx)
     .await?;
     if updated.rows_affected() != 1 {
