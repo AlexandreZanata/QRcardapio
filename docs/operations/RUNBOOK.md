@@ -422,6 +422,8 @@ curl -sI -b "qr_session=<courier session>" https://qrcardapio.com.br/courier | g
 
 - Consent flags live in `fleet_courier_location_consents`. Coordinates live solely in RAM (`CourierLocationStore`, 300 s TTL) and are never included in `scripts/backup.sh`, exports, events, or logs.
 - Restarting the service clears all cached positions immediately; couriers continue sharing only while opted in with `/courier` visible and an active assigned delivery.
+- Automatic offers, trips, and customer tracking toggles live on `/dashboard/fleet/couriers` (off by default). Payout period filtering and owner-only CSV export live on `/dashboard/fleet/payouts` (max 10,000 rows per download; narrow the date range if `422` is returned).
+- Revoking a courier's consumer-location consent on `/courier` takes effect on the next tracking request. Unlinking a courier clears both location consents and withdraws any open offer immediately.
 
 ## QR POS (internal preview)
 

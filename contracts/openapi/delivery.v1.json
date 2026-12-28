@@ -320,7 +320,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current order state and public summary",
+            "description": "Current order state and public summary (Cache-Control: no-store)",
             "content": {
               "application/json": {
                 "schema": {
@@ -332,6 +332,12 @@
               "ETag": {
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
                 }
               }
             }
@@ -1469,6 +1475,62 @@
               }
             ],
             "description": "Formatted local day and time (DD/MM HH:MM) when this is a scheduled order."
+          },
+          "proof_code": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Four-digit delivery confirmation code shown only while the order is ready and a courier is assigned until the delivery ends."
+          },
+          "courier": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "description": "Delivery status from QR Fleet when customer tracking is enabled and the delivery order is ready.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "assigned",
+                  "picked_up",
+                  "problem"
+                ]
+              },
+              "first_name": {
+                "type": "string",
+                "description": "Courier first name while assigned or out for delivery."
+              },
+              "stops_before": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of picked-up stops ahead of this order."
+              },
+              "location": {
+                "type": "object",
+                "required": [
+                  "latitude_e6",
+                  "longitude_e6",
+                  "recorded_at_unix"
+                ],
+                "description": "Approximate last position (rounded to about 100 m) only while picked up, consented by the courier, recent, and next stop.",
+                "properties": {
+                  "latitude_e6": {
+                    "type": "integer",
+                    "minimum": -90000000,
+                    "maximum": 90000000
+                  },
+                  "longitude_e6": {
+                    "type": "integer",
+                    "minimum": -180000000,
+                    "maximum": 180000000
+                  },
+                  "recorded_at_unix": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
           }
         }
       },

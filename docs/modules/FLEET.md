@@ -41,22 +41,24 @@ Give establishments with their own couriers a simple dispatch board, a courier w
 - Courier registry with availability (`available`, `paused`, `offline`) and shift check-in/check-out.
 - Delivery registration: manual, external (with a reference such as a marketplace code) or automatic from `OrderReady` when the order fulfillment is delivery.
 - Assignment, unassignment and reassignment by owners and managers; courier decline.
+- Optional sequential automatic offers with fair courier selection, timeout, courier polling/countdown/sound alert, pause withdrawal, and manual override ([ADR-027](../decisions/ADR-027-fleet-offers-trips-and-tracking.md)).
+- Multi-stop trips (2 to 10 pending deliveries), stop reordering, atomic bulk pickup ("Saí com todos"), and live JOINed order details (order number, complement, reference, scheduled time).
 - Pickup, delivery and failure reported by the courier; return of failed deliveries.
-- Proof of delivery when configured: confirmation code, photo (EXIF stripped) or note.
+- Proof of delivery when configured: confirmation code (including storefront orders), photo (EXIF stripped) or note.
 - Incidents with reason codes; required when a delivery fails.
 - Delivery history with full transition trail.
-- Operational payout control: per-delivery courier fee, adjustments and settlement records; balances per courier. Record-keeping only.
-- Courier PWA at `/courier`: installable, server-rendered pages with small vanilla JS, offline queue for status changes.
+- Operational payout control: per-delivery courier fee, adjustments, settlement and single-reversal records; balances per courier, period totals, and owner-only CSV export. Record-keeping only.
+- Optional customer tracking view (delivery status, first name, and approximate next-stop position link behind a separate revocable courier consent).
+- One-tap external map link on `/courier` (discloses delivery address to Google Maps only when the courier taps).
+- Courier PWA at `/courier`: installable, server-rendered pages with small vanilla JS, live offer polling while visible, offline shell cache.
 - Full `pt-BR`, `en` and `es` UI with zero-reload switching.
 
 ## 5. Future scope
 
-- Live GPS tracking of couriers (optional ephemeral last-position sharing is implemented behind per-courier opt-in; see [ADR-020](../decisions/ADR-020-courier-location.md)) and consumer-facing tracking links.
-- Route optimization, batching several deliveries per trip and ETA prediction.
+- Web Push notifications to couriers when the page is closed or the phone is locked (offers currently require `/courier` to stay open).
+- Route optimization and ETA prediction.
 - Delivery-fee calculation by distance (requires maps with external costs, billed through the `external_usage` add-on).
-- Automatic assignment rules and courier acceptance timeouts.
-- Payout exports for accounting; integration with payment providers stays out of scope.
-- Courier hiring, marketplaces or intermediation remain out of scope.
+- Courier hiring, marketplaces, bank/PIX payouts or payment intermediation remain out of scope.
 
 ## 6. Domain entities
 
@@ -110,7 +112,7 @@ QR Fleet implements the `delivery` machine of [`contracts/commerce/state-machine
 
 | From | To | Actors | Event | Notes |
 |---|---|---|---|---|
-| `pending` | `assigned` | `owner`, `manager` | `DeliveryAssigned` | |
+| `pending` | `assigned` | `owner`, `manager`, `courier` | `DeliveryAssigned` | `courier` only when accepting an open offer |
 | `assigned` | `pending` | `owner`, `manager`, `courier` | none | Unassign or courier declines |
 | `assigned` | `picked_up` | `courier` | none | |
 | `picked_up` | `delivered` | `courier`, `owner`, `manager` | `DeliveryCompleted` | Requires proof when configured; owners and managers may record on the courier's behalf |
@@ -131,7 +133,9 @@ Operations from [`authorization-rules.json`](../../contracts/entitlements/author
 | Register a manual or external delivery | `fleet.delivery.register` | `owner`, `manager` | `fleet.delivery.create` | `deny` |
 | Create a delivery from `OrderReady` | outbox consumer (no operation) | `system` | `fleet.delivery.create`, re-checked at consumption | treated as `deny` (same as `fleet.delivery.register`) |
 | Assign, reassign, unassign | `fleet.delivery.assign` | `owner`, `manager` | `fleet.delivery.assign` | `complete_existing` |
+| Accept an automatic offer | `fleet.offer.accept` | `courier` | `fleet.delivery.assign` | `deny` |
 | Complete a delivery (`picked_up → delivered`) | `fleet.delivery.complete` | `courier`, `owner`, `manager` | none | `allow` |
+| Export payout CSV | `data.export` | `owner` | none | `allow` |
 | Manage couriers and availability | `fleet.courier.manage` | `owner`, `manager` | `fleet.driver.manage` | `deny` |
 | Cancel a delivery on `OrderCancelled` | outbox consumer (no operation) | `system` | none | always applied |
 | View board, history and payout balances | read only (membership) | `owner`, `manager` | none | allowed |
@@ -203,7 +207,7 @@ Contract endpoints (all **planned**, none available):
 | `POST` | `/dashboard/fleet/deliveries` | member | `fleet.delivery.register` | Register a manual or external delivery |
 | `GET` | `/courier` | courier | membership (courier) | Courier PWA shell and assigned deliveries |
 
-**Implemented internal-preview location routes (ADR-020)**: `POST /courier/location/consent` (opt-in/out toggle, CSRF), `POST /courier/location` (integer microdegrees `latitude_e6`, `longitude_e6`, `accuracy_m`, foreground-only, opted-in courier with an assigned delivery; stored for every delivery the courier holds, `404` without one), and `GET /dashboard/fleet/locations` (owner and manager only, `no-store`).
+**Implemented internal-preview routes (ADR-020, ADR-027)**: `POST /courier/location/consent`, `POST /courier/location/customer-consent` (separate opt-in for next-stop approximate consumer link), `POST /courier/location`, `GET /dashboard/fleet/locations`, `POST /dashboard/fleet/settings` (proof mode, automatic dispatch, and customer tracking toggle), `POST /dashboard/fleet/trips`, `POST /dashboard/fleet/trips/{id}/stops`, `GET /dashboard/fleet/payouts/export` (`data.export`, owner-only, `no-store`, CSV capped at 10,000 rows), `GET /courier/offers` (polling JSON, `no-store`), `POST /courier/offers/{id}/accept` (`fleet.offer.accept`), `POST /courier/offers/{id}/decline`, `POST /courier/trips/{id}/stops`, and `POST /courier/trips/{id}/pickup`.
 
 **Open decision** (endpoints not in the contract yet): `POST /dashboard/fleet/deliveries/{id}/transition` (assign and unassign under `fleet.delivery.assign`; cancel, return and on-behalf completion), `GET`/`POST /dashboard/fleet/couriers` and `/dashboard/fleet/couriers/{id}` (`fleet.courier.manage`), `GET`/`POST /dashboard/fleet/payouts` (entries per courier), `POST /courier/deliveries/{id}/transition` and `POST /courier/deliveries/{id}/proof` (multipart; 5 MiB photo and 6 MiB multipart body, matching the QR Core product-photo caps), `POST /courier/availability`, `GET /courier/manifest.webmanifest` and `GET /courier/sw.js`.
 
@@ -243,7 +247,7 @@ Ids are `TEXT`; writes use `BEGIN IMMEDIATE`; migrations are expand-only (ADR-01
 
 ## 20. Privacy requirements
 
-- Couriers: collect display name and optionally a phone; no CPF, documents or bank data in the MVP. Location sharing is strictly optional (opt-in per courier, off by default), foreground-only (`visibilityState === "visible"`), accepted only while a delivery is in `assigned` or `picked_up` state for that courier, keeps only the last position as integer microdegrees, and is deleted immediately on delivery end, unassignment, opt-out, or after 300 s expiry. The page stops reading the position as soon as the server answers that nothing is assigned. Coordinates live solely in memory (`CourierLocationStore`) and never enter SQLite, WAL files, backups, exports, outbox events, or logs. The application permits `geolocation=(self)` exclusively on `/courier`; the shipped Caddy files still block it everywhere (open gate, [runbook](../operations/RUNBOOK.md)). Visibility is limited to `owner` and `manager` of the same establishment — never consumers ([ADR-020](../decisions/ADR-020-courier-location.md)).
+- Couriers: collect display name and optionally a phone; no CPF, documents or bank data in the MVP. Location sharing is strictly optional (opt-in per courier, off by default), foreground-only (`visibilityState === "visible"`), accepted only while a delivery is in `assigned` or `picked_up` state for that courier, keeps only the last position as integer microdegrees, and is deleted immediately on delivery end, unassignment, opt-out, or after 300 s expiry. Coordinates live solely in memory (`CourierLocationStore`) and never enter SQLite, WAL files, backups, exports, outbox events, or logs. The application permits `geolocation=(self)` exclusively on `/courier`; the shipped Caddy files still block it everywhere (open gate, [runbook](../operations/RUNBOOK.md)). A separate, revocable consent (`fleet_courier_customer_location_consents`, bound to `account_id`) lets the next stop's customer see an approximate position (~110 m, integer rounded) as an external map link while `picked_up`, with a 60 s cooldown after the previous stop ended ([ADR-027](../decisions/ADR-027-fleet-offers-trips-and-tracking.md)). Tapping "Abrir no mapa" on `/courier` sends the street, number, neighborhood, city, and state (never complement, reference, or recipient name) to Google Maps only on explicit user tap.
 - Consumers: addresses come from the `addresses` component or a manual snapshot; recipient labels are limited to a first name or label. Couriers lose access two hours after the final state.
 - Manual address snapshots of finished deliveries are reduced to neighborhood and city after 90 days; history keeps timestamps, states and amounts.
 - Events and payout entries carry only identifiers and centavos.

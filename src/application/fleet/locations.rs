@@ -102,6 +102,31 @@ impl CourierLocationStore {
         before.saturating_sub(map.len())
     }
 
+    /// Read-only lookup for a single `(establishment_id, delivery_id, courier_id)` triple.
+    /// Never evicts other deliveries' positions.
+    pub fn peek(
+        &self,
+        establishment_id: &str,
+        delivery_id: &str,
+        courier_id: &str,
+        now_unix: i64,
+    ) -> Option<CourierLocationView> {
+        let map = self.0.lock().ok()?;
+        let pos = map.get(&(establishment_id.to_owned(), delivery_id.to_owned()))?;
+        if pos.expires_at_unix <= now_unix || pos.courier_id != courier_id {
+            return None;
+        }
+        Some(CourierLocationView {
+            delivery_id: delivery_id.to_owned(),
+            courier_id: pos.courier_id.clone(),
+            latitude_e6: pos.coords.latitude_e6,
+            longitude_e6: pos.coords.longitude_e6,
+            accuracy_m: pos.coords.accuracy_m,
+            recorded_at_unix: pos.recorded_at_unix,
+            expires_at_unix: pos.expires_at_unix,
+        })
+    }
+
     fn establishments(&self) -> HashSet<String> {
         self.0
             .lock()
@@ -171,6 +196,34 @@ pub async fn set_consent(
         store.remove_courier(establishment_id, courier_id);
     }
     Ok(())
+}
+
+pub async fn is_customer_opted_in(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    courier_id: &str,
+    account_id: &str,
+) -> AppResult<bool> {
+    queries::is_customer_opted_in(pool, establishment_id, courier_id, account_id).await
+}
+
+pub async fn set_customer_consent(
+    pool: &SqlitePool,
+    establishment_id: &str,
+    courier_id: &str,
+    account_id: &str,
+    opted_in: bool,
+) -> AppResult<()> {
+    let now_iso = Utc::now().to_rfc3339();
+    queries::set_customer_opted_in(
+        pool,
+        establishment_id,
+        courier_id,
+        account_id,
+        opted_in,
+        &now_iso,
+    )
+    .await
 }
 
 /// Keeps the courier's last position for every delivery assigned to them right now. The server

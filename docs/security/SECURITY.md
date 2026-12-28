@@ -98,7 +98,9 @@ All `/dashboard/analytics/*` routes extract `TenantContext`, emit `Cache-Control
   - Coordinates exist solely in a bounded in-memory `CourierLocationStore` (5 000 entries max). They never enter SQLite, WAL files, `VACUUM INTO` backups, exports, outbox events, or logs.
   - `Permissions-Policy` sets `geolocation=(self)` exclusively on exact path `/courier`; every other route emits `geolocation=()`. The shipped Caddy files overwrite it with `geolocation=()` on every path, so sharing does not work behind them until the runbook change is applied (fails closed).
   - The courier page stops reading the position when the server answers that no delivery is assigned, when consent or the session ended, or when permission is denied.
-  - Visible only to `owner` and `manager` of the same establishment (`Cache-Control: no-store`). No consumer endpoint exposes courier coordinates.
+  - Visible to `owner` and `manager` of the same establishment (`Cache-Control: no-store`). Consumer tracking (`GET /api/storefront/v1/{slug}/orders/{order_id}`, now `Cache-Control: no-store`) never receives coordinates unless `customer_tracking_enabled = 1`, `order.state = 'ready'`, delivery is `picked_up`, the courier has BOTH base consent and separate `fleet_courier_customer_location_consents` matching their current `account_id`, this delivery is the next stop, and at least 60 s passed since the previous stop ended; coordinates are rounded to 3 decimals (~110 m) and linked externally (no embedded map or distance). Tapping "Abrir no mapa" on `/courier` sends street, number, neighborhood, city, and state (no complement, reference, or recipient name) to Google Maps only on explicit user action (ADR-027).
+  - Storefront order 4-digit proof codes live in `fleet_delivery_proof_codes` solely until a terminal delivery state (when they are deleted), are shown only to staff on the board and the order's customer on tracking, and are never returned to couriers.
+  - Payout CSV exports (`data.export`, owner only) neutralize spreadsheet formulas with `csv::text_cell` while keeping `amount_centavos` as a raw signed integer.
 
 ## QR POS
 

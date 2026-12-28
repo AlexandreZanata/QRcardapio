@@ -167,6 +167,15 @@ pub async fn set_availability(
     .bind(set_by_account_id)
     .execute(&mut *tx)
     .await?;
+    if status != "available" {
+        super::fleet_offers::withdraw_open_offers_for_courier_in(
+            &mut tx,
+            establishment_id,
+            courier_id,
+            now_iso,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(true)
 }

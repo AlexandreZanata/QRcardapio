@@ -365,6 +365,20 @@
       "notes": "Couriers record their own deliveries; owners and managers may record on their behalf."
     },
     {
+      "operation": "fleet.offer.accept",
+      "status": "implemented",
+      "lifecycle": "internal_preview",
+      "roles": [
+        "courier"
+      ],
+      "capability": "fleet.delivery.assign",
+      "after_expiry": "deny",
+      "surfaces": [
+        "courier_pwa"
+      ],
+      "notes": "Accepting an automatic offer performs a first assignment and requires an active capability."
+    },
+    {
       "operation": "loyalty.points.credit",
       "status": "implemented",
       "lifecycle": "internal_preview",

@@ -72,7 +72,10 @@ POST /dashboard/fleet/deliveries/{id}/transition fleet.delivery.assign to=1&vers
 GET /dashboard/fleet/locations fleet.delivery.assign -
 GET /dashboard/fleet/payouts fleet.delivery.assign -
 POST /dashboard/fleet/payouts fleet.courier.manage courier_id=1&kind=1
+GET /dashboard/fleet/payouts/export data.export -
 POST /dashboard/fleet/settings fleet.courier.manage proof_mode=1
+POST /dashboard/fleet/trips fleet.delivery.assign courier_id=1&stop=1:1&stop=2:1
+POST /dashboard/fleet/trips/{id}/stops fleet.delivery.assign version=1&delivery_id=1
 GET /dashboard/hours commerce.hours.manage -
 POST /dashboard/hours commerce.hours.manage time_zone=1&minimum=1&acceptance_minutes=1
 POST /dashboard/hours/exceptions commerce.hours.manage date=2026-12-26

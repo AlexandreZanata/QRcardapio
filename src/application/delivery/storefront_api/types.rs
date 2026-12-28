@@ -206,6 +206,24 @@ pub struct TrackingTotals {
 }
 
 #[derive(Debug, Serialize)]
+pub struct TrackingCourierLocation {
+    pub latitude_e6: i32,
+    pub longitude_e6: i32,
+    pub recorded_at_unix: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TrackingCourier {
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stops_before: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<TrackingCourierLocation>,
+}
+
+#[derive(Debug, Serialize)]
 pub struct StorefrontTrackingView {
     pub order_id: String,
     pub order_number: i64,
@@ -232,6 +250,10 @@ pub struct StorefrontTrackingView {
     pub items: Vec<TrackingItem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimated_loyalty_points: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proof_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub courier: Option<TrackingCourier>,
 }
 
 #[cfg(test)]

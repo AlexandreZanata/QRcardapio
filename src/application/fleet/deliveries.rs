@@ -21,7 +21,8 @@ use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::domain_events::StoredEvent;
 use crate::infrastructure::database::queries::{
-    domain_events, entitlements as entitlement_queries, fleet_couriers, fleet_deliveries, orders,
+    domain_events, entitlements as entitlement_queries, fleet_couriers, fleet_deliveries,
+    fleet_dispatch, fleet_offers, orders,
 };
 use crate::infrastructure::events::dispatcher::notify_committed;
 
@@ -120,6 +121,101 @@ pub struct DeliveryTransitionInput<'a> {
     pub idempotency_key: Option<&'a str>,
 }
 
+/// Shared assignment helper used by manual assign, offer acceptance, and trip creation.
+/// Validates courier activity, snapshots fee, bumps `assignment_no`, updates the delivery,
+/// withdraws any open offer, and emits `DeliveryAssigned` in the same transaction.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn assign_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    delivery: &fleet_deliveries::FleetDeliveryRow,
+    courier: &fleet_couriers::FleetCourierRow,
+    actor: Actor,
+    actor_account_id: Option<&str>,
+    idempotency_key: Option<&str>,
+    now_iso: &str,
+) -> AppResult<i64> {
+    if courier.is_active == 0 {
+        return Err(AppError::Validation("fleet.error.courier_inactive"));
+    }
+    let next_assign_no = delivery.assignment_no + 1;
+    let next_fee = courier.fee_per_delivery_centavos;
+    let ok = fleet_deliveries::apply_delivery_update_in(
+        tx,
+        fleet_deliveries::DeliveryStateUpdate {
+            establishment_id,
+            delivery_id: &delivery.id,
+            expected_state: &delivery.state,
+            expected_version: delivery.version,
+            to_state: DeliveryState::Assigned.as_str(),
+            courier_id: Some(&courier.id),
+            courier_fee_centavos: next_fee,
+            assignment_no: next_assign_no,
+            failure_attempt_no: delivery.failure_attempt_no,
+            actor_role: actor.as_str(),
+            actor_account_id,
+            idempotency_key,
+            now_iso,
+        },
+    )
+    .await?;
+    if !ok {
+        return Err(AppError::Conflict("fleet.error.state_conflict"));
+    }
+    fleet_offers::withdraw_open_offers_for_delivery_in(tx, establishment_id, &delivery.id, now_iso)
+        .await?;
+    domain_events::append(
+        tx,
+        &NewEvent {
+            event_type: EventType::DeliveryAssigned,
+            establishment_id: establishment_id.to_owned(),
+            aggregate_id: delivery.id.clone(),
+            correlation_id: delivery
+                .order_id
+                .clone()
+                .or_else(|| Some(delivery.id.clone())),
+            causation_id: None,
+            payload: json!({ "delivery_id": delivery.id, "courier_id": courier.id }),
+            dedupe_key: Some(format!(
+                "delivery:{}:assigned:{next_assign_no}",
+                delivery.id
+            )),
+        },
+    )
+    .await?;
+    Ok(next_assign_no)
+}
+
+/// Shared courier pickup helper used by single delivery pickup and trip "left with all".
+pub(crate) async fn pickup_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    establishment_id: &str,
+    delivery: &fleet_deliveries::FleetDeliveryRow,
+    actor_account_id: Option<&str>,
+    idempotency_key: Option<&str>,
+    now_iso: &str,
+) -> AppResult<bool> {
+    fleet_deliveries::apply_delivery_update_in(
+        tx,
+        fleet_deliveries::DeliveryStateUpdate {
+            establishment_id,
+            delivery_id: &delivery.id,
+            expected_state: DeliveryState::Assigned.as_str(),
+            expected_version: delivery.version,
+            to_state: DeliveryState::PickedUp.as_str(),
+            courier_id: delivery.courier_id.as_deref(),
+            courier_fee_centavos: delivery.courier_fee_centavos,
+            assignment_no: delivery.assignment_no,
+            failure_attempt_no: delivery.failure_attempt_no,
+            actor_role: Actor::Courier.as_str(),
+            actor_account_id,
+            idempotency_key,
+            now_iso,
+        },
+    )
+    .await
+}
+
 /// Applies one transition of the `delivery` state machine with optimistic concurrency,
 /// optional client idempotency key, proof verification, incident requirement,
 /// payout fee append, and outbox event emission.
@@ -127,14 +223,22 @@ pub async fn transition_delivery(
     pool: &SqlitePool,
     input: DeliveryTransitionInput<'_>,
 ) -> AppResult<()> {
+    // Couriers can only transition `pending -> assigned` by accepting an open offer.
+    if input.actor == Actor::Courier && input.to_state == DeliveryState::Assigned {
+        return Err(AppError::Conflict("fleet.error.state_conflict"));
+    }
     let now_iso = Utc::now().to_rfc3339();
+    let idem = input
+        .idempotency_key
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let mut tx = begin_immediate(pool).await?;
-    if let Some(idem) = input.idempotency_key.filter(|s| !s.trim().is_empty())
+    if let Some(key) = idem
         && fleet_deliveries::transition_exists_for_idem_in(
             &mut tx,
             input.establishment_id,
             input.delivery_id,
-            idem.trim(),
+            key,
         )
         .await?
     {
@@ -177,11 +281,6 @@ pub async fn transition_delivery(
         return Err(AppError::Conflict("fleet.error.state_conflict"));
     }
 
-    let mut next_courier_id = delivery.courier_id.clone();
-    let mut next_fee = delivery.courier_fee_centavos;
-    let mut next_assign_no = delivery.assignment_no;
-    let mut next_fail_no = delivery.failure_attempt_no;
-
     if input.to_state == DeliveryState::Assigned {
         let cid = input
             .courier_id
@@ -191,37 +290,77 @@ pub async fn transition_delivery(
         let courier = fleet_couriers::get_courier(&mut *tx, input.establishment_id, cid)
             .await?
             .ok_or(AppError::NotFound("error.not_found"))?;
-        if courier.is_active == 0 {
-            return Err(AppError::Validation("fleet.error.courier_inactive"));
+        assign_in(
+            &mut tx,
+            input.establishment_id,
+            &delivery,
+            &courier,
+            input.actor,
+            input.actor_account_id,
+            idem,
+            &now_iso,
+        )
+        .await?;
+        tx.commit().await?;
+        notify_committed();
+        return Ok(());
+    }
+    if input.to_state == DeliveryState::PickedUp && input.actor == Actor::Courier {
+        if !pickup_in(
+            &mut tx,
+            input.establishment_id,
+            &delivery,
+            input.actor_account_id,
+            idem,
+            &now_iso,
+        )
+        .await?
+        {
+            return Err(AppError::Conflict("fleet.error.state_conflict"));
         }
-        next_courier_id = Some(courier.id);
-        next_fee = courier.fee_per_delivery_centavos;
-        next_assign_no += 1;
-    } else if input.to_state == DeliveryState::Pending {
+        tx.commit().await?;
+        notify_committed();
+        return Ok(());
+    }
+
+    let mut next_courier_id = delivery.courier_id.clone();
+    let next_fee = delivery.courier_fee_centavos;
+    let next_assign_no = delivery.assignment_no;
+    let mut next_fail_no = delivery.failure_attempt_no;
+
+    if input.to_state == DeliveryState::Pending {
         next_courier_id = None;
     } else if input.to_state == DeliveryState::Delivered {
         let note = input.proof_note.unwrap_or("").trim();
         let code = input.proof_code.unwrap_or("").trim();
+        let proof_mode = ProofMode::parse(
+            &fleet_couriers::get_proof_mode(&mut *tx, input.establishment_id).await?,
+        )
+        .unwrap_or(ProofMode::None);
         let mut verified_kind: Option<&'static str> = None;
         let mut code_ok = false;
-        if let Some(stored_hash) = delivery.proof_code_hash.as_deref()
-            && !code.is_empty()
-        {
-            if delivery.proof_code_attempts >= MAX_PROOF_CODE_ATTEMPTS {
-                return Err(AppError::Validation("fleet.error.proof_attempts_exceeded"));
+        if let Some(stored_hash) = delivery.proof_code_hash.as_deref() {
+            if !code.is_empty() {
+                if delivery.proof_code_attempts >= MAX_PROOF_CODE_ATTEMPTS {
+                    return Err(AppError::Validation("fleet.error.proof_attempts_exceeded"));
+                }
+                if !verify_proof_code(&delivery.id, stored_hash, code) {
+                    fleet_deliveries::increment_proof_attempts_in(
+                        &mut tx,
+                        input.establishment_id,
+                        &delivery.id,
+                    )
+                    .await?;
+                    tx.commit().await?;
+                    return Err(AppError::Validation("fleet.error.invalid_proof_code"));
+                }
+                verified_kind = Some("code");
+                code_ok = true;
+            } else if proof_mode == ProofMode::Code {
+                return Err(AppError::Validation("fleet.error.proof_required"));
+            } else if !note.is_empty() {
+                verified_kind = Some("note");
             }
-            if !verify_proof_code(&delivery.id, stored_hash, code) {
-                fleet_deliveries::increment_proof_attempts_in(
-                    &mut tx,
-                    input.establishment_id,
-                    &delivery.id,
-                )
-                .await?;
-                tx.commit().await?;
-                return Err(AppError::Validation("fleet.error.invalid_proof_code"));
-            }
-            verified_kind = Some("code");
-            code_ok = true;
         } else if !note.is_empty() {
             verified_kind = Some("note");
         }
@@ -276,10 +415,7 @@ pub async fn transition_delivery(
             failure_attempt_no: next_fail_no,
             actor_role: input.actor.as_str(),
             actor_account_id: input.actor_account_id,
-            idempotency_key: input
-                .idempotency_key
-                .map(str::trim)
-                .filter(|s| !s.is_empty()),
+            idempotency_key: idem,
             now_iso: &now_iso,
         },
     )
@@ -288,29 +424,23 @@ pub async fn transition_delivery(
         return Err(AppError::Conflict("fleet.error.state_conflict"));
     }
 
-    if input.to_state == DeliveryState::Assigned
-        && let Some(cid) = next_courier_id.as_deref()
-    {
-        domain_events::append(
+    if matches!(
+        input.to_state,
+        DeliveryState::Delivered | DeliveryState::Returned | DeliveryState::Cancelled
+    ) {
+        fleet_dispatch::delete_proof_code_in(&mut tx, input.establishment_id, &delivery.id).await?;
+    }
+    if input.to_state == DeliveryState::Cancelled {
+        fleet_offers::withdraw_open_offers_for_delivery_in(
             &mut tx,
-            &NewEvent {
-                event_type: EventType::DeliveryAssigned,
-                establishment_id: input.establishment_id.to_owned(),
-                aggregate_id: delivery.id.clone(),
-                correlation_id: delivery
-                    .order_id
-                    .clone()
-                    .or_else(|| Some(delivery.id.clone())),
-                causation_id: None,
-                payload: json!({ "delivery_id": delivery.id, "courier_id": cid }),
-                dedupe_key: Some(format!(
-                    "delivery:{}:assigned:{next_assign_no}",
-                    delivery.id
-                )),
-            },
+            input.establishment_id,
+            &delivery.id,
+            &now_iso,
         )
         .await?;
-    } else if input.to_state == DeliveryState::Delivered {
+    }
+
+    if input.to_state == DeliveryState::Delivered {
         if let Some(cid) = next_courier_id.as_deref()
             && next_fee > 0
         {
@@ -420,6 +550,15 @@ pub async fn record_payout_entry(pool: &SqlitePool, input: PayoutInput<'_>) -> A
                 fleet_deliveries::get_payout_entry_in(&mut tx, input.establishment_id, orig_id)
                     .await?
                     .ok_or(AppError::NotFound("error.not_found"))?;
+            if fleet_deliveries::payout_entry_already_reversed_in(
+                &mut tx,
+                input.establishment_id,
+                orig_id,
+            )
+            .await?
+            {
+                return Err(AppError::Conflict("fleet.error.payout_already_reversed"));
+            }
             (orig_courier, orig_amount.saturating_neg())
         }
     };
@@ -525,6 +664,13 @@ pub async fn handle_order_ready(
         &fleet_couriers::get_proof_mode(&mut **tx, &event.establishment_id).await?,
     )
     .unwrap_or(ProofMode::None);
+    let (proof_code, proof_hash) = if matches!(proof_mode, ProofMode::Code | ProofMode::Any) {
+        let code = generate_proof_code().map_err(|k| AppError::Internal(k.to_owned()))?;
+        let hash = hash_proof_code(&delivery_id, &code);
+        (Some(code), Some(hash))
+    } else {
+        (None, None)
+    };
     let now_iso = Utc::now().to_rfc3339();
     let inserted = fleet_deliveries::insert_delivery_in(
         tx,
@@ -539,12 +685,22 @@ pub async fn handle_order_ready(
             notes: "",
             collect_centavos: total_centavos.max(0),
             proof_required: proof_mode.requires_proof(),
-            proof_code_hash: None,
+            proof_code_hash: proof_hash.as_deref(),
             now_iso: &now_iso,
         },
     )
     .await?;
     if inserted {
+        if let Some(code) = proof_code.as_deref() {
+            fleet_dispatch::insert_proof_code_in(
+                tx,
+                &event.establishment_id,
+                &delivery_id,
+                code,
+                &now_iso,
+            )
+            .await?;
+        }
         domain_events::append(
             tx,
             &NewEvent {
@@ -598,6 +754,14 @@ pub async fn handle_order_cancelled(
             },
         )
         .await?;
+        fleet_offers::withdraw_open_offers_for_delivery_in(
+            tx,
+            &event.establishment_id,
+            &delivery.id,
+            &now_iso,
+        )
+        .await?;
+        fleet_dispatch::delete_proof_code_in(tx, &event.establishment_id, &delivery.id).await?;
     }
     Ok(())
 }

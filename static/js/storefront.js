@@ -171,7 +171,7 @@ if (dataEl && i18nEl) {
     filter();
   }
 
-  const tracking = setupTracking({ $id, t, locale: () => locale, localized, money, request, orders, show });
+  const tracking = setupTracking({ $id, t, textOr, locale: () => locale, localized, money, request, orders, show });
   const checkout = setupCheckout({
     data, $id, t, textOr, locale: () => locale, money, localized, request, cart, readLocal, writeLocal, createSchedule,
     memory: createCheckoutMemory(data.establishment_id),

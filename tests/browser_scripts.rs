@@ -47,3 +47,8 @@ fn order_center_refresh_preserves_edited_form_values() {
 fn storefront_supports_legacy_bundles_and_skips_empty_half_dialog() {
     run("storefront_legacy_and_halves.mjs");
 }
+
+#[test]
+fn fleet_offers_poll_safely_and_tracking_tolerates_legacy_bundles() {
+    run("fleet_offers_and_tracking.mjs");
+}

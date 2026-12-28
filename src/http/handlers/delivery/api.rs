@@ -201,12 +201,14 @@ pub async fn get_order(
         return json_app_error(locale, &AppError::RateLimited);
     }
 
-    match storefront_api::get_tracking(
+    match storefront_api::get_tracking_with_locations(
         &state.pool,
         &state.commercial_catalog,
         state.billing.enforcement(),
+        Some(&state.courier_locations),
         &slug,
         &order_id,
+        Utc::now(),
     )
     .await
     {
@@ -217,7 +219,7 @@ pub async fn get_order(
                 resp.headers_mut().insert(ETAG, val);
             }
             resp.headers_mut()
-                .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+                .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
             resp
         }
         Err(err) => json_app_error(locale, &err),
