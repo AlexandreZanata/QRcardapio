@@ -7,6 +7,7 @@ mod support;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::Router;
 use axum::body::Body;
@@ -1148,25 +1149,31 @@ async fn card_redeem_rules_idempotency_origin_daily_limit_concurrency_and_denial
     assert_eq!(replay_used.status(), StatusCode::OK);
     assert!(!body_text(replay_used).await.contains(&code));
 
-    // Rate limits per IP: GET 60/min -> 61st 429; POST redeem 10/min -> 11th 429.
+    // Rate limits per IP: GET 60/min, POST redeem 10/min. A place comes back every 1 s and 6 s, so
+    // a slow machine gets as many more as the time that the requests took.
     let get_ip = Ipv4Addr::new(10, 4, 0, 1);
-    for _ in 0..60 {
-        assert_eq!(
-            get_card(&app, &format!("/f/{token}"), get_ip)
-                .await
-                .status(),
-            StatusCode::OK
+    let started = Instant::now();
+    let mut opened = 0;
+    loop {
+        let status = get_card(&app, &format!("/f/{token}"), get_ip)
+            .await
+            .status();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            break;
+        }
+        assert_eq!(status, StatusCode::OK);
+        opened += 1;
+        assert!(
+            opened <= 60 + started.elapsed().as_secs().min(60),
+            "{opened}"
         );
     }
-    assert_eq!(
-        get_card(&app, &format!("/f/{token}"), get_ip)
-            .await
-            .status(),
-        StatusCode::TOO_MANY_REQUESTS
-    );
+    assert!(opened >= 60, "{opened}");
 
     let post_ip = Ipv4Addr::new(10, 4, 0, 2);
-    for _ in 0..10 {
+    let started = Instant::now();
+    let mut asked = 0;
+    loop {
         let res = post_card_redeem(
             &app,
             &token,
@@ -1178,23 +1185,16 @@ async fn card_redeem_rules_idempotency_origin_daily_limit_concurrency_and_denial
             post_ip,
         )
         .await;
-        assert_ne!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        if res.status() == StatusCode::TOO_MANY_REQUESTS {
+            break;
+        }
+        asked += 1;
+        assert!(
+            asked <= 10 + (started.elapsed().as_secs() / 6).min(10),
+            "{asked}"
+        );
     }
-    assert_eq!(
-        post_card_redeem(
-            &app,
-            &token,
-            &coupon_rw,
-            &Uuid::new_v4().to_string(),
-            true,
-            Some(ORIGIN),
-            None,
-            post_ip
-        )
-        .await
-        .status(),
-        StatusCode::TOO_MANY_REQUESTS
-    );
+    assert!(asked >= 10, "{asked}");
 }
 
 #[tokio::test]
