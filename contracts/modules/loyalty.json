@@ -211,6 +211,18 @@
       "path": "/dashboard/loyalty/wallets/{id}/birthday",
       "audience": "member",
       "status": "internal_preview"
+    },
+    {
+      "method": "POST",
+      "path": "/dashboard/loyalty/referral",
+      "audience": "member",
+      "status": "internal_preview"
+    },
+    {
+      "method": "GET",
+      "path": "/dashboard/loyalty/referrals",
+      "audience": "member",
+      "status": "internal_preview"
     }
   ],
   "after_expiry": "No new credits or redemptions. Reversals, balances and exports stay available.",

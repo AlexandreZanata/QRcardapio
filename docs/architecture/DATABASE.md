@@ -239,3 +239,13 @@ Migration `20261227000044_ratings_coupons_loyalty_growth.sql` (expand-only, idem
 - `connect_automation_runs` (`STRICT`, composite FK to `connect_automations` `ON DELETE CASCADE`, `UNIQUE (automation_id, event_id)`, partial index `(next_attempt_at_ms, id) WHERE status = 'pending'`, pruned after 30 days).
 - `mcp_code_module_scopes` (FK `code_hash` → `mcp_codes` `ON DELETE CASCADE`) and `mcp_grant_module_scopes` (no FK to `mcp_grants`, cleaned by triggers `trg_mcp_grants_delete_module_scopes` and `trg_mcp_grants_update_id_module_scopes`).
 - Period filters on `orders` and `order_payments` use `o.business_date BETWEEN ? AND ?` against existing `UNIQUE (establishment_id, business_date, order_number)`.
+
+## Customer referral bonuses and full data export (ADR-034)
+
+Migration `20261227000050_referrals_and_data_export.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds four tables and one erasure trigger:
+
+- `loyalty_referral_settings`: `(establishment_id, referrer_points, referred_points, min_order_centavos, monthly_limit, updated_at)`. Defaults: `0`, `0`, `0`, `5`.
+- `loyalty_referral_codes`: `(wallet_id, establishment_id, code, created_at)`, 10-character code, `UNIQUE (establishment_id, code)`.
+- `loyalty_referrals`: `(id, establishment_id, referrer_wallet_id, referred_wallet_id, attached_order_id, state, referrer_points, referred_points, min_order_centavos, settled_order_id, settled_month, referrer_entry_id, referred_entry_id, created_at, closed_at)`, `UNIQUE (referred_wallet_id)`, partial unique `(establishment_id, settled_order_id) WHERE settled_order_id IS NOT NULL`. States: `pending`, `rewarded`, `referred_only` (only the friend was paid), `unrewarded` (nobody was paid), `below_minimum`, `not_first`, `reversed`, `cancelled`.
+- `data_export_jobs`: `(id, establishment_id, requested_by, state, attempts, requested_at, started_at, finished_at, expires_at, byte_size, sha256)`, partial unique `(establishment_id) WHERE state IN ('queued', 'running')`. In a `queued` row, `finished_at` is the moment when the last attempt failed or was found interrupted; the next one waits 30 s from it.
+- Trigger `referral_and_export_erase_customer_data`: deletes the erased customer's `loyalty_referral_codes`, marks their `pending` incoming referral `cancelled`, and marks any `running` or `ready` `data_export_jobs` row of that establishment `discarded`.

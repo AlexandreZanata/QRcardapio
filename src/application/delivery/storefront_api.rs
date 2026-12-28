@@ -334,19 +334,14 @@ pub async fn place_order(
     };
     if public_coupon.is_none() && public_coupon_status.is_some() {
         let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
-        let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
-            &mut tx,
-            catalog,
-            enforcement,
-            &est.id,
-        )
-        .await?;
+        let loyalty_flags =
+            loyalty_checkout::storefront_flags_in(&mut tx, catalog, enforcement, &est.id).await?;
         tx.rollback().await?;
         return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
             &fresh,
             zone.as_ref(),
             public_coupon_status,
-            loyalty_active,
+            loyalty_flags,
             schedule_settings.scheduling_enabled,
             scheduled_for,
         )));
@@ -365,19 +360,14 @@ pub async fn place_order(
             t == expected_totals && t.total_centavos == input.expected_total_centavos
         });
     if !totals_match_public {
-        let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
-            &mut tx,
-            catalog,
-            enforcement,
-            &est.id,
-        )
-        .await?;
+        let loyalty_flags =
+            loyalty_checkout::storefront_flags_in(&mut tx, catalog, enforcement, &est.id).await?;
         tx.rollback().await?;
         return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
             &public_quote,
             zone.as_ref(),
             public_coupon_status,
-            loyalty_active,
+            loyalty_flags,
             schedule_settings.scheduling_enabled,
             scheduled_for,
         )));
@@ -418,19 +408,14 @@ pub async fn place_order(
     let free_delivery = coupon.as_ref().is_some_and(|(_, _, free)| *free);
     if coupon.is_none() && coupon_status.is_some() {
         let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
-        let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
-            &mut tx,
-            catalog,
-            enforcement,
-            &est.id,
-        )
-        .await?;
+        let loyalty_flags =
+            loyalty_checkout::storefront_flags_in(&mut tx, catalog, enforcement, &est.id).await?;
         tx.rollback().await?;
         return Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
             &fresh,
             zone.as_ref(),
             coupon_status,
-            loyalty_active,
+            loyalty_flags,
             schedule_settings.scheduling_enabled,
             scheduled_for,
         )));
@@ -471,19 +456,15 @@ pub async fn place_order(
     .await?;
     match placement.outcome {
         CheckoutOutcome::Repriced(fresh) => {
-            let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
-                &mut tx,
-                catalog,
-                enforcement,
-                &est.id,
-            )
-            .await?;
+            let loyalty_flags =
+                loyalty_checkout::storefront_flags_in(&mut tx, catalog, enforcement, &est.id)
+                    .await?;
             tx.rollback().await?;
             Ok(StorefrontOrderOutcome::Repriced(build_quote_response(
                 &fresh,
                 zone.as_ref(),
                 coupon_status,
-                loyalty_active,
+                loyalty_flags,
                 schedule_settings.scheduling_enabled,
                 scheduled_for,
             )))
@@ -520,7 +501,7 @@ pub async fn place_order(
                         .await?;
                         if !consumed {
                             let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
-                            let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
+                            let loyalty_flags = loyalty_checkout::storefront_flags_in(
                                 &mut tx,
                                 catalog,
                                 enforcement,
@@ -532,7 +513,7 @@ pub async fn place_order(
                                 &fresh,
                                 zone.as_ref(),
                                 Some(StorefrontCouponResult::invalid()),
-                                loyalty_active,
+                                loyalty_flags,
                                 schedule_settings.scheduling_enabled,
                                 scheduled_for,
                             )));
@@ -557,7 +538,7 @@ pub async fn place_order(
                         .await?;
                         if consumed.is_err() {
                             let fresh = snapshot.quote(no_coupon_target, &cart, now)?;
-                            let loyalty_active = loyalty_checkout::program_active_for_checkout_in(
+                            let loyalty_flags = loyalty_checkout::storefront_flags_in(
                                 &mut tx,
                                 catalog,
                                 enforcement,
@@ -569,7 +550,7 @@ pub async fn place_order(
                                 &fresh,
                                 zone.as_ref(),
                                 Some(StorefrontCouponResult::invalid()),
-                                loyalty_active,
+                                loyalty_flags,
                                 schedule_settings.scheduling_enabled,
                                 scheduled_for,
                             )));
@@ -582,12 +563,14 @@ pub async fn place_order(
                 if input.loyalty_opt_in
                     && let Some(cid) = customer_id.as_deref()
                 {
-                    loyalty_checkout::enroll_at_checkout_in(
+                    crate::application::loyalty::referral::enroll_and_attach_referral_in(
                         &mut tx,
                         catalog,
                         enforcement,
                         &est.id,
                         cid,
+                        &order_id,
+                        input.referral_code.as_deref(),
                         now,
                     )
                     .await?;

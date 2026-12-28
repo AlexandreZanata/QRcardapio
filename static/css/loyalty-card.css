@@ -25,6 +25,10 @@
   overflow-x: hidden;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .skip-link {
   position: absolute;
   left: -9999px;
@@ -449,4 +453,15 @@
 .lcard-field select:focus-visible {
   outline: 3px solid var(--lcard-cobalt);
   outline-offset: 2px;
+}
+
+.lcard-referral-url {
+  display: block;
+  padding: 0.65rem 0.85rem;
+  border: 2px solid var(--lcard-ink);
+  border-radius: 10px;
+  background: var(--lcard-cream);
+  font-size: 0.9rem;
+  user-select: all;
+  overflow-wrap: anywhere;
 }

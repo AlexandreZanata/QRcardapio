@@ -58,6 +58,7 @@ pub struct SettingsTemplate {
     pub google_enabled: bool,
     pub mcp_enabled: bool,
     pub can_configure_domains: bool,
+    pub can_export_data: bool,
     pub page: PageMeta,
     pub brand_name: String,
     pub has_establishment: bool,

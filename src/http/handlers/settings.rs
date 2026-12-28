@@ -76,12 +76,24 @@ pub async fn settings_page(
     )
     .await?
     .is_ok();
+    let can_export_data = authorize_with_catalog(
+        &state.pool,
+        &state.commercial_catalog,
+        state.billing.enforcement(),
+        &est.id,
+        tenant.role,
+        Operation::ExportData,
+        billing_now().date_naive(),
+    )
+    .await?
+    .is_ok();
     let (jar, flash) = take_flash(jar);
 
     let tpl = SettingsTemplate {
         google_enabled: state.google.is_some(),
         mcp_enabled: state.config.mcp_enabled,
         can_configure_domains,
+        can_export_data,
         page: PageMeta::new(locale, "settings.page_title", flash).with_member_role(tenant.role),
         brand_name: est.name.clone(),
         has_establishment: true,
@@ -160,10 +172,22 @@ pub async fn settings_submit(
             )
             .await?
             .is_ok();
+            let can_export_data = authorize_with_catalog(
+                &state.pool,
+                &state.commercial_catalog,
+                state.billing.enforcement(),
+                &tenant.establishment.id,
+                tenant.role,
+                Operation::ExportData,
+                billing_now().date_naive(),
+            )
+            .await?
+            .is_ok();
             let tpl = SettingsTemplate {
                 google_enabled: state.google.is_some(),
                 mcp_enabled: state.config.mcp_enabled,
                 can_configure_domains,
+                can_export_data,
                 page: PageMeta::new(locale, "settings.page_title", None)
                     .with_member_role(tenant.role),
                 brand_name: tenant.establishment.name.clone(),

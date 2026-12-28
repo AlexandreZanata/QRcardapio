@@ -22,6 +22,9 @@
       {% if can_configure %}
       {{ controls::link("/dashboard/loyalty/program", "loyalty.program.open", "settings") }}
       {% endif %}
+      {% if can_configure || can_reverse %}
+      <a class="btn btn-secondary btn-sm" href="/dashboard/loyalty/referrals" data-i18n="loyalty.referral.list_open">{{ page.t("loyalty.referral.list_open") }}</a>
+      {% endif %}
       {% if can_export %}
       <a class="btn btn-secondary btn-sm" href="/dashboard/loyalty/export" data-i18n="loyalty.action.export">{{ page.t("loyalty.action.export") }}</a>
       {% endif %}

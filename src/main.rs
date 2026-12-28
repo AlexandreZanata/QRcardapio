@@ -285,6 +285,18 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             {
                 tracing::warn!(%error, "Member invitation cleanup failed");
             }
+            if let Err(error) = qrcardapio::application::data_export::sweep(
+                &maint_pool,
+                &maint_config,
+                chrono::Utc::now(),
+            )
+            .await
+            {
+                tracing::warn!(
+                    cause = %qrcardapio::application::data_export::error_class(&error),
+                    "Data export sweep failed"
+                );
+            }
             if mcp_enabled
                 && let Err(error) =
                     qrcardapio::infrastructure::database::queries::mcp_oauth::cleanup(
@@ -369,6 +381,11 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         )
         .await;
     });
+    let export_pool = pool.clone();
+    let export_config = (*state.config).clone();
+    let data_export_worker = tokio::spawn(async move {
+        qrcardapio::application::data_export::worker::run(export_pool, export_config).await;
+    });
     tracing::info!(addr = %listener.local_addr()?, "QR Cardapio server listening");
 
     axum::serve(
@@ -383,7 +400,9 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     commerce.abort();
     connect_maintenance.abort();
     connect_automations.abort();
+    data_export_worker.abort();
     let _ = commerce.await;
+    let _ = data_export_worker.await;
     analytics_stop.notify_one();
     if let Err(error) = analytics.await {
         tracing::warn!(%error, "Analytics job stopped unexpectedly");

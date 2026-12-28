@@ -10,6 +10,7 @@ pub mod commercial;
 pub mod connect;
 pub mod csv;
 pub mod custom_domain;
+pub mod data_export;
 pub mod delivery;
 pub mod entitlements;
 pub mod establishment;

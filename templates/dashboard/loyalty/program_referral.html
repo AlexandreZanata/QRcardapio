@@ -1,0 +1,41 @@
+<section class="loyalty-card mb-4" aria-labelledby="loyalty-referral-heading">
+  <div class="loyalty-card-head">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
+    <h2 id="loyalty-referral-heading" data-i18n="loyalty.referral.heading">{{ page.t("loyalty.referral.heading") }}</h2>
+  </div>
+  <p class="field-hint" data-i18n="loyalty.referral.subtitle">{{ page.t("loyalty.referral.subtitle") }}</p>
+  <p class="field-hint" data-i18n="loyalty.referral.storefront_note">{{ page.t("loyalty.referral.storefront_note") }}</p>
+  <div class="loyalty-badge-row mb-4">
+    <a class="btn btn-secondary btn-sm" href="/dashboard/loyalty/referrals" data-i18n="loyalty.referral.list_open">{{ page.t("loyalty.referral.list_open") }}</a>
+  </div>
+  <details class="loyalty-tier-entry"{% if !referral.is_enabled %} open{% endif %}>
+    <summary>
+      <strong data-i18n="{{ referral.summary_key }}"{% if !referral.summary_args.is_empty() %} data-i18n-args="{{ referral.summary_args }}"{% endif %}>{{ referral.summary_text }}</strong>
+    </summary>
+    <form class="form-stack mt-3" method="post" action="/dashboard/loyalty/referral">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="ref-referrer" data-i18n="loyalty.referral.referrer_points_label">{{ page.t("loyalty.referral.referrer_points_label") }}</label>
+          <input class="dashboard-control" id="ref-referrer" name="referrer_points" type="number" min="0" max="10000" value="{{ referral.referrer_points }}" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="ref-referred" data-i18n="loyalty.referral.referred_points_label">{{ page.t("loyalty.referral.referred_points_label") }}</label>
+          <input class="dashboard-control" id="ref-referred" name="referred_points" type="number" min="0" max="10000" value="{{ referral.referred_points }}" required>
+        </div>
+      </div>
+      <div class="dashboard-field-pair">
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="ref-min" data-i18n="loyalty.referral.min_order_label">{{ page.t("loyalty.referral.min_order_label") }}</label>
+          <input class="dashboard-control" id="ref-min" name="min_order" type="text" inputmode="decimal" pattern="\s*(R\$\s*)?[0-9][0-9.,]*\s*" value="{{ referral.min_order_input }}" required>
+        </div>
+        <div class="dashboard-field">
+          <label class="dashboard-field-label" for="ref-limit" data-i18n="loyalty.referral.monthly_limit_label">{{ page.t("loyalty.referral.monthly_limit_label") }}</label>
+          <input class="dashboard-control" id="ref-limit" name="monthly_limit" type="number" min="1" max="100" value="{{ referral.monthly_limit }}" required>
+        </div>
+      </div>
+      <p class="field-hint" data-i18n="loyalty.referral.hint">{{ page.t("loyalty.referral.hint") }}</p>
+      <button class="btn panel-action panel-action-primary" type="submit" data-i18n="common.save">{{ page.t("common.save") }}</button>
+    </form>
+  </details>
+</section>

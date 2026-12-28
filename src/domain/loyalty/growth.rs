@@ -347,6 +347,15 @@ pub fn format_statement_reason(
             ("birthday_bonus", false, true) => cat
                 .t(locale, "loyalty.statement.birthday_bonus_expired")
                 .to_owned(),
+            ("referral_bonus", false, false) => {
+                cat.t(locale, "loyalty.statement.referral_bonus").to_owned()
+            }
+            ("referral_bonus", true, false) => cat
+                .t(locale, "loyalty.statement.referral_bonus_reversal")
+                .to_owned(),
+            ("referral_bonus", false, true) => cat
+                .t(locale, "loyalty.statement.referral_bonus_expired")
+                .to_owned(),
             _ => format_plain_statement_reason(cat, locale, raw_reason),
         };
     }

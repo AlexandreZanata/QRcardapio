@@ -271,6 +271,7 @@ pub struct LoyaltyProgramTemplate {
     pub status: String,
     pub tier_period_days: i64,
     pub birthday_bonus_points: i64,
+    pub referral: super::loyalty_referral::ReferralSettingsView,
     pub can_add_tier: bool,
     pub tiers: Vec<TierView>,
     pub rewards: Vec<RewardView>,

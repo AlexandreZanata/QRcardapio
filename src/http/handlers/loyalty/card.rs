@@ -21,6 +21,7 @@ use crate::rendering::loyalty_card::{
     CardCouponView, CardEntryView, CardRewardView, IssuedCouponView, LoyaltyCardTemplate,
     format_card_date, format_card_timestamp, format_coupon_label,
 };
+use crate::rendering::loyalty_referral::card_referral_view;
 use crate::rendering::public_menu::generate_brand_theme_css;
 use crate::rendering::{PageMeta, render_html};
 
@@ -328,6 +329,10 @@ pub(super) async fn render_card(
     let tier_summary = data.tier_status.map(|s| build_tier_summary_view(s, locale));
     let can_save_birthday =
         data.program_active && data.module_redeem_allowed && data.birthday_bonus_points > 0;
+    let referral = data.referral.map(|r| {
+        let store_url = state.config.public_storefront_url(&data.establishment_slug);
+        card_referral_view(&r, &data.establishment_name, &store_url, locale)
+    });
 
     let tpl = LoyaltyCardTemplate {
         page: PageMeta::new(locale, "loyalty_card.title", None),
@@ -346,6 +351,7 @@ pub(super) async fn render_card(
         has_birthday: data.has_birthday,
         can_save_birthday,
         birthday_bonus_points: data.birthday_bonus_points,
+        referral,
         can_redeem: data.can_redeem,
         program_active: data.program_active,
         module_redeem_allowed: data.module_redeem_allowed,

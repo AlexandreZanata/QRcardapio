@@ -134,6 +134,8 @@
 
 .settings-logo-placeholder .panel-icon { width: 3rem; height: 3rem; }
 
+.settings-long-text { overflow-wrap: anywhere; }
+
 @media (max-width: 62rem) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); }
 }
