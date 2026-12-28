@@ -20,7 +20,7 @@ use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::with_flash_redirect;
 use crate::infrastructure::database::queries::{
-    analytics_aggregates, loyalty_programs, loyalty_referrals,
+    analytics_aggregates, loyalty_programs, loyalty_referral_lists,
 };
 use crate::rendering::loyalty_card::format_card_timestamp;
 use crate::rendering::loyalty_referral::{LoyaltyReferralsTemplate, ReferralListItemView};
@@ -147,7 +147,9 @@ pub async fn referrals_page(
     let page = query.page.unwrap_or(1).clamp(1, 10_000);
     let offset = (page - 1) * PAGE_SIZE;
     let mut rows =
-        loyalty_referrals::list_for_dashboard(&state.pool, &est.id, PAGE_SIZE + 1, offset).await?;
+        loyalty_referral_lists::list_for_dashboard(&state.pool, &est.id, PAGE_SIZE + 1, offset)
+            .await?;
+    let totals = loyalty_referral_lists::totals(&state.pool, &est.id).await?;
     let next_page = (rows.len() > PAGE_SIZE as usize).then_some(page + 1);
     rows.truncate(PAGE_SIZE as usize);
 
@@ -164,23 +166,13 @@ pub async fn referrals_page(
             let state_key = ReferralState::parse(&r.state)
                 .unwrap_or(ReferralState::Cancelled)
                 .i18n_key();
-            let referrer_points = if r.referrer_entry_id.is_some() {
-                r.referrer_points
-            } else {
-                0
-            };
-            let referred_points = if r.referred_entry_id.is_some() {
-                r.referred_points
-            } else {
-                0
-            };
             ReferralListItemView {
                 created_display: format_card_timestamp(&r.created_at, &tz, locale),
                 referrer_name: r.referrer_name.filter(|s| !s.trim().is_empty()),
                 referred_name: r.referred_name.filter(|s| !s.trim().is_empty()),
                 state_key,
-                referrer_points,
-                referred_points,
+                referrer_points: r.referrer_points,
+                referred_points: r.referred_points,
             }
         })
         .collect();
@@ -196,6 +188,18 @@ pub async fn referrals_page(
         csrf_token: tenant.auth.csrf_token,
         can_configure: access.configure,
         items,
+        totals_text: state
+            .catalog
+            .t(locale, "loyalty.referral.totals")
+            .replace("{pending}", &totals.pending.to_string())
+            .replace("{rewarded}", &totals.rewarded.to_string())
+            .replace("{closed}", &totals.closed.to_string()),
+        totals_args: serde_json::json!({
+            "pending": totals.pending,
+            "rewarded": totals.rewarded,
+            "closed": totals.closed,
+        })
+        .to_string(),
         previous_page: (page > 1).then_some(page - 1),
         next_page,
     };

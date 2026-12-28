@@ -5,7 +5,7 @@ use sqlx::SqlitePool;
 
 use super::{
     customer_addresses, customers, delivery_ratings, loyalty_growth, loyalty_ledger,
-    loyalty_referrals, loyalty_wallets,
+    loyalty_referral_lists, loyalty_referrals, loyalty_wallets,
 };
 use crate::domain::loyalty::growth::{format_statement_reason, resolve_tier_status};
 use crate::error::{AppError, AppResult};
@@ -190,7 +190,7 @@ pub async fn export(
         let referral_code =
             loyalty_referrals::get_code_for_wallet(&mut *tx, establishment, &wallet.id).await?;
         let referrals =
-            loyalty_referrals::list_for_customer_export(&mut *tx, establishment, &wallet.id)
+            loyalty_referral_lists::list_for_customer_export(&mut *tx, establishment, &wallet.id)
                 .await?
                 .into_iter()
                 .map(|r| CustomerReferralExport {

@@ -465,7 +465,8 @@ export function setupCheckout({
     const pending = pendingAttempt(payload);
     const chosenSlot = schedule.captureForSubmit();
     const loyaltyOn = Boolean(loyaltyWrap && !loyaltyWrap.hidden && loyaltyCheck.checked);
-    const refCode = loyaltyOn ? (pending ? pending.ref || null : memory.referral || null) : null;
+    // An attempt sent without the opt-in had no code to repeat.
+    const refCode = (loyaltyOn && (pending?.form.loyalty_opt_in ? pending.ref : memory.referral)) || null;
     // A send without an answer goes again with its own key and prices. The form is read again: with
     // the same details the server repeats its answer, and a correction is never dropped in silence.
     const attempt = {

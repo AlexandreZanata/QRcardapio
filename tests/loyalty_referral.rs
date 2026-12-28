@@ -5,11 +5,17 @@
 mod fixture;
 #[path = "commerce/order_fixtures.rs"]
 mod order_fixtures;
+#[path = "loyalty_referral/pages.rs"]
+mod pages;
+#[path = "loyalty_referral/settlement.rs"]
+mod settlement;
 #[path = "commercial/support.rs"]
 mod support;
+#[path = "loyalty_referral/worker_order.rs"]
+mod worker_order;
 
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Duration, FixedOffset, Months, Utc};
 use serde_json::json;
 use tokio::sync::Barrier;
 use tokio::task::JoinSet;
@@ -33,7 +39,8 @@ use qrcardapio::domain::entitlements::MemberRole;
 use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::database::queries::domain_events::StoredEvent;
 use qrcardapio::infrastructure::database::queries::{
-    customer_privacy, loyalty_growth, loyalty_ledger, loyalty_referrals, loyalty_wallets,
+    customer_privacy, loyalty_growth, loyalty_ledger, loyalty_referral_lists, loyalty_referrals,
+    loyalty_wallets,
 };
 use qrcardapio::infrastructure::security::PasswordService;
 use support::{assign_role_via_invite, get, harness, post_form};
@@ -134,6 +141,7 @@ async fn insert_order_in(
     .unwrap();
     let completed_at = (state == "completed").then_some(at_iso);
     let cancelled_at = (state == "cancelled").then_some(at_iso);
+    // Numbers above 1000: an order placed through the store on the same business day starts at 1.
     sqlx::query(
         "INSERT INTO orders (
             id, establishment_id, public_id, business_date, order_number,
@@ -141,7 +149,8 @@ async fn insert_order_in(
             items_subtotal_centavos, discount_centavos, delivery_fee_centavos, total_centavos,
             acceptance_deadline_at, placed_at, completed_at, cancelled_at, updated_at
          ) VALUES (?, ?, ?, date('now'),
-                   (SELECT COALESCE(MAX(order_number), 0) + 1 FROM orders WHERE establishment_id = ?),
+                   (SELECT max(COALESCE(MAX(order_number), 0), 1000) + 1
+                    FROM orders WHERE establishment_id = ?),
                    'delivery', 'pickup', 'storefront', 1, ?, 2,
                    ?, 0, 0, ?, ?, ?, ?, ?, ?)",
     )
@@ -281,6 +290,22 @@ async fn attach(
     .await
     .unwrap();
     tx.commit().await.unwrap();
+}
+
+async fn count_referrals(pool: &sqlx::SqlitePool, est_id: &str) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM loyalty_referrals WHERE establishment_id = ?")
+        .bind(est_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn balance(pool: &sqlx::SqlitePool, est_id: &str, wallet_id: &str) -> i64 {
+    loyalty_wallets::get_wallet(pool, est_id, wallet_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .balance_points
 }
 
 async fn invite_member(
@@ -521,23 +546,28 @@ async fn referral_happy_path_idempotency_zero_points_minimum_and_cancelled_first
     );
 }
 
+/// 90 minutes before and 30 minutes after the next month starts in America/Manaus (UTC-4, without
+/// daylight saving time). In UTC both instants are already in the next month.
+fn around_next_month_in_manaus() -> (DateTime<Utc>, DateTime<Utc>) {
+    let manaus = FixedOffset::west_opt(4 * 3_600).unwrap();
+    let today = Utc::now().with_timezone(&manaus).date_naive();
+    let next_month = (today.with_day(1).unwrap() + Months::new(1))
+        .and_hms_opt(0, 0, 0)
+        .unwrap()
+        .and_local_timezone(manaus)
+        .unwrap()
+        .with_timezone(&Utc);
+    (
+        next_month - Duration::minutes(90),
+        next_month + Duration::minutes(30),
+    )
+}
+
 #[tokio::test]
 async fn referral_monthly_limit_respects_establishment_timezone() {
     let h = harness(false).await;
     let shop = Shop::create(&h, "ref-tz", 0).await;
-    sqlx::query(
-        "INSERT INTO entitlement_grants (
-            id, establishment_id, offer_kind, offer_code, grant_kind,
-            starts_on, ends_on, reason, granted_by_account_id, created_at
-         ) VALUES (?, ?, 'module', 'loyalty', 'internal_preview',
-                   date('now', '-5 day'), '2027-03-01', 'referral tz test', ?, datetime('now'))",
-    )
-    .bind(Uuid::now_v7().to_string())
-    .bind(&shop.id)
-    .bind(&shop.owner.account.id)
-    .execute(&h.pool)
-    .await
-    .unwrap();
+    grant_loyalty(&h.pool, &shop.id, &shop.owner.account.id, "+60 day").await;
     setup_program(&h.pool, &shop.id, &shop.owner.account.id, 1, 20, 10, 0, 2).await;
     sqlx::query(
         "INSERT INTO commercial_settings (establishment_id, time_zone, delivery, pickup, minimum_centavos, acceptance_minutes, paused)
@@ -549,10 +579,8 @@ async fn referral_monthly_limit_respects_establishment_timezone() {
     .await
     .unwrap();
 
-    // 2027-02-01T02:30:00Z is 2027-01-31 22:30 in America/Manaus (UTC-4) -> January.
-    let jan_end: DateTime<Utc> = "2027-02-01T02:30:00Z".parse().unwrap();
-    // 2027-02-01T04:30:00Z is 2027-02-01 00:30 in America/Manaus -> February.
-    let feb_start: DateTime<Utc> = "2027-02-01T04:30:00Z".parse().unwrap();
+    let (month_end, month_start) = around_next_month_in_manaus();
+    assert_eq!(month_end.month(), month_start.month());
 
     let c_ref = create_customer(&h.pool, &shop.id, "Indicador", "+5592999990001").await;
     let w_ref = ledger::enroll_wallet(&h.pool, &shop.id, &c_ref, true)
@@ -562,7 +590,7 @@ async fn referral_monthly_limit_respects_establishment_timezone() {
         .await
         .unwrap();
 
-    for (idx, instant) in [jan_end, jan_end, jan_end, feb_start]
+    for (idx, instant) in [month_end, month_end, month_end, month_start]
         .into_iter()
         .enumerate()
     {
@@ -674,13 +702,7 @@ async fn referral_guards_public_indistinguishability_and_order_idempotency() {
     let o_w = insert_order(&h.pool, &shop.id, &c_wallet, "placed", 2_000, 0, 0, &iso).await;
     attach(&h.pool, &shop.id, &c_wallet, &o_w, Some(&code), now).await;
 
-    let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM loyalty_referrals WHERE establishment_id = ?")
-            .bind(&shop.id)
-            .fetch_one(&h.pool)
-            .await
-            .unwrap();
-    assert_eq!(count, 0);
+    assert_eq!(count_referrals(&h.pool, &shop.id).await, 0);
 
     // Public quote, order, and tracking responses are identical across valid/unknown/malformed/other-store codes.
     let version = shop.catalog_version(&h).await;
@@ -705,7 +727,7 @@ async fn referral_guards_public_indistinguishability_and_order_idempotency() {
     {
         let mut payload = checkout(&quote_req, &q, None);
         payload["customer"]["phone"] = json!(format!("+551197777000{i}"));
-        payload["loyalty_opt_in"] = json!(i != 0); // i==0 tests opt-out with valid code.
+        payload["loyalty_opt_in"] = json!(true);
         if let Some(c) = candidate {
             payload["referral_code"] = json!(c);
         }
@@ -729,16 +751,33 @@ async fn referral_guards_public_indistinguishability_and_order_idempotency() {
             Some(prev) => assert_eq!(&tkeys, prev),
         }
     }
-    let after_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM loyalty_referrals WHERE establishment_id = ?")
-            .bind(&shop.id)
+    // Only the valid code attached an invitation, and its answers were compared with the others.
+    assert_eq!(count_referrals(&h.pool, &shop.id).await, 1);
+
+    // Without the opt-in a valid code does nothing. Neither does the referrer's own phone, typed
+    // in another format. Both orders are accepted.
+    // Each new router avoids the limit of 4 orders per minute and address.
+    let app2 = preview_router(&h).await;
+    for (phone, opt_in) in [("+5511977779998", false), ("(11) 98888-7777", true)] {
+        let mut payload = checkout(&quote_req, &q, None);
+        payload["customer"]["phone"] = json!(phone);
+        payload["loyalty_opt_in"] = json!(opt_in);
+        payload["referral_code"] = json!(code);
+        let key = Uuid::new_v4();
+        let resp = post_json(&app2, &shop.api("orders"), &payload, ORIGIN, Some(key)).await;
+        assert_eq!(resp.status(), StatusCode::CREATED, "{phone}");
+    }
+    // `o_self` above and the order of the second phone, which is the customer who invites.
+    let own_orders: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM order_customers WHERE customer_id = ?")
+            .bind(&c_ref)
             .fetch_one(&h.pool)
             .await
             .unwrap();
-    assert_eq!(after_count, 0);
+    assert_eq!(own_orders, 2);
+    assert_eq!(count_referrals(&h.pool, &shop.id).await, 1);
 
     // Valid opt-in order with idempotency key replay returns same receipt and creates one referral.
-    // Fresh router avoids hitting the 4-orders/min per-IP rate limiter after the 4 probe orders above.
     let app2 = preview_router(&h).await;
     let mut good_order = checkout(&quote_req, &q, None);
     good_order["customer"]["phone"] = json!("+5511977779999");
@@ -770,13 +809,7 @@ async fn referral_guards_public_indistinguishability_and_order_idempotency() {
     )
     .await;
     assert_eq!(r1["order_id"], r2["order_id"]);
-    let one_ref: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM loyalty_referrals WHERE establishment_id = ?")
-            .bind(&shop.id)
-            .fetch_one(&h.pool)
-            .await
-            .unwrap();
-    assert_eq!(one_ref, 1);
+    assert_eq!(count_referrals(&h.pool, &shop.id).await, 2);
 
     // Replaying same idempotency key with a different referral code is refused as mismatch.
     good_order["referral_code"] = json!("ZZZZZZZZZZ");
@@ -1075,13 +1108,7 @@ async fn referral_concurrency_erasure_card_visibility_and_panel_isolation() {
     while let Some(res) = set2.join_next().await {
         res.unwrap();
     }
-    let ref_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM loyalty_referrals WHERE establishment_id = ?")
-            .bind(&shop.id)
-            .fetch_one(&h.pool)
-            .await
-            .unwrap();
-    assert_eq!(ref_count, 1);
+    assert_eq!(count_referrals(&h.pool, &shop.id).await, 1);
 
     // Published card shows code and minimum, never invited customer PII or pending count.
     let card_html = body(get_public(&app, &format!("/f/{}", link.raw_token), None).await).await;

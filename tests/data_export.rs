@@ -1,13 +1,22 @@
 //! Integration tests for full establishment data export and schema coverage guard (ADR-034).
 
+#[path = "data_export/content.rs"]
+mod content;
+#[path = "data_export/page.rs"]
+mod page;
+#[path = "data_export/recovery.rs"]
+mod recovery;
 #[path = "commercial/support.rs"]
 mod support;
+#[path = "data_export/sweep.rs"]
+mod sweep;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::time::{Duration as StdDuration, SystemTime};
 
 use axum::http::{StatusCode, header};
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use http_body_util::BodyExt;
 use sha2::{Digest, Sha256};
 use sqlx::AssertSqlSafe;
@@ -16,7 +25,10 @@ use uuid::Uuid;
 use qrcardapio::app::{AppState, build_router};
 use qrcardapio::application::auth::{AuthSuccess, register_owner};
 use qrcardapio::application::data_export::{self, RequestExportOutcome, worker, writer};
-use qrcardapio::domain::data_export::{EXCLUDED_TABLES, MAX_ATTEMPTS, exported_tables};
+use qrcardapio::config::Config;
+use qrcardapio::domain::data_export::{
+    EXCLUDED_TABLES, MAX_ATTEMPTS, RETRY_PAUSE_SECONDS, exported_tables,
+};
 use qrcardapio::domain::entitlements::MemberRole;
 use qrcardapio::i18n::Locale;
 use qrcardapio::infrastructure::database::queries::{customer_privacy, data_export as export_q};
@@ -35,6 +47,52 @@ async fn body(response: axum::response::Response) -> String {
             .to_vec(),
     )
     .unwrap()
+}
+
+/// Asks for an export and returns the id of the new job.
+async fn queue(
+    pool: &sqlx::SqlitePool,
+    est_id: &str,
+    owner: &AuthSuccess,
+    at: DateTime<Utc>,
+) -> String {
+    match data_export::request_export(pool, est_id, &owner.account.id, at)
+        .await
+        .unwrap()
+    {
+        RequestExportOutcome::Queued(id) => id,
+        other => panic!("expected a queued job, got {other:?}"),
+    }
+}
+
+async fn state(pool: &sqlx::SqlitePool, est_id: &str, job_id: &str) -> String {
+    export_q::get_job_for_est(pool, est_id, job_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .state
+}
+
+fn export_file(cfg: &Config, est_id: &str, job_id: &str) -> PathBuf {
+    cfg.data_exports_dir()
+        .join(est_id)
+        .join(format!("{job_id}.json"))
+}
+
+async fn add_customer(pool: &sqlx::SqlitePool, est_id: &str, name: &str, phone: &str) -> String {
+    let id = Uuid::now_v7().to_string();
+    sqlx::query(
+        "INSERT INTO customers (id, establishment_id, name, phone_e164, created_at, updated_at)
+         VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))",
+    )
+    .bind(&id)
+    .bind(est_id)
+    .bind(name)
+    .bind(phone)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
 }
 
 async fn invite_member(
@@ -374,15 +432,37 @@ async fn export_streams_20000_orders_with_bounded_buffer_and_works_with_one_conn
     .execute(&mut *tx)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO order_items (
+            id, establishment_id, order_id, position, product_id, name, name_en, name_es,
+            base_price_centavos, unit_price_centavos, quantity, line_total_centavos
+         )
+         SELECT id || '-item', establishment_id, id, 0, 'product', 'Lanche', 'Snack', 'Bocadillo',
+                1500, 1500, 1, 1500
+         FROM orders WHERE establishment_id = ?",
+    )
+    .bind(&est_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     let single = open_pool_at(&cfg.db_path(), 1, cfg.db_synchronous)
         .await
         .unwrap();
-    let stats = writer::write_establishment_export(&single, &cfg, &est_id, "job-big", Utc::now())
+    let stats =
+        writer::write_establishment_export(&single, &cfg, &est_id, "job-big", Utc::now(), &|_| {
+            Box::pin(async {})
+        })
         .await
         .unwrap();
-    assert!(stats.row_count >= 20_000);
+    assert!(stats.row_count >= 40_000);
+    let raw = std::fs::read_to_string(export_file(&cfg, &est_id, "job-big")).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    for table in ["orders", "order_items"] {
+        let rows = doc["sections"]["orders"][table].as_array().unwrap();
+        assert_eq!(rows.len(), 20_000, "{table}");
+    }
     assert!(
         stats.max_buffered_bytes <= 512 * 1024,
         "buffer exceeded 512 KiB: {}",
@@ -594,7 +674,7 @@ async fn export_limits_permissions_csrf_headers_expiry_sweep_orphans_erasure_and
     .execute(&h.pool)
     .await
     .unwrap();
-    worker::requeue_stale_on_startup(&h.pool).await.unwrap();
+    assert!(!worker::run_next(&h.pool, &cfg, now).await.unwrap());
     assert_eq!(
         export_q::get_job_for_est(&h.pool, &est_a, &j_fail)
             .await
@@ -616,16 +696,6 @@ async fn export_limits_permissions_csrf_headers_expiry_sweep_orphans_erasure_and
     .execute(&h.pool)
     .await
     .unwrap();
-    worker::requeue_stale_on_startup(&h.pool).await.unwrap();
-    assert_eq!(
-        export_q::get_job_for_est(&h.pool, &est_a, &j_retry)
-            .await
-            .unwrap()
-            .unwrap()
-            .state,
-        "queued"
-    );
-
     // Failing job for est_b retries up to MAX_ATTEMPTS, becomes failed, and never stops est_a's job.
     let blocking_path = cfg.data_exports_dir().join(&est_b);
     std::fs::create_dir_all(blocking_path.parent().unwrap()).unwrap();
@@ -642,10 +712,29 @@ async fn export_limits_permissions_csrf_headers_expiry_sweep_orphans_erasure_and
         RequestExportOutcome::Queued(id) => id,
         _ => panic!("expected queued"),
     };
-    for _ in 0..MAX_ATTEMPTS {
-        assert!(worker::run_next(&h.pool, &cfg, now).await.unwrap());
-    }
+    // The older job goes first, and the stale one is queued again in the same step.
+    let recovery = now - Duration::seconds(RETRY_PAUSE_SECONDS);
+    assert!(worker::run_next(&h.pool, &cfg, recovery).await.unwrap());
+    assert_eq!(
+        export_q::get_job_for_est(&h.pool, &est_a, &j_retry)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        "queued"
+    );
+    // Both wait for their next attempt. The pause of the stale job ends first, and it runs while
+    // the failed job still waits.
+    assert!(!worker::run_next(&h.pool, &cfg, recovery).await.unwrap());
     assert!(worker::run_next(&h.pool, &cfg, now).await.unwrap());
+    for attempt in 2..=MAX_ATTEMPTS {
+        assert!(
+            !worker::run_next(&h.pool, &cfg, Utc::now()).await.unwrap(),
+            "attempt {attempt} must wait"
+        );
+        let later = Utc::now() + Duration::seconds(RETRY_PAUSE_SECONDS + 1);
+        assert!(worker::run_next(&h.pool, &cfg, later).await.unwrap());
+    }
     std::fs::remove_file(&blocking_path).unwrap();
     assert_eq!(
         export_q::get_job_for_est(&h.pool, &est_b, &j_block)

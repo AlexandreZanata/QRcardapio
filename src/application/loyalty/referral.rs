@@ -12,7 +12,7 @@ use crate::domain::loyalty::referral::{
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::begin_immediate;
 use crate::infrastructure::database::queries::loyalty_referrals::{self, NewPendingReferral};
-use crate::infrastructure::database::queries::loyalty_wallets;
+use crate::infrastructure::database::queries::{loyalty_referral_settings, loyalty_wallets};
 
 pub async fn save_settings(
     pool: &SqlitePool,
@@ -31,7 +31,7 @@ pub async fn save_settings(
     .map_err(AppError::Validation)?;
     let now = Utc::now().to_rfc3339();
     let mut tx = begin_immediate(pool).await?;
-    loyalty_referrals::upsert_settings_in(&mut tx, est_id, settings, &now).await?;
+    loyalty_referral_settings::upsert_settings_in(&mut tx, est_id, settings, &now).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -93,7 +93,7 @@ pub async fn enroll_and_attach_referral_in(
     let Some(code) = normalize_referral_code(raw_code) else {
         return Ok(());
     };
-    let settings = loyalty_referrals::get_settings_or_default(&mut **tx, est_id).await?;
+    let settings = loyalty_referral_settings::get_settings_or_default(&mut **tx, est_id).await?;
     if !settings.is_enabled() {
         return Ok(());
     }

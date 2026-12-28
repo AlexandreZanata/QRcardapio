@@ -5,13 +5,19 @@ use super::PageMeta;
 pub struct DataExportJobView {
     pub id: String,
     pub requested_at_display: String,
-    pub requested_by_display: String,
+    /// E-mail of who asked. Without it when that account no longer exists.
+    pub requested_by: Option<String>,
     pub state: String,
     pub state_key: &'static str,
     pub size_display: String,
-    pub ready_until_text: Option<String>,
+    pub ready_until: Option<ReadyUntilView>,
     pub can_download: bool,
-    pub is_active: bool,
+}
+
+/// The sentence in the language of the page, and its values for a language change without reload.
+pub struct ReadyUntilView {
+    pub text: String,
+    pub args: String,
 }
 
 #[derive(Template)]
@@ -24,7 +30,8 @@ pub struct DataExportTemplate {
     pub is_admin: bool,
     pub active_nav: &'static str,
     pub csrf_token: String,
-    pub has_active_job: bool,
+    /// State of the job that is waiting or running. While there is one, no other can be asked for.
+    pub active_state_key: Option<&'static str>,
     pub has_ready_or_running: bool,
     pub jobs: Vec<DataExportJobView>,
 }

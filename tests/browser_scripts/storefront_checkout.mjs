@@ -1719,6 +1719,7 @@ for (const deliveryHas19 of [true, false]) {
       if (path === "/quotes") return reply(200, price(payload.coupon_code));
       const mode = server.next;
       server.next = "answer";
+      if (mode === "never arrives") throw new Error("offline");
       if (mode === "answer is lost") {
         const order = { order_id: "ref-" + (server.orders.length + 1), payload };
         server.orders.push(order);
@@ -1751,6 +1752,12 @@ for (const deliveryHas19 of [true, false]) {
     assert.equal(page.tab.session.getItem("qrc:ref:est"), REF);
     assert.equal(page.$id("sf-referral-banner").hidden, false);
     assert.equal(page.$id("sf-referral-banner").textContent, "storefront.referral_banner");
+  }
+
+  // That first text cannot know the minimum of the store yet, so in every language it says there may be one.
+  for (const locale of ["pt-BR", "en", "es"]) {
+    const texts = JSON.parse(readFileSync(join(process.argv[2], "../../i18n", locale + ".json"), "utf8"));
+    assert.match(texts["storefront.referral_banner"], /m[ií]nim/i, locale);
   }
 
   // Coupon + referral code together (valid coupon and bad coupon).
@@ -1805,6 +1812,20 @@ for (const deliveryHas19 of [true, false]) {
     assert.equal(retryServer.orders.length, 1);
     assert.equal(retryServer.orders[0].payload.referral_code, REF);
     assert.equal(retryPage.tab.session.getItem("qrc:ref:est"), null);
+  }
+
+  // The first send had no opt-in and never arrived. The customer ticks the box and sends again: the code goes along.
+  {
+    const server = makeRefServer();
+    const page = await readyToSend(server, "#indica=" + REF);
+    page.field("loyalty_opt_in").checked = false;
+    server.next = "never arrives";
+    await page.send();
+    assert.equal(server.orders.length, 0);
+    page.field("loyalty_opt_in").checked = true;
+    await page.send();
+    assert.equal(server.orders.length, 1);
+    assert.deepEqual([server.orders[0].payload.loyalty_opt_in, server.orders[0].payload.referral_code], [true, REF]);
   }
 
   // Old published page without #sf-referral-banner or #sf-referral-hint still sends code safely.

@@ -11,6 +11,7 @@ use axum::{Form, Router};
 use axum_extra::extract::CookieJar;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
+use serde_json::json;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
@@ -29,7 +30,9 @@ use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::database::queries::{
     analytics_aggregates, data_export as export_queries,
 };
-use crate::rendering::data_export::{DataExportJobView, DataExportTemplate, format_byte_size};
+use crate::rendering::data_export::{
+    DataExportJobView, DataExportTemplate, ReadyUntilView, format_byte_size,
+};
 use crate::rendering::loyalty_card::format_card_timestamp;
 use crate::rendering::{PageMeta, render_html};
 
@@ -64,7 +67,7 @@ pub async fn export_page(
         .unwrap_or_else(|| DEFAULT_TIMEZONE.to_owned());
     let rows = export_queries::list_recent_for_est(&state.pool, &est.id, 20).await?;
     let decimal_comma = locale != crate::i18n::Locale::En;
-    let mut has_active_job = false;
+    let mut active_state_key = None;
     let mut has_ready_or_running = false;
     let jobs = rows
         .into_iter()
@@ -78,7 +81,7 @@ pub async fn export_page(
             let can_download =
                 parsed_state == DataExportState::Ready && row.expires_at.unwrap_or(0) > now_unix;
             if is_active {
-                has_active_job = true;
+                active_state_key = Some(parsed_state.i18n_key());
             }
             if parsed_state == DataExportState::Running || can_download {
                 has_ready_or_running = true;
@@ -90,30 +93,26 @@ pub async fn export_page(
             };
             let req_rfc = DateTime::<Utc>::from_timestamp(row.requested_at, 0)
                 .map_or_else(String::new, |dt| dt.to_rfc3339());
-            let ready_until_text = if can_download {
-                row.expires_at.and_then(|ts| {
-                    let dt = DateTime::<Utc>::from_timestamp(ts, 0)?;
-                    let formatted = format_card_timestamp(&dt.to_rfc3339(), &tz, locale);
-                    Some(
-                        state
-                            .catalog
-                            .t(locale, "data_export.ready_until")
-                            .replace("{when}", &formatted),
-                    )
+            let ready_until = row.expires_at.filter(|_| can_download).and_then(|ts| {
+                let dt = DateTime::<Utc>::from_timestamp(ts, 0)?;
+                let when = format_card_timestamp(&dt.to_rfc3339(), &tz, locale);
+                Some(ReadyUntilView {
+                    text: state
+                        .catalog
+                        .t(locale, "data_export.ready_until")
+                        .replace("{when}", &when),
+                    args: json!({ "when": when }).to_string(),
                 })
-            } else {
-                None
-            };
+            });
             DataExportJobView {
                 id: row.id,
                 requested_at_display: format_card_timestamp(&req_rfc, &tz, locale),
-                requested_by_display: row.requested_by_email.unwrap_or_else(|| "—".to_owned()),
+                requested_by: row.requested_by_email,
                 state: effective_state.as_str().to_owned(),
                 state_key: effective_state.i18n_key(),
                 size_display: format_byte_size(row.byte_size, decimal_comma),
-                ready_until_text,
+                ready_until,
                 can_download,
-                is_active,
             }
         })
         .collect();
@@ -127,7 +126,7 @@ pub async fn export_page(
         is_admin: tenant.auth.account.role == AccountRole::Admin,
         active_nav: "settings",
         csrf_token: tenant.auth.csrf_token,
-        has_active_job,
+        active_state_key,
         has_ready_or_running,
         jobs,
     };

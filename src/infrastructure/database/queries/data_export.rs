@@ -137,31 +137,53 @@ pub async fn insert_queued_in(
     Ok(())
 }
 
+/// Ends the attempt of every job that is still `running`. It counts as ended now, so the next
+/// attempt waits like the one after a failure.
 pub async fn requeue_stale_running_in(
     tx: &mut Transaction<'_, Sqlite>,
     max_attempts: i64,
+    now_unix: i64,
 ) -> AppResult<u64> {
     let res = sqlx::query(
         "UPDATE data_export_jobs
-         SET state = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END
+         SET state = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END, finished_at = ?
          WHERE state = 'running'",
     )
     .bind(max_attempts)
+    .bind(now_unix)
     .execute(&mut **tx)
     .await?;
     Ok(res.rows_affected())
 }
 
+/// Whether a job is `running` or may be claimed. Read before the write lock is taken.
+pub async fn has_work<'e>(executor: impl SqliteExecutor<'e>, retry_before: i64) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM data_export_jobs
+            WHERE state = 'running'
+               OR (state = 'queued' AND (finished_at IS NULL OR finished_at <= ?))
+         )",
+    )
+    .bind(retry_before)
+    .fetch_one(executor)
+    .await?)
+}
+
+/// Claims the oldest queued job. One whose last attempt ended after `retry_before` waits, and
+/// does not hold back the jobs behind it.
 pub async fn claim_next_queued_in(
     tx: &mut Transaction<'_, Sqlite>,
     now_unix: i64,
+    retry_before: i64,
 ) -> AppResult<Option<(String, String)>> {
     let picked: Option<(String, String)> = sqlx::query_as(
         "SELECT id, establishment_id FROM data_export_jobs
-         WHERE state = 'queued'
+         WHERE state = 'queued' AND (finished_at IS NULL OR finished_at <= ?)
          ORDER BY requested_at ASC, id ASC
          LIMIT 1",
     )
+    .bind(retry_before)
     .fetch_optional(&mut **tx)
     .await?;
     let Some((id, est_id)) = picked else {
@@ -210,13 +232,15 @@ pub async fn mark_failed_or_requeue_in(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
     max_attempts: i64,
+    finished_at: i64,
 ) -> AppResult<bool> {
     let res = sqlx::query(
         "UPDATE data_export_jobs
-         SET state = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END
+         SET state = CASE WHEN attempts < ? THEN 'queued' ELSE 'failed' END, finished_at = ?
          WHERE id = ? AND state = 'running'",
     )
     .bind(max_attempts)
+    .bind(finished_at)
     .bind(id)
     .execute(&mut **tx)
     .await?;
@@ -271,19 +295,6 @@ pub async fn all_kept_file_ids<'e>(
         "SELECT establishment_id, id FROM data_export_jobs
          WHERE state IN ('running', 'ready')",
     )
-    .fetch_all(executor)
-    .await?)
-}
-
-pub async fn list_media_filenames<'e>(
-    executor: impl SqliteExecutor<'e>,
-    est_id: &str,
-) -> AppResult<Vec<(String, String)>> {
-    Ok(sqlx::query_as(
-        "SELECT filename_large, filename_thumb FROM media_assets
-         WHERE establishment_id = ?",
-    )
-    .bind(est_id)
     .fetch_all(executor)
     .await?)
 }

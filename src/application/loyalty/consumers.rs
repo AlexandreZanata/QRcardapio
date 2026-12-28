@@ -20,8 +20,15 @@ use crate::error::AppResult;
 use crate::infrastructure::database::queries::domain_events::{self, StoredEvent};
 use crate::infrastructure::database::queries::entitlements as ent_queries;
 use crate::infrastructure::database::queries::loyalty_ledger::{self, NewLedgerEntry};
+use crate::infrastructure::database::queries::loyalty_referral_orders::CreditConsumers;
 use crate::infrastructure::database::queries::{
     analytics_aggregates, loyalty_programs, loyalty_wallets,
+};
+
+/// Names of the outbox consumers that credit an order.
+pub const CREDIT_CONSUMERS: CreditConsumers = CreditConsumers {
+    order_completed: "loyalty.order_completed",
+    payment_confirmed: "loyalty.payment_confirmed",
 };
 
 pub async fn handle_order_completed(

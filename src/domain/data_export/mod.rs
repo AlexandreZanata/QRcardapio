@@ -9,20 +9,29 @@
 //! - Export: audit entries, menu profiles, addresses, and import history.
 //! - Exclude: PIN hashes, offline queue keys, automation runs, push subscriptions, and job logs.
 
-mod commerce;
+mod analytics;
+mod catalog;
+mod customers;
 mod excluded;
-mod growth_pos;
-mod operations;
-mod profile_catalog;
+mod fleet;
+mod kitchen;
+mod loyalty;
+mod orders;
+mod payments;
+mod pos;
+mod profile;
+mod tables;
+mod team_and_contracts;
 
 pub use excluded::EXCLUDED_TABLES;
 
 pub const EXPORT_FORMAT: &str = "qrcardapio-establishment-export";
 pub const EXPORT_VERSION: u32 = 1;
 pub const EXPORT_READY_DAYS: i64 = 7;
-pub const MAX_ACTIVE_JOBS: i64 = 1;
 pub const MAX_DAILY_JOBS: i64 = 2;
 pub const MAX_ATTEMPTS: i64 = 3;
+/// Time between the end of a failed attempt and the next one, so a full disk can recover.
+pub const RETRY_PAUSE_SECONDS: i64 = 30;
 
 pub const SECTIONS: [&str; 12] = [
     "profile",
@@ -60,14 +69,23 @@ pub struct TableExport {
     pub filter: TableFilter,
 }
 
-/// Exported tables in alphabetical order within each section.
+/// Exported tables, one file per section, in alphabetical order within each section.
 pub fn exported_tables() -> Vec<TableExport> {
-    let mut out = Vec::with_capacity(128);
-    out.extend_from_slice(profile_catalog::TABLES);
-    out.extend_from_slice(commerce::TABLES);
-    out.extend_from_slice(operations::TABLES);
-    out.extend_from_slice(growth_pos::TABLES);
-    out
+    [
+        profile::TABLES,
+        catalog::TABLES,
+        customers::TABLES,
+        orders::TABLES,
+        payments::TABLES,
+        tables::TABLES,
+        kitchen::TABLES,
+        fleet::TABLES,
+        loyalty::TABLES,
+        pos::TABLES,
+        analytics::TABLES,
+        team_and_contracts::TABLES,
+    ]
+    .concat()
 }
 
 /// Lifecycle states of `data_export_jobs`.

@@ -17,6 +17,8 @@ pub enum ReferralState {
     Pending,
     Rewarded,
     ReferredOnly,
+    /// Only the referrer had points in the rules, and could not receive them.
+    Unrewarded,
     BelowMinimum,
     NotFirst,
     Reversed,
@@ -24,10 +26,11 @@ pub enum ReferralState {
 }
 
 impl ReferralState {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Pending,
         Self::Rewarded,
         Self::ReferredOnly,
+        Self::Unrewarded,
         Self::BelowMinimum,
         Self::NotFirst,
         Self::Reversed,
@@ -39,6 +42,7 @@ impl ReferralState {
             Self::Pending => "pending",
             Self::Rewarded => "rewarded",
             Self::ReferredOnly => "referred_only",
+            Self::Unrewarded => "unrewarded",
             Self::BelowMinimum => "below_minimum",
             Self::NotFirst => "not_first",
             Self::Reversed => "reversed",
@@ -55,6 +59,7 @@ impl ReferralState {
             Self::Pending => "loyalty.referral.state.pending",
             Self::Rewarded => "loyalty.referral.state.rewarded",
             Self::ReferredOnly => "loyalty.referral.state.referred_only",
+            Self::Unrewarded => "loyalty.referral.state.unrewarded",
             Self::BelowMinimum => "loyalty.referral.state.below_minimum",
             Self::NotFirst => "loyalty.referral.state.not_first",
             Self::Reversed => "loyalty.referral.state.reversed",

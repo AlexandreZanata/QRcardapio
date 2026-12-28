@@ -8,6 +8,7 @@ use serde_json::json;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use super::consumers::CREDIT_CONSUMERS;
 use super::growth::local_date_for_business_tz;
 use crate::domain::events::{EventType, NewEvent};
 use crate::domain::loyalty::EntryKind;
@@ -17,8 +18,11 @@ use crate::domain::loyalty::referral::{
 use crate::error::AppResult;
 use crate::infrastructure::database::queries::domain_events;
 use crate::infrastructure::database::queries::loyalty_ledger::{self, NewLedgerEntry};
+use crate::infrastructure::database::queries::loyalty_referral_orders::{
+    credit_event_waits_in, first_valid_order_in,
+};
 use crate::infrastructure::database::queries::loyalty_referrals::{self, SettleReferral};
-use crate::infrastructure::database::queries::loyalty_wallets;
+use crate::infrastructure::database::queries::{loyalty_referral_settings, loyalty_wallets};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn settle_referral_on_order_credit_in(
@@ -40,37 +44,25 @@ pub(super) async fn settle_referral_on_order_credit_in(
     else {
         return Ok(());
     };
-    if loyalty_referrals::has_other_completed_paid_order_in(
-        &mut **tx,
-        est_id,
-        customer_id,
-        order_id,
-    )
-    .await?
-    {
+    let refused = match first_valid_order_in(&mut **tx, est_id, customer_id).await? {
+        Some(first) if first != order_id => {
+            // The worker handles completions before payments, and a failed event comes back
+            // later: the first order settles the invitation when its own event is handled.
+            if credit_event_waits_in(&mut **tx, est_id, &first, CREDIT_CONSUMERS).await? {
+                return Ok(());
+            }
+            Some(ReferralState::NotFirst)
+        }
+        _ if eligible_centavos < pending.min_order_centavos => Some(ReferralState::BelowMinimum),
+        _ => None,
+    };
+    if let Some(state) = refused {
         let _ = loyalty_referrals::settle_pending_in(
             tx,
             SettleReferral {
                 id: &pending.id,
                 establishment_id: est_id,
-                state: ReferralState::NotFirst.as_str(),
-                settled_order_id: order_id,
-                settled_month: None,
-                referrer_entry_id: None,
-                referred_entry_id: None,
-                closed_at: now_iso,
-            },
-        )
-        .await?;
-        return Ok(());
-    }
-    if eligible_centavos < pending.min_order_centavos {
-        let _ = loyalty_referrals::settle_pending_in(
-            tx,
-            SettleReferral {
-                id: &pending.id,
-                establishment_id: est_id,
-                state: ReferralState::BelowMinimum.as_str(),
+                state: state.as_str(),
                 settled_order_id: order_id,
                 settled_month: None,
                 referrer_entry_id: None,
@@ -85,7 +77,7 @@ pub(super) async fn settle_referral_on_order_credit_in(
     let settled_month = local_date_for_business_tz(event_dt, business_tz)
         .format("%Y-%m")
         .to_string();
-    let settings = loyalty_referrals::get_settings_or_default(&mut **tx, est_id).await?;
+    let settings = loyalty_referral_settings::get_settings_or_default(&mut **tx, est_id).await?;
     let used_in_month = loyalty_referrals::count_rewarded_in_month_in(
         &mut **tx,
         est_id,
@@ -136,10 +128,12 @@ pub(super) async fn settle_referral_on_order_credit_in(
         None
     };
 
-    let (new_state, month_opt) = if referrer_entry_id.is_some() {
-        (ReferralState::Rewarded, Some(settled_month.as_str()))
-    } else {
-        (ReferralState::ReferredOnly, Some(settled_month.as_str()))
+    // `Rewarded` means that every side with points in the rules received them.
+    let new_state = match (&referrer_entry_id, &referred_entry_id) {
+        (Some(_), _) => ReferralState::Rewarded,
+        (None, Some(_)) if pending.referrer_points == 0 => ReferralState::Rewarded,
+        (None, Some(_)) => ReferralState::ReferredOnly,
+        (None, None) => ReferralState::Unrewarded,
     };
     let _ = loyalty_referrals::settle_pending_in(
         tx,
@@ -148,7 +142,7 @@ pub(super) async fn settle_referral_on_order_credit_in(
             establishment_id: est_id,
             state: new_state.as_str(),
             settled_order_id: order_id,
-            settled_month: month_opt,
+            settled_month: Some(&settled_month),
             referrer_entry_id: referrer_entry_id.as_deref(),
             referred_entry_id: referred_entry_id.as_deref(),
             closed_at: now_iso,

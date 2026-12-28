@@ -44,6 +44,9 @@ pub struct IssuedCouponView {
 pub struct CardReferralView {
     pub share_url: String,
     pub rule_text: String,
+    /// Only when the owner of the card earns points: how many invitations a month give them.
+    pub limit_text: Option<String>,
+    /// Written to the friend who receives it, never to the owner of the card.
     pub share_text: String,
     pub count_text: String,
 }

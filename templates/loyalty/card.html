@@ -138,6 +138,9 @@
           <h2 id="lcard-referral-heading" data-i18n="loyalty.card_referral_heading">{{ page.t("loyalty.card_referral_heading") }}</h2>
         </div>
         <p class="lcard-meta">{{ ref_view.rule_text }}</p>
+        {% if let Some(limit) = ref_view.limit_text.as_deref() %}
+        <p class="lcard-hint">{{ limit }}</p>
+        {% endif %}
         <code class="lcard-referral-url" id="lcard-referral-link">{{ ref_view.share_url }}</code>
         <button class="lcard-btn lcard-btn-primary" type="button" id="lcard-referral-share"
                 data-copy-target="lcard-referral-link"

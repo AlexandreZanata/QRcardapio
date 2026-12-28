@@ -1,6 +1,7 @@
 //! Use cases for full establishment JSON data exports (ADR-034).
 
 use std::collections::HashSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -13,7 +14,9 @@ use crate::config::Config;
 use crate::domain::data_export::{DataExportState, MAX_DAILY_JOBS};
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::database::commerce_writes;
-use crate::infrastructure::database::queries::data_export::{self, DataExportJobRow};
+use crate::infrastructure::database::queries::data_export::{
+    self, DataExportJobRow, ExportSweepRow,
+};
 use crate::infrastructure::storage::resolve_safe_subpath;
 
 pub mod worker;
@@ -105,16 +108,11 @@ pub async fn find_download(
 
 /// Hourly sweep: expires overdue `ready` jobs (one transaction per job), deletes files of
 /// `expired`, `discarded`, and `failed` jobs, and removes orphan files older than 1 hour.
+/// A job that fails is logged and stays as it is for the next hour. The others go on.
 pub async fn sweep(pool: &SqlitePool, config: &Config, now: DateTime<Utc>) -> AppResult<()> {
-    let now_unix = now.timestamp();
-    let jobs = data_export::list_jobs_for_sweep(pool, now_unix).await?;
-    for job in jobs {
-        let path = file_path(config, &job.establishment_id, &job.id)?;
-        remove_file_if_exists(path).await?;
-        if job.state == DataExportState::Ready.as_str() {
-            let (_turn, mut tx) = commerce_writes::begin(pool).await?;
-            let _ = data_export::mark_expired_in(&mut tx, &job.id).await?;
-            tx.commit().await?;
+    for job in data_export::list_jobs_for_sweep(pool, now.timestamp()).await? {
+        if let Err(error) = sweep_job(pool, config, &job).await {
+            log_job_failure(&job, &error);
         }
     }
     let kept: HashSet<PathBuf> = data_export::all_kept_file_ids(pool)
@@ -130,18 +128,55 @@ pub async fn sweep(pool: &SqlitePool, config: &Config, now: DateTime<Utc>) -> Ap
     blocking(move || remove_orphans(&base, &kept, &kept_dirs)).await
 }
 
+/// The file goes first: a job whose file is still on disk stays `ready` and is tried again.
+async fn sweep_job(pool: &SqlitePool, config: &Config, job: &ExportSweepRow) -> AppResult<()> {
+    remove_file_if_exists(file_path(config, &job.establishment_id, &job.id)?).await?;
+    if job.state == DataExportState::Ready.as_str() {
+        let (_turn, mut tx) = commerce_writes::begin(pool).await?;
+        data_export::mark_expired_in(&mut tx, &job.id).await?;
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
 /// Immediately deletes files belonging to jobs marked `discarded` after a customer erasure.
+/// The hourly sweep tries again a file that could not be deleted.
 pub async fn delete_discarded_files_for_est(
     pool: &SqlitePool,
     config: &Config,
     est_id: &str,
 ) -> AppResult<()> {
-    let jobs = data_export::list_discarded_for_est(pool, est_id).await?;
-    for job in jobs {
-        let path = file_path(config, &job.establishment_id, &job.id)?;
-        remove_file_if_exists(path).await?;
+    for job in data_export::list_discarded_for_est(pool, est_id).await? {
+        if let Err(error) = sweep_job(pool, config, &job).await {
+            log_job_failure(&job, &error);
+        }
     }
     Ok(())
+}
+
+fn log_job_failure(job: &ExportSweepRow, error: &AppError) {
+    tracing::warn!(
+        job_id = %job.id,
+        establishment_id = %job.establishment_id,
+        cause = %error_class(error),
+        "Data export file not removed"
+    );
+}
+
+/// Names the kind of a failure for the log. The message is left out: it can hold data of a row.
+pub fn error_class(error: &AppError) -> String {
+    match error {
+        AppError::Io(error) | AppError::Database(sqlx::Error::Io(error)) => {
+            format!("io {:?}", error.kind())
+        }
+        AppError::Database(sqlx::Error::Database(error)) => {
+            format!("sqlite code {}", error.code().unwrap_or_default())
+        }
+        AppError::Database(sqlx::Error::PoolTimedOut) => "database pool timeout".to_owned(),
+        AppError::Database(_) => "database".to_owned(),
+        AppError::Internal(_) => "internal".to_owned(),
+        other => other.i18n_key().to_owned(),
+    }
 }
 
 pub(crate) fn file_path(config: &Config, est_id: &str, job_id: &str) -> AppResult<PathBuf> {
@@ -154,12 +189,14 @@ pub(crate) fn file_path(config: &Config, est_id: &str, job_id: &str) -> AppResul
 pub(crate) async fn remove_file_if_exists(path: PathBuf) -> AppResult<()> {
     blocking(move || match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
         Err(err) => Err(err.into()),
     })
     .await
 }
 
+/// An entry that cannot be read or removed is logged and skipped. One that is already gone, such
+/// as the temporary file of a job that has just finished, is not a failure.
 fn remove_orphans(
     base: &Path,
     kept: &HashSet<PathBuf>,
@@ -167,7 +204,7 @@ fn remove_orphans(
 ) -> AppResult<()> {
     let directories = match std::fs::read_dir(base) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.into()),
     };
     for directory in directories {
@@ -175,20 +212,47 @@ fn remove_orphans(
         if !directory.is_dir() {
             continue;
         }
-        for file in std::fs::read_dir(&directory)? {
-            let file = file?;
-            let age = SystemTime::now()
-                .duration_since(file.metadata()?.modified()?)
-                .unwrap_or_default();
-            if !kept.contains(&file.path()) && age > ORPHAN_GRACE {
-                let _ = std::fs::remove_file(file.path());
+        let files = match std::fs::read_dir(&directory) {
+            Ok(files) => files,
+            Err(error) => {
+                log_orphan_failure(&directory, &error);
+                continue;
+            }
+        };
+        for file in files {
+            if let Err(error) = file.and_then(|file| remove_if_orphan(&file, kept)) {
+                log_orphan_failure(&directory, &error);
             }
         }
         if !directory.ends_with(STAGING) && !kept_dirs.contains(&directory) {
+            // Fails while a recent file is still inside. The next hour tries again.
             let _ = std::fs::remove_dir(&directory);
         }
     }
     Ok(())
+}
+
+fn remove_if_orphan(file: &std::fs::DirEntry, kept: &HashSet<PathBuf>) -> std::io::Result<()> {
+    if kept.contains(&file.path()) {
+        return Ok(());
+    }
+    let age = SystemTime::now()
+        .duration_since(file.metadata()?.modified()?)
+        .unwrap_or_default();
+    if age > ORPHAN_GRACE {
+        std::fs::remove_file(file.path())?;
+    }
+    Ok(())
+}
+
+fn log_orphan_failure(directory: &Path, error: &std::io::Error) {
+    if error.kind() != ErrorKind::NotFound {
+        tracing::warn!(
+            directory = %directory.display(),
+            kind = ?error.kind(),
+            "Data export orphan not removed"
+        );
+    }
 }
 
 async fn blocking<T: Send + 'static>(

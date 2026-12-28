@@ -93,14 +93,14 @@ pub const CONSUMERS: &[Consumer] = &[
         },
     },
     Consumer {
-        name: "loyalty.order_completed",
+        name: crate::application::loyalty::consumers::CREDIT_CONSUMERS.order_completed,
         event_types: &[EventType::OrderCompleted],
         handle: |tx, event| {
             Box::pin(crate::application::loyalty::consumers::handle_order_completed(tx, event))
         },
     },
     Consumer {
-        name: "loyalty.payment_confirmed",
+        name: crate::application::loyalty::consumers::CREDIT_CONSUMERS.payment_confirmed,
         event_types: &[EventType::PaymentConfirmed],
         handle: |tx, event| {
             Box::pin(crate::application::loyalty::consumers::handle_payment_confirmed(tx, event))

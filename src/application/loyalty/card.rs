@@ -19,7 +19,7 @@ use crate::infrastructure::database::queries::{
     loyalty_card_links::{self, ActiveCouponRow},
     loyalty_growth,
     loyalty_ledger::{self, LedgerEntryRow},
-    loyalty_programs, loyalty_referrals, loyalty_wallets,
+    loyalty_programs, loyalty_referral_lists, loyalty_referral_settings, loyalty_wallets,
 };
 use crate::infrastructure::security::{generate_token_32, sha256_hex};
 
@@ -53,6 +53,7 @@ pub struct CardReferralData {
     pub referrer_points: i64,
     pub referred_points: i64,
     pub min_order_centavos: i64,
+    pub monthly_limit: i64,
     pub rewarded_count: i64,
 }
 
@@ -361,7 +362,7 @@ async fn load_card_referral(
     if !storefront_ordering_available {
         return None;
     }
-    let settings = loyalty_referrals::get_settings_or_default(pool, est_id)
+    let settings = loyalty_referral_settings::get_settings_or_default(pool, est_id)
         .await
         .ok()?;
     if !settings.is_enabled() {
@@ -383,14 +384,16 @@ async fn load_card_referral(
             return None;
         }
     };
-    let rewarded_count = loyalty_referrals::count_rewarded_for_referrer(pool, est_id, wallet_id)
-        .await
-        .unwrap_or(0);
+    let rewarded_count =
+        loyalty_referral_lists::count_rewarded_for_referrer(pool, est_id, wallet_id)
+            .await
+            .unwrap_or(0);
     Some(CardReferralData {
         code,
         referrer_points: settings.referrer_points,
         referred_points: settings.referred_points,
         min_order_centavos: settings.min_order_centavos,
+        monthly_limit: settings.monthly_limit,
         rewarded_count,
     })
 }

@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
@@ -28,6 +29,18 @@ pub struct ExportWriteStats {
     pub max_buffered_bytes: usize,
     pub row_count: u64,
 }
+
+/// Moments of a job where a test can act. The server does nothing there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportStep {
+    /// The snapshot is open and the first table is written.
+    FirstTableWritten,
+    /// The file is finished or has failed, and the job is still `running`.
+    BeforeClose,
+}
+
+pub type Checkpoint<'a> =
+    &'a (dyn Fn(ExportStep) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync);
 
 struct ExportSink {
     buf: String,
@@ -108,6 +121,7 @@ pub async fn write_establishment_export(
     est_id: &str,
     job_id: &str,
     now: DateTime<Utc>,
+    checkpoint: Checkpoint<'_>,
 ) -> AppResult<ExportWriteStats> {
     let base = config.data_exports_dir();
     let tmp_dir = base.join(STAGING);
@@ -137,6 +151,7 @@ pub async fn write_establishment_export(
     // Single deferred read transaction holds one consistent WAL snapshot across all tables.
     // Never touch `pool` while `tx` is open (`DB_MAX_CONNECTIONS` may be 1).
     let mut tx = pool.begin().await?;
+    let mut any_table = false;
     for (section_idx, section) in SECTIONS.iter().enumerate() {
         if section_idx > 0 {
             write_fragment(&shared_sink, ",")?;
@@ -175,6 +190,10 @@ pub async fn write_establishment_export(
                 .fetch_all(&mut *tx)
                 .await?;
             write_fragment(&shared_sink, "]")?;
+            if !any_table {
+                any_table = true;
+                checkpoint(ExportStep::FirstTableWritten).await;
+            }
         }
         write_fragment(&shared_sink, "}")?;
     }
@@ -210,9 +229,7 @@ pub async fn write_establishment_export(
         let sha256 = hex::encode(sink.hasher.finalize());
         let max_buffered_bytes = sink.max_buffered_bytes;
         let row_count = sink.row_count;
-        sink.file
-            .persist(&target)
-            .map_err(|e| AppError::Internal(format!("export persist failed: {}", e.error)))?;
+        sink.file.persist(&target).map_err(|e| e.error)?;
         Ok(ExportWriteStats {
             byte_size,
             sha256,

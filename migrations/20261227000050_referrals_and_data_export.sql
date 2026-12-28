@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS loyalty_referrals (
             'pending',
             'rewarded',
             'referred_only',
+            'unrewarded',
             'below_minimum',
             'not_first',
             'reversed',

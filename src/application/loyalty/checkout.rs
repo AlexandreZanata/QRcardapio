@@ -174,7 +174,7 @@ pub async fn storefront_flags_in(
         return Ok(StorefrontLoyaltyFlags::default());
     }
     let settings =
-        crate::infrastructure::database::queries::loyalty_referrals::get_settings_or_default(
+        crate::infrastructure::database::queries::loyalty_referral_settings::get_settings_or_default(
             &mut **tx,
             establishment_id,
         )

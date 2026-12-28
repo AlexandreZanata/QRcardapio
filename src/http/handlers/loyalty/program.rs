@@ -25,7 +25,7 @@ use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::infrastructure::database::queries::{
-    loyalty_growth, loyalty_programs, loyalty_referrals,
+    loyalty_growth, loyalty_programs, loyalty_referral_settings,
 };
 use crate::rendering::loyalty::{CampaignView, LoyaltyProgramTemplate, RewardView, TierView};
 use crate::rendering::loyalty_card::format_coupon_label;
@@ -120,7 +120,7 @@ pub async fn program_page(
     let program = loyalty_programs::get_program(&state.pool, &est.id).await?;
     let growth_settings = loyalty_growth::get_settings_or_default(&state.pool, &est.id).await?;
     let referral_settings =
-        loyalty_referrals::get_settings_or_default(&state.pool, &est.id).await?;
+        loyalty_referral_settings::get_settings_or_default(&state.pool, &est.id).await?;
     let referral = build_referral_settings_view(referral_settings, locale);
     let tiers_db = loyalty_growth::list_tiers(&state.pool, &est.id).await?;
     let rewards_db = loyalty_programs::list_rewards(&state.pool, &est.id).await?;

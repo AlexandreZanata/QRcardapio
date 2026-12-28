@@ -289,7 +289,11 @@ pub async fn erase(
     )
     .await
     {
-        tracing::warn!(%error, establishment_id = %tenant.establishment.id, "Failed to remove discarded export files");
+        tracing::warn!(
+            cause = %crate::application::data_export::error_class(&error),
+            establishment_id = %tenant.establishment.id,
+            "Failed to list discarded export files"
+        );
     }
     refresh_boards_or_warn(
         &state.pool,

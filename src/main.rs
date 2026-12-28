@@ -292,7 +292,10 @@ async fn run_server(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             )
             .await
             {
-                tracing::warn!(%error, "Data export sweep failed");
+                tracing::warn!(
+                    cause = %qrcardapio::application::data_export::error_class(&error),
+                    "Data export sweep failed"
+                );
             }
             if mcp_enabled
                 && let Err(error) =

@@ -15,12 +15,13 @@ use crate::error::{AppError, AppResult};
 use crate::http::handlers::delivery::api::enforce_same_origin;
 use crate::http::middleware::auth::ClientIp;
 use crate::http::middleware::locale::RequestLocale;
-use crate::i18n::{format_price, pick_localized_text};
+use crate::i18n::pick_localized_text;
 use crate::rendering::loyalty::build_tier_summary_view;
 use crate::rendering::loyalty_card::{
-    CardCouponView, CardEntryView, CardReferralView, CardRewardView, IssuedCouponView,
-    LoyaltyCardTemplate, format_card_date, format_card_timestamp, format_coupon_label,
+    CardCouponView, CardEntryView, CardRewardView, IssuedCouponView, LoyaltyCardTemplate,
+    format_card_date, format_card_timestamp, format_coupon_label,
 };
+use crate::rendering::loyalty_referral::card_referral_view;
 use crate::rendering::public_menu::generate_brand_theme_css;
 use crate::rendering::{PageMeta, render_html};
 
@@ -329,54 +330,8 @@ pub(super) async fn render_card(
     let can_save_birthday =
         data.program_active && data.module_redeem_allowed && data.birthday_bonus_points > 0;
     let referral = data.referral.map(|r| {
-        let share_url = format!(
-            "{}#indica={}",
-            state.config.public_storefront_url(&data.establishment_slug),
-            r.code
-        );
-        let min_opt =
-            (r.min_order_centavos > 0).then(|| format_price(r.min_order_centavos, locale));
-        let rule_key = match (
-            r.referrer_points > 0,
-            r.referred_points > 0,
-            min_opt.is_some(),
-        ) {
-            (true, true, true) => "loyalty.card_referral_rule_both_min",
-            (true, true, false) => "loyalty.card_referral_rule_both",
-            (true, false, true) => "loyalty.card_referral_rule_referrer_min",
-            (true, false, false) => "loyalty.card_referral_rule_referrer",
-            (false, true, true) => "loyalty.card_referral_rule_referred_min",
-            _ => "loyalty.card_referral_rule_referred",
-        };
-        let mut rule_text = state
-            .catalog
-            .t(locale, rule_key)
-            .replace("{referrer}", &r.referrer_points.to_string())
-            .replace("{referred}", &r.referred_points.to_string());
-        if let Some(min_str) = min_opt.as_deref() {
-            rule_text = rule_text.replace("{min}", min_str);
-        }
-        let count_text = match r.rewarded_count {
-            0 => state
-                .catalog
-                .t(locale, "loyalty.card_referral_count_zero")
-                .to_owned(),
-            1 => state
-                .catalog
-                .t(locale, "loyalty.card_referral_count_one")
-                .to_owned(),
-            n => state
-                .catalog
-                .t(locale, "loyalty.card_referral_count_other")
-                .replace("{count}", &n.to_string()),
-        };
-        let share_text = rule_text.clone();
-        CardReferralView {
-            share_url,
-            rule_text,
-            share_text,
-            count_text,
-        }
+        let store_url = state.config.public_storefront_url(&data.establishment_slug);
+        card_referral_view(&r, &data.establishment_name, &store_url, locale)
     });
 
     let tpl = LoyaltyCardTemplate {

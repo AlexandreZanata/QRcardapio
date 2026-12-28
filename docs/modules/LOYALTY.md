@@ -51,7 +51,7 @@ Let small establishments run a points program that brings customers back, at R$ 
 - Campaigns: date-bounded multiplier (basis points) or fixed bonus per qualifying order, filtered by weekdays (`weekdays_mask`).
 - Rolling-period tiers: up to 4 tiers per establishment with localized names (`pt`/`en`/`es`), `min_points`, multiplier `1.00x..=5.00x` (bps), and rolling window (`90`/`180`/`365` days), computed dynamically from ledger entries (excluding bonus entries and their reversals), non-stacking on campaigns, proportional reversal on refunds, displayed on `/f/{token}` and wallet pages.
 - Birthday bonus: opt-in day and month only (no birth year) with explicit consent, customer sets once on `/f/{token}` and can remove, staff can set/correct/remove on wallet page, 30-day cooldown after edits, hourly sweep with 7-day catch-up (Feb 29 → Feb 28), key `birthday:{wallet_id}:{year}`, upcoming 7-day list on the board.
-- Referral bonus ([ADR-034](../decisions/ADR-034-referral-bonus-and-data-export.md)): points for referrer and/or invited friend on the first completed and paid Delivery storefront order at or above the configured minimum (items after discount, excluding delivery fee), monthly cap per referrer (default 5, counting `rewarded` only), separate 10-character code per wallet shared as `{storefront_url}#indica=CODE` on `/f/{token}`, full-refund reversal (even after expiry), and staff list at `/dashboard/loyalty/referrals`.
+- Referral bonus ([ADR-034](../decisions/ADR-034-referral-bonus-and-data-export.md)): points for referrer and/or invited friend on the first completed and paid Delivery storefront order at or above the configured minimum (items after discount, excluding delivery fee), monthly cap per referrer (default 5, counting only `rewarded` referrals that gave points to the referrer), separate 10-character code per wallet shared as `{storefront_url}#indica=CODE` on `/f/{token}` with a text written to the friend, full-refund reversal (even after expiry), and staff list at `/dashboard/loyalty/referrals`.
 - Localized human-readable labels for ledger entries in statements and CSV exports (no raw internal codes).
 - Deterministic expiration per credit lot.
 - Exports of wallets and statements (plus customer LGPD export covering wallet, entries, tier, birthday, own referral code, and own referrals); full `pt-BR`, `en` and `es` UI.
@@ -329,6 +329,12 @@ Fully usable with QR Core plus the `customers` component: enroll customers at th
 | i18n key parity for every `loyalty.*` key | contract |
 | Rolling tier calculation (excluding bonuses/reversals), non-stacking on campaigns, proportional bonus refund reversal, and snapshot label preservation after tier rename | unit + integration (`tests/loyalty_tiers.rs`) |
 | Birthday set-once/remove, staff edit, 30-day cooldown, Feb 29→28 mapping, 7-day catch-up, year-boundary sweep, and LGPD export/erasure | unit + integration (`tests/loyalty_tiers.rs`) |
+| Referral guards: same quote, order and tracking answer for a valid code (with opt-in) and for unknown, malformed or other-store codes; the referrer's own phone in another format attaches nothing | integration (`tests/loyalty_referral.rs`) |
+| Referral settlement: who is paid and which state is written when only one side has points, at the monthly limit (establishment time zone) and with a closed wallet; earlier order in another timestamp format | integration (`tests/loyalty_referral/settlement.rs`) |
+| First valid order settles the referral in the order in which the worker handles events, also after a retry or a dead-letter replay; plan of the queries that run in the write transaction | integration (`tests/loyalty_referral/worker_order.rs`) |
+| Full refund frees the limit and shows `0` points in the list and in the customer export | integration (`tests/loyalty_referral.rs`, `tests/loyalty_referral/settlement.rs`) |
+| Card rule, monthly limit and text shared with the friend in three languages; list totals, empty text and labels on a phone | integration (`tests/loyalty_referral/pages.rs`) |
+| Code from the link: banner before the first quote, resend after ticking the opt-in, pinned code on retry | browser script (`tests/browser_scripts/storefront_checkout.mjs`) |
 | Expiration sweep of 100 000 lots on 1 vCPU | benchmark |
 
 ## 27. Commercial launch requirements
