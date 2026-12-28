@@ -152,6 +152,43 @@ pub async fn release_coupon_for_order_in(
     .await
 }
 
+/// Public, phone-independent loyalty flags returned by quote and repriced responses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StorefrontLoyaltyFlags {
+    pub loyalty_program_active: bool,
+    pub referral_active: bool,
+    pub referral_min_order_centavos: Option<i64>,
+}
+
+/// Returns whether the loyalty program and referral program are active for this storefront.
+/// Depends only on establishment configuration, never on the caller's phone or referral code.
+pub async fn storefront_flags_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    catalog: &CommercialCatalog,
+    enforcement: Enforcement,
+    establishment_id: &str,
+) -> AppResult<StorefrontLoyaltyFlags> {
+    let loyalty_program_active =
+        program_active_for_checkout_in(tx, catalog, enforcement, establishment_id).await?;
+    if !loyalty_program_active {
+        return Ok(StorefrontLoyaltyFlags::default());
+    }
+    let settings =
+        crate::infrastructure::database::queries::loyalty_referrals::get_settings_or_default(
+            &mut **tx,
+            establishment_id,
+        )
+        .await?;
+    let referral_active = settings.is_enabled();
+    let referral_min_order_centavos =
+        (referral_active && settings.min_order_centavos > 0).then_some(settings.min_order_centavos);
+    Ok(StorefrontLoyaltyFlags {
+        loyalty_program_active,
+        referral_active,
+        referral_min_order_centavos,
+    })
+}
+
 /// True only when the module lifecycle permits grants, the establishment is active,
 /// `loyalty.points.manage` is entitled today, and the establishment's program is `active`.
 pub async fn program_active_for_checkout_in(

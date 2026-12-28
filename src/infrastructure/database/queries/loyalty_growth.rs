@@ -339,14 +339,14 @@ pub async fn period_points_between_in<'e>(
         "SELECT e.kind, e.points, e.occurred_at,
                 rev.occurred_at AS reversed_occurred_at,
                 rev.kind AS reversed_kind,
-                EXISTS (
+                (EXISTS (
                     SELECT 1 FROM loyalty_bonus_entries b
                     WHERE b.establishment_id = e.establishment_id AND b.entry_id = e.id
-                ) AS is_bonus,
-                EXISTS (
+                ) OR (e.kind = 'order_credit' AND e.reason = 'referral_bonus')) AS is_bonus,
+                (EXISTS (
                     SELECT 1 FROM loyalty_bonus_entries br
                     WHERE br.establishment_id = e.establishment_id AND br.entry_id = e.reverses_entry_id
-                ) AS reversed_is_bonus
+                ) OR (rev.kind = 'order_credit' AND rev.reason = 'referral_bonus')) AS reversed_is_bonus
          FROM loyalty_ledger_entries e
          LEFT JOIN loyalty_ledger_entries rev
            ON rev.establishment_id = e.establishment_id AND rev.id = e.reverses_entry_id
@@ -398,21 +398,41 @@ pub async fn bonus_labels_for_entries<'e>(
     }
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
         "SELECT e.id AS entry_id,
-                CASE WHEN b.entry_id IS NOT NULL THEN b.bonus_kind ELSE br.bonus_kind END AS bonus_kind,
-                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_pt ELSE br.tier_name_pt END AS tier_name_pt,
-                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_en ELSE br.tier_name_en END AS tier_name_en,
-                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_es ELSE br.tier_name_es END AS tier_name_es,
-                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL AND e.kind = 'reversal' THEN 1 ELSE 0 END AS is_reversal,
-                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL AND e.kind = 'expiration' THEN 1 ELSE 0 END AS is_expiration
+                CASE
+                    WHEN b.entry_id IS NOT NULL THEN b.bonus_kind
+                    WHEN e.kind = 'order_credit' AND e.reason = 'referral_bonus' THEN 'referral_bonus'
+                    WHEN br.entry_id IS NOT NULL THEN br.bonus_kind
+                    WHEN rev.kind = 'order_credit' AND rev.reason = 'referral_bonus' THEN 'referral_bonus'
+                    ELSE ''
+                END AS bonus_kind,
+                CASE
+                    WHEN b.entry_id IS NOT NULL THEN b.tier_name_pt
+                    WHEN br.entry_id IS NOT NULL THEN br.tier_name_pt
+                    ELSE ''
+                END AS tier_name_pt,
+                CASE
+                    WHEN b.entry_id IS NOT NULL THEN b.tier_name_en
+                    WHEN br.entry_id IS NOT NULL THEN br.tier_name_en
+                    ELSE ''
+                END AS tier_name_en,
+                CASE
+                    WHEN b.entry_id IS NOT NULL THEN b.tier_name_es
+                    WHEN br.entry_id IS NOT NULL THEN br.tier_name_es
+                    ELSE ''
+                END AS tier_name_es,
+                CASE WHEN e.kind = 'reversal' AND b.entry_id IS NULL AND (br.entry_id IS NOT NULL OR (rev.kind = 'order_credit' AND rev.reason = 'referral_bonus')) THEN 1 ELSE 0 END AS is_reversal,
+                CASE WHEN e.kind = 'expiration' AND b.entry_id IS NULL AND (br.entry_id IS NOT NULL OR (rev.kind = 'order_credit' AND rev.reason = 'referral_bonus')) THEN 1 ELSE 0 END AS is_expiration
          FROM loyalty_ledger_entries e
          LEFT JOIN loyalty_bonus_entries b
            ON b.establishment_id = e.establishment_id AND b.entry_id = e.id
          LEFT JOIN loyalty_bonus_entries br
            ON br.establishment_id = e.establishment_id AND br.entry_id = e.reverses_entry_id
+         LEFT JOIN loyalty_ledger_entries rev
+           ON rev.establishment_id = e.establishment_id AND rev.id = e.reverses_entry_id
          WHERE e.establishment_id = ",
     );
     qb.push_bind(est_id);
-    qb.push(" AND (b.entry_id IS NOT NULL OR (br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration'))) AND e.id IN (");
+    qb.push(" AND (b.entry_id IS NOT NULL OR (e.kind = 'order_credit' AND e.reason = 'referral_bonus') OR (e.kind IN ('reversal', 'expiration') AND (br.entry_id IS NOT NULL OR (rev.kind = 'order_credit' AND rev.reason = 'referral_bonus')))) AND e.id IN (");
     let mut sep = qb.separated(", ");
     for id in entry_ids {
         sep.push_bind(id);
@@ -624,20 +644,30 @@ pub async fn export_rows_with_bonus<'e>(
     Ok(sqlx::query_as(
         "SELECT w.id AS wallet_id, w.customer_id, w.balance_points,
                 e.kind, e.points, e.reason, e.occurred_at,
-                CASE WHEN b.entry_id IS NOT NULL THEN b.bonus_kind
-                     WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.bonus_kind
-                     ELSE NULL END AS bonus_kind,
-                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_pt
-                     WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_pt
-                     ELSE NULL END AS tier_name_pt,
-                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_en
-                     WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_en
-                     ELSE NULL END AS tier_name_en,
-                CASE WHEN b.entry_id IS NOT NULL THEN b.tier_name_es
-                     WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_es
-                     ELSE NULL END AS tier_name_es,
-                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL AND e.kind = 'reversal' THEN 1 ELSE 0 END AS is_reversal,
-                CASE WHEN br.entry_id IS NOT NULL AND b.entry_id IS NULL AND e.kind = 'expiration' THEN 1 ELSE 0 END AS is_expiration
+                CASE
+                    WHEN b.entry_id IS NOT NULL THEN b.bonus_kind
+                    WHEN e.kind = 'order_credit' AND e.reason = 'referral_bonus' THEN 'referral_bonus'
+                    WHEN e.kind IN ('reversal', 'expiration') AND br.entry_id IS NOT NULL THEN br.bonus_kind
+                    WHEN e.kind IN ('reversal', 'expiration') AND rev.kind = 'order_credit' AND rev.reason = 'referral_bonus' THEN 'referral_bonus'
+                    ELSE NULL
+                END AS bonus_kind,
+                CASE
+                    WHEN b.entry_id IS NOT NULL THEN b.tier_name_pt
+                    WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_pt
+                    ELSE NULL
+                END AS tier_name_pt,
+                CASE
+                    WHEN b.entry_id IS NOT NULL THEN b.tier_name_en
+                    WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_en
+                    ELSE NULL
+                END AS tier_name_en,
+                CASE
+                    WHEN b.entry_id IS NOT NULL THEN b.tier_name_es
+                    WHEN br.entry_id IS NOT NULL AND e.kind IN ('reversal', 'expiration') THEN br.tier_name_es
+                    ELSE NULL
+                END AS tier_name_es,
+                CASE WHEN e.kind = 'reversal' AND b.entry_id IS NULL AND (br.entry_id IS NOT NULL OR (rev.kind = 'order_credit' AND rev.reason = 'referral_bonus')) THEN 1 ELSE 0 END AS is_reversal,
+                CASE WHEN e.kind = 'expiration' AND b.entry_id IS NULL AND (br.entry_id IS NOT NULL OR (rev.kind = 'order_credit' AND rev.reason = 'referral_bonus')) THEN 1 ELSE 0 END AS is_expiration
          FROM loyalty_wallets w
          JOIN loyalty_ledger_entries e
            ON e.establishment_id = w.establishment_id AND e.wallet_id = w.id
@@ -645,6 +675,8 @@ pub async fn export_rows_with_bonus<'e>(
            ON b.establishment_id = e.establishment_id AND b.entry_id = e.id
          LEFT JOIN loyalty_bonus_entries br
            ON br.establishment_id = e.establishment_id AND br.entry_id = e.reverses_entry_id
+         LEFT JOIN loyalty_ledger_entries rev
+           ON rev.establishment_id = e.establishment_id AND rev.id = e.reverses_entry_id
          WHERE w.establishment_id = ?
          ORDER BY w.id, e.seq ASC",
     )

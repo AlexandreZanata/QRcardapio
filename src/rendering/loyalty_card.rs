@@ -41,6 +41,13 @@ pub struct IssuedCouponView {
     pub storefront_coupon_url: Option<String>,
 }
 
+pub struct CardReferralView {
+    pub share_url: String,
+    pub rule_text: String,
+    pub share_text: String,
+    pub count_text: String,
+}
+
 #[derive(Template)]
 #[template(path = "loyalty/card.html")]
 pub struct LoyaltyCardTemplate {
@@ -60,6 +67,7 @@ pub struct LoyaltyCardTemplate {
     pub has_birthday: bool,
     pub can_save_birthday: bool,
     pub birthday_bonus_points: i64,
+    pub referral: Option<CardReferralView>,
     pub can_redeem: bool,
     pub program_active: bool,
     pub module_redeem_allowed: bool,

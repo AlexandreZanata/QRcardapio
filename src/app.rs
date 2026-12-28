@@ -20,8 +20,8 @@ use crate::domain::commercial::{CommercialCatalog, catalog};
 use crate::http::handlers::{
     admin, admin_affiliates, admin_outbox, affiliates, auth, billing, billing_changes,
     billing_links, billing_payer, billing_webhooks, categories, connect, custom_domain_host,
-    custom_domains, dashboard, delivery, fleet, google, health, kitchen, loyalty, mcp, menu_editor,
-    ocr, onboarding, pos, products, public, qr, seo, settings, tables, team, units,
+    custom_domains, dashboard, data_export, delivery, fleet, google, health, kitchen, loyalty, mcp,
+    menu_editor, ocr, onboarding, pos, products, public, qr, seo, settings, tables, team, units,
 };
 use crate::http::middleware::branded_errors::branded_errors;
 use crate::http::middleware::security_headers::{no_store, security_headers_middleware};
@@ -307,6 +307,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(loyalty::router())
         .merge(crate::http::handlers::analytics::router())
         .merge(custom_domains::router())
+        .merge(data_export::routes())
         .merge(units::router())
         .merge(team::router())
         .merge(team::invite_router())

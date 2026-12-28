@@ -13,6 +13,7 @@ pub mod commerce;
 pub mod commercial;
 pub mod connect;
 pub mod custom_domains;
+pub mod data_export;
 pub mod delivery;
 pub mod demo_menu;
 pub mod entitlements;

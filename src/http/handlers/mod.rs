@@ -17,6 +17,7 @@ pub mod connect;
 pub mod custom_domain_host;
 pub mod custom_domains;
 pub mod dashboard;
+pub mod data_export;
 pub mod delivery;
 pub mod fleet;
 pub mod google;

@@ -3,6 +3,7 @@ pub mod card;
 pub mod card_links;
 pub mod growth;
 pub mod program;
+pub mod referral;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -78,6 +79,14 @@ pub fn router() -> Router<AppState> {
         .route(
             "/dashboard/loyalty/wallets/{id}/birthday",
             post(growth::wallet_birthday_submit),
+        )
+        .route(
+            "/dashboard/loyalty/referral",
+            post(referral::save_referral_settings_submit),
+        )
+        .route(
+            "/dashboard/loyalty/referrals",
+            get(referral::referrals_page),
         )
         .layer(from_fn(no_store));
 

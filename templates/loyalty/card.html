@@ -131,6 +131,25 @@
       </section>
       {% endif %}
 
+      {% if let Some(ref_view) = referral %}
+      <section class="lcard-card" id="lcard-referral" aria-labelledby="lcard-referral-heading">
+        <div class="lcard-card-head">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
+          <h2 id="lcard-referral-heading" data-i18n="loyalty.card_referral_heading">{{ page.t("loyalty.card_referral_heading") }}</h2>
+        </div>
+        <p class="lcard-meta">{{ ref_view.rule_text }}</p>
+        <code class="lcard-referral-url" id="lcard-referral-link">{{ ref_view.share_url }}</code>
+        <button class="lcard-btn lcard-btn-primary" type="button" id="lcard-referral-share"
+                data-copy-target="lcard-referral-link"
+                data-share-title="{{ establishment_name }}"
+                data-share-text="{{ ref_view.share_text }}"
+                data-copied-label="{{ page.t("loyalty.card_referral_copied") }}"
+                hidden>{{ page.t("loyalty.card_referral_share_button") }}</button>
+        <p class="lcard-tier-line"><strong>{{ ref_view.count_text }}</strong></p>
+        <p class="lcard-hint" data-i18n="loyalty.card_referral_privacy_hint">{{ page.t("loyalty.card_referral_privacy_hint") }}</p>
+      </section>
+      {% endif %}
+
       <section class="lcard-card" aria-labelledby="lcard-coupons-heading">
         <div class="lcard-card-head">
           <svg viewBox="0 0 64 64" aria-hidden="true"><use href="/static/icons/loyalty-scenes.svg#loyalty-star"></use></svg>
@@ -251,5 +270,8 @@
       <p data-i18n="loyalty_card.privacy_footer">{{ page.t("loyalty_card.privacy_footer") }}</p>
     </footer>
   </div>
+  {% if referral.is_some() %}
+  <script src="/static/js/loyalty-card.js" defer></script>
+  {% endif %}
 </body>
 </html>

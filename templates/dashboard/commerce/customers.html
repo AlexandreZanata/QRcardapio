@@ -217,6 +217,9 @@
           <form class="panel-form" method="post" action="/dashboard/customers/{{ customer.id }}/erase">
             {{ fields::csrf() }}
             <p data-i18n="commerce.customer.erase_hint">{{ page.t("commerce.customer.erase_hint") }}</p>
+            {% if detail.has_data_export_file %}
+            <p class="alert alert-error" role="alert" data-i18n="data_export.erase_customer_warning">{{ page.t("data_export.erase_customer_warning") }}</p>
+            {% endif %}
             <label class="checkbox-row dashboard-check">
               <input type="checkbox" name="confirm" value="1" required>
               <span data-i18n="commerce.customer.erase_confirm_label">{{ page.t("commerce.customer.erase_confirm_label") }}</span>

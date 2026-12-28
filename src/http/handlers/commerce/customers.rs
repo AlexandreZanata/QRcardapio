@@ -52,6 +52,7 @@ struct CustomerDetail {
     states: [&'static str; 27],
     can_export: bool,
     can_erase: bool,
+    has_data_export_file: bool,
 }
 
 fn render(tenant: TenantContext, locale: Locale, view: CustomerView) -> AppResult<Response> {
@@ -114,6 +115,16 @@ pub async fn detail(
     let addresses = customer_addresses::list(&state.pool, est, &id).await?;
     let can_export = Operation::ExportData.permits(tenant.role);
     let can_erase = Operation::EraseCustomer.permits(tenant.role);
+    let has_data_export_file = if can_erase {
+        crate::infrastructure::database::queries::data_export::has_running_or_ready_for_est(
+            &state.pool,
+            est,
+            Utc::now().timestamp(),
+        )
+        .await?
+    } else {
+        false
+    };
     render(
         tenant,
         locale,
@@ -124,6 +135,7 @@ pub async fn detail(
             states: FEDERAL_UNITS,
             can_export,
             can_erase,
+            has_data_export_file,
         })),
     )
 }
@@ -270,6 +282,15 @@ pub async fn erase(
         &Utc::now().to_rfc3339(),
     )
     .await?;
+    if let Err(error) = crate::application::data_export::delete_discarded_files_for_est(
+        &state.pool,
+        &state.config,
+        &tenant.establishment.id,
+    )
+    .await
+    {
+        tracing::warn!(%error, establishment_id = %tenant.establishment.id, "Failed to remove discarded export files");
+    }
     refresh_boards_or_warn(
         &state.pool,
         &state.kitchen_revisions,

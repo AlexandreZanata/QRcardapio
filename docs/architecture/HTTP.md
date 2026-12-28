@@ -262,3 +262,15 @@ Legacy staff e-mail routes (`POST /dashboard/tables/staff`, `POST /dashboard/tab
 | `POST` | `/dashboard/loyalty/wallets/{id}/birthday` | `TenantContext` + CSRF | Staff set/correct/remove birthday day/month (removal allowed after expiry). |
 
 `GET /api/storefront/v1/{slug}/orders/{order_id}` adds optional `can_rate` and `rating` and hashes rating state into its ETag. `POST /api/storefront/v1/{slug}/quotes` adds optional `free_delivery`, `first_order_only`, `reason`, and `schedule` fields inside `coupon`.
+
+## Customer referral bonuses and full data export (ADR-034)
+
+| Method | Path | Auth & Guards | Behavior |
+|---|---|---|---|
+| `POST` | `/dashboard/loyalty/referral` | `TenantContext` + `loyalty.reward.configure` + CSRF | Saves referral points, minimum first order (reais), and monthly cap. |
+| `GET` | `/dashboard/loyalty/referrals` | `TenantContext` + (`loyalty.reward.configure` or `loyalty.points.reverse`) | Paginated referral list (50/page); stays readable after expiry for owner and manager. |
+| `GET` | `/dashboard/settings/data-export` | `TenantContext` + `data.export` (`no-store`) | Owner-only full export request page and recent job status list. |
+| `POST` | `/dashboard/settings/data-export` | `TenantContext` + `data.export` + CSRF | Queues one background export (1 active, up to 2 counted per 24 h); repeated clicks return the active job. |
+| `GET` | `/dashboard/settings/data-export/{id}` | `TenantContext` + `data.export` (`no-store`, `attachment`, `nosniff`) | Streams a `ready` unexpired JSON file from disk; redirects with flash if the file is missing. |
+
+`POST /api/storefront/v1/{slug}/quotes` (and `409` repriced quotes from `POST /orders`) add phone- and code-independent optional `referral_active` and `referral_min_order_centavos`. `POST /orders` accepts optional `referral_code` (omitted when absent to preserve idempotency fingerprints).

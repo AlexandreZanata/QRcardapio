@@ -51,15 +51,16 @@ Let small establishments run a points program that brings customers back, at R$ 
 - Campaigns: date-bounded multiplier (basis points) or fixed bonus per qualifying order, filtered by weekdays (`weekdays_mask`).
 - Rolling-period tiers: up to 4 tiers per establishment with localized names (`pt`/`en`/`es`), `min_points`, multiplier `1.00x..=5.00x` (bps), and rolling window (`90`/`180`/`365` days), computed dynamically from ledger entries (excluding bonus entries and their reversals), non-stacking on campaigns, proportional reversal on refunds, displayed on `/f/{token}` and wallet pages.
 - Birthday bonus: opt-in day and month only (no birth year) with explicit consent, customer sets once on `/f/{token}` and can remove, staff can set/correct/remove on wallet page, 30-day cooldown after edits, hourly sweep with 7-day catch-up (Feb 29 → Feb 28), key `birthday:{wallet_id}:{year}`, upcoming 7-day list on the board.
+- Referral bonus ([ADR-034](../decisions/ADR-034-referral-bonus-and-data-export.md)): points for referrer and/or invited friend on the first completed and paid Delivery storefront order at or above the configured minimum (items after discount, excluding delivery fee), monthly cap per referrer (default 5, counting `rewarded` only), separate 10-character code per wallet shared as `{storefront_url}#indica=CODE` on `/f/{token}`, full-refund reversal (even after expiry), and staff list at `/dashboard/loyalty/referrals`.
 - Localized human-readable labels for ledger entries in statements and CSV exports (no raw internal codes).
 - Deterministic expiration per credit lot.
-- Exports of wallets and statements (plus customer LGPD export covering wallet, entries, tier, and birthday); full `pt-BR`, `en` and `es` UI.
+- Exports of wallets and statements (plus customer LGPD export covering wallet, entries, tier, birthday, own referral code, and own referrals); full `pt-BR`, `en` and `es` UI.
 
 ## 5. Future scope
 
 - Cashback (monetary balance), which requires financial liability handling and is out of the MVP.
 - Phone-only passwordless lookup (explicitly rejected without SMS proof; see [ADR-024](../decisions/ADR-024-loyalty-in-delivery-checkout.md)).
-- Referral bonuses and notification-driven campaigns (WhatsApp/SMS/email/push).
+- Notification-driven campaigns (WhatsApp/SMS/email/push).
 - Multi-establishment (coalition) programs. Points always stay scoped to one establishment.
 
 ## 6. Domain entities
@@ -75,6 +76,9 @@ Let small establishments run a points program that brings customers back, at R$ 
 | `LoyaltyTier` | Rolling-period multiplier tier (up to 4 per establishment) | `id`, `establishment_id`, `name_pt/en/es`, `min_points`, `multiplier_bps` (`10000..=50000`) |
 | `LoyaltyBonusEntry` | Append-only snapshot of tier or birthday bonus | `entry_id`, `establishment_id`, `wallet_id`, `bonus_kind`, `tier_id`, `tier_name_pt/en/es`, `base_points`, `multiplier_bps`, `order_id`, `bonus_year` |
 | `LoyaltyBirthday` | Opt-in day/month only birthday record | `wallet_id`, `establishment_id`, `birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_at` |
+| `LoyaltyReferralSettings` | Per-establishment referral bonus rules | `establishment_id`, `referrer_points`, `referred_points`, `min_order_centavos`, `monthly_limit` |
+| `LoyaltyReferralCode` | Per-wallet 10-char shareable code | `wallet_id`, `establishment_id`, `code`, `created_at` |
+| `LoyaltyReferral` | Referral link, snapshotted rules, and settlement state | `id`, `establishment_id`, `referrer_wallet_id`, `referred_wallet_id`, `state`, `referrer_points`, `referred_points`, `min_order_centavos`, `settled_order_id`, `settled_month` |
 
 Ledger entry kinds: `manual_credit`, `order_credit`, `manual_debit`, `redemption`, `reversal`, `expiration`, `forfeiture`.
 
@@ -206,7 +210,9 @@ Implemented `internal_preview` endpoints in `contracts/modules/loyalty.json`:
 | `POST` | `/dashboard/loyalty/wallets/{id}/card-link` | member | Issue/rotate private `/f/{token}` link and inline QR SVG (shown once, requires `loyalty.points.credit`) |
 | `POST` | `/dashboard/loyalty/wallets/{id}/card-link/revoke` | member | Revoke active private card link (requires `loyalty.points.credit` or `loyalty.points.reverse`, so owners/managers can still revoke after expiry or suspension) |
 | `POST` | `/dashboard/loyalty/wallets/{id}/birthday` | member | Staff set/correct/remove birthday day and month with consent (30-day cooldown on bonus sweep; removal allowed after expiry) |
-| `GET`/`POST` | `/dashboard/loyalty/program` | member | Configure earn rules and view rewards/campaigns/tiers/growth settings |
+| `POST` | `/dashboard/loyalty/referral` | member | Save referral bonus points, minimum first order (reais), and monthly cap (`loyalty.reward.configure`) |
+| `GET` | `/dashboard/loyalty/referrals` | member | Paginated referral list (50/page) readable after expiry via `loyalty.reward.configure` or `loyalty.points.reverse` |
+| `GET`/`POST` | `/dashboard/loyalty/program` | member | Configure earn rules and view rewards/campaigns/tiers/growth/referral settings |
 | `POST` | `/dashboard/loyalty/growth` | member | Save rolling tier period (`90`/`180`/`365` days) and birthday bonus points (`0` disables) |
 | `POST` | `/dashboard/loyalty/tiers`, `/tiers/{id}`, `/tiers/{id}/delete` | member | Create (max 4), update, or delete loyalty tiers (`loyalty.reward.configure`) |
 | `POST` | `/dashboard/loyalty/rewards`, `/dashboard/loyalty/campaigns` | member | Create rewards (including coupon value) and campaigns (with optional `weekdays_mask`) |
@@ -247,6 +253,7 @@ Rules: `TenantContext` on every route; ids resolved with `AND establishment_id =
 | `loyalty_tiers` | Up to 4 tiers per establishment with localized names, `min_points`, and `multiplier_bps` (`10000..=50000`) (`20261227000044`) |
 | `loyalty_bonus_entries` | Append-only snapshot of tier/birthday bonuses (`tier_name_pt/en/es`, `base_points`, `multiplier_bps`, `order_id`, `bonus_year`); bonus ledger entries use `order_credit` with `source_event_id = NULL` and `source_order_id = NULL` (`20261227000044`) |
 | `loyalty_birthdays` | Opt-in day/month only birthday record (`birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_by_account_id`, `updated_at`), deleted on LGPD erasure by `growth_erase_customer_data` (`20261227000044`) |
+| `loyalty_referral_settings`, `loyalty_referral_codes`, `loyalty_referrals` | Referral configuration, per-wallet 10-char code (`UNIQUE (establishment_id, code)`), and snapshotted referral lifecycle rows (`UNIQUE (referred_wallet_id)`, partial unique `(establishment_id, settled_order_id)`); trigger `referral_and_export_erase_customer_data` removes the erased customer's code and cancels pending incoming referrals (`20261227000050`) |
 
 Ids are `TEXT`; writes use `BEGIN IMMEDIATE`; triggers reject `UPDATE` and `DELETE` on the ledger and allocations; migrations are expand-only (ADR-010); SQL lives in `src/infrastructure/database/queries/loyalty_*.rs`.
 
@@ -262,7 +269,7 @@ Ids are `TEXT`; writes use `BEGIN IMMEDIATE`; triggers reject `UPDATE` and `DELE
 
 - Loyalty stores no names, phones or emails; it references `customer_id` from the `customers` component.
 - Enrollment requires recorded consent; automatic points accrue only for consenting customers. Marketing messages need separate opt-in (future).
-- LGPD export (`customer_privacy::export`) includes the `loyalty` section (wallet balance/status, ledger entries with localized labels, active tier, and birthday day/month when present). Erasure anonymizes the customer record, deletes `loyalty_birthdays` via trigger `growth_erase_customer_data`, appends a `forfeiture` entry for any remaining balance and closes the wallet, keeping pseudonymous ledger rows for accounting integrity.
+- LGPD export (`customer_privacy::export`) includes the `loyalty` section (wallet balance/status, ledger entries with localized labels, active tier, birthday day/month when present, own `referral_code`, and own `referrals` without identifying the other person). Erasure anonymizes the customer record, deletes `loyalty_birthdays` via `growth_erase_customer_data`, deletes `loyalty_referral_codes` and cancels pending incoming referrals via `referral_and_export_erase_customer_data`, appends a `forfeiture` entry for any remaining balance and closes the wallet, keeping pseudonymous ledger rows for accounting integrity.
 - Events carry identifiers and integer points only.
 
 ## 21. Performance requirements

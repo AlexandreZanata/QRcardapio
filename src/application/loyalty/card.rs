@@ -19,7 +19,7 @@ use crate::infrastructure::database::queries::{
     loyalty_card_links::{self, ActiveCouponRow},
     loyalty_growth,
     loyalty_ledger::{self, LedgerEntryRow},
-    loyalty_programs, loyalty_wallets,
+    loyalty_programs, loyalty_referrals, loyalty_wallets,
 };
 use crate::infrastructure::security::{generate_token_32, sha256_hex};
 
@@ -48,6 +48,14 @@ pub struct CardRewardItem {
     pub is_coupon_redeemable: bool,
 }
 
+pub struct CardReferralData {
+    pub code: String,
+    pub referrer_points: i64,
+    pub referred_points: i64,
+    pub min_order_centavos: i64,
+    pub rewarded_count: i64,
+}
+
 pub struct CardPageData {
     pub link_id: String,
     pub establishment_name: String,
@@ -60,6 +68,7 @@ pub struct CardPageData {
     pub tier_status: Option<TierStatus>,
     pub has_birthday: bool,
     pub birthday_bonus_points: i64,
+    pub referral: Option<CardReferralData>,
     pub entries: Vec<LedgerEntryRow>,
     pub entry_bonus_labels: std::collections::HashMap<String, BonusLabelInfo>,
     pub rewards: Vec<CardRewardItem>,
@@ -206,6 +215,15 @@ pub async fn load_card_view(
     let has_birthday = loyalty_growth::get_birthday(pool, est_id, wallet_id)
         .await?
         .is_some();
+    let referral = load_card_referral(
+        pool,
+        catalog,
+        enforcement,
+        est_id,
+        wallet_id,
+        storefront_ordering_available,
+    )
+    .await;
     let rewards_raw = loyalty_programs::list_rewards(pool, est_id).await?;
     let rewards = rewards_raw
         .into_iter()
@@ -246,6 +264,7 @@ pub async fn load_card_view(
         tier_status,
         has_birthday,
         birthday_bonus_points: growth_settings.birthday_bonus_points,
+        referral,
         entries,
         entry_bonus_labels,
         rewards,
@@ -328,6 +347,51 @@ pub async fn redeem_from_card(
     Ok(CardRedeemOutcome {
         result,
         storefront_slug: ordering_available.then_some(target.establishment_slug),
+    })
+}
+
+async fn load_card_referral(
+    pool: &SqlitePool,
+    catalog: &CommercialCatalog,
+    enforcement: Enforcement,
+    est_id: &str,
+    wallet_id: &str,
+    storefront_ordering_available: bool,
+) -> Option<CardReferralData> {
+    if !storefront_ordering_available {
+        return None;
+    }
+    let settings = loyalty_referrals::get_settings_or_default(pool, est_id)
+        .await
+        .ok()?;
+    if !settings.is_enabled() {
+        return None;
+    }
+    let mut tx = pool.begin().await.ok()?;
+    let active =
+        super::checkout::program_active_for_checkout_in(&mut tx, catalog, enforcement, est_id)
+            .await
+            .ok()?;
+    let _ = tx.commit().await;
+    if !active {
+        return None;
+    }
+    let code = match super::referral::ensure_code_for_card(pool, est_id, wallet_id).await {
+        Ok(code) => code,
+        Err(_) => {
+            tracing::warn!(establishment_id = %est_id, "failed to prepare loyalty referral code");
+            return None;
+        }
+    };
+    let rewarded_count = loyalty_referrals::count_rewarded_for_referrer(pool, est_id, wallet_id)
+        .await
+        .unwrap_or(0);
+    Some(CardReferralData {
+        code,
+        referrer_points: settings.referrer_points,
+        referred_points: settings.referred_points,
+        min_order_centavos: settings.min_order_centavos,
+        rewarded_count,
     })
 }
 

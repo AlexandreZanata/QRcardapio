@@ -24,9 +24,12 @@ use crate::error::{AppError, AppResult};
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
-use crate::infrastructure::database::queries::{loyalty_growth, loyalty_programs};
+use crate::infrastructure::database::queries::{
+    loyalty_growth, loyalty_programs, loyalty_referrals,
+};
 use crate::rendering::loyalty::{CampaignView, LoyaltyProgramTemplate, RewardView, TierView};
 use crate::rendering::loyalty_card::format_coupon_label;
+use crate::rendering::loyalty_referral::ReferralSettingsView;
 use crate::rendering::{PageMeta, render_html};
 
 #[derive(Deserialize)]
@@ -116,6 +119,9 @@ pub async fn program_page(
     }
     let program = loyalty_programs::get_program(&state.pool, &est.id).await?;
     let growth_settings = loyalty_growth::get_settings_or_default(&state.pool, &est.id).await?;
+    let referral_settings =
+        loyalty_referrals::get_settings_or_default(&state.pool, &est.id).await?;
+    let referral = build_referral_settings_view(referral_settings, locale);
     let tiers_db = loyalty_growth::list_tiers(&state.pool, &est.id).await?;
     let rewards_db = loyalty_programs::list_rewards(&state.pool, &est.id).await?;
     let campaigns_db = loyalty_programs::list_campaigns(&state.pool, &est.id).await?;
@@ -165,6 +171,7 @@ pub async fn program_page(
             .map_or_else(|| "active".into(), |p| p.status.clone()),
         tier_period_days: growth_settings.tier_period_days,
         birthday_bonus_points: growth_settings.birthday_bonus_points,
+        referral,
         can_add_tier,
         tiers,
         rewards: rewards_db
@@ -499,6 +506,61 @@ pub async fn toggle_campaign_submit(
         "loyalty.flash.campaign_updated",
         state.config.cookie_secure,
     ))
+}
+
+fn build_referral_settings_view(
+    s: crate::domain::loyalty::referral::ReferralSettings,
+    locale: crate::i18n::Locale,
+) -> ReferralSettingsView {
+    let cat = crate::i18n::Catalog::global();
+    let is_enabled = s.is_enabled();
+    let (summary_key, summary_args, summary_text) = if !is_enabled {
+        (
+            "loyalty.referral.disabled_summary",
+            String::new(),
+            cat.t(locale, "loyalty.referral.disabled_summary")
+                .to_owned(),
+        )
+    } else if s.min_order_centavos > 0 {
+        let min = crate::i18n::format_price(s.min_order_centavos, locale);
+        let key = "loyalty.referral.enabled_summary_min";
+        (
+            key,
+            serde_json::json!({
+                "referrer": s.referrer_points,
+                "referred": s.referred_points,
+                "min": min,
+            })
+            .to_string(),
+            cat.t(locale, key)
+                .replace("{referrer}", &s.referrer_points.to_string())
+                .replace("{referred}", &s.referred_points.to_string())
+                .replace("{min}", &min),
+        )
+    } else {
+        let key = "loyalty.referral.enabled_summary";
+        (
+            key,
+            serde_json::json!({
+                "referrer": s.referrer_points,
+                "referred": s.referred_points,
+            })
+            .to_string(),
+            cat.t(locale, key)
+                .replace("{referrer}", &s.referrer_points.to_string())
+                .replace("{referred}", &s.referred_points.to_string()),
+        )
+    };
+    ReferralSettingsView {
+        is_enabled,
+        referrer_points: s.referrer_points,
+        referred_points: s.referred_points,
+        min_order_input: format_price_input(s.min_order_centavos),
+        monthly_limit: s.monthly_limit,
+        summary_key,
+        summary_args,
+        summary_text,
+    }
 }
 
 fn program_error(state: &AppState, jar: CookieJar, key: &'static str) -> Response {

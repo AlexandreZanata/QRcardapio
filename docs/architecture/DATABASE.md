@@ -230,3 +230,13 @@ Migration `20261227000044_ratings_coupons_loyalty_growth.sql` (expand-only, idem
 - `loyalty_bonus_entries`: append-only (`BEFORE UPDATE`/`DELETE` triggers) snapshot for separate `order_credit` bonus entries (`bonus_kind` in `'tier_bonus'|'birthday_bonus'`, `source_event_id = NULL`, `source_order_id = NULL`).
 - `loyalty_birthdays`: opt-in day/month only (`birth_day`, `birth_month`, `consent_recorded_at`, `updated_by_source`, `updated_by_account_id`, `updated_at`).
 - Trigger `growth_erase_customer_data`: fires on `customers.erased_at` transition from `NULL` to non-`NULL`, blanking rating comments/replies and deleting `loyalty_birthdays` in the same transaction.
+
+## Customer referral bonuses and full data export (ADR-034)
+
+Migration `20261227000050_referrals_and_data_export.sql` (expand-only, idempotent, `STRICT`, no `ALTER TABLE`) adds four tables and one erasure trigger:
+
+- `loyalty_referral_settings`: `(establishment_id, referrer_points, referred_points, min_order_centavos, monthly_limit, updated_at)`. Defaults: `0`, `0`, `0`, `5`.
+- `loyalty_referral_codes`: `(wallet_id, establishment_id, code, created_at)`, 10-character code, `UNIQUE (establishment_id, code)`.
+- `loyalty_referrals`: `(id, establishment_id, referrer_wallet_id, referred_wallet_id, attached_order_id, state, referrer_points, referred_points, min_order_centavos, settled_order_id, settled_month, referrer_entry_id, referred_entry_id, created_at, closed_at)`, `UNIQUE (referred_wallet_id)`, partial unique `(establishment_id, settled_order_id) WHERE settled_order_id IS NOT NULL`.
+- `data_export_jobs`: `(id, establishment_id, requested_by, state, attempts, requested_at, started_at, finished_at, expires_at, byte_size, sha256)`, partial unique `(establishment_id) WHERE state IN ('queued', 'running')`.
+- Trigger `referral_and_export_erase_customer_data`: deletes the erased customer's `loyalty_referral_codes`, marks their `pending` incoming referral `cancelled`, and marks any `running` or `ready` `data_export_jobs` row of that establishment `discarded`.

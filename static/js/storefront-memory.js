@@ -1,12 +1,13 @@
 const COUPON = /^[A-Za-z0-9]{3,20}$/;
+const REFERRAL = /^[A-HJ-NP-Z2-9]{10}$/;
 
 /**
  * What this browser tab remembers about the checkout: the coupon that came from the loyalty card,
- * and the last order sent without an answer. The attempt holds the customer's data, so it stays in
- * `sessionStorage` and leaves as soon as the server answers.
+ * the referral code from `#indica=`, and the last order sent without an answer.
  */
 export function createCheckoutMemory(establishmentId) {
   const couponKey = "qrc:coupon:" + establishmentId;
+  const refKey = "qrc:ref:" + establishmentId;
   const attemptKey = "qrc:attempt:" + establishmentId;
   // Used when the browser blocks the storage.
   const fallback = new Map();
@@ -49,6 +50,17 @@ export function createCheckoutMemory(establishmentId) {
       return true;
     },
     forgetCoupon: () => remove(couponKey),
+    get referral() {
+      const saved = read(refKey) ?? "";
+      return REFERRAL.test(saved) ? saved : "";
+    },
+    saveReferral(code) {
+      const norm = String(code ?? "").trim().toUpperCase();
+      if (!REFERRAL.test(norm)) return false;
+      write(refKey, norm);
+      return true;
+    },
+    forgetReferral: () => remove(refKey),
     get attempt() {
       try {
         const saved = JSON.parse(read(attemptKey));
