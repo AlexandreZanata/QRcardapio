@@ -1,6 +1,8 @@
 //! Integration tests for QR Loyalty campaign weekdays, tiers, tier bonuses,
 //! proportional refund reversals, birthday bonuses, real statement labels, and LGPD export/erasure.
 
+#[path = "loyalty_tiers/birthday_isolation.rs"]
+mod birthday_isolation;
 #[path = "commercial/support.rs"]
 mod support;
 
@@ -13,6 +15,7 @@ use uuid::Uuid;
 
 use qrcardapio::app::{AppState, build_router};
 use qrcardapio::application::auth::{AuthSuccess, register_owner};
+use qrcardapio::application::loyalty::birthday_sweep;
 use qrcardapio::application::loyalty::card as card_app;
 use qrcardapio::application::loyalty::consumers::{
     evaluate_order_credit_with_catalog, handle_payment_refunded,
@@ -855,7 +858,7 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
 
     // Cooldown (<30 days): sweep grants 0.
     assert_eq!(
-        growth_app::grant_due_birthdays(&h.pool, &cat, Some("production"), now)
+        birthday_sweep::grant_due_birthdays(&h.pool, &cat, Some("production"), now)
             .await
             .unwrap(),
         0
@@ -916,7 +919,7 @@ async fn birthday_card_consent_cooldown_concurrent_sweep_removal_and_erasure() {
         let barrier = barrier.clone();
         set.spawn(async move {
             barrier.wait().await;
-            growth_app::grant_due_birthdays(&pool, &cat, Some("production"), now)
+            birthday_sweep::grant_due_birthdays(&pool, &cat, Some("production"), now)
                 .await
                 .unwrap()
         });
@@ -1131,7 +1134,7 @@ async fn birthday_sweep_and_board_use_establishment_timezone_near_midnight() {
     // Only the Dec 27 customer is due: a clock in UTC or São Paulo would grant Dec 28 instead.
     let before_midnight_rb: DateTime<Utc> = "2026-12-28T03:00:00Z".parse().unwrap();
     assert_eq!(
-        growth_app::grant_due_birthdays(&h.pool, &cat, Some("production"), before_midnight_rb)
+        birthday_sweep::grant_due_birthdays(&h.pool, &cat, Some("production"), before_midnight_rb)
             .await
             .unwrap(),
         1
@@ -1157,7 +1160,7 @@ async fn birthday_sweep_and_board_use_establishment_timezone_near_midnight() {
     // 2026-12-28T05:00:00Z = 2026-12-28 00:00 in America/Rio_Branco -> granted now and Dec 27 drops off board!
     let at_midnight_rb: DateTime<Utc> = "2026-12-28T05:00:00Z".parse().unwrap();
     assert_eq!(
-        growth_app::grant_due_birthdays(&h.pool, &cat, Some("production"), at_midnight_rb)
+        birthday_sweep::grant_due_birthdays(&h.pool, &cat, Some("production"), at_midnight_rb)
             .await
             .unwrap(),
         1

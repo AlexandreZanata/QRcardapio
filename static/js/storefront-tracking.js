@@ -1,4 +1,11 @@
 const TERMINAL = new Set(["completed", "cancelled", "rejected"]);
+
+// The store can complete an order while its delivery is still on the way: the customer keeps the
+// confirmation code, and the page keeps asking until the delivery ends.
+export function trackingIsFinal(view) {
+  if (!TERMINAL.has(view?.state)) return false;
+  return !(view.state === "completed" && (view.proof_code || view.delivery_in_progress));
+}
 const trackedId = /^[0-9a-f]{32}$/i;
 const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -387,7 +394,7 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
     } catch {
       if (!next.signal.aborted) displayError(navigator.onLine ? "error.internal" : "storefront.offline");
     } finally {
-      if (!next.signal.aborted && !document.hidden && !TERMINAL.has(view?.state)) {
+      if (!next.signal.aborted && !document.hidden && !trackingIsFinal(view)) {
         timer = window.setTimeout(poll, 15000);
       }
     }
@@ -423,7 +430,7 @@ export function setupTracking({ $id, t, textOr, locale = () => "pt-BR", localize
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stopPolling();
-    else if (current && !TERMINAL.has(view?.state)) poll();
+    else if (current && !trackingIsFinal(view)) poll();
   });
 
   return { open, close, localize() { render(); displayError(errorKey); } };

@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 
+use super::location::LOCATION_TTL_SECS;
 use crate::domain::commerce::business_hours::zone;
 use crate::error::{AppError, AppResult};
 
@@ -17,6 +18,10 @@ pub const MAX_OFFER_DELIVERY_AGE_SECS: i64 = 6 * 3600;
 pub const MIN_TRIP_STOPS: usize = 2;
 pub const MAX_TRIP_STOPS: usize = 10;
 pub const PREVIOUS_STOP_COOLDOWN_SECS: i64 = 60;
+/// How far back the ended stops of a courier are read. A reading lives `LOCATION_TTL_SECS`, so an
+/// older end can no longer fall inside the cooldown of a reading that is still shown.
+pub const STOP_END_LOOKBACK_SECS: i64 = 600;
+const _: () = assert!(STOP_END_LOOKBACK_SECS > LOCATION_TTL_SECS + PREVIOUS_STOP_COOLDOWN_SECS);
 pub const MAX_PAYOUT_EXPORT_ROWS: i64 = 10_000;
 
 pub fn validate_dispatch_settings(

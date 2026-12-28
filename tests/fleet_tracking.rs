@@ -3,6 +3,10 @@
 //! separate consumer location consent, next-stop-only rounding & cooldown, ETag & no-store,
 //! and Permissions-Policy preserved on storefront routes.
 
+#[path = "fleet_tracking/customer_erasure.rs"]
+mod customer_erasure;
+#[path = "fleet_tracking/manual_completion.rs"]
+mod manual_completion;
 #[path = "commercial/support.rs"]
 mod support;
 
@@ -30,6 +34,7 @@ use qrcardapio::domain::events::EventType;
 use qrcardapio::domain::fleet::location::CourierCoordinates;
 use qrcardapio::infrastructure::database::init_pool;
 use qrcardapio::infrastructure::database::queries::domain_events::StoredEvent;
+use qrcardapio::infrastructure::database::queries::fleet_dispatch;
 use support::*;
 
 struct Fixture {
@@ -1090,4 +1095,34 @@ async fn multi_group_hides_location_from_all_and_returned_or_reassigned_keeps_co
         );
     }
     let _ = t1_id;
+}
+
+/// The tracking page runs this on every poll of a customer whose courier is next to arrive, so it
+/// must not read the whole delivery history of the courier.
+#[tokio::test]
+async fn recent_stop_ends_read_only_the_last_minutes_through_the_index() {
+    let f = Fixture::new().await;
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {}",
+        fleet_dispatch::RECENT_STOP_ENDS_SQL
+    )))
+    .bind(&f.est)
+    .bind("2026-12-27T12:00:00Z")
+    .bind("delivery")
+    .bind(&f.courier_id)
+    .bind(&f.courier_login.account.id)
+    .fetch_all(&f.pool)
+    .await
+    .unwrap();
+    let steps: Vec<&str> = plan.iter().map(|step| step.3.as_str()).collect();
+    assert!(
+        steps.iter().any(|step| step.contains(
+            "SEARCH tr USING INDEX idx_fleet_transitions_ended (establishment_id=? AND created_at>?)"
+        )),
+        "{steps:?}"
+    );
+    assert!(
+        steps.iter().all(|step| step.starts_with("SEARCH ")),
+        "no scan and no temporary sort: {steps:?}"
+    );
 }

@@ -79,7 +79,7 @@
   {% else %}
   <div class="commerce-stack">
     {% for r in ratings %}
-    <article class="commerce-card commerce-stack{% if r.stars <= 2 && !r.has_reply %} rating-card-low{% endif %}">
+    <article class="commerce-card commerce-stack{% if r.stars <= 2 && !r.has_reply && r.can_reply %} rating-card-low{% endif %}">
       <header class="commerce-row">
         <div>
           <span class="badge">{{ r.stars_display }} ★</span>
@@ -105,6 +105,10 @@
         </div>
         {% if !r.reply.is_empty() %}<p>{{ r.reply }}</p>{% endif %}
       </div>
+      {% endif %}
+      {% if !r.can_reply %}
+      <p class="field-hint" data-i18n="delivery.ratings.reply_closed">{{ page.t("delivery.ratings.reply_closed") }}</p>
+      {% else if r.has_reply %}
       <details class="commerce-entry">
         <summary data-i18n="delivery.ratings.edit_reply">{{ page.t("delivery.ratings.edit_reply") }}</summary>
         <form method="post" action="/dashboard/delivery/ratings/{{ r.order_id }}/reply" class="commerce-stack">

@@ -1,40 +1,33 @@
-//! Use cases for QR Loyalty tiers, birthday bonuses, statement labels, and the hourly birthday sweep.
-
-use std::collections::HashMap;
+//! Use cases for QR Loyalty tiers, birthday records and statement labels. The hourly sweep that
+//! grants the birthday bonus is in `birthday_sweep`.
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use serde_json::json;
 use sqlx::{Sqlite, SqlitePool, Transaction};
-use uuid::Uuid;
 
 use crate::application::entitlements::{Denial, Enforcement, authorize_with_catalog};
-use crate::application::loyalty::consumers::has_credit_entitlement;
 use crate::domain::billing::billing_now;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::coupon_rules::local_naive_for_tz;
 use crate::domain::entitlements::{ActorRole, Operation};
-use crate::domain::events::{EventType, NewEvent};
 use crate::domain::loyalty::growth::{
-    BIRTHDAY_CHANGE_COOLDOWN_DAYS, MAX_LOYALTY_TIERS, TierStatus, birthday_grant_year,
-    format_statement_reason, resolve_tier_status, upcoming_birthday_date, validate_birth_day_month,
-    validate_birthday_bonus_points, validate_tier_input, validate_tier_period_days,
+    MAX_LOYALTY_TIERS, TierStatus, format_statement_reason, resolve_tier_status,
+    upcoming_birthday_date, validate_birth_day_month, validate_birthday_bonus_points,
+    validate_tier_input, validate_tier_period_days,
 };
-use crate::domain::loyalty::{DEFAULT_TIMEZONE, EntryKind, ProgramStatus};
+use crate::domain::loyalty::{DEFAULT_TIMEZONE, ProgramStatus};
 use crate::error::{AppError, AppResult};
 use crate::i18n::Locale;
 use crate::infrastructure::database::begin_immediate;
-use crate::infrastructure::database::queries::domain_events;
 use crate::infrastructure::database::queries::loyalty_growth::{
-    self, BirthdayWithCustomerRow, NewBonusEntry, NewTier,
+    self, BirthdayWithCustomerRow, NewTier,
 };
-use crate::infrastructure::database::queries::loyalty_ledger::{
-    self, LedgerEntryRow, NewLedgerEntry,
-};
+use crate::infrastructure::database::queries::loyalty_ledger::LedgerEntryRow;
 use crate::infrastructure::database::queries::{
     loyalty_card_links, loyalty_programs, loyalty_wallets,
 };
 
-fn local_date_for_business_tz(now: DateTime<Utc>, time_zone: &str) -> NaiveDate {
+/// Calendar date in the establishment's time zone, falling back to `DEFAULT_TIMEZONE`.
+pub(super) fn local_date_for_business_tz(now: DateTime<Utc>, time_zone: &str) -> NaiveDate {
     local_naive_for_tz(now, time_zone)
         .or_else(|| local_naive_for_tz(now, DEFAULT_TIMEZONE))
         .map(|dt| dt.date())
@@ -362,192 +355,4 @@ pub async fn resolve_entry_labels(
         .iter()
         .map(|e| format_statement_reason(locale, &e.reason, bonus_map.get(&e.id)))
         .collect())
-}
-
-/// Hourly birthday bonus sweep. Bounded batches, idempotent by `birthday:{wallet_id}:{year}`,
-/// enforces 30-day cooldown after edits, Feb 29 -> Feb 28 mapping, and active entitlement check.
-pub async fn grant_due_birthdays(
-    pool: &SqlitePool,
-    commercial_catalog: &CommercialCatalog,
-    billing_env: Option<&str>,
-    now: DateTime<Utc>,
-) -> AppResult<usize> {
-    let cooldown = Duration::days(BIRTHDAY_CHANGE_COOLDOWN_DAYS);
-    let mut entitlement_cache: HashMap<(String, NaiveDate), bool> = HashMap::new();
-    let mut granted = 0usize;
-    let now_iso = now.to_rfc3339();
-    let mut after: Option<(String, String)> = None;
-    const PAGE: i64 = 200;
-
-    loop {
-        let cursor = after.as_ref().map(|(e, w)| (e.as_str(), w.as_str()));
-        let candidates = loyalty_growth::list_due_birthday_candidates(pool, cursor, PAGE).await?;
-        if candidates.is_empty() {
-            break;
-        }
-        let fetched = candidates.len();
-        after = candidates
-            .last()
-            .map(|c| (c.establishment_id.clone(), c.wallet_id.clone()));
-
-        for cand in candidates {
-            let Ok(updated_at) = DateTime::parse_from_rfc3339(&cand.updated_at) else {
-                continue;
-            };
-            if now.signed_duration_since(updated_at.with_timezone(&Utc)) < cooldown {
-                continue;
-            }
-            let local_today = local_date_for_business_tz(now, &cand.timezone);
-            if birthday_grant_year(cand.birth_day, cand.birth_month, local_today).is_none() {
-                continue;
-            }
-
-            let mut tx = begin_immediate(pool).await?;
-            // Re-read birthday, settings, program and time zone inside the write transaction.
-            let Some(fresh) = loyalty_growth::get_birthday_candidate_in(
-                &mut *tx,
-                &cand.establishment_id,
-                &cand.wallet_id,
-            )
-            .await?
-            else {
-                tx.rollback().await?;
-                continue;
-            };
-            if fresh.birth_day != cand.birth_day || fresh.birth_month != cand.birth_month {
-                tx.rollback().await?;
-                continue;
-            }
-            let Ok(fresh_updated_at) = DateTime::parse_from_rfc3339(&fresh.updated_at) else {
-                tx.rollback().await?;
-                continue;
-            };
-            if now.signed_duration_since(fresh_updated_at.with_timezone(&Utc)) < cooldown {
-                tx.rollback().await?;
-                continue;
-            }
-            let fresh_today = local_date_for_business_tz(now, &fresh.timezone);
-            let Some(bonus_year) =
-                birthday_grant_year(fresh.birth_day, fresh.birth_month, fresh_today)
-            else {
-                tx.rollback().await?;
-                continue;
-            };
-            let cache_key = (fresh.establishment_id.clone(), fresh_today);
-            let entitled = match entitlement_cache.get(&cache_key).copied() {
-                Some(flag) => flag,
-                None => {
-                    let flag = has_credit_entitlement(
-                        &mut tx,
-                        commercial_catalog,
-                        billing_env,
-                        &fresh.establishment_id,
-                        fresh_today,
-                    )
-                    .await?;
-                    entitlement_cache.insert(cache_key, flag);
-                    flag
-                }
-            };
-            if !entitled {
-                tx.rollback().await?;
-                continue;
-            }
-            let idem_key = format!("birthday:{}:{bonus_year}", fresh.wallet_id);
-            if loyalty_ledger::find_by_idempotency(&mut *tx, &fresh.establishment_id, &idem_key)
-                .await?
-                .is_some()
-            {
-                tx.rollback().await?;
-                continue;
-            }
-            let Some(wallet) =
-                loyalty_wallets::get_wallet(&mut *tx, &fresh.establishment_id, &fresh.wallet_id)
-                    .await?
-            else {
-                tx.rollback().await?;
-                continue;
-            };
-            if wallet.closed_at.is_some() {
-                tx.rollback().await?;
-                continue;
-            }
-            let expires_on = (fresh_today + Duration::days(fresh.expiration_days))
-                .format("%Y-%m-%d")
-                .to_string();
-            let entry_id = Uuid::now_v7().to_string();
-            loyalty_ledger::insert_entry_in(
-                &mut tx,
-                NewLedgerEntry {
-                    id: &entry_id,
-                    establishment_id: &fresh.establishment_id,
-                    wallet_id: &wallet.id,
-                    seq: wallet.next_seq,
-                    kind: EntryKind::OrderCredit.as_str(),
-                    points: fresh.bonus_points,
-                    source_event_id: None,
-                    idempotency_key: Some(&idem_key),
-                    source_order_id: None,
-                    reverses_entry_id: None,
-                    redemption_id: None,
-                    campaign_id: None,
-                    rule_version: Some(fresh.rule_version),
-                    expires_on: Some(&expires_on),
-                    reason: "birthday_bonus",
-                    created_by: None,
-                    occurred_at: &now_iso,
-                },
-            )
-            .await?;
-            loyalty_growth::insert_bonus_entry_in(
-                &mut tx,
-                NewBonusEntry {
-                    entry_id: &entry_id,
-                    establishment_id: &fresh.establishment_id,
-                    wallet_id: &wallet.id,
-                    bonus_kind: "birthday_bonus",
-                    order_id: None,
-                    base_points: 0,
-                    multiplier_bps: 10_000,
-                    tier_id: None,
-                    tier_name_pt: "",
-                    tier_name_en: "",
-                    tier_name_es: "",
-                    bonus_year: Some(i64::from(bonus_year)),
-                    created_at: &now_iso,
-                },
-            )
-            .await?;
-            loyalty_wallets::update_wallet_projection_in(
-                &mut tx,
-                &fresh.establishment_id,
-                &wallet.id,
-                fresh.bonus_points,
-                wallet.next_seq + 1,
-            )
-            .await?;
-            domain_events::append(
-                &mut tx,
-                &NewEvent::new(
-                    EventType::LoyaltyPointsGranted,
-                    &fresh.establishment_id,
-                    &wallet.id,
-                    json!({
-                        "wallet_id": wallet.id,
-                        "entry_id": entry_id,
-                        "points": fresh.bonus_points,
-                        "source_event_id": null,
-                    }),
-                )
-                .deduplicated(format!("loyalty_birthday:{}:{bonus_year}", wallet.id)),
-            )
-            .await?;
-            tx.commit().await?;
-            granted += 1;
-        }
-        if (fetched as i64) < PAGE {
-            break;
-        }
-    }
-    Ok(granted)
 }

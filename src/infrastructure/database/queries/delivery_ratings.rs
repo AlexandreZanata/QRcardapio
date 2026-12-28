@@ -32,6 +32,8 @@ pub struct DashboardRatingRow {
     pub hidden_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// False once the customer was erased: the store can no longer answer or edit its answer.
+    pub can_reply: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -210,14 +212,18 @@ async fn insert_audit_in(
     Ok(())
 }
 
-/// Counts 1–2 star ratings without an answer (including hidden ratings so bad scores stay visible).
+/// Counts 1–2 star ratings that still wait for an answer (including hidden ratings so bad scores
+/// stay visible). A rating whose customer was erased can no longer be answered, so it is left out:
+/// every rating has its `order_customers` row until erasure deletes it.
 pub async fn count_low_unanswered<'e>(
     executor: impl SqliteExecutor<'e>,
     est_id: &str,
 ) -> AppResult<i64> {
     Ok(sqlx::query_scalar(
-        "SELECT COUNT(*) FROM order_ratings
-         WHERE establishment_id = ? AND stars <= 2 AND replied_at IS NULL",
+        "SELECT COUNT(*) FROM order_ratings r
+         WHERE r.establishment_id = ? AND r.stars <= 2 AND r.replied_at IS NULL
+           AND EXISTS (SELECT 1 FROM order_customers oc
+                       WHERE oc.establishment_id = r.establishment_id AND oc.order_id = r.order_id)",
     )
     .bind(est_id)
     .fetch_one(executor)
@@ -275,7 +281,10 @@ pub async fn list_for_dashboard(
         RatingFilter::All => {
             "SELECT r.order_id, o.order_number, o.business_date,
                     r.stars, r.comment, r.reply, r.replied_at, r.hidden_at,
-                    r.created_at, r.updated_at
+                    r.created_at, r.updated_at,
+                    EXISTS (SELECT 1 FROM order_customers oc
+                            WHERE oc.establishment_id = r.establishment_id
+                              AND oc.order_id = r.order_id) AS can_reply
              FROM order_ratings r
              JOIN orders o ON o.establishment_id = r.establishment_id AND o.id = r.order_id
              WHERE r.establishment_id = ? AND r.hidden_at IS NULL
@@ -285,7 +294,10 @@ pub async fn list_for_dashboard(
         RatingFilter::Low => {
             "SELECT r.order_id, o.order_number, o.business_date,
                     r.stars, r.comment, r.reply, r.replied_at, r.hidden_at,
-                    r.created_at, r.updated_at
+                    r.created_at, r.updated_at,
+                    EXISTS (SELECT 1 FROM order_customers oc
+                            WHERE oc.establishment_id = r.establishment_id
+                              AND oc.order_id = r.order_id) AS can_reply
              FROM order_ratings r
              JOIN orders o ON o.establishment_id = r.establishment_id AND o.id = r.order_id
              WHERE r.establishment_id = ? AND r.stars <= 2
@@ -295,17 +307,26 @@ pub async fn list_for_dashboard(
         RatingFilter::Unanswered => {
             "SELECT r.order_id, o.order_number, o.business_date,
                     r.stars, r.comment, r.reply, r.replied_at, r.hidden_at,
-                    r.created_at, r.updated_at
+                    r.created_at, r.updated_at,
+                    EXISTS (SELECT 1 FROM order_customers oc
+                            WHERE oc.establishment_id = r.establishment_id
+                              AND oc.order_id = r.order_id) AS can_reply
              FROM order_ratings r
              JOIN orders o ON o.establishment_id = r.establishment_id AND o.id = r.order_id
              WHERE r.establishment_id = ? AND r.replied_at IS NULL
+               AND EXISTS (SELECT 1 FROM order_customers oc
+                           WHERE oc.establishment_id = r.establishment_id
+                             AND oc.order_id = r.order_id)
              ORDER BY r.created_at DESC, r.order_id DESC
              LIMIT ? OFFSET ?"
         }
         RatingFilter::Hidden => {
             "SELECT r.order_id, o.order_number, o.business_date,
                     r.stars, r.comment, r.reply, r.replied_at, r.hidden_at,
-                    r.created_at, r.updated_at
+                    r.created_at, r.updated_at,
+                    EXISTS (SELECT 1 FROM order_customers oc
+                            WHERE oc.establishment_id = r.establishment_id
+                              AND oc.order_id = r.order_id) AS can_reply
              FROM order_ratings r
              JOIN orders o ON o.establishment_id = r.establishment_id AND o.id = r.order_id
              WHERE r.establishment_id = ? AND r.hidden_at IS NOT NULL

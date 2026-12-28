@@ -167,7 +167,7 @@
         {% if let Some(ck) = up.channel_key %}
         <span class="badge badge-neutral" data-i18n="{{ ck }}">{{ page.t(ck) }}</span>
         {% endif %}
-        {% if !up.items_summary.is_empty() %}<span> · {{ up.items_summary }}</span>{% endif %}
+        {% for item in up.items %}<span data-kds-upcoming-item>{% if loop.first %} · {% else %}, {% endif %}{{ item.summary }}{% if !item.note.is_empty() %} — <strong data-i18n="kitchen.item.note_label">{{ page.t("kitchen.item.note_label") }}</strong>: {{ item.note }}{% endif %}</span>{% endfor %}
         {% if !up.order_note.is_empty() %}
         <p class="kds-note kds-order-note" data-kds-order-note><strong data-i18n="kitchen.ticket.order_note_label">{{ page.t("kitchen.ticket.order_note_label") }}</strong>: {{ up.order_note }}</p>
         {% endif %}

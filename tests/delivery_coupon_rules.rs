@@ -7,6 +7,8 @@ mod fixture;
 #[allow(dead_code)]
 #[path = "commerce/order_fixtures.rs"]
 mod order_fixtures;
+#[path = "delivery_coupon_rules/phone_privacy.rs"]
+mod phone_privacy;
 #[path = "commercial/support.rs"]
 mod support;
 

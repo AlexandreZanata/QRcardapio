@@ -68,6 +68,19 @@ impl Fixture {
         }
     }
 
+    /// Another establishment in the same database, created later, so with a greater id.
+    async fn next_establishment(&self, slug: &str) -> Self {
+        let (owner, est) = owner(&self.pool, slug).await;
+        grant_fleet(&self.pool, &est, &owner.account.id).await;
+        Self {
+            _dir: TempDir::new().unwrap(),
+            pool: self.pool.clone(),
+            app: self.app.clone(),
+            owner,
+            est,
+        }
+    }
+
     async fn courier(&self, slug: &str, fee: i64) -> CourierActor {
         let (mut login, _) = owner(&self.pool, slug).await;
         sqlx::query("DELETE FROM establishment_members WHERE account_id = ?")
@@ -1070,11 +1083,15 @@ async fn settings_validate_after_auth_and_atomically_and_timer_isolates_bad_tena
         "code"
     );
 
-    // Finding 12: malformed grant date in a broken establishment must NOT block offers in `f.est`.
-    let c1 = f.courier("c-iso", 800).await;
+    // Malformed grant date in a broken establishment must NOT block offers in the next one. The
+    // timer visits establishments by id, so the broken one has to be the older of the two.
+    let bad_est = f.est.clone();
+    let good = f.next_establishment("fo-good").await;
+    assert!(bad_est < good.est, "the broken establishment comes first");
+    let c1 = good.courier("c-iso", 800).await;
     dispatch_settings::save_settings(
-        &f.pool,
-        &f.est,
+        &good.pool,
+        &good.est,
         DispatchSettingsInput {
             auto_assign_enabled: true,
             offer_timeout_seconds: 90,
@@ -1084,7 +1101,6 @@ async fn settings_validate_after_auth_and_atomically_and_timer_isolates_bad_tena
     )
     .await
     .unwrap();
-    let (_, bad_est) = owner(&f.pool, "fo-bad-est").await;
     sqlx::query(
         "INSERT INTO entitlement_grants (
             id, establishment_id, offer_kind, offer_code, grant_kind,
@@ -1123,13 +1139,13 @@ async fn settings_validate_after_auth_and_atomically_and_timer_isolates_bad_tena
     .execute(&f.pool)
     .await
     .unwrap();
-    let _good_del = f.delivery("Rua Good, 1").await;
+    let _good_del = good.delivery("Rua Good, 1").await;
     let created = offers::run_due(&f.pool, Enforcement::NotEnforced, Utc::now())
         .await
         .unwrap();
     assert_eq!(created, 1);
     assert_eq!(
-        offers::list_courier_offers(&f.pool, &f.est, &c1.id, Utc::now().timestamp())
+        offers::list_courier_offers(&f.pool, &good.est, &c1.id, Utc::now().timestamp())
             .await
             .unwrap()
             .len(),

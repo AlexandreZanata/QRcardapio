@@ -496,6 +496,40 @@ async fn table_tickets_print_flow_etag_reprint_idempotency_triggers_and_isolatio
         .to_owned();
     assert_ne!(etag2, etag3);
     assert!(body_text(after_move).await.contains("Mesa 12"));
+    let rename_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/dashboard/tables/{}", mesa_12.id))
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&label=Mesa 12B&area=Varanda&capacity=4&position=1&is_active=1",
+                    owner_sess.csrf_token
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rename_res.status(), StatusCode::SEE_OTHER);
+    let after_rename = app
+        .clone()
+        .oneshot(
+            Request::get("/dashboard/tables/tickets")
+                .header(
+                    header::COOKIE,
+                    format!("qr_session={}", owner_sess.raw_session_token),
+                )
+                .header(header::IF_NONE_MATCH, &etag3)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_rename.status(), StatusCode::OK);
+    assert!(body_text(after_rename).await.contains("Mesa 12B"));
 
     // 9. Marking from single ticket keeps width=58mm and shows flash + copy label; bad return_to falls back.
     let mark_58 = app

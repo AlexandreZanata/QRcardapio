@@ -1387,6 +1387,8 @@
   "delivery.ratings.send_reply": "Send reply",
   "delivery.ratings.edit_reply": "Edit reply",
   "delivery.ratings.save_reply": "Save reply",
+  "delivery.ratings.reply_closed": "This customer's data was erased. You can no longer reply.",
+  "delivery.ratings.reply_not_saved": "Your reply was not saved: this customer's data was erased and you can no longer reply.",
   "delivery.ratings.hide": "Hide",
   "delivery.ratings.unhide": "Show again",
   "delivery.ratings.settings_heading": "Ratings on storefront",

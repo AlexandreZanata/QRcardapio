@@ -11,6 +11,7 @@ use crate::application::loyalty::checkout::{self as loyalty_checkout, CouponRefu
 use crate::domain::commerce::business_hours::ServiceMode;
 use crate::domain::commerce::checkout::{CheckoutCart, CheckoutQuote, CheckoutTarget};
 use crate::domain::commerce::discount::Discount;
+use crate::domain::commerce::order_payment::OfflinePaymentChoice;
 use crate::domain::commercial::CommercialCatalog;
 use crate::domain::delivery::coupon::{Coupon, CouponEvaluation, validate_coupon_code};
 use crate::domain::delivery::schedule::{normalize_slot_utc, validate_requested_slot};
@@ -159,6 +160,31 @@ pub(super) fn zone_fee(zone: Option<&DeliveryZone>, subtotal: Option<i64>) -> i6
     })
 }
 
+fn minimum_order(quote: &CheckoutQuote, zone: Option<&DeliveryZone>) -> i64 {
+    zone.map_or(quote.minimum_order_centavos, |zone| {
+        zone.effective_min_order_centavos(quote.minimum_order_centavos)
+    })
+}
+
+/// The remaining conditions of the checkout core that do not depend on the phone. The core checks
+/// them again when it writes the order; here they must answer before any phone rule does.
+pub(super) fn ensure_placeable(
+    quote: &CheckoutQuote,
+    zone: Option<&DeliveryZone>,
+    payment: OfflinePaymentChoice,
+) -> AppResult<()> {
+    let Some(totals) = quote.totals else {
+        return Ok(());
+    };
+    if totals.items_subtotal_centavos < minimum_order(quote, zone) {
+        return Err(AppError::Validation("delivery.below_minimum"));
+    }
+    if !payment.accepts_change(totals.total_centavos) {
+        return Err(AppError::Validation("commerce.invalid_cash_change"));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn evaluate_coupon(
     tx: &mut Transaction<'_, Sqlite>,
@@ -284,9 +310,7 @@ pub(super) fn build_quote_response(
     scheduling_enabled: bool,
     scheduled_for: Option<DateTime<Utc>>,
 ) -> StorefrontQuoteResponse {
-    let min_order = zone.map_or(quote.minimum_order_centavos, |z| {
-        z.effective_min_order_centavos(quote.minimum_order_centavos)
-    });
+    let min_order = minimum_order(quote, zone);
     let mut issues = Vec::new();
     if let Some(issue) = quote.issue {
         issues.push(issue.i18n_key().to_owned());

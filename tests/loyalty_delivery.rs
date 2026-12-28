@@ -3,6 +3,8 @@
 //! lifecycle release rules, discounted order points, checkout opt-in, tracking estimate,
 //! module expiry refusal, quote rate limiting, and standalone behavior.
 
+#[path = "loyalty_delivery/campaign_time_zone.rs"]
+mod campaign_time_zone;
 #[allow(dead_code)]
 #[path = "delivery/fixture.rs"]
 mod fixture;

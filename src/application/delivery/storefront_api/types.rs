@@ -306,6 +306,10 @@ pub struct StorefrontTrackingView {
     pub proof_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub courier: Option<TrackingCourier>,
+    /// The store already completed the order, but a courier still has it. The page keeps
+    /// refreshing and the customer cannot rate it yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delivery_in_progress: bool,
     pub server_now_unix: i64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_rate: bool,
