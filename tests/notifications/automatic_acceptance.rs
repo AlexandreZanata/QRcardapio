@@ -6,6 +6,23 @@ use serde_json::json;
 use super::*;
 use qrcardapio::application::connect::automations::runner::{RunnerCtx, run_due};
 
+/// A shop with every module, one phone of the owner and one acceptance rule.
+async fn shop(slug: &str, amount: i64) -> (Fixture, DateTime<Utc>) {
+    let f = Fixture::new(slug).await;
+    let now = Utc::now();
+    f.grant_all_modules(&f.est, &f.owner.account.id).await;
+    f.register_team_device(
+        &f.owner.account.id,
+        MemberRole::Owner,
+        &sub_endpoint("google", slug),
+        now,
+    )
+    .await;
+    rule(&f, amount, now).await;
+    // The events of the test carry the real time and are read a moment later.
+    (f, now + Duration::seconds(5))
+}
+
 async fn rule(f: &Fixture, amount: i64, now: DateTime<Utc>) {
     sqlx::query(
         "INSERT INTO connect_automations (id, establishment_id, recipe, trigger_event,
@@ -64,17 +81,7 @@ fn bodies(sent: &[Outgoing]) -> Vec<&str> {
 
 #[tokio::test]
 async fn the_notice_says_whether_an_automation_already_accepted_the_order() {
-    let f = Fixture::new("aceite-automatico").await;
-    // The events carry the time of the database clock.
-    let now = Utc::now() + Duration::seconds(1);
-    f.register_team_device(
-        &f.owner.account.id,
-        MemberRole::Owner,
-        &sub_endpoint("google", "auto"),
-        now,
-    )
-    .await;
-    rule(&f, 3_000, now).await;
+    let (f, now) = shop("aceite-automatico", 3_000).await;
 
     // The sender comes first: it waits, without using an attempt.
     place(&f, "first", 1, now).await;
@@ -119,18 +126,9 @@ async fn the_notice_says_whether_an_automation_already_accepted_the_order() {
 
 #[tokio::test]
 async fn an_order_that_the_rule_leaves_for_a_person_is_told_as_waiting() {
-    let f = Fixture::new("aceite-manual").await;
-    let now = Utc::now() + Duration::seconds(1);
-    f.register_team_device(
-        &f.owner.account.id,
-        MemberRole::Owner,
-        &sub_endpoint("google", "manual"),
-        now,
-    )
-    .await;
+    let (f, now) = shop("aceite-manual", 2_000).await;
 
     // Above the amount of the rule: no run, no wait.
-    rule(&f, 2_000, now).await;
     place(&f, "above", 1, now).await;
     let sent = f.drain_fake(now).await;
     assert_eq!(bodies(&sent), ["Pedido #1 aguardando confirmação."]);
