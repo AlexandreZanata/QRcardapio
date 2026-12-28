@@ -17,6 +17,9 @@
       {% if can_view_automations %}
       <a class="btn btn-secondary btn-sm connect-btn" href="/dashboard/integrations/automations" data-i18n="connect.open_automations">{{ page.t("connect.open_automations") }}</a>
       {% endif %}
+      {% if notifications_enabled %}
+      <a class="btn btn-secondary btn-sm connect-btn" href="/dashboard/notifications" data-i18n="notify.link">{{ page.t("notify.link") }}</a>
+      {% endif %}
     </div>
   </div>
 </header>

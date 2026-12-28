@@ -216,6 +216,15 @@ async fn process_establishment_offers(
         {
             Ok(true) => {
                 attempt.commit().await?;
+                crate::application::notifications::feed::enqueue_courier_offer_in(
+                    tx,
+                    est_id,
+                    &delivery.id,
+                    &courier_id,
+                    expires_at,
+                    now_unix,
+                )
+                .await;
                 created += 1;
             }
             Ok(false) => {

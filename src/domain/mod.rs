@@ -23,6 +23,7 @@ pub mod loyalty;
 pub mod mcp;
 pub mod mcp_account;
 pub mod mcp_menu;
+pub mod notifications;
 pub mod ocr;
 pub mod ocr_parser;
 pub mod payer;

@@ -485,6 +485,42 @@
         }
       }
     },
+    "/api/storefront/v1/{slug}/orders/{order_id}/notifications": {
+      "post": {
+        "operationId": "setStorefrontOrderNotifications",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/OrderNotificationRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Order notifications enabled" },
+          "204": { "description": "Order notifications disabled" },
+          "403": { "description": "Cross-origin request or invalid cancel token" },
+          "404": { "description": "Storefront, server key, or order not found" },
+          "409": { "description": "Order already closed or customer erased" },
+          "422": { "description": "Malformed JSON or invalid push subscription" },
+          "429": { "description": "Request rate limit reached" }
+        }
+      }
+    },
     "/api/storefront/v1/{slug}/orders/{order_id}/cancel": {
       "post": {
         "operationId": "cancelStorefrontOrder",
@@ -1719,7 +1755,27 @@
           },
           "rating": {
             "$ref": "#/components/schemas/RatingSummary"
+          },
+          "notify_key": {
+            "type": "string",
+            "description": "VAPID public key returned only when push is configured and the order is still open; omitted otherwise."
           }
+        }
+      },
+      "OrderNotificationRequest": {
+        "type": "object",
+        "required": [
+          "cancel_token",
+          "enabled",
+          "endpoint"
+        ],
+        "properties": {
+          "cancel_token": { "type": "string", "minLength": 1 },
+          "enabled": { "type": "boolean" },
+          "endpoint": { "type": "string", "minLength": 1 },
+          "p256dh": { "type": "string" },
+          "auth": { "type": "string" },
+          "locale": { "type": "string" }
         }
       },
       "RatingRequest": {

@@ -167,3 +167,23 @@ fn collect_loaded_modules(dir: &Path, out: &mut Vec<(String, String)>) {
         }
     }
 }
+
+#[test]
+fn notify_worker_allows_only_surface_paths_and_renotifies() {
+    run("notify_worker.mjs");
+}
+
+#[test]
+fn storefront_notify_respects_legacy_pages_and_validates_order_ids() {
+    run("storefront_notify.mjs");
+}
+
+#[test]
+fn the_team_page_shows_the_state_of_this_browser_and_keeps_its_device() {
+    run("notify_page.mjs");
+}
+
+#[test]
+fn the_courier_button_turns_notices_on_and_off_as_it_says() {
+    run("notify_courier.mjs");
+}

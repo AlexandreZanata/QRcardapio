@@ -117,6 +117,15 @@ pub async fn create_trip(
         .await?;
     }
 
+    crate::application::notifications::feed::enqueue_courier_trip_in(
+        &mut tx,
+        establishment_id,
+        &trip_id,
+        &courier.id,
+        now.timestamp(),
+    )
+    .await;
+
     tx.commit().await?;
     notify_committed();
     Ok(trip_id)

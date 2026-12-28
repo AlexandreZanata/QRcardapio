@@ -24,7 +24,7 @@ use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{take_flash, with_flash_redirect};
 use crate::i18n::format_price;
-use crate::infrastructure::database::queries::{fleet_couriers, fleet_trips, fleet_views};
+use crate::infrastructure::database::queries::{fleet_couriers, fleet_trips, fleet_views, units};
 use crate::rendering::fleet::{CourierOfferView, CourierPwaTemplate};
 use crate::rendering::{PageMeta, render_html};
 
@@ -52,7 +52,7 @@ pub struct CourierTransitionForm {
     incident_note: String,
 }
 
-pub(super) async fn ensure_courier_context(
+pub(crate) async fn ensure_courier_context(
     state: &AppState,
     tenant: &TenantContext,
 ) -> AppResult<fleet_couriers::FleetCourierRow> {
@@ -174,14 +174,31 @@ pub async fn pwa_page(
     })
     .to_string()
     .replace("</", "<\\/");
+    let notify_i18n_json = json!({
+        "activate": page.t("notify.courier_activate"),
+        "disable": page.t("notify.courier_disable"),
+        "active": page.t("notify.courier_status.active"),
+        "inactive": page.t("notify.courier_status.inactive"),
+        "blocked": page.t("notify.courier_status.blocked"),
+        "unsupported": page.t("notify.courier_status.unsupported"),
+    })
+    .to_string()
+    .replace("</", "<\\/");
+    let notify_public_key = state.staff_push_public_key.clone().filter(|_| can_accept);
+    let has_other_units =
+        units::works_in_several_units(&state.pool, &tenant.auth.account.id).await?;
     let tpl = CourierPwaTemplate {
         page,
         establishment_id: tenant.establishment.id,
         establishment_name: tenant.establishment.name,
+        has_other_units,
         courier_name: courier.display_name,
         availability: courier.availability,
         csrf_token: tenant.auth.csrf_token,
         offer_i18n_json,
+        notify_public_key,
+        account_id: tenant.auth.account.id,
+        notify_i18n_json,
         location_opted_in,
         customer_location_opted_in,
         shares_location,
@@ -357,12 +374,19 @@ pub async fn transition_submit(
 
 pub async fn manifest(tenant: TenantContext) -> Response {
     let body = json!({
+        "id": "/courier",
         "name": format!("{} — Entregador", tenant.establishment.name),
         "short_name": "Entregador",
         "start_url": "/courier",
+        "scope": "/courier",
         "display": "standalone",
         "background_color": "#fff9ee",
-        "theme_color": "#263be8"
+        "theme_color": "#263be8",
+        "icons": [
+            { "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+            { "src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+            { "src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+        ]
     })
     .to_string();
     let mut res = (StatusCode::OK, body).into_response();

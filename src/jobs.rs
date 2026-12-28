@@ -45,6 +45,11 @@ pub async fn run_once(state: &AppState) {
     {
         tracing::warn!(%error, "courier location sweep failed");
     }
+    if let Err(error) =
+        crate::application::notifications::sweep::run_once(&state.pool, Utc::now()).await
+    {
+        tracing::warn!(%error, "phone notification sweep failed");
+    }
 }
 
 pub async fn refresh_custom_domains(state: &AppState) {

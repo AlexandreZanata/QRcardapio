@@ -31,6 +31,7 @@ use crate::infrastructure::events::dispatcher;
 use crate::infrastructure::security::sha256_hex;
 
 mod fleet_tracking;
+pub mod notify;
 mod quote;
 mod slots;
 mod tracking;

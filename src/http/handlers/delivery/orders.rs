@@ -21,6 +21,7 @@ use crate::domain::delivery::storefront::DEFAULT_PREP_MINUTES;
 use crate::domain::entitlements::MemberRole;
 use crate::domain::product::parse_price_centavos;
 use crate::error::{AppError, AppResult};
+use crate::http::handlers::notifications;
 use crate::http::middleware::auth::{TenantContext, verify_csrf};
 use crate::http::middleware::locale::RequestLocale;
 use crate::http::responses::{check_etag_not_modified, take_flash, with_flash_redirect};
@@ -389,6 +390,7 @@ pub async fn orders_page(
     } else {
         0
     };
+    let notifications_enabled = notifications::page_available(&state, &tenant).await?;
     let (jar, flash) = take_flash(jar);
     let tpl = DeliveryOrdersTemplate {
         page: PageMeta::new(locale, "delivery.orders.page_title", flash)
@@ -413,6 +415,7 @@ pub async fn orders_page(
             .clone()
             .filter(|_| access.can_register_push),
         push_scope: format!("{}-{}", est.id, tenant.auth.account.id),
+        notifications_enabled,
     };
 
     Ok((jar, render_html(&tpl, StatusCode::OK)?).into_response())

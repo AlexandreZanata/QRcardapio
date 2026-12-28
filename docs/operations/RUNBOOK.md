@@ -534,3 +534,24 @@ QR Connect is in `internal_preview` (sales disabled; access only through an expl
 - **Worker and sweep**: `data_export::worker::run` polls every 10 s (one job at a time). Before each claim it queues again any job left in `running` (restart, or a result that could not be saved), up to 3 attempts, so no restart is needed; a failed or recovered job waits 30 s before its next attempt; shutdown aborts and awaits it before closing SQLite. The hourly maintenance loop runs `data_export::sweep` to expire overdue jobs, delete files for `expired`/`discarded`/`failed` jobs, and clean orphan files older than 1 hour. A file that cannot be removed is logged (`Data export file not removed`) with the job and establishment ids, and tried again in the next hour.
 - **`Data export failed` in the log**: read `cause`. `io StorageFull` means that the disk of `DATA_DIR` is full: free space, then ask the owner to generate the file again (a failed job does not count in the daily limit). `io PermissionDenied` means that `DATA_DIR/data-exports` or a folder inside it belongs to another user, usually after a restore or copy as root: give it back to the user of the service. `sqlite code …` points to the database: check its integrity and free space.
 - **Rollback**: migration `20261227000050_referrals_and_data_export.sql` is expand-only. Under an older binary, referral entries stay valid in wallet balances, count as normal points in the tier window, display raw reason `referral_bonus`, are not reversed on refunds, and leave pending invitations open (later closed as `not_first` after upgrading again). Trigger `referral_and_export_erase_customer_data` keeps working. Because an older binary does not sweep expired export files, remove `DATA_DIR/data-exports` manually if rolling back permanently so expired personal data is not kept on disk.
+
+## Phone Web Push VAPID key (ADR-035)
+
+1. Generate the private key as root, because `/etc/qrcardapio` belongs to root, and give the file to the service user. The command creates mode `0600`, which `chown` keeps, and refuses to overwrite an existing file. The last command prints nothing and exits with `0` when the service can read the key:
+
+   ```bash
+   sudo /opt/qrcardapio/current/bin/qrcardapio push generate-key --output /etc/qrcardapio/vapid.der
+   sudo chown qrcardapio:qrcardapio /etc/qrcardapio/vapid.der
+   sudo -u qrcardapio test -r /etc/qrcardapio/vapid.der
+   ```
+
+2. Record only the printed `path=` and `public_key=` in your deployment notes and keep an encrypted offline backup of `/etc/qrcardapio/vapid.der`. Generating a new key invalidates every existing browser subscription until users re-enable alerts.
+3. Configure both environment variables and restart the server:
+
+   ```bash
+   COMMERCE_VAPID_PRIVATE_KEY_FILE=/etc/qrcardapio/vapid.der
+   COMMERCE_VAPID_CONTACT=mailto:ops@qrcardapio.com.br
+   ```
+
+4. Published storefronts need one `republish-all` with the new release to receive the updated `sw.js` and tracking block. The automatic deploy runs it after each release. After a manual deploy, run `/opt/qrcardapio/current/bin/qrcardapio republish-all` as the service user with the variables of `/etc/qrcardapio/server.env`.
+5. **Rollback**: migration `20261227000051_notifications.sql` is expand-only. The previous binary ignores all `notification_*` tables while keeping `commerce_push_*` active for legacy owner/manager new-order alerts.

@@ -1,0 +1,113 @@
+// Courier phone notifications on /courier. The page has no i18n.js: texts come from
+// #qr-fleet-notify-i18n in the language of the page.
+
+import { deviceMemory, postJson, pushDevice, pushSupported, wasRevoked } from "./notify-device.js";
+
+function initCourierNotify() {
+  const root = document.querySelector("[data-courier-notify]");
+  const i18nEl = document.getElementById("qr-fleet-notify-i18n");
+  if (!root || !i18nEl) return;
+
+  let dict = {};
+  try {
+    dict = JSON.parse(i18nEl.textContent || "{}");
+  } catch {
+    return;
+  }
+  const t = (key) => (typeof dict[key] === "string" ? dict[key] : "");
+
+  const toggleBtn = root.querySelector("[data-courier-notify-toggle]");
+  const statusEl = root.querySelector("[data-courier-notify-status]");
+  const replacedEl = root.querySelector("[data-courier-notify-replaced]");
+  const errorEl = root.querySelector("[data-courier-notify-error]");
+  const { unit, account, csrf, publicKey } = root.dataset;
+  const memory = deviceMemory("qrc-courier-notify-", unit, account);
+
+  // True only while this browser has a working subscription registered for this courier. The
+  // button does what it says, whatever id an earlier activation left behind.
+  let active = false;
+  // The registration that the page sends on load, while it has no answer yet.
+  let refreshing = Promise.resolve();
+
+  const show = (state) => {
+    active = state === "active";
+    statusEl.textContent = t(state);
+    toggleBtn.hidden = state === "blocked" || state === "unsupported";
+    toggleBtn.textContent = t(active ? "disable" : "activate");
+    document.querySelectorAll("[data-courier-notify-when]").forEach((el) => {
+      el.hidden = (el.dataset.courierNotifyWhen === "on") !== active;
+    });
+    if (state === "blocked") root.querySelector("[data-courier-notify-blocked]").open = true;
+    if (state === "unsupported") root.querySelector("[data-courier-notify-iphone]").open = true;
+  };
+
+  if (!pushSupported()) {
+    show("unsupported");
+    return;
+  }
+
+  const device = pushDevice({
+    publicKey,
+    workerUrl: "/courier/notifications/sw.js",
+    workerScope: "/courier/notifications/",
+    registerUrl: "/courier/notifications",
+    csrf,
+    memory,
+  });
+
+  const revoke = async () => {
+    const url = `/courier/notifications/${encodeURIComponent(memory.id())}/revoke`;
+    if (!wasRevoked(await postJson(url, { _csrf: csrf }))) throw new Error("revoke failed");
+    memory.clear();
+  };
+
+  const sync = async () => {
+    if (Notification.permission === "denied") {
+      show("blocked");
+      return;
+    }
+    let subscription = null;
+    if (Notification.permission === "granted" && memory.id()) {
+      subscription = await device.current().catch(() => null);
+    }
+    if (!subscription) {
+      show("inactive");
+      return;
+    }
+    show("active");
+    // Already on: deliveries come first and the switch waits at the end of the page. It moves
+    // only here, never under the finger of a courier who just turned it on.
+    document.querySelector("[data-courier-notify-bottom]")?.append(root);
+    // The address may have changed since the last visit. Offline, the next visit sends it.
+    refreshing = device.refresh(subscription).catch(() => {});
+  };
+
+  toggleBtn.addEventListener("click", async () => {
+    errorEl.hidden = true;
+    replacedEl.hidden = true;
+    toggleBtn.disabled = true;
+    try {
+      if (active) {
+        // A registration that the server handles after the stop would turn this phone on again.
+        await refreshing;
+        await revoke();
+        show("inactive");
+        return;
+      }
+      const permission = await Notification.requestPermission();
+      if (permission === "denied") show("blocked");
+      if (permission !== "granted") return;
+      const saved = await device.activate();
+      show("active");
+      replacedEl.hidden = !saved.replaced_oldest;
+    } catch {
+      errorEl.hidden = false;
+    } finally {
+      toggleBtn.disabled = false;
+    }
+  });
+
+  sync();
+}
+
+initCourierNotify();

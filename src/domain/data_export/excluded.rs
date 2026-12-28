@@ -139,6 +139,22 @@ pub const EXCLUDED_TABLES: &[(&str, &str)] = &[
     ("member_invitations", "secret team invitation token hashes"),
     ("menu_draft_revisions", "technical draft revision counter"),
     (
+        "notification_device_kinds",
+        "notice choices of devices that are not exported",
+    ),
+    (
+        "notification_devices",
+        "device push endpoints and encryption secrets",
+    ),
+    (
+        "notification_order_subscriptions",
+        "customer push endpoints and encryption secrets",
+    ),
+    (
+        "notification_queue",
+        "push delivery queue state and lease tokens",
+    ),
+    (
         "ocr_imports",
         "technical temporary OCR extraction artifacts",
     ),

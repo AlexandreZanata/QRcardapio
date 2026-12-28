@@ -24,6 +24,7 @@ pub mod loyalty_card;
 pub mod loyalty_referral;
 pub mod mcp;
 pub mod menu_editor;
+pub mod notifications;
 pub mod ocr;
 pub mod pos;
 pub mod pos_terminal;

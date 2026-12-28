@@ -144,6 +144,15 @@ pub async fn submit_rating(
         &now.to_rfc3339(),
     )
     .await?;
+    if stars <= 2 {
+        crate::application::notifications::feed::enqueue_low_rating_in(
+            &mut tx,
+            &est.id,
+            &order.id,
+            now.timestamp(),
+        )
+        .await;
+    }
     tx.commit().await?;
     Ok(RatingSubmitOutcome {
         rating: inserted,

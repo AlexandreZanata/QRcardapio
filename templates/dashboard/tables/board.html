@@ -15,6 +15,9 @@
       {% if can_manage_settings %}
       {{ controls::link("/dashboard/tables/settings", "tables.settings.heading", "settings") }}
       {% endif %}
+      {% if notifications_enabled %}
+      <a class="btn btn-secondary" href="/dashboard/notifications" data-i18n="notify.link">{{ page.t("notify.link") }}</a>
+      {% endif %}
     </div>
   </div>
   <svg class="tables-hero-art" viewBox="0 0 240 160" aria-hidden="true">

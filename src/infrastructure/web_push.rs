@@ -1,4 +1,5 @@
 mod encryption;
+pub mod keygen;
 
 use std::io::Read;
 use std::time::Duration;
@@ -82,7 +83,7 @@ pub struct WebPushSender {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DeliveryResult {
+pub enum DeliveryResult {
     Delivered,
     Gone,
     Rejected,
@@ -156,11 +157,41 @@ impl WebPushSender {
         body: Vec<u8>,
         ttl_seconds: i64,
     ) -> DeliveryResult {
+        self.send_inner(subscription, event_id, body, ttl_seconds, None)
+            .await
+    }
+
+    pub(crate) async fn send_with_urgency(
+        &self,
+        subscription: &PushSubscription,
+        event_id: &str,
+        body: Vec<u8>,
+        ttl_seconds: i64,
+        urgency: &str,
+    ) -> DeliveryResult {
+        self.send_inner(subscription, event_id, body, ttl_seconds, Some(urgency))
+            .await
+    }
+
+    async fn send_inner(
+        &self,
+        subscription: &PushSubscription,
+        event_id: &str,
+        body: Vec<u8>,
+        ttl_seconds: i64,
+        urgency: Option<&str>,
+    ) -> DeliveryResult {
         let retry = DeliveryResult::Retry {
             after_seconds: None,
         };
-        let Ok(request) = self.request(subscription, event_id, body, ttl_seconds, Utc::now())
-        else {
+        let Ok(request) = self.request_inner(
+            subscription,
+            event_id,
+            body,
+            ttl_seconds,
+            Utc::now(),
+            urgency,
+        ) else {
             return DeliveryResult::Rejected;
         };
         let Ok(response) = self.client.execute(request).await else {
@@ -193,6 +224,7 @@ impl WebPushSender {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn request(
         &self,
         sub: &PushSubscription,
@@ -201,11 +233,37 @@ impl WebPushSender {
         ttl_seconds: i64,
         now: DateTime<Utc>,
     ) -> Result<Request, ()> {
+        self.request_inner(sub, event_id, body, ttl_seconds, now, None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn request_with_urgency(
+        &self,
+        sub: &PushSubscription,
+        event_id: &str,
+        body: Vec<u8>,
+        ttl_seconds: i64,
+        now: DateTime<Utc>,
+        urgency: &str,
+    ) -> Result<Request, ()> {
+        self.request_inner(sub, event_id, body, ttl_seconds, now, Some(urgency))
+    }
+
+    fn request_inner(
+        &self,
+        sub: &PushSubscription,
+        event_id: &str,
+        body: Vec<u8>,
+        ttl_seconds: i64,
+        now: DateTime<Utc>,
+        urgency: Option<&str>,
+    ) -> Result<Request, ()> {
+        let ttl_cap = if urgency.is_some() { 86_400 } else { 60 };
         let body = encryption::encrypt(&sub.key, &sub.auth, body)?;
         let mut request = self
             .client
             .post(sub.endpoint.clone())
-            .header("ttl", ttl_seconds.clamp(0, 60))
+            .header("ttl", ttl_seconds.clamp(0, ttl_cap))
             .header(header::CONTENT_ENCODING, "aes128gcm")
             .header(header::CONTENT_TYPE, "application/octet-stream")
             .body(body)
@@ -221,6 +279,12 @@ impl WebPushSender {
             "topic",
             header::HeaderValue::from_str(&topic).map_err(|_| ())?,
         );
+        if let Some(level) = urgency {
+            headers.insert(
+                "urgency",
+                header::HeaderValue::from_str(level).map_err(|_| ())?,
+            );
+        }
         Ok(request)
     }
 
@@ -296,6 +360,39 @@ mod tests {
         assert_eq!(claims["aud"], "https://fcm.googleapis.com");
         assert_eq!(claims["sub"], "mailto:push@example.test");
         assert_eq!(claims["exp"], now.timestamp() + 3600);
+        assert!(!headers.contains_key("urgency"));
+    }
+
+    #[test]
+    fn urgency_request_allows_longer_ttl_and_legacy_clamps_to_sixty() {
+        let key =
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+                .unwrap();
+        let sender = WebPushSender::new(key.as_ref(), "mailto:push@example.test").unwrap();
+        let subscriber = PushSubscription::parse(
+            "https://fcm.googleapis.com/fcm/send/demo-token",
+            "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+            "BTBZMqHH6r4Tts7J_aSIgg",
+        )
+        .unwrap();
+        let now = Utc::now();
+        let legacy = sender
+            .request(&subscriber, "legacy-1", b"{}".to_vec(), 3600, now)
+            .unwrap();
+        assert_eq!(legacy.headers()["ttl"], "60");
+        assert!(!legacy.headers().contains_key("urgency"));
+
+        let urgent = sender
+            .request_with_urgency(&subscriber, "new-1", b"{}".to_vec(), 3600, now, "high")
+            .unwrap();
+        assert_eq!(urgent.headers()["ttl"], "3600");
+        assert_eq!(urgent.headers()["urgency"], "high");
+
+        let capped = sender
+            .request_with_urgency(&subscriber, "new-2", b"{}".to_vec(), 200_000, now, "normal")
+            .unwrap();
+        assert_eq!(capped.headers()["ttl"], "86400");
+        assert_eq!(capped.headers()["urgency"], "normal");
     }
 
     #[test]

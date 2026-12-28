@@ -465,8 +465,9 @@ pub async fn raise_waiter_call(
     .await?
     .map_err(Denial::into_error)?;
     let now = Utc::now();
-    let call_id = table_tabs::insert_waiter_call(
-        pool,
+    let mut tx = crate::infrastructure::database::begin_immediate(pool).await?;
+    let call_id = table_tabs::insert_waiter_call_in(
+        &mut tx,
         establishment_id,
         session_id,
         tab_id,
@@ -475,6 +476,16 @@ pub async fn raise_waiter_call(
         now,
     )
     .await?;
+    crate::application::notifications::feed::enqueue_table_call_in(
+        &mut tx,
+        establishment_id,
+        session_id,
+        &call_id,
+        kind.as_str(),
+        now,
+    )
+    .await;
+    tx.commit().await?;
     if kind == WaiterCallKind::Bill {
         let session = table_sessions::get_session(pool, establishment_id, session_id)
             .await?

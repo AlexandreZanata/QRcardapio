@@ -106,7 +106,7 @@
     {
       "id": "notifications",
       "status": "partial",
-      "summary": "Opt-in staff Web Push with localized new-order templates, durable delivery records and VAPID. Channel subscription UI, email and messaging are planned."
+      "summary": "Opt-in Web Push for team devices, couriers, and storefront orders with per-device preferences, VAPID key generation, bounded per-provider sending, and legacy new-order staff push kept compatible."
     },
     {
       "id": "usage_metering",

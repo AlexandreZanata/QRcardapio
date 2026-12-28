@@ -174,6 +174,7 @@ pub struct DeliveryOrdersTemplate {
     pub low_unanswered_ratings_count: i64,
     pub push_key: Option<String>,
     pub push_scope: String,
+    pub notifications_enabled: bool,
     pub scheduled_orders: Vec<OrderCenterCardView>,
     pub orders: Vec<OrderCenterCardView>,
     pub has_active_orders: bool,

@@ -9,10 +9,11 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#263be8">
   <title>{{ establishment_name }} — {{ page.t("fleet.courier.heading") }}</title>
-  <link rel="manifest" href="/courier/manifest.webmanifest">
+  <link rel="manifest" href="/courier/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="stylesheet" href="/static/css/tokens.css">
   <link rel="stylesheet" href="/static/css/fleet.css">
   <script type="application/json" id="qr-fleet-offer-i18n">{{ offer_i18n_json|safe }}</script>
+  <script type="application/json" id="qr-fleet-notify-i18n">{{ notify_i18n_json|safe }}</script>
 </head>
 <body class="courier-body" data-courier-app data-establishment-id="{{ establishment_id }}" data-offer-csrf="{{ csrf_token }}"{% if shares_location %} data-location-csrf="{{ csrf_token }}"{% endif %}>
   <main class="courier-main">
@@ -20,6 +21,7 @@
       <div>
         <h1>{{ courier_name }}</h1>
         <p>{{ establishment_name }} · <span data-i18n="fleet.availability.{{ availability }}">{{ page.t_ns("fleet.availability", availability) }}</span></p>
+        {% if has_other_units %}<a class="courier-unit-link" href="/dashboard/units" data-i18n="fleet.courier.switch_unit">{{ page.t("fleet.courier.switch_unit") }}</a>{% endif %}
       </div>
       <form method="post" action="/courier/availability" class="fleet-inline-form">
         <input type="hidden" name="_csrf" value="{{ csrf_token }}">
@@ -42,7 +44,12 @@
       <div class="fleet-card-head">
         <div>
           <h2 id="courier-offers-heading" data-i18n="fleet.offers.heading">{{ page.t("fleet.offers.heading") }}</h2>
+          {% if notify_public_key.is_some() %}
+          <p class="field-hint" data-courier-notify-when="off" data-i18n="fleet.offers.keep_open_or_notify">{{ page.t("fleet.offers.keep_open_or_notify") }}</p>
+          <p class="field-hint" data-courier-notify-when="on" data-i18n="fleet.offers.notify_active" hidden>{{ page.t("fleet.offers.notify_active") }}</p>
+          {% else %}
           <p class="field-hint" data-i18n="fleet.offers.keep_open">{{ page.t("fleet.offers.keep_open") }}</p>
+          {% endif %}
         </div>
         <button type="button" class="btn btn-secondary" data-offer-sound aria-pressed="false" data-i18n="fleet.offers.sound_toggle">{{ page.t("fleet.offers.sound_toggle") }}</button>
       </div>
@@ -72,6 +79,10 @@
       </div>
     </section>
 
+    {% if let Some(notify_key) = notify_public_key %}
+    {% include "fleet/courier_notify.html" %}
+    {% endif %}
+
     {% for trip in trips %}
     {% include "fleet/courier_trip.html" %}
     {% endfor %}
@@ -88,8 +99,15 @@
     {% endif %}
 
     {% include "fleet/courier_location.html" %}
+
+    {% if notify_public_key.is_some() %}
+    <div data-courier-notify-bottom></div>
+    {% endif %}
   </main>
   <script type="module" src="/static/js/fleet-courier.js"></script>
   <script type="module" src="/static/js/fleet-offers.js"></script>
+  {% if notify_public_key.is_some() %}
+  <script type="module" src="/static/js/notify-courier.js"></script>
+  {% endif %}
 </body>
 </html>
